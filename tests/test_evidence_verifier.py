@@ -341,6 +341,28 @@ class TestSignatureFailsClosed:
         assert "does not verify" in _reasons(report)
 
     @pytest.mark.asyncio
+    async def test_signed_body_replayed_under_payload_key_fails(
+        self, server, store, signer, provider
+    ):
+        """The signature covers the attestation body itself. A genuine signed
+        body nested under ``payload`` must not vouch for the fields around it."""
+        [outcome] = await _custody_batches(
+            server, store, signer, [2], deployment_posture="staging"
+        )
+        genuine = json.loads(store._entries[outcome.attestation_key])
+        forged = {
+            **genuine,
+            "deployment_posture": "production",
+            "payload": {k: v for k, v in genuine.items() if k != "signature"},
+        }
+        store._entries[outcome.attestation_key] = json.dumps(forged).encode()
+
+        report = await _verifier(store, provider).verify_all()
+        assert report.ok is False
+        assert report.citable is False
+        assert "signature does not verify" in _reasons(report)
+
+    @pytest.mark.asyncio
     async def test_unsigned_body_under_signed_key_fails(
         self, server, store, signer, provider
     ):
