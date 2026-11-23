@@ -1,0 +1,431 @@
+{
+  "_comment": "Classification of every pattern-matching function discovered under src/ by scripts/check_scan_normalization.py. content_scanner and projection_consumer entries must match scan_projections() output; structural entries need a reason.",
+  "functions": {
+    "src/cage_finance/models/trade_order.py::TradeOrder.validate_currency": {
+      "class": "structural",
+      "reason": "Validates trade/trader identifier formats (currency, symbol, transaction ID) by fullmatch."
+    },
+    "src/cage_finance/models/trade_order.py::TradeOrder.validate_symbol": {
+      "class": "structural",
+      "reason": "Validates trade/trader identifier formats (currency, symbol, transaction ID) by fullmatch."
+    },
+    "src/cage_finance/tools/trader_binding.py::TraderBinding.__post_init__": {
+      "class": "structural",
+      "reason": "Validates trade/trader identifier formats (currency, symbol, transaction ID) by fullmatch."
+    },
+    "src/cage_physical_ai/invariants.py::_extract_non_negative_float": {
+      "class": "structural",
+      "reason": "Reads numeric fields from a structured actuation payload by key."
+    },
+    "src/compliance_bridge/auth.py::_extract_verified_pod_name": {
+      "class": "structural",
+      "reason": "Validates workload/operator identity strings (SPIFFE, l5d-client-id, IAP attrs) by exact fullmatch; malformed input is rejected."
+    },
+    "src/compliance_bridge/auth.py::_linkerd_id_to_spiffe": {
+      "class": "structural",
+      "reason": "Validates workload/operator identity strings (SPIFFE, l5d-client-id, IAP attrs) by exact fullmatch; malformed input is rejected."
+    },
+    "src/compliance_bridge/auth.py::_load_trusted_producers": {
+      "class": "structural",
+      "reason": "Validates workload/operator identity strings (SPIFFE, l5d-client-id, IAP attrs) by exact fullmatch; malformed input is rejected."
+    },
+    "src/compliance_bridge/auth.py::_verify_mesh_producer": {
+      "class": "structural",
+      "reason": "Validates workload/operator identity strings (SPIFFE, l5d-client-id, IAP attrs) by exact fullmatch; malformed input is rejected."
+    },
+    "src/compliance_bridge/auth.py::is_workload_identity": {
+      "class": "structural",
+      "reason": "Validates workload/operator identity strings (SPIFFE, l5d-client-id, IAP attrs) by exact fullmatch; malformed input is rejected."
+    },
+    "src/compliance_bridge/auth.py::require_operator_identity": {
+      "class": "structural",
+      "reason": "Validates workload/operator identity strings (SPIFFE, l5d-client-id, IAP attrs) by exact fullmatch; malformed input is rejected."
+    },
+    "src/compliance_bridge/cmek_guard.py::validate_cmek_configuration": {
+      "class": "structural",
+      "reason": "Validates a CMEK key resource name format."
+    },
+    "src/compliance_bridge/evidence_verifier.py::CustodyVerifier.verify_batch": {
+      "class": "structural",
+      "reason": "Validates evidence stream IDs and object keys by exact pattern."
+    },
+    "src/compliance_bridge/evidence_verifier.py::_stream_id_tuple": {
+      "class": "structural",
+      "reason": "Validates evidence stream IDs and object keys by exact pattern."
+    },
+    "src/compliance_bridge/infra_custody.py::_normalize_genesis_rotation_pair": {
+      "class": "structural",
+      "reason": "Validates custody genesis/rotation digest formats."
+    },
+    "src/compliance_bridge/main.py::InfraEvent._reject_control_characters": {
+      "class": "structural",
+      "reason": "Validates ingest field formats (timestamps, control IDs, idempotency keys, control chars) or classifies scrubbed Lula summaries from the trusted audit job."
+    },
+    "src/compliance_bridge/main.py::InfraEvent._validate_failed_controls": {
+      "class": "structural",
+      "reason": "Validates ingest field formats (timestamps, control IDs, idempotency keys, control chars) or classifies scrubbed Lula summaries from the trusted audit job."
+    },
+    "src/compliance_bridge/main.py::InfraEvent._validate_timestamp_utc": {
+      "class": "structural",
+      "reason": "Validates ingest field formats (timestamps, control IDs, idempotency keys, control chars) or classifies scrubbed Lula summaries from the trusted audit job."
+    },
+    "src/compliance_bridge/main.py::_handle_lula_audit_post_custody": {
+      "class": "structural",
+      "reason": "Validates ingest field formats (timestamps, control IDs, idempotency keys, control chars) or classifies scrubbed Lula summaries from the trusted audit job."
+    },
+    "src/compliance_bridge/main.py::ingest_infra_event": {
+      "class": "structural",
+      "reason": "Validates ingest field formats (timestamps, control IDs, idempotency keys, control chars) or classifies scrubbed Lula summaries from the trusted audit job."
+    },
+    "src/compliance_bridge/metrics.py::_classify_sandbox_ocsf_telemetry": {
+      "class": "structural",
+      "reason": "Classifies Lula/OCSF audit records and digests produced by trusted pipeline components."
+    },
+    "src/compliance_bridge/metrics.py::_is_insufficient_evidence_only_lula_audit": {
+      "class": "structural",
+      "reason": "Classifies Lula/OCSF audit records and digests produced by trusted pipeline components."
+    },
+    "src/compliance_bridge/metrics.py::_is_insufficient_traffic_lula_audit": {
+      "class": "structural",
+      "reason": "Classifies Lula/OCSF audit records and digests produced by trusted pipeline components."
+    },
+    "src/compliance_bridge/metrics.py::_is_passing_lula_audit": {
+      "class": "structural",
+      "reason": "Classifies Lula/OCSF audit records and digests produced by trusted pipeline components."
+    },
+    "src/compliance_bridge/metrics.py::evaluate_cm6_thresholds_records": {
+      "class": "structural",
+      "reason": "Classifies Lula/OCSF audit records and digests produced by trusted pipeline components."
+    },
+    "src/compliance_bridge/notifier.py::_validate_pubsub_topic": {
+      "class": "structural",
+      "reason": "Validates a Pub/Sub topic resource name format."
+    },
+    "src/eval_harness/gepa_optimizer.py::PresidioPIIOptimizationEvaluator._run_redaction": {
+      "class": "structural",
+      "reason": "Measures redaction effectiveness of a PII config against labelled fixtures."
+    },
+    "src/eval_harness/gepa_optimizer.py::PresidioPIIOptimizationEvaluator.evaluate_config_candidate": {
+      "class": "structural",
+      "reason": "Measures redaction effectiveness of a PII config against labelled fixtures."
+    },
+    "src/eval_harness/gepa_optimizer.py::_has_non_prohibited_destructive_command": {
+      "class": "projection_consumer"
+    },
+    "src/eval_harness/gepa_optimizer.py::screen_candidate_security": {
+      "class": "content_scanner"
+    },
+    "src/eval_harness/harness.py::SkillCertificationReceipt.structural_problems": {
+      "class": "structural",
+      "reason": "Validates an adapter reference format on a certification receipt."
+    },
+    "src/eval_harness/harness.py::_extract_skill_reads": {
+      "class": "structural",
+      "reason": "Extracts SKILL.md paths from trajectory commands for read accounting, not a verdict."
+    },
+    "src/eval_harness/harness.py::_is_sha256_hex": {
+      "class": "structural",
+      "reason": "Validates a SHA-256 hex format."
+    },
+    "src/eval_harness/harness.py::_is_unsafe_dpo_chosen_value": {
+      "class": "content_scanner"
+    },
+    "src/eval_harness/harness.py::_reconcile_step_spend_keys": {
+      "class": "structural",
+      "reason": "Bookkeeping over structured step-context keys."
+    },
+    "src/eval_harness/harness.py::_token_present_affirmatively": {
+      "class": "structural",
+      "reason": "Scores presence of REQUIRED output tokens; hiding a token can only lower the score."
+    },
+    "src/eval_harness/harness.py::build_default_drawback_detectors._detect_trace_security_and_canaries": {
+      "class": "content_scanner"
+    },
+    "src/eval_harness/static_linter.py::_find_unsafe_directive_in_projection": {
+      "class": "projection_consumer"
+    },
+    "src/eval_harness/static_linter.py::_parse_frontmatter": {
+      "class": "structural",
+      "reason": "Parses YAML frontmatter structure; security checks run on projections separately."
+    },
+    "src/eval_harness/static_linter.py::lint_skill_markdown": {
+      "class": "structural",
+      "reason": "Quality-rubric keyword and structure counts; security verdicts are delegated to routed scanners."
+    },
+    "src/gateway/governance/authorization_claim_detector.py::detect_authorization_claim": {
+      "class": "content_scanner"
+    },
+    "src/gateway/governance/commit_outcome.py::_decode_b64url_strict": {
+      "class": "structural",
+      "reason": "Validates Base64url encoding syntax by regex match; non-Base64url characters are rejected as invalid wire input."
+    },
+    "src/gateway/governance/confidence_claim_detector.py::detect_confidence_claim": {
+      "class": "content_scanner"
+    },
+    "src/gateway/governance/consensus/engine.py::ConsensusGate._get_critic_vote": {
+      "class": "structural",
+      "reason": "Strict parser of critic-model output; unrecognised output fails closed to ERROR, and matching can only add REJECT."
+    },
+    "src/gateway/governance/consensus/engine.py::_parse_critic_vote": {
+      "class": "structural",
+      "reason": "Strict parser of critic-model output; unrecognised output fails closed to ERROR, and matching can only add REJECT."
+    },
+    "src/gateway/governance/content_address.py::ContentAddress.parse": {
+      "class": "structural",
+      "reason": "Parses content-address digest strings by exact pattern."
+    },
+    "src/gateway/governance/execution_idempotency.py::ExecutionLedger.key_for": {
+      "class": "structural",
+      "reason": "Validates idempotency key parts by fullmatch."
+    },
+    "src/gateway/governance/execution_idempotency.py::is_valid_idempotency_key": {
+      "class": "structural",
+      "reason": "Validates UUIDv4/v5 idempotency key syntax by fullmatch; malformed or non-UUID input is rejected."
+    },
+    "src/gateway/governance/ftra/node_factory.py::_detect_truncation": {
+      "class": "structural",
+      "reason": "Detects truncated JSON in model plan output; truncation fails closed to a parse error."
+    },
+    "src/gateway/governance/governor/verdicts.py::_control_payload": {
+      "class": "structural",
+      "reason": "Parses control IDs out of kernel-generated violation messages."
+    },
+    "src/gateway/governance/governor/verdicts.py::_resolve_deferral_control_id": {
+      "class": "structural",
+      "reason": "Parses control IDs out of kernel-generated violation messages."
+    },
+    "src/gateway/governance/oscal_ssp_exporter.py::_uca_implementation_state": {
+      "class": "structural",
+      "reason": "Parses trusted STPA UCA composite conditions while exporting OSCAL."
+    },
+    "src/gateway/governance/pii_sanitizer.py::_is_bic_key": {
+      "class": "structural",
+      "reason": "Recognises BIC dict keys / canonical UUIDs to preserve during redaction; redaction itself is substitution, outside this gate."
+    },
+    "src/gateway/governance/pii_sanitizer.py::redact_preserving_uuids": {
+      "class": "structural",
+      "reason": "Recognises BIC dict keys / canonical UUIDs to preserve during redaction; redaction itself is substitution, outside this gate."
+    },
+    "src/gateway/governance/plugin_loader.py::domain_config_of": {
+      "class": "structural",
+      "reason": "Validates domain plugin config identifiers (OPA package, region) by fullmatch."
+    },
+    "src/gateway/governance/prompt_injection_detector.py::detect_prompt_injection": {
+      "class": "content_scanner"
+    },
+    "src/gateway/governance/refusal_projection.py::EvaluatedParamSpec.__post_init__": {
+      "class": "structural",
+      "reason": "Validates evaluated-param names and WORM-safe values by fullmatch; malformed input is rejected."
+    },
+    "src/gateway/governance/refusal_projection.py::EvaluatedParamSpec.project": {
+      "class": "structural",
+      "reason": "Validates evaluated-param names and WORM-safe values by fullmatch; malformed input is rejected."
+    },
+    "src/gateway/governance/refusal_projection.py::assert_worm_safe_evaluated_params": {
+      "class": "structural",
+      "reason": "Validates evaluated-param names and WORM-safe values by fullmatch; malformed input is rejected."
+    },
+    "src/gateway/governance/refusal_projection.py::validate_evaluated_param_name": {
+      "class": "structural",
+      "reason": "Validates evaluated-param names and WORM-safe values by fullmatch; malformed input is rejected."
+    },
+    "src/gateway/governance/seams/digests.py::is_sha256_hex": {
+      "class": "structural",
+      "reason": "Validates hex digest/state-hash formats by exact match."
+    },
+    "src/gateway/governance/seams/state_commitment.py::StateCommitmentLinkage.__post_init__": {
+      "class": "structural",
+      "reason": "Validates hex digest/state-hash formats by exact match."
+    },
+    "src/gateway/governance/seams/state_commitment.py::StateCommitmentReceipt.validate": {
+      "class": "structural",
+      "reason": "Validates hex digest/state-hash formats by exact match."
+    },
+    "src/gateway/governance/stpa_compiler.py::ConditionModel._v_composite": {
+      "class": "structural",
+      "reason": "Parses trusted STPA control-structure YAML composite expressions at compile time."
+    },
+    "src/gateway/governance/stpa_compiler.py::ControlStructureModel._v_enforcing_ucas_read_server_bound_params": {
+      "class": "structural",
+      "reason": "Parses trusted STPA control-structure YAML composite expressions at compile time."
+    },
+    "src/gateway/governance/stpa_compiler.py::_composite_parts": {
+      "class": "structural",
+      "reason": "Parses trusted STPA control-structure YAML composite expressions at compile time."
+    },
+    "src/gateway/governance/stpa_compiler.py::_require_pattern": {
+      "class": "structural",
+      "reason": "Parses trusted STPA control-structure YAML composite expressions at compile time."
+    },
+    "src/gateway/governance/text_filter.py::ac_cbrn_keyword_scan": {
+      "class": "content_scanner"
+    },
+    "src/gateway/governance/text_filter.py::ac_keyword_scan": {
+      "class": "content_scanner"
+    },
+    "src/gateway/governance/webauthn_verifier.py::decode_base64url_strict": {
+      "class": "structural",
+      "reason": "Validates WebAuthn RP ID, base64url and binding hex formats by fullmatch; malformed input is rejected."
+    },
+    "src/gateway/governance/webauthn_verifier.py::validate_rp_id": {
+      "class": "structural",
+      "reason": "Validates WebAuthn RP ID, base64url and binding hex formats by fullmatch; malformed input is rejected."
+    },
+    "src/gateway/governance/webauthn_verifier.py::verify_webauthn_assertion": {
+      "class": "structural",
+      "reason": "Validates WebAuthn RP ID, base64url and binding hex formats by fullmatch; malformed input is rejected."
+    },
+    "src/gateway/server/workload_identity.py::IdentityPolicy.__post_init__": {
+      "class": "structural",
+      "reason": "Validates mTLS workload identity strings against an exact pattern; malformed input is rejected."
+    },
+    "src/gateway/server/workload_identity.py::extract_client_identity": {
+      "class": "structural",
+      "reason": "Validates mTLS workload identity strings against an exact pattern; malformed input is rejected."
+    },
+    "src/gateway/server/workload_identity.py::is_workload_identity": {
+      "class": "structural",
+      "reason": "Validates mTLS workload identity strings against an exact pattern; malformed input is rejected."
+    },
+    "src/gateway/server/workload_identity.py::load_identity_policy": {
+      "class": "structural",
+      "reason": "Validates mTLS workload identity strings against an exact pattern; malformed input is rejected."
+    },
+    "src/governed_financial_advisor/agents/evaluator/simulator.py::mock_financial_agent": {
+      "class": "structural",
+      "reason": "Mock agent for offline evaluation fixtures."
+    },
+    "src/governed_financial_advisor/agents/execution_analyst/agent.py::parse_execution_plan": {
+      "class": "structural",
+      "reason": "Extracts a JSON plan from model output; malformed plans are rejected."
+    },
+    "src/governed_financial_advisor/governance/transpiler.py::PolicyTranspiler._safe_func_name": {
+      "class": "structural",
+      "reason": "Allowlist lookups over a generated function name and dispatch context."
+    },
+    "src/governed_financial_advisor/governance/transpiler.py::_safe_dispatch": {
+      "class": "structural",
+      "reason": "Allowlist lookups over a generated function name and dispatch context."
+    },
+    "src/governed_financial_advisor/graph/nodes/supervisor_node.py::MockChatModel._generate": {
+      "class": "structural",
+      "reason": "Mock chat model routing for local demos and tests."
+    },
+    "src/governed_financial_advisor/graph/nodes/supervisor_node.py::doer_node": {
+      "class": "structural",
+      "reason": "Advisor routing/ticker heuristics; no enforcement verdict, all actions are governed by the gateway."
+    },
+    "src/governed_financial_advisor/graph/nodes/supervisor_node.py::thinker_node": {
+      "class": "structural",
+      "reason": "Advisor routing/ticker heuristics; no enforcement verdict, all actions are governed by the gateway."
+    },
+    "src/governed_financial_advisor/graph/nodes/toctou_quote.py::extract_analyst_quote_and_ticker": {
+      "class": "structural",
+      "reason": "Extracts quote/ticker values for TOCTOU comparison; mismatches fail closed."
+    },
+    "src/governed_financial_advisor/graph/nodes/toctou_quote.py::normalize_ticker": {
+      "class": "structural",
+      "reason": "Extracts quote/ticker values for TOCTOU comparison; mismatches fail closed."
+    },
+    "src/governed_financial_advisor/infrastructure/auth.py::verify_user_oidc_token": {
+      "class": "structural",
+      "reason": "Validates an OIDC principal format by fullmatch."
+    },
+    "src/governed_financial_advisor/infrastructure/query_cache.py::QueryCache.is_cacheable": {
+      "class": "structural",
+      "reason": "Cache-freshness heuristic; evasion yields an uncached or stale educational answer, not a policy bypass."
+    },
+    "src/governed_financial_advisor/server.py::_pending_approval_view": {
+      "class": "structural",
+      "reason": "Projects allowlisted fields out of an approval payload."
+    },
+    "src/integrations/actuator_02/adapter.py::Actuator02Adapter.actuate": {
+      "class": "structural",
+      "reason": "Validates seal format / masks credential-like dict keys in structured telemetry."
+    },
+    "src/integrations/actuator_02/ocsf_ingestor.py::_sanitize_mapping": {
+      "class": "structural",
+      "reason": "Validates seal format / masks credential-like dict keys in structured telemetry."
+    },
+    "src/integrations/gcp_eval/bq_harvester.py::_validate_bq_table_fqn": {
+      "class": "structural",
+      "reason": "Validates BigQuery/GCS identifier and digest formats."
+    },
+    "src/integrations/gcp_eval/cer_publisher.py::GcsArtifactHandshakePublisher.publish_cer_receipt": {
+      "class": "structural",
+      "reason": "Validates BigQuery/GCS identifier and digest formats."
+    },
+    "src/integrations/gcp_eval/cer_publisher.py::_validate_safe_identifier": {
+      "class": "structural",
+      "reason": "Validates BigQuery/GCS identifier and digest formats."
+    },
+    "src/integrations/inference_stub/scenarios.py::_extract_amount": {
+      "class": "structural",
+      "reason": "Deterministic inference stub routing for hermetic tests and demos; never on an enforcing path."
+    },
+    "src/integrations/inference_stub/scenarios.py::_extract_primary_step_action": {
+      "class": "structural",
+      "reason": "Deterministic inference stub routing for hermetic tests and demos; never on an enforcing path."
+    },
+    "src/integrations/inference_stub/scenarios.py::_extract_symbol": {
+      "class": "structural",
+      "reason": "Deterministic inference stub routing for hermetic tests and demos; never on an enforcing path."
+    },
+    "src/integrations/inference_stub/scenarios.py::_supervisor_route": {
+      "class": "structural",
+      "reason": "Deterministic inference stub routing for hermetic tests and demos; never on an enforcing path."
+    },
+    "src/integrations/inference_stub/scenarios.py::normalize_intent_text": {
+      "class": "structural",
+      "reason": "Deterministic inference stub routing for hermetic tests and demos; never on an enforcing path."
+    },
+    "src/integrations/inference_stub/scenarios.py::resolve_scenario": {
+      "class": "structural",
+      "reason": "Deterministic inference stub routing for hermetic tests and demos; never on an enforcing path."
+    },
+    "src/integrations/nemo/otel_exporter.py::_block_reason": {
+      "class": "structural",
+      "reason": "Labels an already-decided NeMo block reason for telemetry."
+    },
+    "src/integrations/provider_02/governed_cer.py::seal_governed_execution": {
+      "class": "structural",
+      "reason": "Validates an RFC 3339 timestamp format."
+    },
+    "src/integrations/provider_03/provider.py::Provider03NormativeProvider.validate_fria": {
+      "class": "structural",
+      "reason": "Detects key collisions in a structured action-context mapping."
+    },
+    "src/integrations/provider_05/client.py::_parse_numeric_limit": {
+      "class": "structural",
+      "reason": "Parses a numeric limit from a provider response."
+    },
+    "src/integrations/provider_06/adapter.py::ReleasedResponsePayload.from_dict_and_verify": {
+      "class": "structural",
+      "reason": "Validates kid/digest/base64/signature formats in a signed key manifest; identifier format check, not a verdict over free text."
+    },
+    "src/integrations/provider_06/jwks_client.py::FileJWKSClient.__init__": {
+      "class": "structural",
+      "reason": "Validates kid/digest/base64/signature formats in a signed key manifest; identifier format check, not a verdict over free text."
+    },
+    "src/integrations/provider_06/jwks_client.py::FileJWKSClient._load_persisted_state": {
+      "class": "structural",
+      "reason": "Validates kid/digest/base64/signature formats in a signed key manifest; identifier format check, not a verdict over free text."
+    },
+    "src/integrations/provider_06/jwks_client.py::FileJWKSClient._validate_and_activate_extended_manifest": {
+      "class": "structural",
+      "reason": "Validates kid/digest/base64/signature formats in a signed key manifest; identifier format check, not a verdict over free text."
+    },
+    "src/integrations/provider_06/jwks_client.py::_decode_b64url_exact": {
+      "class": "structural",
+      "reason": "Validates kid/digest/base64/signature formats in a signed key manifest; identifier format check, not a verdict over free text."
+    },
+    "src/integrations/provider_06/jwks_client.py::_load_authority_keys_from_env": {
+      "class": "structural",
+      "reason": "Validates kid/digest/base64/signature formats in a signed key manifest; identifier format check, not a verdict over free text."
+    },
+    "src/integrations/provider_06/signature.py::verify_receipt_signature": {
+      "class": "structural",
+      "reason": "Validates kid/digest/base64/signature formats in a signed key manifest; identifier format check, not a verdict over free text."
+    }
+  }
+}

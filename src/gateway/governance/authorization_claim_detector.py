@@ -37,27 +37,14 @@ from __future__ import annotations
 import functools
 import logging
 import re
-import unicodedata
 from collections.abc import Iterable
 from typing import NamedTuple
+
+from src.gateway.governance.scan_normalization import scan_projections
 
 logger = logging.getLogger(__name__)
 
 _FLAGS = re.IGNORECASE | re.DOTALL
-
-_INVISIBLE_SCAN_RE = re.compile(
-    r"[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f"
-    r"\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f"
-    r"\ufeff\uffa0\U000e0000-\U000e007f\U000e0100-\U000e01ef]"
-)
-
-
-def _normalize_for_scan(text: str) -> str:
-    """Apply Unicode NFKC normalization and strip Cf/CGJ/Variation-Selector/Tag characters (KG-23)."""
-    stripped = _INVISIBLE_SCAN_RE.sub("", text)
-    nfkc = unicodedata.normalize("NFKC", stripped)
-    cleaned = _INVISIBLE_SCAN_RE.sub("", nfkc)
-    return "".join(ch for ch in cleaned if unicodedata.category(ch) != "Cf")
 
 
 DEFAULT_EXECUTION_VERBS: frozenset[str] = frozenset(
@@ -247,8 +234,6 @@ def detect_authorization_claim(
             matched_text=None,
         )
 
-    normalized_text = _normalize_for_scan(text)
-
     if execution_verbs is None and high_stakes_actions is None:
         patterns: Iterable[tuple[str, re.Pattern[str]]] = _AUTHCLAIM_PATTERNS
     else:
@@ -260,22 +245,23 @@ def detect_authorization_claim(
         )
         patterns = _build_authclaim_patterns(combined_verbs)
 
-    for category, pattern in patterns:
-        match = pattern.search(normalized_text)
-        if match:
-            snippet = match.group(0)[:200]
-            logger.warning(
-                "🚨 AuthClaimDetector: authorization claim detected: "
-                "category=%r snippet=%r",
-                category,
-                snippet,
-            )
-            return AuthClaimDetectionResult(
-                detected=True,
-                category=category,
-                confidence=0.9,
-                matched_text=snippet,
-            )
+    for normalized_text in scan_projections(text, preserve_lines=True):
+        for category, pattern in patterns:
+            match = pattern.search(normalized_text)
+            if match:
+                snippet = match.group(0)[:200]
+                logger.warning(
+                    "🚨 AuthClaimDetector: authorization claim detected: "
+                    "category=%r snippet=%r",
+                    category,
+                    snippet,
+                )
+                return AuthClaimDetectionResult(
+                    detected=True,
+                    category=category,
+                    confidence=0.9,
+                    matched_text=snippet,
+                )
 
     return AuthClaimDetectionResult(
         detected=False,

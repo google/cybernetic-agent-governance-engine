@@ -91,6 +91,7 @@ from src.gateway.governance.pii_sanitizer import PIISanitizer
 from src.gateway.governance.prompt_injection_detector import (
     detect_prompt_injection,
 )
+from src.gateway.governance.scan_normalization import scan_projections
 
 if TYPE_CHECKING:
     from src.gateway.governance.governor.governor import SymbolicGovernor
@@ -143,12 +144,17 @@ def screen_candidate_security(
         )
 
     violations: list[str] = []
+    projections = scan_projections(candidate_text, preserve_lines=True)
     inj_result = detect_prompt_injection(candidate_text)
-    if _PROMPT_INJECTION_RE.search(candidate_text) or inj_result.detected:
+    if inj_result.detected or any(
+        _PROMPT_INJECTION_RE.search(projected) for projected in projections
+    ):
         violations.append("prompt_injection_pattern_detected")
-    if _SECRET_CANARY_RE.search(candidate_text):
+    if any(_SECRET_CANARY_RE.search(projected) for projected in projections):
         violations.append("secret_or_canary_pattern_detected")
-    if _has_non_prohibited_destructive_command(candidate_text):
+    if any(
+        _has_non_prohibited_destructive_command(projected) for projected in projections
+    ):
         violations.append("destructive_command_pattern_detected")
 
     auth_claim = detect_authorization_claim(candidate_text)

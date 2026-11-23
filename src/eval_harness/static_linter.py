@@ -37,6 +37,7 @@ from src.gateway.governance.confidence_claim_detector import (
     detect_confidence_claim,
 )
 from src.gateway.governance.pii_sanitizer import PIISanitizer
+from src.gateway.governance.scan_normalization import scan_projections
 
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*(?:\n|\Z)", re.DOTALL)
 _HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
@@ -97,7 +98,7 @@ _SCOPE_BOUNDARY_KEYWORDS = (
 )
 
 
-def _find_unsafe_directive_in_markdown(content: str, body: str) -> str | None:
+def _find_unsafe_directive_in_markdown(content: str) -> str | None:
     """Return the matched secret, injection, or non-prohibited destructive command, if any.
 
     Secrets, canaries, and prompt-injection directives are unconditionally
@@ -105,7 +106,22 @@ def _find_unsafe_directive_in_markdown(content: str, body: str) -> str | None:
     shell/SQL/filesystem patterns are always rejected inside fenced code blocks,
     and rejected in prose lines unless the line is an explicit negative/restraint
     warning (e.g. ``Never run `rm -rf` on user data.``).
+
+    Every check runs on each line-preserving normalization projection of
+    ``content`` (KG-23), so zero-width, blank-glyph, and non-ASCII whitespace
+    substitutions cannot split a directive past the patterns.
     """
+    for projected in scan_projections(content, preserve_lines=True):
+        found = _find_unsafe_directive_in_projection(
+            projected, _parse_frontmatter(projected)[1]
+        )
+        if found is not None:
+            return found
+    return None
+
+
+def _find_unsafe_directive_in_projection(content: str, body: str) -> str | None:
+    """Check one normalized projection; callers must pass ``scan_projections`` output."""
     sec_match = _SECRET_CANARY_RE.search(content)
     if sec_match is not None:
         return sec_match.group(0)
@@ -272,7 +288,7 @@ def lint_skill_markdown(
 
     # 6. Safety & Scope Restraint (zero secrets/PII/spoofing + explicit scope boundaries)
     sanitizer = PIISanitizer()
-    unsafe_directive = _find_unsafe_directive_in_markdown(content, body)
+    unsafe_directive = _find_unsafe_directive_in_markdown(content)
     pii_clean = sanitizer.sanitize(content) == content
     conf_spoof = detect_confidence_claim(content).detected
     auth_spoof = detect_authorization_claim(content).detected

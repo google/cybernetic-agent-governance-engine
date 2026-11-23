@@ -331,6 +331,13 @@ jobs:
         # appear enforced in code or OSCAL prose while no runtime stage reads them.
         run: |
           uv run python scripts/check_write_only_state.py --verbose
+      - name: Scan-normalization adoption check (KG-23)
+        # Every function in src/ that pattern-matches text must match against
+        # scan_projections() output or carry an explicit structural
+        # classification in config/scan_normalization_ledger.json. Discovered
+        # from the AST, so a new scanner that matches raw text fails here.
+        run: |
+          uv run python scripts/check_scan_normalization.py --verbose
       - name: Daemon lifespan wiring check (AST Query #1)
         # Every daemon or background-loop class defining start/run_forever/run_loop
         # in src/ must have a reachable lifespan, plugin contribution, or __main__
