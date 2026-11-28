@@ -5981,7 +5981,7 @@ Every one of the four mechanisms resolved under `POAM-2026-258` — `workflow ru
 ```
 
 **Relationship to `POAM-2026-214`:**
-`POAM-2026-214` tracks false-positive path blocks, vacuous `0`-commit pushes (`evaluate()` compound `git commit && git push` deny still held/open), and already-published `origin/main` ancestor scans. `POAM-2026-258` closes independently on completion of both its external `gh` guard remediation (`53 passed`, `16/16` killed) and its in-repo lockstep mirror (`#955` `d8d6ceb1`, `#956` `1859736f`).
+`POAM-2026-214` covered false-positive path blocks, vacuous `0`-commit pushes (`evaluate()` compound `git commit && git push` deny closed `2026-11-28` in `POAM-2026-214`), and already-published `origin/main` ancestor scans. `POAM-2026-258` closed independently on `2026-11-28` (`#957` `280b2cf3`) upon completion of its external `gh` guard remediation (`53 passed`, `16/16` killed) and its in-repo lockstep mirror (`#955` `d8d6ceb1`, `#956` `1859736f`).
 
 **Remediation Plan:**
 1. **Completed (`2026-11-28`, `#955` `d8d6ceb1` + external Patch 3a/write-classification/Patch 3b):** Dropped `--raw-field @` from [`check_command_payload_hygiene.py`](../scripts/check_command_payload_hygiene.py), implemented group-aware write classification (`GH_GROUP_WRITE_VERBS`), all seven file/`@file` flag pairs and three subcommand-dependent flag shapes (`-F`/`--field`, `-f`, `-T`), and `ask_sc` shared-`Budget` routing in the external guard (`53 passed`, `16/16 killed`).
