@@ -202,6 +202,13 @@
       "class": "structural",
       "reason": "Recognises BIC dict keys / canonical UUIDs to preserve during redaction; redaction itself is substitution, outside this gate."
     },
+    "src/gateway/governance/pii_sanitizer.py::_redact_pem_private_keys": {
+      "class": "content_scanner"
+    },
+    "src/gateway/governance/pii_sanitizer.py::_try_decode_one_layer": {
+      "class": "structural",
+      "reason": "Validates URL percent-escape, hexadecimal, and Base64/Base64URL token syntax prior to decoding; security verdicts run on decoded plaintext."
+    },
     "src/gateway/governance/pii_sanitizer.py::redact_preserving_uuids": {
       "class": "structural",
       "reason": "Recognises BIC dict keys / canonical UUIDs to preserve during redaction; redaction itself is substitution, outside this gate."
