@@ -53,6 +53,7 @@ from datetime import datetime, timezone
 from urllib.parse import unquote
 
 from src.gateway.governance.env_posture import resolve_deployment_region
+from src.gateway.governance.scan_normalization import scan_projections
 
 # ---------------------------------------------------------------------------
 # FINDING-08 (MEDIUM) — Jurisdictional retention authority citation map
@@ -250,22 +251,38 @@ _PEM_PRIVATE_KEY_END_PATTERN: re.Pattern[str] = re.compile(
 
 def _redact_pem_private_keys(text: str) -> str:
     """Scrub PEM/PGP private key blocks and truncated headers in linear O(n) time."""
-    if "PRIVATE KEY" not in text:
+    if not text:
+        return text
+    best_projection: str | None = None
+    best_count = 0
+    for candidate in scan_projections(text, preserve_lines=True):
+        count = 0
+        pos = 0
+        while True:
+            hit = _PEM_PRIVATE_KEY_HEADER_PATTERN.search(candidate, pos)
+            if hit is None:
+                break
+            count += 1
+            pos = hit.end()
+        if count > best_count:
+            best_count = count
+            best_projection = candidate
+    if best_projection is None:
         return text
     out_parts: list[str] = []
     cursor = 0
-    text_len = len(text)
+    text_len = len(best_projection)
     while cursor < text_len:
-        begin_match = _PEM_PRIVATE_KEY_HEADER_PATTERN.search(text, cursor)
+        begin_match = _PEM_PRIVATE_KEY_HEADER_PATTERN.search(best_projection, cursor)
         if begin_match is None:
-            out_parts.append(text[cursor:])
+            out_parts.append(best_projection[cursor:])
             break
-        out_parts.append(text[cursor : begin_match.start()])
+        out_parts.append(best_projection[cursor : begin_match.start()])
         max_end = min(text_len, begin_match.end() + _MAX_PEM_BODY_LEN)
-        next_begin = text.find("-----BEGIN ", begin_match.end(), max_end)
+        next_begin = best_projection.find("-----BEGIN ", begin_match.end(), max_end)
         search_limit = next_begin if next_begin != -1 else max_end
         end_match = _PEM_PRIVATE_KEY_END_PATTERN.search(
-            text, begin_match.end(), search_limit
+            best_projection, begin_match.end(), search_limit
         )
         out_parts.append("[REDACTED_PRIVATE_KEY]")
         cursor = end_match.end() if end_match is not None else begin_match.end()

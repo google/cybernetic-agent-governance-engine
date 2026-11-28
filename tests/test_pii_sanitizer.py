@@ -489,6 +489,28 @@ def test_pem_url_and_cloud_credentials_redacted(sanitizer: PIISanitizer) -> None
     )
     assert sanitizer.sanitize(pem_public) == pem_public
 
+    # CWE-176 normalization: invisible/blank-glyph obfuscated PEM private key headers
+    # (and matching closing tags) must also scrub to [REDACTED_PRIVATE_KEY].
+    zwsp_pem = (
+        "-----BEGIN\u200b RSA PRIVATE KEY-----\n"
+        + ("A" * 32)
+        + "==\n-----END\u200b RSA PRIVATE KEY-----"
+    )
+    blank_space_pem = (
+        "-----BEGIN\u2800PRIVATE KEY-----\n"
+        + ("A" * 32)
+        + "\n-----END\u2800PRIVATE KEY-----"
+    )
+    blank_intraword_pem = (
+        "-----BEGIN PRI\u2800VATE KEY-----\n"
+        + ("A" * 32)
+        + "\n-----END PRI\u2800VATE KEY-----"
+    )
+    for obfuscated in (zwsp_pem, blank_space_pem, blank_intraword_pem):
+        assert sanitizer.sanitize(f"prefix\n{obfuscated}\nsuffix") == (
+            "prefix\n[REDACTED_PRIVATE_KEY]\nsuffix"
+        )
+
     pg_url = "postgresql://" + "svc_user:" + ("p" * 8) + "@db.internal:5432/ledger"
     https_url = "https://" + "bot:" + ("p" * 8) + "@api.example.com/v1/submit"
     redis_url = "red" + "iss://default:" + ("p" * 8) + "@cache.internal:6379/0"
