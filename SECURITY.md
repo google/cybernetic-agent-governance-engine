@@ -6,9 +6,9 @@ Security fixes land exclusively on `main`; older release tags do not receive bac
 
 | Version | Supported |
 |---|---|
-| `main` (post-`v4.1.0`) | ✅ Active (receives all security fixes) |
-| `4.1.0` | ⚠️ Update to `main` (or the next release) for fixes published after `v4.1.0` |
-| `< 4.1.0` (`4.0.x`, `3.x`, `2.x`) | ❌ No |
+| `main` (post-`v4.1.1`) | ✅ Active (receives all security fixes) |
+| `4.1.1` | ⚠️ Update to `main` (or the next release) for fixes published after `v4.1.1` |
+| `< 4.1.1` (`4.1.0`, `4.0.x`, `3.x`, `2.x`) | ❌ No |
 
 ## Security Advisories
 
@@ -20,6 +20,7 @@ Every published GitHub Security Advisory has an in-repository fix-trace row belo
 
 | Advisory | Published | Severity | Fix on `main` | Summary |
 |---|---|---|---|---|
+| `GHSA-mg6c-vq9j-4jcq` | `2026-11-28` | Medium | `f8380e4d` (`#960`, `v4.1.1`) | Deterministic Stage 1 text scanners and offline eval screens: blank glyphs (`U+2800`, `U+115F`, `U+1160`, `U+3164`, `U+FFA0`) and non-ASCII whitespace (`U+2028`, `U+2029`, `U+1680`) evaded pattern checks lacking shared [`scan_projections()`](src/gateway/governance/scan_normalization.py) normalization and AST adoption gate [`check_scan_normalization.py`](scripts/check_scan_normalization.py) |
 | `GHSA-xm4c-x85r-38fp` | `2026-11-23` | Medium | `c05d11f7` (`#836`), `aa50d17d` (`#814`), `127eebc2` (`#789`) | Governed inference proxy: streaming SSE `str.splitlines()` framing differential on `U+2028`/`U+2029`/`U+0085` skipped PII masking with false `pii_redacted=False` evidence; streaming `choices[1:]` and legacy `messages[*].function_call` input scanning omitted |
 | `GHSA-gg2p-q2qw-3wx3` | `2026-11-23` | Medium | `0cba3eee` (`#842`, **SE-01**–**SE-03** in [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)), `f32c0e5b` (`#798`) | `SymbolicGovernor.govern()`: domain `ServerInputResolver` skipped on direct calls without kernel server-input keys, and committing-run `RoutingSeal` / `GovernanceEnvelope` parameter hashes bound pre-binding caller params instead of evaluated params |
 | `GHSA-8r4c-xx89-28w5` | `2026-11-23` | Low | `f23855f3` (`#839`), `dd999924` (`#837`), `f32c0e5b` (`#798`), `127eebc2` (`#789`) | `compliance_bridge` & `gateway`: `/v1/defer/{id}/escalate` WebAuthn assertion gate & decision challenge binding (`POAM-2026-210`), empty `CAGE_NEMO_APPROVER_IDENTITIES` fail-open, and missing `SC-7` quarantine checks on `/governance/state-commitments` and `/v1/nemo/*` |
