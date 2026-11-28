@@ -598,7 +598,7 @@ Worth being direct about the boundaries:
 
 ## Project status
 
-Active development, pre-1.0 on the external contract. The Substrate Contract is versioned and carries deprecation guarantees; everything under `src/` may move. The platform is at 4.1.0, `cage-client` at 0.6.0 (`client-v0.6.0`) and `cage-conformance` at 0.4.2 (`conformance-v0.4.2`).
+Active development, pre-1.0 on the external contract. The Substrate Contract is versioned and carries deprecation guarantees; everything under `src/` may move. The platform is at 4.1.1, `cage-client` at 0.6.0 (`client-v0.6.0`) and `cage-conformance` at 0.4.2 (`conformance-v0.4.2`).
 
 - Release notes, including everything earlier READMEs carried as "What's New": [`CHANGELOG.md`](CHANGELOG.md)
 - Breaking changes: [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)

@@ -956,7 +956,7 @@ def _build_metadata(region: str = "US_FED") -> dict[str, Any]:
     metadata = {
         "title": f"CAGE System Security Plan — {region}",
         "last-modified": _now_iso(),
-        "version": "4.1.0",
+        "version": "4.1.1",
         "oscal-version": "1.0.4",
         "props": props,
         "assurance-posture": posture.model_dump(mode="json"),
