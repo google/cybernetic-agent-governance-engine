@@ -100,6 +100,7 @@ gate_scripts=(
   scripts/check_partner_headers.py
   scripts/check_yaml_unique_keys.py
   scripts/check_write_only_state.py
+  scripts/check_scan_normalization.py
   scripts/check_daemon_lifespans.py
   scripts/check_lula_stub_count.py
   scripts/check_poam_lula_divergence.py

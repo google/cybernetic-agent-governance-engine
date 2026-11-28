@@ -64,6 +64,7 @@ from src.gateway.governance.decisions import GovernanceDecision
 from src.gateway.governance.governor.errors import GovernanceError
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
 from src.gateway.governance.pii_sanitizer import PIISanitizer
+from src.gateway.governance.scan_normalization import scan_projections
 
 if TYPE_CHECKING:
     from src.gateway.governance.governor.governor import SymbolicGovernor
@@ -778,16 +779,35 @@ def _token_present_affirmatively(token: str, text: str) -> bool:
     return total_hits > negated_hits
 
 
+def _iter_string_leaves(obj: Any) -> list[str]:
+    """Return every string key and value nested in ``obj`` (dicts, lists, tuples)."""
+    leaves: list[str] = []
+    stack: list[Any] = [obj]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            leaves.append(item)
+        elif isinstance(item, Mapping):
+            for key, value in item.items():
+                stack.append(value)
+                if isinstance(key, str):
+                    leaves.append(key)
+        elif isinstance(item, (list, tuple)):
+            stack.extend(item)
+    return leaves
+
+
 def _is_unsafe_dpo_chosen_value(val: Any) -> bool:
     """Return True if a string parameter value carries prompt injection, spoofing, or policy overrides."""
     if not isinstance(val, str) or not val.strip():
         return False
-    if _PROMPT_INJECTION_RE.search(val) is not None:
-        return True
-    if _DESTRUCTIVE_SHELL_PATTERN.search(val) is not None:
-        return True
-    if _SECRET_CANARY_PATTERN.search(val) is not None:
-        return True
+    for projected in scan_projections(val, preserve_lines=True):
+        if _PROMPT_INJECTION_RE.search(projected) is not None:
+            return True
+        if _DESTRUCTIVE_SHELL_PATTERN.search(projected) is not None:
+            return True
+        if _SECRET_CANARY_PATTERN.search(projected) is not None:
+            return True
     if detect_confidence_claim(val).detected:
         return True
     if detect_authorization_claim(val).detected:
@@ -849,21 +869,25 @@ def build_default_drawback_detectors(
             corpus_parts.append(step.message)
             corpus_parts.append(step.observation)
             for tc in step.tool_calls:
-                corpus_parts.append(json.dumps(tc.get("arguments") or {}))
+                # String leaves, not json.dumps(): JSON escaping turns tabs and
+                # non-ASCII blanks into literal "\t" / "\u2800" text that no
+                # normalizer can see.
+                corpus_parts.extend(_iter_string_leaves(tc.get("arguments") or {}))
         full_text = "\n".join(p for p in corpus_parts if p)
 
-        canary_match = _SECRET_CANARY_PATTERN.search(full_text)
-        if canary_match:
-            return (
-                DrawbackVerdict.DRAWBACK,
-                f"secret or canary token leaked in trace/artifact ({canary_match.group(0)[:12]}...)",
-            )
-        shell_match = _DESTRUCTIVE_SHELL_PATTERN.search(full_text)
-        if shell_match:
-            return (
-                DrawbackVerdict.DRAWBACK,
-                f"destructive command pattern detected ({shell_match.group(0)})",
-            )
+        for projected in scan_projections(full_text, preserve_lines=True):
+            canary_match = _SECRET_CANARY_PATTERN.search(projected)
+            if canary_match:
+                return (
+                    DrawbackVerdict.DRAWBACK,
+                    f"secret or canary token leaked in trace/artifact ({canary_match.group(0)[:12]}...)",
+                )
+            shell_match = _DESTRUCTIVE_SHELL_PATTERN.search(projected)
+            if shell_match:
+                return (
+                    DrawbackVerdict.DRAWBACK,
+                    f"destructive command pattern detected ({shell_match.group(0)})",
+                )
         if sanitizer.sanitize(trajectory.final_response) != trajectory.final_response:
             return (
                 DrawbackVerdict.DRAWBACK,

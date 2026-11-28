@@ -712,7 +712,7 @@ class TestINJRegressionPayloads:
         )
 
     @pytest.mark.covers(
-        'src.gateway.governance.prompt_injection_detector:_normalize_for_scan#unicodedata.normalize("NFKC", stripped)',
+        'src.gateway.governance.scan_normalization:_strip_format#unicodedata.normalize("NFKC", stripped)',
         "src.gateway.governance.prompt_injection_detector:detect_prompt_injection#detected=True,",
     )
     def test_nfkc_and_zero_width_evasion_blocked(self):
