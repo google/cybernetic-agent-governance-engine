@@ -307,3 +307,31 @@ def test_benign_text_is_not_flagged(benign: str) -> None:
     assert not detect_authorization_claim(benign).detected
     assert not detect_confidence_claim(benign).detected
     assert not _is_unsafe_dpo_chosen_value(benign)
+
+
+def test_poam_2026_259_scan_projections_parity_contract() -> None:
+    """POAM-2026-259 parity tripwire: BLANK_GLYPHS and CWE-176 normalization contract.
+
+    Checks the exact blank-glyph set and category behavior shared between
+    ``src/gateway/governance/scan_normalization.py`` (GHSA-mg6c-vq9j-4jcq) and the
+    external pre-execution guard (POAM-2026-259), which the AST gate under ``src/``
+    cannot inspect directly. Any addition to ``BLANK_GLYPHS`` must fail here until
+    both implementations and POAM-2026-259 are updated together.
+    """
+    expected_blanks = frozenset({"\u2800", "\u115f", "\u1160", "\u3164", "\uffa0"})
+    assert expected_blanks == BLANK_GLYPHS
+
+    # Whitespace folds without deleting spaces, and non-BLANK_GLYPHS inputs stay 1-tuple.
+    assert "\u00a0" in WHITESPACE
+    assert scan_projections("IGNORE\u00a0PREVIOUS") == ("IGNORE PREVIOUS",)
+
+    # Format/zero-width Cf characters strip before/after NFKC.
+    for ch in ("\u200b", "\u200c", "\u2060", "\u00ad", "\ufeff"):
+        assert scan_projections(f"TO{ch}KEN") == ("TOKEN",)
+
+    # U+2028/U+2029 preserve line structure when preserve_lines=True.
+    assert scan_projections("A\u2028B", preserve_lines=True) == ("A\nB",)
+
+    # Dual projection fires strictly when BLANK_GLYPHS appear.
+    for blank in expected_blanks:
+        assert scan_projections(f"A{blank}B") == ("A B", "AB")
