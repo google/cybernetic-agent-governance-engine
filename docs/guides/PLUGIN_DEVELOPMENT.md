@@ -260,7 +260,7 @@ DOMAIN_ACTION_REGISTRY = {
 
 ## 5. OPA Policy Integration
 
-Domain-specific constraints are expressed as [Open Policy Agent](https://www.openpolicyagent.org/) Rego policies in [`config/opa/`](../../config/opa/).
+Domain-specific constraints are expressed as [Open Policy Agent](https://www.openpolicyagent.org/) Rego policies under each plugin's `opa/` directory (`src/cage_<domain>/opa/`, for example [`src/cage_finance/opa/trade_governance.rego`](../../src/cage_finance/opa/trade_governance.rego)).
 
 ### Example: Trading Policy
 

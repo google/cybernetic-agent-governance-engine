@@ -525,7 +525,7 @@ EOF
 
 ## 9. Step 8: Vertex AI Eval Failure Clusters, Simulated CI/CD Gate & Governed GEPA Optimization
 
-For full architectural context on how CAGE integrates with the **Gemini Enterprise Agent Platform (GEAP)** across both the Online Enforcement Plane and Offline Evaluation Plane, see [`docs/architecture/GEAP_INTEGRATION_ARCHITECTURE.md`](../architecture/GEAP_INTEGRATION_ARCHITECTURE.md) and [`docs/architecture/EVALUATION_AND_ALIGNMENT_HARNESS.md`](../architecture/EVALUATION_AND_ALIGNMENT_HARNESS.md).
+For offline evaluation and harness architecture context (the earlier Vertex/GEAP runtime integration doc `2423e192^:docs/architecture/GEAP_INTEGRATION_ARCHITECTURE.md` was retired in `#688` `2423e192`), see [`docs/architecture/EVALUATION_AND_ALIGNMENT_HARNESS.md`](../architecture/EVALUATION_AND_ALIGNMENT_HARNESS.md).
 
 1. **Harvesting Vertex AI Eval Failure Clusters (`generate_loss_clusters`) into Golden Anchors**:
    * [`BigQueryTrajectoryHarvester.harvest_loss_clusters_to_anchors`](../../src/integrations/gcp_eval/bq_harvester.py) ingests semantic failure clusters (`tool_misuse`, `routing_error`, `policy_violation`) from `client.evals.generate_loss_clusters` or BigQuery Online Monitor tables, scrubs PII via [`PIISanitizer`](../../src/gateway/governance/pii_sanitizer.py), and produces locked negative [`AnchorItem`](../../src/eval_harness/harness.py) (`golden_passed=False`) fixtures.

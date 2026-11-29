@@ -264,7 +264,7 @@ every pull request to `main`, every push to `main`, and nightly (`cron: 0 2 * * 
    opa check compliance/postures/us_fed/opa/ src/cage_finance/opa/ config/opa/ deployment/
    ```
 5. **Run OPA tests** — the policy directories are loaded with the tests, so the
-   posture tests can import `data.trade.governance`:
+   posture tests can evaluate policies in package `trade.governance`:
    ```bash
    opa test compliance/postures/us_fed/opa/ src/cage_finance/opa/ config/opa/ -v
    ```

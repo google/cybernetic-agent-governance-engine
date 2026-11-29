@@ -836,7 +836,7 @@ changes.
 **Auth:** mTLS (caller's certificate validated by service mesh or AGW)
 **Timeout:** 5 seconds (recommended; configurable by the calling proxy)
 
-**Implementation:** [`src/gateway/server/agent_gateway_adapter.py`](../src/gateway/server/agent_gateway_adapter.py)
+**Historical implementation *(retired in `#304` `05267cf9`)*:** `05267cf9^:src/gateway/server/agent_gateway_adapter.py`
 
 **`CheckRequest` — relevant fields:**
 
@@ -859,7 +859,7 @@ changes.
 **On `ALLOW`:** The `OkHttpResponse` carries no governance headers. The
 governor's routing seal never leaves the gateway, and the adapter does not
 inject any credential for the upstream call
-([`agent_gateway_adapter.py`](../src/gateway/server/agent_gateway_adapter.py)).
+(`05267cf9^:src/gateway/server/agent_gateway_adapter.py`, retired in `#304`).
 Because the gateway authenticates callers by mesh workload identity
 (POAM-2026-080), requests forwarded by Agent Gateway / Envoy are refused with
 `403` by the gateway.

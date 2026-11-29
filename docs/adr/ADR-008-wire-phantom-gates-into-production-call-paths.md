@@ -218,7 +218,7 @@ The invariant is realised in three steps:
 
 **Test Coverage**:
 - Unit tests: `tests/test_consequence_gateway.py`, `tests/test_defer_queue.py`, `tests/test_governance_envelope.py`
-- Integration tests: `tests/integration/test_defer_workflow.py`
+- Integration/E2E tests: `tests/test_defer_e2e_flow.py`, `tests/test_defer_polling_endpoint.py`
 - Marker: `pytestmark = [pytest.mark.unit, pytest.mark.local]`
 
 ---

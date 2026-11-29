@@ -21,7 +21,7 @@ By modeling physical AI as *just another regulated consequence domain* within CA
 
 ## 1. The Physical-AI Safety Frontier
 
-Safety has always been the bridge between technological innovation and societal adoption. In conventional automation, safety was largely a **pre-deployment certification event**: an industrial robot operated behind physical interlocks, light curtains, and hardwired emergency stops governed by standards like ISO 10218 and IEC 61508.
+Safety serves as the bridge between technological innovation and societal adoption. In conventional automation, safety was largely a **pre-deployment certification event**: an industrial robot operated behind physical interlocks, light curtains, and hardwired emergency stops governed by standards like ISO 10218 and IEC 61508.
 
 Embodied AI completely overturns this model. Autonomous Mobile Robots (AMRs), humanoid manipulators, and automated vehicles operate in dynamic, unstructured, and human-occupied spaces. Their planning is powered by probabilistic neural networks that cannot be exhaustively verified via traditional static analysis.
 

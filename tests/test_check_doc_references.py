@@ -1913,4 +1913,22 @@ def test_doc_scope_includes_wave1_clean_docs() -> None:
     assert wave1 <= set(g9.DOC_SCOPE)
 
 
+def test_doc_scope_includes_wave2_docs() -> None:
+    """POAM-2026-224 Wave 2: all non-compliance, non-paper docs directories are in DOC_SCOPE."""
+    wave2 = {
+        "docs/README.md",
+        "docs/API_MAP_EXTERNAL.md",
+        "docs/CAGE_OPEN_INTEROP_SPEC.md",
+        "docs/SUBSTRATE_CONTRACT.md",
+        "docs/adr",
+        "docs/articles",
+        "docs/governance",
+        "docs/guides",
+        "docs/operations",
+        "docs/project",
+        "docs/security",
+    }
+    assert wave2 <= set(g9.DOC_SCOPE)
+
+
 # Regression coverage binding: POAM-2026-224

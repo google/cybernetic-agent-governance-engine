@@ -33,9 +33,8 @@ removed on 2026-03-15.
 
 ### Decision: `deploy_all.sh` Replaces `deploy_sw.py`
 
-- **Superseded:** `deployment/deploy_sw.py` and `deployment/terraform/` are no
-  longer the deployment entry point. `deployment/terraform/` was removed
-  2026-03-15; `deploy_sw.py` is retained for historical reference only.
+- **Superseded:** The legacy Python deployer (`deploy_sw.py`, retired before repository consolidation) and `deployment/terraform/` (removed
+  2026-03-15) are no longer the deployment entry point.
 - **Current entry point:** [`deploy_all.sh`](../../deploy_all.sh) at the
   repository root.
 

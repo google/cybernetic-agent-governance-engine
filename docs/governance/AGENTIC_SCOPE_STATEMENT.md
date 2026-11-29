@@ -29,7 +29,7 @@ The authorized action space is enforced at three independent layers:
 1. **OPA Policy Engine** (`src/gateway/governance/langgraph_harness/opa_node_factory.py`):
    Evaluates every tool call against `src/cage_finance/opa/trade_governance.rego`
    (package `trade.governance`). Any tool not explicitly listed in the `allowed_roles` set is
-   denied with a `GovernanceError`. System-level authorization is enforced by `deployment/system_authz.rego`.
+   denied with a `GovernanceError`. System-level caller enforcement (`49c0d09a^:deployment/system_authz.rego`, retired in `#694` `49c0d09a`) is handled by domain Rego bundles (`src/cage_<domain>/opa/`) and Linkerd mesh `AuthorizationPolicy` (`infra/modules/gateway/mesh-policy/templates/policy.yaml`).
 
 2. **Routing Seal** (`src/gateway/governance/routing_seal.py`):
    Every approved governance decision is sealed with a KMS-signed JWT bound to the
@@ -124,7 +124,7 @@ workload identity (`src/gateway/server/workload_identity.py`) and mesh-level
 
 - **Linkerd Workload Identity (`l5d-client-id`)**: `<sa>.<ns>.serviceaccount.identity.linkerd.<trust-domain>` set by the pod-local Linkerd inbound proxy
 - **Trusted Caller Allowlist**: `CAGE_TRUSTED_CLIENT_IDENTITIES` enforced fail-closed (403/401) in every environment
-- **Action Scope**: evaluated per request by OPA RBAC (`deployment/system_authz.rego`), domain Rego policies, and `governor.claimed_actions`
+- **Action Scope**: evaluated per request by domain Rego policies (`src/cage_<domain>/opa/`) and `governor.claimed_actions` (`49c0d09a^:deployment/system_authz.rego` retired in `#694` `49c0d09a`)
 
 ### 3.3 Trust Hierarchy
 

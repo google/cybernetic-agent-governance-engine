@@ -88,7 +88,7 @@ uv run python scripts/check_locust_baseline.py \
 
 ### Post-Wave Target Criteria
 
-| Wave | Target Metric & Invariant |
+| Wave | Exit Target & Invariant |
 |---|---|
 | **Wave A** (`A3`, `A4`, `A5`) | `0` MCP `404`s at `N = 2, 3`; `0` false `429`s when each `x-cage-principal` stays within its per-principal budget. |
 | **Wave B** (`B1`, `B2`, `B3`, `B4`, `B5`) | `1.00` KMS RPC per seal (down from `3.00`); `validate-action` and `tools/execute` p95 reduced by at least 30% vs. `N = 1` baseline. |
