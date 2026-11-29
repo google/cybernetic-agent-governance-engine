@@ -307,7 +307,7 @@ Background deployments write logs to `/tmp/cage-deploy-*.log` and their PIDs to
 
 - [ ] `CAGE_DEPLOYMENT_REGION` set correctly (`US_FED` / `EU_ECB` / `APAC_MAS`)
 - [ ] `.env` populated (copy `.env.example` to `.env` if needed)
-- [ ] `infra/targets/gcp-gke/terraform.auto.tfvars` will be created or merged by
+- [ ] Gitignored `terraform.auto.tfvars` under [`infra/targets/gcp-gke/`](../../infra/targets/gcp-gke/) (see [`terraform.auto.tfvars.example`](../../infra/targets/gcp-gke/terraform.auto.tfvars.example)) will be created or merged by
       `scripts/gen_tfvars.py`, which rewrites only `otel_exporter_otlp_headers`
       and keeps every other assignment, such as `authorized_networks`
       (gcp-gke target only — do not commit this file)

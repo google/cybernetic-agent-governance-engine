@@ -48,7 +48,7 @@ CAGE_DEPLOYMENT_REGION=US_FED ./deploy_all.sh --target gcp-gke --env prod \
 `deploy_all.sh` performs the following steps in order:
 1. Loads `.env` via selective export (H-16 security pattern — no `allexport`)
 2. Merges the `.env`-derived `otel_exporter_otlp_headers` into
-   `infra/targets/gcp-gke/terraform.auto.tfvars` via
+   gitignored `terraform.auto.tfvars` under [`infra/targets/gcp-gke/`](../../infra/targets/gcp-gke/) via
    [`scripts/gen_tfvars.py`](../../scripts/gen_tfvars.py), keeping every other
    assignment already in that file
 3. Runs `terraform init` and `terraform plan` in the target directory
