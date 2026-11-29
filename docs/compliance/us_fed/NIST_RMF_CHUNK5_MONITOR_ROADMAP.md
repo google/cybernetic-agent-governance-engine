@@ -5,7 +5,7 @@
 > **Legal Status:** This RMF analysis represents an architectural reference (AssuranceStatus: ILLUSTRATIVE_REFERENCE). See [../ASSURANCE_STATUS_GUIDE.md](../ASSURANCE_STATUS_GUIDE.md) for the canonical 4-stage lifecycle and legal boundaries. CAGE demonstrates control implementation patterns for adopters to customize; no FedRAMP ATO is claimed or implied.
 
 **Classification:** For Official Use Only ()
-**Prepared:** 2026-06-01
+**Prepared:** 2026-06-01 *(historical point-in-time assessment; snapshot paths & `HEAD` links annotated `2026-11-29` under `POAM-2026-260`)*
 **System:** Cybernetic Governance Engine (CAGE) v2.0.0 — GKE-hosted AI Governance Platform
 **Document Status:** Final Synthesis — references all prior chunk findings; updated for v2.0.0
 **Additional Frameworks:** SR 26-2 (Federal Reserve, April 17, 2026), CSA AARM v1.0
@@ -119,11 +119,11 @@ SC-4 (OPA ConfigMap label compliance) has continuous drift detection via the 60-
 
 #### Recommendations
 
-1. **Add SP 800-53 Lula validations**: Create `compliance/lula/sp80053/` directory with at minimum:
-   - `lula-au-12.yaml` — validate OTel spans are being exported (AU-12 Audit Record Generation)
-   - `lula-ac-3.yaml` — validate OPA policy enforcement is active (AC-3 Access Enforcement)
-   - `lula-si-4.yaml` — validate AgentSight daemon is running (SI-4 Information System Monitoring)
-   - `lula-sc-8.yaml` — validate NetworkPolicy ingress/egress rules exist (SC-8 Transmission Confidentiality)
+1. **Add SP 800-53 Lula validations**: Populate [`compliance/lula/`](../../../compliance/lula/README.md) *(originally proposed under an `sp80053` subdirectory)* with manifests covering:
+   - [`lula-validation-au12.yaml`](../../../compliance/lula/lula-validation-au12.yaml) — validate audit / telemetry logging is active (AU-12 Audit Record Generation)
+   - [`lula-validation-ac3.yaml`](../../../compliance/lula/lula-validation-ac3.yaml) — validate OPA policy enforcement is active (AC-3 Access Enforcement)
+   - [`lula-validation-sc8.yaml`](../../../compliance/lula/lula-validation-sc8.yaml) — validate transport encryption and NetworkPolicy / Linkerd rules exist (SC-8 Transmission Confidentiality)
+   - *Note:* The planned AgentSight daemon validation (`SI-4`) remains open/superseded under [`POAM-2026-193`](../../POAM.md).
 2. **Fix `scripts/automated_auditor.py`** to use the live OTel/Langfuse trace source instead of mock data (satisfies AU-12 and SI-4).
 3. **Link OSCAL Assessment Results to SSP**: Once SSP exists (Phase 0), add `assessment-results.import-ssp` reference in Lula output templates.
 4. **Add IAM drift detection Lula validation**: Use Kubernetes domain to check `ServiceAccount` annotations and `ClusterRoleBinding` subjects for unauthorized changes.
@@ -148,7 +148,7 @@ SC-4 (OPA ConfigMap label compliance) has continuous drift detection via the 60-
 - Not applied automatically — requires human engineer action (ISO 42001 A.7.2)
 
 **Remediation Proposals:**
-`docs/proposals/004_risk_remediation_plan.md` documents architectural proposals for dynamic policy injection (OPA bundle server), stateful risk memory (Redis), and GitOps policy workflow. These are proposals, not implemented.
+An early proposal (`004_risk_remediation_plan`, never checked in) outlined dynamic policy injection (OPA bundle server), stateful risk memory (Redis), and GitOps policy workflow. These were architectural proposals at `2026-06-01`, not implemented deliverables.
 
 **Storage:**
 `src/compliance_bridge/storage.py` provides idempotent OSCAL artifact persistence to GCS via S3-compatible API, with SHA-256 content fingerprinting and `x-standard: ISO/IEC 42001:2023` metadata.
@@ -161,7 +161,7 @@ SC-4 (OPA ConfigMap label compliance) has continuous drift detection via the 60-
 | G7.3-2 | No SLA tracking for remediation (`PubSubNotifier` alert fires to GCP Pub/Sub terminal sink per `POAM-2026-230`, while Slack/ticketing/deadline fan-out is adopter-operated) | CA-5                               | High |
 | G7.3-3 | No tiered escalation (Level 1 → Level 2 → AO) — single-sink alert delivery (`PubSubNotifier` verified terminal sink; human paging fan-out adopter-operated, `POAM-2026-230`) | IR-6, CA-5                         | High |
 | G7.3-4 | LLM remediation advisory limited to first critical failure only — multiple concurrent failures not fully addressed     | CA-5                               | Medium   |
-| G7.3-5 | `docs/proposals/004_risk_remediation_plan.md` is a proposal only — OPA bundle server and GitOps policy not implemented | CM-3, SC-12                        | Medium   |
+| G7.3-5 | Early `004_risk_remediation_plan` notes are proposal-only — OPA bundle server and GitOps policy not implemented        | CM-3, SC-12                        | Medium   |
 | G7.3-6 | No remediation closure verification — no re-assessment trigger after fix applied                                       | CA-5, CA-7                         | Medium   |
 
 #### Recommendations
@@ -169,7 +169,7 @@ SC-4 (OPA ConfigMap label compliance) has continuous drift detection via the 60-
 1. **Create `docs/POAM.md`** (ISSO responsible): Structured POA&M with columns: `POA&M-ID`, `Control`, `Weakness`, `Responsible Party`, `Scheduled Completion`, `Milestone`, `Status`. Pre-populate with all gaps from Chunks 1–5.
 2. **Integrate Jira/GitHub Issues**: On `GOVERNANCE_VIOLATION` SSE event, auto-create a GitHub Issue via API with control ID, severity, and audit ID as labels. Set due-date based on severity (Critical: 15 days, High: 30 days, Medium: 90 days).
 3. **Implement tiered escalation**: Extend `notifier.py` with a `PagerDutyNotifier` class for `CRITICAL` severity, and add escalation logic: if Slack alert not acknowledged within 4h, page on-call via PagerDuty.
-4. **Implement OPA bundle server** as described in `004_risk_remediation_plan.md` to reduce policy update latency from minutes to seconds.
+4. **Implement OPA bundle server** as sketched in the historical `004_risk_remediation_plan` proposal notes to reduce policy update latency from minutes to seconds.
 
 ---
 
@@ -187,7 +187,7 @@ SC-4 (OPA ConfigMap label compliance) has continuous drift detection via the 60-
 `fetch_langfuse_metrics.py` provides a CLI script querying Langfuse for GENERATION observations (TTFT metrics) and SPAN observations for governance overhead (`injection`, `identity-tag`, `financial-advisor-sa` spans). This is a developer tool, not a scheduled reporting mechanism.
 
 **Kubernetes Health Checks:**
-`deployment/deploy_sw.py` implements `verify_pod_health()` which checks for OOMKilled containers post-deployment. The compliance bridge `GET /health` returns `{"status": "ok", "version": "0.1.0"}`.
+Legacy deployment orchestrator notes (`deploy_sw`, never checked in; superseded by [`deploy_all.sh`](../../../deploy_all.sh) and [`deployment/docker/cloudbuild.image.yaml`](../../../deployment/docker/cloudbuild.image.yaml)) described `verify_pod_health()` checks for OOMKilled containers post-deployment. The compliance bridge `GET /health` returns `{"status": "ok", "version": "0.1.0"}`.
 
 #### Gaps
 
@@ -202,9 +202,9 @@ SC-4 (OPA ConfigMap label compliance) has continuous drift detection via the 60-
 
 #### Recommendations
 
-1. **Create a compliance status report template** (`docs/templates/COMPLIANCE_STATUS_REPORT.md`): Weekly auto-generated report combining: current Lula pass/fail per control, trend from prior week, open POA&M items, and next assessment scheduled date.
+1. **Create a compliance status report template** (proposed `COMPLIANCE_STATUS_REPORT` template; never created): Weekly auto-generated report combining: current Lula pass/fail per control, trend from prior week, open POA&M items, and next assessment scheduled date.
 2. **Schedule `fetch_langfuse_metrics.py`** as a Kubernetes CronJob (weekly) that writes output to GCS for retention (AU-6 evidence).
-3. **Build OSCAL Assessment Results index**: Extend [`storage.py`](../../../src/governed_financial_advisor/infrastructure/storage.py) with a `list_artifacts()` function that writes an index JSON to GCS `oscal-artifacts/index.json` — enables AO to enumerate all assessment results without GCS console access.
+3. **Build OSCAL Assessment Results index**: Extend [`storage.py`](../../../src/compliance_bridge/storage.py) with a `list_artifacts()` function that writes an `index.json` summary object to the GCS `oscal-artifacts` prefix — enabling an AO to enumerate all assessment results without GCS console access.
 4. **Add compliance summary endpoint**: Create `GET /v1/compliance/summary` in [`main.py`](../../../src/compliance_bridge/main.py) returning all control statuses, pass rates, and last-assessment timestamps in a single response.
 
 ---
@@ -214,15 +214,15 @@ SC-4 (OPA ConfigMap label compliance) has continuous drift detection via the 60-
 #### Current State
 
 **Terraform-Driven Change Detection:**
-`deployment/terraform/deploy.tf` implements a `null_resource.app_deployment` with content-hash triggers for: `deploy_sw.py`, `backend-deployment.yaml.tpl`, `compliance-bridge.yaml`, `lula-rbac.yaml`, `lula-cron.yaml`, `graph.py`, all vLLM manifests, and `google_container_cluster.primary.endpoint`. Any change to these files or the GKE cluster endpoint triggers `terraform apply` to re-deploy.
+[`infra/targets/gcp-gke/main.tf`](../../../infra/targets/gcp-gke/main.tf) manages the GKE infrastructure stack *(early June 2026 design notes sketched a `deploy.tf` null-resource deployment trigger for manifests and cluster endpoints, subsequently superseded at `HEAD` by Terraform modules, [`deploy_all.sh`](../../../deploy_all.sh), and Cloud Build)*.
 
 **Deployment Orchestration:**
-`deployment/deploy_sw.py` is a 1500-line orchestrator that:
+Early orchestrator notes (`deploy_sw`, never checked in; superseded at `HEAD` by [`deploy_all.sh`](../../../deploy_all.sh) and [`deployment/docker/cloudbuild.image.yaml`](../../../deployment/docker/cloudbuild.image.yaml)) described:
 
-- Checks sovereign license headers (Apache 2.0) as a deployment gate
-- Builds 5 container images in parallel (backend, vLLM streamer, gateway, UI, compliance bridge)
-- Mirrors all secrets to Kubernetes
-- Deploys the ISO 42001 compliance stack as the final step
+- Checking sovereign license headers (Apache 2.0) as a deployment gate
+- Building 5 container images in parallel (backend, vLLM streamer, gateway, UI, compliance bridge)
+- Mirroring all secrets to Kubernetes
+- Deploying the ISO 42001 compliance stack as the final step
 
 **Change Log:**
 `CHANGELOG.md` documents infrastructure changes (GKE extensions removed, model streaming migrated from GCS Fuse to MinIO/tensorizer), bug fixes (`route_supervisor()`, `execution_analyst_node()`), and test results. Entries are date-tagged but not linked to formal change requests.
@@ -240,8 +240,8 @@ SC-4 (OPA ConfigMap label compliance) has continuous drift detection via the 60-
 
 #### Recommendations
 
-1. **Create `docs/CHANGE_MANAGEMENT_PROCESS.md`**: Define significant-change categories (GKE cluster version, new data flows, new external integrations, control implementation changes), required CR approval (ISSO + System Owner), and AO notification threshold.
-2. **Add CI/CD gate**: Require a PR-level comment from ISSO approving security-relevant changes before merge. Use GitHub CODEOWNERS for `deployment/terraform/`, `compliance/`, `src/gateway/governance/`.
+1. **Formalize Change Management rules**: Define significant-change categories (GKE cluster version, new data flows, new external integrations, control implementation changes), required CR approval (ISSO + System Owner), and AO notification threshold *(proposed standalone process doc never created; contributor & pre-commit review standards are codified in [`AGENTS.md`](../../../AGENTS.md) and `.github/CODEOWNERS`)*.
+2. **Add CI/CD gate**: Require a PR-level comment from ISSO approving security-relevant changes before merge. Use GitHub CODEOWNERS for [`infra/`](../../../infra/targets/gcp-gke/main.tf), `compliance/`, `src/gateway/governance/`.
 3. **Pin container image digests**: Replace `:latest` tags with `@sha256:<digest>` in all manifests to enable CM-8 software inventory integrity.
 4. **Add `pip-compile` lockfiles** and integrate `pip-audit` in CI for Python dependency SBOM (satisfies SA-12, RA-5).
 5. **Add automated CHANGELOG entry** in CI: on merge to `main`, append a change record with PR number, author, files changed, and SHA to `CHANGELOG.md`.
@@ -262,7 +262,7 @@ SC-4 (OPA ConfigMap label compliance) has continuous drift detection via the 60-
 5. Deletes the Redis instance
 
 **Terraform State:**
-`deployment/terraform/` contains `backend.tf` (presumed to reference GCS backend) and `destroy` capability implicitly via `terraform destroy`.
+[`infra/targets/gcp-gke/`](../../../infra/targets/gcp-gke/main.tf) contains GCS backend configuration (`backend.tf`) and `destroy` capability *(historically early `deployment/terraform` notes; see [`POAM-2026-262`](../../POAM.md#poam-2026-262-rmf-step-76-system-disposition--decommission-architecture-mp-6-vs-au-11-2555-day-worm-retention-lock) regarding `prevent_destroy = true` and WORM retention lock interaction)*.
 
 #### Gaps
 
@@ -277,10 +277,10 @@ SC-4 (OPA ConfigMap label compliance) has continuous drift detection via the 60-
 
 #### Recommendations
 
-1. **Create `docs/DECOMMISSION_CHECKLIST.md`**: Structured checklist requiring sign-off from ISSO and System Owner before execution. Include: data classification review, OSCAL artifact export to long-term archive, GCS bucket wipe (per DoD 5220.22-M for non-classified), Service Account key revocation, AO decommission notification.
+1. **Formalize §7.6 Decommissioning & Sanitization Controls ([`POAM-2026-262`](../../POAM.md#poam-2026-262-rmf-step-76-system-disposition--decommission-architecture-mp-6-vs-au-11-2555-day-worm-retention-lock)):** *(Historically proposed as a standalone decommission checklist deliverable; never created — now tracked openly under `POAM-2026-262`.)* Require sequential ISSO and System Owner sign-off covering data classification review, OSCAL export archival, explicit reconciliation between `MP-6` media sanitization and `AU-11` (`2,555`-day WORM retention lock / `prevent_destroy = true`), Service Account key revocation, and AO decommission notification.
 2. **Extend `teardown.py`** to include:
    - `gcloud secrets delete` for all 12+ compliance-related secrets
-   - `gcloud storage rm -r gs://<OSCAL_BUCKET>` with confirmation prompt
+   - `gcloud storage rm -r gs://<OSCAL_BUCKET>` with confirmation prompt *(for unlocked non-WORM buckets, subject to `POAM-2026-262`)*
    - `gcloud iam service-accounts disable` for `financial-advisor-sa` and `lula-auditor`
    - GCS archive export: `gsutil cp gs://<bucket>/oscal-artifacts/ gs://<archive-bucket>/decommission-<date>/`
 3. **Add production guard**: Require `--confirm-production-teardown=<sha>` flag where SHA must match a one-time code issued by ISSO, preventing accidental execution.
@@ -297,10 +297,10 @@ SC-4 (OPA ConfigMap label compliance) has continuous drift detection via the 60-
 | ---- | ------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | --------------------- |
 | P0-1 | **System Security Plan (SSP)**        | `compliance/ssp/SYSTEM_SECURITY_PLAN_OUTLINE.md`              | NIST SP 800-18 Rev 1 format: System Description, Boundary, Data Flows, Control Implementation Statements per family (AC, AU, CA, CM, IA, IR, RA, SA, SC, SI). Reference `compliance/oscal/component-definition.yaml`. | ISSO                | CA-6, CA-2, CA-7, All |
 | P0-2 | **FIPS 199 Categorization Document**  | `compliance/categorization/FIPS199_CATEGORIZATION.md` | FIPS 199 template: Confidentiality (Moderate), Integrity (High), Availability (Moderate); overall = High. Justification for AI governance of financial recommendations. Signed by System Owner.                       | System Owner + ISSO | RA-2, CA-6            |
-| P0-3 | **Roles & Responsibilities Matrix**   | `compliance/governance/ROLES_MATRIX.md`               | Table: Role / Name / ATO Authority / Contact. Minimum: Authorizing Official (AO), ISSO, System Owner, ISSM.                                                                                                           | System Owner        | CA-6, PS-7, PM-2      |
-| P0-4 | **SP 800-53 Profile Import in OSCAL** | `compliance/oscal/sp80053-profile.yaml`               | OSCAL Profile importing NIST SP 800-53 Rev 5 Moderate baseline with High-Integrity overlay. Reference `component-definition.yaml`.                                                                                    | ISSO                | CA-2, CA-7, SA-4      |
-| P0-5 | **Inherited Controls Designation**    | `compliance/ssp/INHERITED_CONTROLS.md`                | Table listing GKE/GCP platform controls inherited from Google FedRAMP authorization (PE-_, physical security, PS-_).                                                                                                  | ISSO                | CA-6, SA-9            |
-| P0-6 | **Authorization Package Index**       | `compliance/authorization/PACKAGE_INDEX.md`           | TOC of all 21 required ATO artifacts with status (Exists / Pending / N/A) and file paths.                                                                                                                             | ISSO                | CA-6                  |
+| P0-3 | **Roles & Responsibilities Matrix**   | Proposed `ROLES_MATRIX` deliverable *(superseded by SSP & [`AGENTS.md`](../../../AGENTS.md))* | Table: Role / Name / ATO Authority / Contact. Minimum: Authorizing Official (AO), ISSO, System Owner, ISSM.                                                                                                           | System Owner        | CA-6, PS-7, PM-2      |
+| P0-4 | **SP 800-53 Profile Import in OSCAL** | [`compliance/oscal/system-security-plan.yaml`](../../../compliance/oscal/system-security-plan.yaml) *(superseded proposed `sp80053-profile.yaml`)* | Machine-readable OSCAL SSP / profile baseline generated by [`oscal_ssp_exporter.py`](../../../src/gateway/governance/oscal_ssp_exporter.py) and linked to `component-definition.yaml`.                               | ISSO                | CA-2, CA-7, SA-4      |
+| P0-5 | **Inherited Controls Designation**    | Proposed `INHERITED_CONTROLS` table *(tracked via [`compliance/oscal/`](../../../compliance/oscal/system-security-plan.yaml))* | Table listing GKE/GCP platform controls inherited from Google FedRAMP authorization (PE-_, physical security, PS-_).                                                                                                  | ISSO                | CA-6, SA-9            |
+| P0-6 | **Authorization Package Index**       | Proposed `PACKAGE_INDEX` artifact *(superseded by Chunk 4 inventory & `compliance/` README)* | TOC of all 21 required ATO artifacts with status (Exists / Pending / N/A) and file paths.                                                                                                                             | ISSO                | CA-6                  |
 
 ---
 
@@ -312,7 +312,7 @@ SC-4 (OPA ConfigMap label compliance) has continuous drift detection via the 60-
 | ----- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------- |
 | P1-1  | `docs/POAM.md`                                 | Create with pre-populated rows from all Chunk 1–5 gaps. Columns: POA&M-ID, Control-ID, Weakness, Responsible, Scheduled-Completion, Status                                  | CA-5              | 4h         |
 | P1-2  | `compliance/continuous-monitoring/ISCM_STRATEGY.md`                        | Create SP 800-137 ISCM strategy document: monitoring scope, tools, frequencies table (real-time/6h/daily/weekly), roles                                                     | CA-7, SI-4        | 6h         |
-| P1-3  | `docs/DECOMMISSION_CHECKLIST.md`               | Create formal decommission checklist with sequential sign-off steps                                                                                                         | MP-6, IA-4, AC-2  | 3h         |
+| P1-3  | [`POAM-2026-262`](../../POAM.md#poam-2026-262-rmf-step-76-system-disposition--decommission-architecture-mp-6-vs-au-11-2555-day-worm-retention-lock) *(proposed `DECOMMISSION_CHECKLIST`)* | Reconcile `MP-6` media sanitization vs. `AU-11` (`2,555`-day WORM retention lock + `prevent_destroy = true`) and formalize sequential decommission sign-off controls | MP-6, IA-4, AC-2  | 3h         |
 | P1-4  | `deployment/teardown.py`                       | Add deletion of compliance secrets (`langfuse-compliance-secrets`, `oscal-artifact-secrets`, `compliance-alert-secrets`); add GCS archive export step; add `--confirm` flag | AC-2, IA-4, MP-6  | 4h         |
 | P1-5  | `scripts/automated_auditor.py`                 | Replace mock trace source with live Langfuse SDK call (`fetch_traces(tags=["control:<id>"])`) mirroring `metrics.py` pattern        | AU-12, SI-4       | 4h         |
 | P1-6  | `deployment/agentsight/agentsight-config.yaml` | Change `exporter.type` from `"console"` to `"remote"`; confirm `endpoint` is reachable; add `health_check` probe                                                            | SI-4, AU-6        | 2h         |
@@ -320,7 +320,7 @@ SC-4 (OPA ConfigMap label compliance) has continuous drift detection via the 60-
 | P1-8  | `src/compliance_bridge/main.py`                | Add `GET /v1/compliance/summary` endpoint returning all 4 control statuses, pass rates, last-assessment timestamps, and open alert count                                    | CA-7, PM-6        | 4h         |
 | P1-9  | `src/compliance_bridge/notifier.py`            | Add `PagerDutyNotifier` class; extend `create_notifier()` factory for `ALERT_CHANNEL=pagerduty`; add 4h escalation retry                                                    | IR-6, IR-7        | 6h         |
 | ~~P1-10~~ | ~~`de5534ac:deployment/k8s/lula-cron.yaml`~~                | ~~Set `TRACE_SAMPLING_RATE` override env var to `0.10` in otel-collector deployment for governance-namespace spans~~ — **Closed** (no standalone collector; sampling rate configured directly in service env vars) | AU-12             | ~~1h~~         |
-| ~~P1-11~~ | ~~`compliance/lula/sp80053/lula-au-12.yaml`~~      | ~~New Lula validation: Kubernetes domain check that `otel-collector` Deployment exists and `ready` replicas ≥ 1~~ — **Closed** (`compliance/lula/lula-validation-au12.yaml` now validates `langfuse-web-deployment readyReplicas ≥ 1`) | AU-12             | ~~3h~~         |
+| ~~P1-11~~ | ~~Proposed `lula-au-12.yaml`~~                 | ~~New Lula validation: Kubernetes domain check that `otel-collector` Deployment exists and `ready` replicas ≥ 1~~ — **Closed** ([`compliance/lula/lula-validation-au12.yaml`](../../../compliance/lula/lula-validation-au12.yaml) now validates `langfuse-web-deployment readyReplicas ≥ 1`) | AU-12             | ~~3h~~         |
 | P1-12 | `pyproject.toml` + `requirements*.txt`         | Run `pip-compile` to generate lockfiles; add `pip-audit` to CI workflow                                                                                                     | SA-12, RA-5, SI-2 | 3h         |
 | P1-13 | `CHANGELOG.md`                                 | Standardize format; add CI automation: on merge to `main`, GitHub Action appends entry with PR#, author, SHA, files changed                                                 | CM-3, AU-9        | 2h         |
 
@@ -331,19 +331,19 @@ SC-4 (OPA ConfigMap label compliance) has continuous drift detection via the 60-
 > Medium-effort items requiring design decisions but no fundamental architectural change.
 
 | #     | Files/Modules                                                                                  | Description of Change                                                                                                                                                                                                  | Controls               | Est. Person-Days |
-| ----- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ---------------- | ----------------- | --- |
-| P2-1  | `src/gateway/server/governance_middleware.py`, `de5534ac:deployment/k8s/backend-deployment.yaml.tpl`    | Harden `CAGE_ROUTING_SEAL_SECRET` bypass path: add HMAC verification on routing override requests; log all bypass attempts as `GOVERNANCE_VIOLATION` events. Remove `                                                  |                        | true` fallback.  | SC-12, AC-3, AU-3 | 3d  |
-| P2-2  | `compliance/lula/sp80053/lula-ac-3.yaml`, `lula-sc-8.yaml`, `lula-si-4.yaml`, `lula-ia-3.yaml` | Create 4 new Lula SP 800-53 validation manifests using Kubernetes domain: check OPA Deployment ready, NetworkPolicy count ≥ 9, AgentSight DaemonSet running, mTLS annotation present                                   | AC-3, SC-8, SI-4, IA-3 | 5d               |
-| P2-3  | `de5534ac:deployment/k8s/lula-cron.yaml`                                                                | Add `sp80053/` validations to CronJob `--input` flags; extend OSCAL Assessment Results to include SP 800-53 findings                                                                                                   | CA-7, CA-2             | 2d               |
-| P2-4  | ~~`scripts/vulnerability_scan.sh` (new)~~                                                      | ~~CI step: `trivy image --exit-code 1 --severity CRITICAL <image>` for all 5 container images; `pip-audit` for Python deps; output SARIF to GitHub Security tab~~ **✅ COMPLETED:** Implemented in `.github/workflows/security-scan.yml` — `pip-audit`, Trivy, Syft/Grype filesystem SBOM, and `.github/workflows/sbom.yml` (4 container images on PR/push). See POAM-010 (Closed). *(Correction `2026-11-15`, `POAM-2026-221`: from `1902c92c` `2026-06-01` through `9b2b745d` `2026-11-15`, the Python CycloneDX + Grype leg in `security-scan.yml::sbom-generation` ran without `uv sync` and scanned zero CAGE Python packages; Python CVE coverage stood on `pip-audit` until `#768` `b92a1719` restored `uv sync` + `expected_uv_lock_component_floor()`, update `2026-11-21`, `POAM-2026-243` in [`docs/POAM.md`](../../POAM.md): `#849` `e3461282` switched `security-scan.yml::container-image-scan` from `scan-type: "fs"` to `scan-type: "image"` and expanded `.github/workflows/sbom.yml` to all 6 Wolfi images, and periodic in-cluster container scanning remains Open under `POAM-2026-010`.)* | RA-5, SI-2, CM-8       | ✅               |
+| ----- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ---------------- |
+| P2-1  | `src/gateway/server/governance_middleware.py`, `de5534ac:deployment/k8s/backend-deployment.yaml.tpl`    | Harden `CAGE_ROUTING_SEAL_SECRET` bypass path: add HMAC verification on routing override requests; log all bypass attempts as `GOVERNANCE_VIOLATION` events. Remove legacy bypass fallback.  | SC-12, AC-3, AU-3 | 3d  |
+| P2-2  | [`lula-validation-ac3.yaml`](../../../compliance/lula/lula-validation-ac3.yaml), [`lula-validation-sc8.yaml`](../../../compliance/lula/lula-validation-sc8.yaml), [`lula-validation-ia3.yaml`](../../../compliance/lula/lula-validation-ia3.yaml) *(originally sketched under `sp80053`)* | Create SP 800-53 Lula validation manifests using Kubernetes domain: check OPA Deployment ready, NetworkPolicy / Linkerd mTLS policy, SPIFFE identity *(planned `si-4` AgentSight daemon check remains under [`POAM-2026-193`](../../POAM.md))* | AC-3, SC-8, SI-4, IA-3 | 5d               |
+| P2-3  | `de5534ac:deployment/k8s/lula-cron.yaml`                                                                | Add SP 800-53 validations to CronJob `--input` flags; extend OSCAL Assessment Results to include SP 800-53 findings                                                                                                   | CA-7, CA-2             | 2d               |
+| P2-4  | ~~Proposed `vulnerability_scan` shell script~~                                                 | ~~CI step: `trivy image --exit-code 1 --severity CRITICAL <image>` for all 5 container images; `pip-audit` for Python deps; output SARIF to GitHub Security tab~~ **✅ COMPLETED:** Implemented in [`.github/workflows/security-scan.yml`](../../../.github/workflows/security-scan.yml) — `pip-audit`, Trivy, Syft/Grype filesystem SBOM, and [`.github/workflows/sbom.yml`](../../../.github/workflows/sbom.yml) (4 container images on PR/push). See POAM-010 (Closed). *(Correction `2026-11-15`, `POAM-2026-221`: from `1902c92c` `2026-06-01` through `9b2b745d` `2026-11-15`, the Python CycloneDX + Grype leg in `security-scan.yml::sbom-generation` ran without `uv sync` and scanned zero CAGE Python packages; Python CVE coverage stood on `pip-audit` until `#768` `b92a1719` restored `uv sync` + `expected_uv_lock_component_floor()`, update `2026-11-21`, `POAM-2026-243` in [`docs/POAM.md`](../../POAM.md): `#849` `e3461282` switched `security-scan.yml::container-image-scan` from `scan-type: "fs"` to `scan-type: "image"` and expanded `.github/workflows/sbom.yml` to all 6 Wolfi images, and periodic in-cluster container scanning remains Open under `POAM-2026-010`.)* | RA-5, SI-2, CM-8       | ✅               |
 | P2-5  | `compliance/sbom/` (new directory)                                                             | Generate SBOM via `syft` or `cyclonedx-py` for all container images and Python packages; store in `compliance/sbom/<image>-<date>.json`; link from SSP                                                                 | SA-12, SR-3, CM-8      | 3d               |
 | P2-6  | `deployment/k8s/` + all vLLM manifests                                                         | Replace `:latest` image tags with `@sha256:<digest>` via `docker inspect --format={{.RepoDigests}} <image>` in deploy script; pin all images                                                                           | CM-8, SI-2             | 2d               |
-| P2-7  | `deployment/terraform/iam.tf`                                                                  | Audit all Service Account roles; remove `roles/editor` or `roles/owner` if present; apply least-privilege IAM roles per service (`financial-advisor-sa`: `storage.objectViewer` + `secretmanager.secretAccessor` only) | AC-6, IA-5             | 3d               |
+| P2-7  | [`infra/targets/gcp-gke/iam.tf`](../../../infra/targets/gcp-gke/iam.tf)                        | Audit all Service Account roles; remove `roles/editor` or `roles/owner` if present; apply least-privilege IAM roles per service (`financial-advisor-sa`: `storage.objectViewer` + `secretmanager.secretAccessor` only) | AC-6, IA-5             | 3d               |
 | P2-8  | `de5534ac:deployment/k8s/network-policy.yaml`                                                           | Add Pod Security Admission `enforce: restricted` label to `governance-stack` namespace; add `securityContext.runAsNonRoot: true`, `readOnlyRootFilesystem: true` to all Deployments                                    | SC-7, AC-3             | 3d               |
 | P2-9  | `src/compliance_bridge/notifier.py`, GitHub Actions                                            | On `GOVERNANCE_VIOLATION` event, auto-create GitHub Issue with: control ID, severity label, audit ID, link to Langfuse compliance trace, due-date (15/30/90 days by severity)                                          | CA-5, IR-6             | 4d               |
-| P2-10 | `deployment/terraform/secrets.tf`                                                              | Add Secret Manager rotation schedule (`rotation_period: 7776000s` = 90 days) for all secrets; add `next_rotation_time` notification                                                                                    | IA-5, SC-12            | 2d               |
+| P2-10 | [`infra/targets/gcp-gke/main.tf`](../../../infra/targets/gcp-gke/main.tf) *(historically `secrets.tf`)* | Add Secret Manager rotation schedule (`rotation_period: 7776000s` = 90 days) for all secrets; add `next_rotation_time` notification                                                                                    | IA-5, SC-12            | 2d               |
 | P2-11 | `.github/CODEOWNERS`                                                                            | Formalize change management: CODEOWNERS requiring security review for `compliance/`, `deployment/terraform/`, `src/gateway/governance/`; define significant-change re-authorization trigger. (A real deployment authors its own change-management process document at this point — see `AGENTS.md` for the applicable engineering rules this repository already enforces.) | CM-3, CA-3             | 2d               |
-| P2-12 | `compliance/oscal/sp80053-assessment-results.yaml` (new)                                       | Template for OSCAL Assessment Results format for SP 800-53 controls; populate from Lula SP 800-53 validation runs; link to `sp80053-profile.yaml`                                                                      | CA-2, CA-7             | 3d               |
+| P2-12 | [`compliance/oscal/sp800-53-component-definition.yaml`](../../../compliance/oscal/sp800-53-component-definition.yaml) *(proposed `sp80053-assessment-results.yaml`)* | Template for OSCAL Assessment Results format for SP 800-53 controls *(persisted to GCS `oscal-artifacts/`)*; link to [`sp800053-profile.yaml`](../../../compliance/oscal/sp800053-profile.yaml) and [`system-security-plan.yaml`](../../../compliance/oscal/system-security-plan.yaml) | CA-2, CA-7             | 3d               |
 
 ---
 
@@ -401,17 +401,17 @@ SC-4 (OPA ConfigMap label compliance) has continuous drift detection via the 60-
 | AU-6       | Audit Record Review             | `src/compliance_bridge/audit_workflow.py`, `src/compliance_bridge/notifier.py`                                          | Partial | No scheduled review process; `fetch_langfuse_metrics.py` is manual only |
 | AU-9       | Protection of Audit Information | `src/compliance_bridge/storage.py` SHA-256 integrity                                                                                                                   | Partial | GCS bucket IAM not audited; no immutability lock on OSCAL artifacts     |
 | AU-12      | Audit Record Generation         | `src/gateway/observability/mcp_tracing.py`, OTel collector (rendered via `deployment/k8s_rendered/`)                                                            | Partial | `automated_auditor.py` uses mock source; 1% sampling rate               |
-| AC-2       | Account Management              | [`deployment/terraform/iam.tf`](../../../infra/targets/gcp-gke/iam.tf)                                                                                                                                                   | Gap     | No IAM audit workflow; teardown leaves compliance SAs active            |
-| AC-3       | Access Enforcement              | [`deployment/system_authz.rego`](../../../deployment/system_authz.rego), [`src/cage_finance/opa/trade_governance.rego`](../../../src/cage_finance/opa/trade_governance.rego) | Partial | `CAGE_ROUTING_SEAL_SECRET` bypass not hardened                          |
-| AC-6       | Least Privilege                 | [`deployment/terraform/iam.tf`](../../../infra/targets/gcp-gke/iam.tf)                                                                                                                                                   | Gap     | No least-privilege audit performed; IAM gap noted in Chunk 1            |
+| AC-2       | Account Management              | [`infra/targets/gcp-gke/iam.tf`](../../../infra/targets/gcp-gke/iam.tf)                                                                                                                                                   | Gap     | No IAM audit workflow; teardown leaves compliance SAs active            |
+| AC-3       | Access Enforcement              | `49c0d09a^:deployment/system_authz.rego`, [`src/cage_finance/opa/trade_governance.rego`](../../../src/cage_finance/opa/trade_governance.rego) | Partial | `CAGE_ROUTING_SEAL_SECRET` bypass not hardened                          |
+| AC-6       | Least Privilege                 | [`infra/targets/gcp-gke/iam.tf`](../../../infra/targets/gcp-gke/iam.tf)                                                                                                                                                   | Gap     | No least-privilege audit performed; IAM gap noted in Chunk 1            |
 | CA-2       | Control Assessments             | `compliance/lula/` (4 files), `src/compliance_bridge/oscal_parser.py`                                                                         | Partial | Only ISO 42001 controls; no SP 800-53 assessment scope                  |
 | CA-5       | Plan of Action and Milestones   | `docs/POAM.md`                                                                                                                                                                                                 | Gap     | File does not exist; no formal POA&M tracking                           |
 | CA-6       | Authorization                   | None                                                                                                                                                                                                           | Gap     | No SSP, no AO Authorization Decision document                           |
 | CA-7       | Continuous Monitoring           | `de5534ac:deployment/k8s/lula-cron.yaml`, `src/compliance_bridge/sse_events.py`                                                          | Partial | 4 controls only; no ISCM strategy document                              |
-| CM-3       | Configuration Change Control    | `deployment/terraform/deploy.tf` SHA triggers                                                                                                                             | Partial | No formal CR process; no AO notification for significant changes        |
-| CM-8       | System Component Inventory      | `deployment/deploy_sw.py` image builds                                                                                                                                          | Partial | `:latest` tags; no SBOM; no approved software list                      |
-| IA-3       | Device Identification and Auth  | `de5534ac:deployment/k8s/linkerd-mtls-policy.yaml`, ``de5534ac:deployment/k8s/cilium/egress-lockdown.yaml``                               | **✅ Implemented** | **POAM-007 RESOLVED 2026-05-17:** Linkerd mTLS + Cilium L7 enforce SPIFFE/SVID identity for intra-cluster service-to-service auth |
-| IA-5       | Authenticator Management        | `deployment/terraform/secrets.tf`                                                                                                                                           | Partial | No rotation schedule; no expiry enforcement                             |
+| CM-3       | Configuration Change Control    | [`infra/targets/gcp-gke/main.tf`](../../../infra/targets/gcp-gke/main.tf) *(legacy `deploy.tf` SHA triggers)*                                                                                              | Partial | No formal CR process; no AO notification for significant changes        |
+| CM-8       | System Component Inventory      | [`deployment/docker/cloudbuild.image.yaml`](../../../deployment/docker/cloudbuild.image.yaml) *(legacy `deploy_sw` notes)*                                                                                    | Partial | `:latest` tags; no SBOM; no approved software list                      |
+| IA-3       | Device Identification and Auth  | `de5534ac:deployment/k8s/linkerd-mtls-policy.yaml`, `de5534ac:deployment/k8s/cilium/egress-lockdown.yaml`                               | **✅ Implemented** | **POAM-007 RESOLVED 2026-05-17:** Linkerd mTLS + Cilium L7 enforce SPIFFE/SVID identity for intra-cluster service-to-service auth |
+| IA-5       | Authenticator Management        | [`infra/targets/gcp-gke/main.tf`](../../../infra/targets/gcp-gke/main.tf) *(historically `secrets.tf`)*                                                                                                      | Partial | No rotation schedule; no expiry enforcement                             |
 | RA-5       | Vulnerability Monitoring        | None                                                                                                                                                                                                           | Gap     | No container scanning; no dependency vulnerability scanning in CI       |
 | SC-8       | Transmission Confidentiality    | `de5534ac:deployment/k8s/network-policy.yaml` (9 objects), `de5534ac:deployment/k8s/linkerd-mtls-policy.yaml`                                   | **✅ Implemented** | **POAM-007 RESOLVED 2026-05-17:** Intra-cluster traffic encrypted via Linkerd mTLS; Cilium L7 egress lockdown enforced |
 | SI-2       | Flaw Remediation                | None                                                                                                                                                                                                           | Gap     | No vulnerability scanning pipeline; images pinned to `:latest`          |
