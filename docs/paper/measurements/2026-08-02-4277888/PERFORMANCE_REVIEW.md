@@ -41,7 +41,7 @@ Summary:
 | 2 | Redis AUTH dropped when parsing `REDIS_URL` | `redis_client.py` | CBF fail-closed with `NOAUTH` |
 | 3 | vLLM guided_json BPE artifacts (Ġ/Ċ) | `src/governed_financial_advisor/agents/execution_analyst/agent.py` | `json.loads()` failed at char 1 |
 | 4 | ExecutionPlan schema rejected valid Clarification Plans | `src/governed_financial_advisor/agents/execution_analyst/agent.py` | FTRA `BLOCK` on 5 Pydantic errors |
-| 5 | MCP client returned string where dict expected | `evaluator/agent.py` | `AttributeError: 'str' object has no attribute 'get'` |
+| 5 | MCP client returned string where dict expected | `src/governed_financial_advisor/agents/evaluator/agent.py` | `AttributeError: 'str' object has no attribute 'get'` |
 
 Each defect was independently sufficient to crash 100% of execution-path
 requests. Because `_classify_response()` (fixed in the 2026-08-01 session to

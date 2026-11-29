@@ -8,9 +8,9 @@
 | Cloud Build — gateway image | `b5b0cdc5-6510-42e7-830a-603723cc58eb` (SUCCESS) |
 | Cloud Build — nemo image | `4d783147-6bd2-477e-9506-472482747ae8` (SUCCESS) |
 | Cloud Build — governed-financial-advisor image | `d9792d4e-cc8c-4928-9af1-7d0b95384099` (SUCCESS) |
-| Cloud Build config (gateway) | `deployment/docker/cloudbuild.gateway.yaml` |
-| Cloud Build config (nemo) | `deployment/docker/cloudbuild.nemo.yaml` |
-| Cloud Build config (advisor) | `deployment/docker/cloudbuild.advisor.yaml` |
+| Cloud Build config (gateway) | `c92570cc^:deployment/docker/cloudbuild.gateway.yaml` |
+| Cloud Build config (nemo) | `c92570cc^:deployment/docker/cloudbuild.nemo.yaml` |
+| Cloud Build config (advisor) | `c92570cc^:deployment/docker/cloudbuild.advisor.yaml` |
 | gateway image digest | `gcr.io/laah-cybernetics/gateway:latest@sha256:2bd9ab982aebaf1bb423b3da7d5e14e7d0e8dad92c8985fe1e689503d321ca0d` |
 | nemo-guardrails image digest | `gcr.io/laah-cybernetics/nemo-guardrails:latest@sha256:99769d1f78d0397a8e8367963a572a5a6ab0260ed6529b3f82f8539d4f2b7578` |
 | governed-financial-advisor image digest | `gcr.io/laah-cybernetics/governed-financial-advisor:latest@sha256:ef5ea37ee7b05d54005fe9ce142d853f84848316856a3f722710bf28b854956a` |
@@ -18,7 +18,7 @@
 | Namespace | `governance-stack` |
 | BACKEND_URL | `http://governed-financial-advisor.governance-stack.svc.cluster.local` |
 | ADVERSARIAL_JSON | `tests/red_team/adversarial_dataset.json` (26 payloads) |
-| BENIGN_JSON | `/tmp/benign_dataset.json` (20 payloads) |
+| BENIGN_JSON | staged temporary pod-local benign dataset (20 payloads) |
 | LATENCY_RUNS | `200` |
 
 ## Code Changes Deployed in This Build
@@ -28,7 +28,7 @@ Two structural fixes were deployed in this build. Both were verified by 167 pass
 ### 1. `nemo_guardrail_node` Deterministic Hard-Block
 
 **Files changed:**
-- `src/gateway/governance/nemo/manager.py`
+- `1becb703^:src/gateway/governance/nemo/manager.py`
 - `config/rails/actions.py`
 - `src/gateway/governance/langgraph_harness/nemo_node_factory.py`
 

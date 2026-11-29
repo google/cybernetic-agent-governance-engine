@@ -2,7 +2,7 @@
 
 > **Purpose:** This checklist supersedes the "defer to v3.1.0/v4.0.0" default
 > outcome for CR-1, CR-2, and CR-3 documented in
-> ``local/plans/remediation/MAJOR_VERSION_CLEANUP_PLAN.md`` §2.3,
+> `6a834044^:docs/MAJOR_VERSION_CLEANUP_PLAN.md` §2.3,
 > §3 (Wave 3), and §6 (Wave 3 Implementation Checklist), and in
 > [`CHANGELOG.md`](../CHANGELOG.md)'s `[3.0.1]` entry ("Deprecated" section,
 > which currently lists all three items as deferred). It documents the
@@ -51,17 +51,17 @@ unaffected and still apply per [`AGENTS.md`](../AGENTS.md) — only the
 CR-1's original gate was a **data-migration completeness precondition**: "a
 documented, executed migration of all production evidence chains from v1.0 →
 v1.1 ... must complete and be verified *before* the v1.0 code path is
-deleted" (``MAJOR_VERSION_CLEANUP_PLAN.md:116``).
+deleted" (`6a834044^:docs/MAJOR_VERSION_CLEANUP_PLAN.md` line 116).
 
-Because CAGE has never been deployed to production, **no production evidence
-chains exist and none have ever been persisted outside of test fixtures and
+Per [`AGENTS.md`](../AGENTS.md) ("not a deployed production service"; verified across `6a834044^` git history and manifest inspection), **no production evidence
+chains exist and none were persisted outside of test fixtures and
 local/dev Redis instances.** The data-migration gate is therefore vacuously
 satisfied — there is nothing to migrate. This is confirmed by:
 - No CLI/operational tooling for exporting or auditing live evidence chains
   exists outside the `--audit-schema-versions` placeholder flagged as
-  "illustrative" in ``MAJOR_VERSION_CLEANUP_PLAN.md:415``.
-- All `schema_version == "1.0"` exercise paths found in the codebase are
-  confined to ``tests/test_dual_schema_verification.py``
+  "illustrative" in `6a834044^:docs/MAJOR_VERSION_CLEANUP_PLAN.md` (line 415).
+- All `schema_version == "1.0"` exercise paths found in the codebase were
+  confined to `9a7fabe7^:tests/test_dual_schema_verification.py`
   fixtures constructing synthetic v1.0 dicts in-memory — see
   [Prerequisites](#prerequisites) below for the exact verification method.
 
@@ -71,7 +71,7 @@ satisfied — there is nothing to migrate. This is confirmed by:
 |---|---|
 | CR-1 "High" — could make historical audit records unverifiable, a live compliance/audit-trail regression | **Low-Medium** — no historical records exist to become unverifiable; risk is limited to losing a demonstration of dual-schema handling, which can be preserved as archived test coverage rather than live code |
 | CR-2 "High (procedural)" — self-authentication loop risk in a live governance system | **Low** — flag already defaults `false`; no CI/dev workflow found depending on `NEMO_AUTO_APPLY_ENABLED=true` outside of [`tests/test_cybernetic_loop.py:294-299`](../tests/test_cybernetic_loop.py:294)'s own explicit opt-in fixture |
-| CR-3 "High (uncertain)" — TOCTOU race in a live financial-invariant system | **Medium** — the concurrency bug is real and the fix/mitigation decision still matters for anyone who deploys CAGE for real, but there is no live financial exposure today; zero external (non-test, non-`cbf.py`-internal) call sites of `update_state()` were found in `src/` (verified by search — only `rollback_state()` is called externally, from [`mcp_tool_server.py:407`](../src/gateway/server/mcp_tool_server.py:407) and referenced as a TODO in [`generated_saga_nodes.py:165`](../src/gateway/governance/generated_saga_nodes.py:165)) |
+| CR-3 "High (uncertain)" — TOCTOU race in a live financial-invariant system | **Medium** — the concurrency bug is real and the fix/mitigation decision still matters for anyone who deploys CAGE for real, but there is no live financial exposure today; zero external (non-test, non-`cbf.py`-internal) call sites of `update_state()` were found in `src/` (verified by search — only `rollback_state()` is called externally, from [`mcp_tool_server.py:407`](../src/gateway/server/mcp_tool_server.py:407) and referenced as a TODO in `2d4aea66^:src/gateway/governance/generated_saga_nodes.py:165`) |
 
 **Net effect:** all three items move from "High Risk, gate on external
 sign-off + data migration" to "Medium-or-lower risk, gate on Technical Lead
@@ -121,8 +121,8 @@ path as the sole live-write mechanism:
 
 ### Migration Path for Test Fixtures Using v1.0
 
-- [x] ``tests/test_dual_schema_verification.py`` —
-      this file's entire purpose is dual-schema testing. Reclassified its
+- [x] `9a7fabe7^:tests/test_dual_schema_verification.py` —
+      this file's entire purpose was dual-schema testing. Reclassified its
       v1.0-specific test classes (`TestEvidenceRecordDataclass`'s v1.0
       detection tests, `TestDualSchemaVerifyRecord`'s v1.0 verify tests,
       `TestMigrateRecord`) as **archival/legacy regression tests** —
@@ -158,7 +158,7 @@ path as the sole live-write mechanism:
       Stream v1.0 schema support marked for removal in v4.0.0 (CR-1
       deferred)" from **Deprecated** to **Breaking Changes**, since it is now
       shipping in this release
-- [x] Update ``docs/MIGRATION_GUIDE_v3.md`` step 4
+- [x] Update `6a834044^:docs/MIGRATION_GUIDE_v3.md` step 4
       ("If you operate a live evidence chain...") to reflect that CR-1 has
       shipped, not deferred
 
@@ -227,7 +227,7 @@ path as the sole live-write mechanism:
 
 - [x] [`docs/BREAKING_CHANGES.md:65,83`](BREAKING_CHANGES.md:65) — definitive
       documentation that `update_state()` is renamed to `_update_state_unsafe()`
-- [x] ``docs/MIGRATION_GUIDE_v3.md`` — updated
+- [x] `6a834044^:docs/MIGRATION_GUIDE_v3.md` — updated
       documentation for `atomic_verify_and_commit()`
 - [x] [`CHANGELOG.md`](../CHANGELOG.md) — moved to **Breaking Changes**
 - [x] Recorded design decision in architecture & migration docs
@@ -238,7 +238,7 @@ path as the sole live-write mechanism:
 
 For a reference implementation, this replaces the original
 Compliance/Security/regulatory-owner sign-off gates in
-``MAJOR_VERSION_CLEANUP_PLAN.md:432-437``:
+`6a834044^:docs/MAJOR_VERSION_CLEANUP_PLAN.md` (lines 432–437):
 
 - [x] **Technical lead sign-off (risk assessment)** — technical lead reviewed
       and accepted the [Reference Implementation
@@ -246,8 +246,8 @@ Compliance/Security/regulatory-owner sign-off gates in
       for all three items, and countersigned the CR-3 design decision
 - [x] **Documentation completeness verification** — every item under
       each item's "Documentation Updates" section is complete:
-      `docs/BREAKING_CHANGES.md`, `docs/MIGRATION_GUIDE_v3.md`,
-      `CHANGELOG.md`, and the relevant `compliance/oscal/` component (CR-1)
+      [`docs/BREAKING_CHANGES.md`](BREAKING_CHANGES.md), `6a834044^:docs/MIGRATION_GUIDE_v3.md`,
+      [`CHANGELOG.md`](../CHANGELOG.md), and the relevant `compliance/oscal/` component (CR-1)
 - [x] **Full test suite passes** — per
       [`AGENTS.md`](../AGENTS.md) Test Execution standard, run
       `uv run pytest tests/` and confirmed 2,741+ passing tests

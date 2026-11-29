@@ -16,12 +16,12 @@ rather than repaired) · `DEFERRED` (moved to §7.3 Future Work with rationale).
 
 | Phase | Branch | Scope |
 |---|---|---|
-| 0 | `docs/cage-arxiv-revision-plan` | This tracker |
+| 0 | branch `cage-arxiv-revision-plan` (prefix `docs/`) | This tracker |
 | 1 | `fix/proof-model-fria-tier` | `proof/model.py` — FRIA tier, Gap 1 relabel, parallel-interleaving sub-proof, CI job |
 | 2 | `fix/paper-metrics-methodology` | `scripts/measure_paper_metrics.py` — unified single-run tier sampling, interpolated percentiles, benign corpus, un-governed baseline, unmocked mode |
-| 3 | `docs/cage-arxiv-critical-fixes` | C1–C7 paper corrections (depends on Phases 1–2) |
-| 4 | `docs/cage-arxiv-reproducibility` | S1–S10 + ST1–ST7, ST17–ST18 paper corrections |
-| 5 | `docs/cage-arxiv-bibliography` | ST8–ST16, ST19 citations, duplicates, LaTeX artifacts |
+| 3 | branch `cage-arxiv-critical-fixes` (prefix `docs/`) | C1–C7 paper corrections (depends on Phases 1–2) |
+| 4 | branch `cage-arxiv-reproducibility` (prefix `docs/`) | S1–S10 + ST1–ST7, ST17–ST18 paper corrections |
+| 5 | branch `cage-arxiv-bibliography` (prefix `docs/`) | ST8–ST16, ST19 citations, duplicates, LaTeX artifacts |
 
 **Measurement environment (Phase 2):** GKE `governance-cluster-2`
 (`us-central1-a`, 4 × `e2-standard-4`, v1.35.6-gke.1127000) in project
@@ -361,7 +361,7 @@ Benign FPR: **25.0% (5/20)** — unchanged total. Category breakdown:
 
 ## Phase 0.2: Reconciliation Worker Documentation Corrections (2026-08-15)
 
-This correction pass addresses 4 stale claims in `docs/whitepapers/CAGE_TECHNICAL_PREPRINT.md` §7.2 and §7.3
+This correction pass addresses 4 stale claims in the technical preprint (`be8bf2d6^:CAGE_ARXIV.MD`, referred to in drafts as the CAGE technical preprint) §7.2 and §7.3
 identified in ``CAGE_IMPLEMENTATION_SPECS.md` §2.8`.
 
 ### Background
@@ -376,7 +376,7 @@ didn't match any registered provider — both claims became stale after code upd
 | # | Stale claim | Location | Correction |
 |---|---|---|---|
 | R1 | *"there is no Kubernetes manifest for it"* | §7.2 (line 520) | `de5534ac:deployment/k8s/reconciliation-worker.yaml` exists (383 lines: CronJob + Secret template + CiliumNetworkPolicy) |
-| R2 | *"`RECONCILIATION_PROVIDER=gcs` setting does not match any key in the daemon's own provider registry"* | §7.2 (line 520) | `GcsLedgerProvider` is registered under `"gcs"` at `reconciliation_worker.py:1151-1152` |
+| R2 | *"`RECONCILIATION_PROVIDER=gcs` setting does not match any key in the daemon's own provider registry"* | §7.2 (line 520) | `GcsLedgerProvider` is registered under `"gcs"` at `cda4b047^:src/cage_finance/compliance/reconciliation_worker.py` (lines 1151–1152; moved to [`src/gateway/governance/reconciliation/daemon.py`](../../src/gateway/governance/reconciliation/daemon.py)) |
 | R3 | *"Deploy the reconciliation daemon: Author a Kubernetes Deployment or CronJob manifest"* | §7.3 (line 547) | Manifest exists; reframed to: secret population only (POAM-2026-038) |
 | R4 | *"Fix the RECONCILIATION_PROVIDER mismatch"* | §7.3 (line 548) | Removed — already fixed (GcsLedgerProvider registered) |
 
@@ -391,7 +391,7 @@ didn't match any registered provider — both claims became stale after code upd
 
 ### Files modified
 
-- `docs/whitepapers/CAGE_TECHNICAL_PREPRINT.md` — §7.2 and §7.3 reconciliation worker claims corrected
+- `be8bf2d6^:CAGE_ARXIV.MD` (referred to in drafts as CAGE technical preprint) — §7.2 and §7.3 reconciliation worker claims corrected
 - `scripts/_patch_paper.py` — 3 replacement blocks added (Phase 0.2 section)
 - `docs/paper/REVISION_TRACKER.md` — this section added
 
@@ -400,7 +400,7 @@ didn't match any registered provider — both claims became stale after code upd
 ## Phase 1: Core Governance Enhancements (2026-08-16)
 
 This phase documents v3.0 governance changes that affect the academic paper
-`docs/whitepapers/CAGE_TECHNICAL_PREPRINT.md`. These changes expand the governance decision space and
+(`be8bf2d6^:CAGE_ARXIV.MD`, referred to in drafts as the CAGE technical preprint). These changes expand the governance decision space and
 make previously optional security controls mandatory.
 
 ### Paper Corrections Required
