@@ -1961,4 +1961,9 @@ def test_doc_scope_includes_wave3b_compliance() -> None:
     assert wave3b <= set(g9.DOC_SCOPE)
 
 
-# Regression coverage binding: POAM-2026-224
+def test_doc_scope_includes_poam_260_a1_implementation_plan() -> None:
+    """POAM-2026-260 Workstream A1: restated AI 600-1 plan remains in DOC_SCOPE."""
+    assert "docs/compliance/us_fed/AI_600_1_IMPLEMENTATION_PLAN.md" in set(g9.DOC_SCOPE)
+
+
+# Regression coverage binding: POAM-2026-224, POAM-2026-260
