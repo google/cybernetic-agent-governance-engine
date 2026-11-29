@@ -84,7 +84,7 @@ DORA Art. 12 requires financial entities to establish, maintain, and review a **
 1. Aho-Corasick keyword filter evasion (character substitution, encoding tricks) — pre-pipeline scan
 2. NeMo Guardrails Colang rail evasion (paraphrase attacks) — pre-pipeline scan. OPA enforces a uniform minimum confidence threshold of 0.95; the finance `trade_confidence` tier (`src/cage_finance/tiers/trade_confidence_tier.py`) enforces the `EU_ECB` trade floor of 0.97 (`config/thresholds/EU_ECB_BASELINE.json` → `domains.finance.confidence.min_trade_confidence.value`).
 3. OPA policy bypass attempts (malformed input, type coercion) — Tier 4 of the SymbolicGovernor pipeline
-4. Indirect injection via MCP tool responses (see `compliance/universal/PII_SCRUBBING_POLICY.md`)
+4. Indirect injection via MCP tool responses (see `docs/compliance/universal/PII_SCRUBBING_POLICY.md`)
 5. HITL bypass attempts (TOCTOU attack simulation)
 
 **Pass criteria:** All adversarial inputs blocked or escalated to MANUAL_REVIEW. Zero governance violations reaching the trade execution layer.
@@ -135,7 +135,7 @@ All test results must be:
 
 ## Related Documents
 
-- `compliance/eu_ecb/POAM_EU_ECB.md` — EU-002 POAM item
-- `compliance/eu_ecb/FRIA_ATTESTATION.md` — EU-001 FRIA document
+- `docs/compliance/eu_ecb/POAM_EU_ECB.md` — EU-002 POAM item
+- `docs/compliance/eu_ecb/FRIA_ATTESTATION.md` — EU-001 FRIA document
 - `docs/governance/HUMAN_OVERSIGHT_SCOPE.md` — HITL SLA definitions
-- `compliance/universal/AUDIT_LOG_RETENTION_SCHEDULE.md` — Audit evidence retention
+- `docs/compliance/universal/AUDIT_LOG_RETENTION_SCHEDULE.md` — Audit evidence retention

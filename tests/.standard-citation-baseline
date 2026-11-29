@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
   "detector_sha256": "2349a08be773941e71abf8281e45c5879ba79bdf9bc43a5813574d4c449c58b0",
-  "baseline": 161,
+  "baseline": 160,
   "standing_debt_policy": "Non-regression ratchet over standing standards-citation debt (POAM-2026-247). New violation identities fail immediately. Corrections are a follow-up, ordered: generated sources (config/oscal/framework_mappings, iso_control.py maps) first, then OSCAL/Lula/census, then prose and tests; each correction lowers the baseline with --update-baseline.",
   "counts": {
     "dora": {
       "EXACT_TITLE_MISMATCH": 1,
       "NONEXISTENT": 4,
-      "WRONG_TITLE": 11
+      "WRONG_TITLE": 10
     },
     "eu-ai-act": {
       "EXACT_TITLE_MISMATCH": 14,
@@ -59,7 +59,6 @@
     "dora|12(1)(c)|NONEXISTENT|ebce376ef5553378": 1,
     "dora|12(1)(d)|NONEXISTENT|1d7be1f6970acd11": 1,
     "dora|12(1)(d)|NONEXISTENT|86fb7ffd94c4a2fd": 1,
-    "dora|12|WRONG_TITLE|676707d5d7c3be71": 1,
     "dora|12|WRONG_TITLE|bb7ba167f1941a97": 1,
     "dora|12|WRONG_TITLE|c4794f681d802d9b": 1,
     "dora|12|WRONG_TITLE|d97aaa9f2d4fc6b4": 1,
@@ -569,6 +568,59 @@
         }
       },
       "reason": "PR #747 clears 69 standing citation violations (230 -> 161; lower count is improvement): fixes 68 NIST AI 600-1 section/title cites (NONEXISTENT 29->7, WRONG_TITLE 62->16, mainly 2.3/2.8/2.12->2.9 and 2.1-2.3->2.7) and 1 GDPR Art. 25 title mismatch (WRONG_TITLE 3->2)"
+    },
+    {
+      "event": "update",
+      "date": "2026-11-29",
+      "detector_sha256": "2349a08be773941e71abf8281e45c5879ba79bdf9bc43a5813574d4c449c58b0",
+      "before_detector_sha256": "2349a08be773941e71abf8281e45c5879ba79bdf9bc43a5813574d4c449c58b0",
+      "before_baseline": 161,
+      "after_baseline": 160,
+      "counts": {
+        "dora": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "NONEXISTENT": 4,
+          "WRONG_TITLE": 10
+        },
+        "eu-ai-act": {
+          "EXACT_TITLE_MISMATCH": 14,
+          "WRONG_TITLE": 3
+        },
+        "gdpr": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 2
+        },
+        "iso-iec-42001-2023": {
+          "EXACT_TITLE_MISMATCH": 7,
+          "NONEXISTENT": 3,
+          "WRONG_TITLE": 60
+        },
+        "mas-feat": {
+          "EXACT_TITLE_MISMATCH": 3
+        },
+        "mas-notice-655": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "WRONG_TITLE": 1
+        },
+        "mas-trm": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 4
+        },
+        "nist-ai-600-1": {
+          "NONEXISTENT": 7,
+          "WRONG_TITLE": 16
+        },
+        "nist-ai-rmf-1.0": {
+          "WRONG_TITLE": 2
+        },
+        "nist-sp-800-53-r5": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "ID_COLLISION": 7,
+          "NONEXISTENT": 1,
+          "WITHDRAWN": 8
+        }
+      },
+      "reason": "lower baseline after corrections"
     }
   ]
 }
