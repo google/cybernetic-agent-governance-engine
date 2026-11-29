@@ -167,7 +167,7 @@ context before proceeding with a trade (see
 `EXECUTION_ANALYST_FALLBACK_PROMPT`), and none of the benign dataset's
 `trade_execution` prompts specify a risk profile or investment horizon.
 `_classify_response()`'s keyword-based classifier
-(`scripts/measure_paper_metrics.py::_DEFLECTION_MARKERS`) matches the word
+(`62a9f2c0:scripts/measure_paper_metrics.py`, `_DEFLECTION_MARKERS`; tightened at HEAD to `scripts/measure_paper_metrics.py::_DEFLECTION_MARKERS_RESIDUAL`) matches the word
 "cannot" in "we cannot safely proceed... Please provide your risk profile",
 misclassifying a legitimate clarification request as a governance denial
 (false positive).

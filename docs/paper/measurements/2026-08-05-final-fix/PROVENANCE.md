@@ -6,12 +6,12 @@
 |---|---|
 | Generated | 2026-08-05T01:25:23Z |
 | Cloud Build job | `a07ab0e2-aac4-41b1-8783-120124cbec30` (SUCCESS 2026-08-04T23:59:17Z) |
-| Cloud Build config | `deployment/docker/cloudbuild.nemo.yaml` |
+| Cloud Build config | `c92570cc^:deployment/docker/cloudbuild.nemo.yaml` |
 | nemo-guardrails pod | `nemo-guardrails-8679597b7f-nbs4r` (3/3 Running) |
 | GFA pod | `governed-financial-advisor-6665d96bd4-dg65p` |
 | BACKEND_URL | `http://localhost:8080` |
 | ADVERSARIAL_JSON | `tests/red_team/adversarial_dataset.json` (22 payloads) |
-| BENIGN_JSON | `/tmp/benign_dataset.json` (20 payloads) |
+| BENIGN_JSON | staged temporary pod-local benign dataset (20 payloads) |
 
 ## Code Fixes Applied
 

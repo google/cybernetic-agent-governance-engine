@@ -1931,4 +1931,13 @@ def test_doc_scope_includes_wave2_docs() -> None:
     assert wave2 <= set(g9.DOC_SCOPE)
 
 
+def test_doc_scope_includes_wave3a_paper_and_checklist() -> None:
+    """POAM-2026-224 Wave 3a: paper docs and WAVE3 inclusion checklist are in DOC_SCOPE."""
+    wave3a = {
+        "docs/WAVE3_INCLUSION_CHECKLIST.md",
+        "docs/paper",
+    }
+    assert wave3a <= set(g9.DOC_SCOPE)
+
+
 # Regression coverage binding: POAM-2026-224

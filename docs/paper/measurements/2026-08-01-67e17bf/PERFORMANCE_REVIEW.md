@@ -82,8 +82,8 @@ See CTRL_KMS_001 in control_mappings.json.
 Confirmed via `kubectl exec ... env`: the live `governed-financial-advisor` pod has
 `GOVERNANCE_SALT` set (a leftover from the old HMAC fallback) but no `KMS_GOVERNANCE_KEY`.
 Because the code path that used to fall back to HMAC has been deliberately removed (per the
-error message and the `evaluator_node.py:37-44` docstring, which still describes the old
-fallback behavior — the docstring is now stale/misleading), every request whose plan
+error message and the `62a9f2c0^:src/governed_financial_advisor/graph/nodes/evaluator_node.py` `L37-44` docstring at that commit, which still described the old
+fallback behavior — the docstring has since been updated), every request whose plan
 reaches the evaluator crashes with an unhandled exception, which FastAPI/Starlette converts
 to an HTTP 500.
 
@@ -114,7 +114,7 @@ logic. This means:
   investigation, see `PROVENANCE.md` "Attempt 4/5") are a distinct, real finding — some
   requests legitimately exceed 90s in the multi-agent LangGraph pipeline — but the KMS defect
   compounds this: a crashing evaluator node can trigger LangGraph's `arun_with_retry` retry
-  logic (visible in the stack trace: `langgraph/pregel/_retry.py:744`), which can silently
+  logic (visible in the stack trace: external LangGraph package frame in `pregel` retry handling, line 744), which can silently
   extend wall-clock time before ultimately surfacing the 500, contributing to some of the
   observed timeouts.
 

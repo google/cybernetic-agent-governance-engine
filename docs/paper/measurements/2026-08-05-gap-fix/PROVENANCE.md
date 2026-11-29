@@ -7,8 +7,8 @@
 | Generated | 2026-08-05T03:27:16Z |
 | Cloud Build — nemo image | `290ad4b9-1383-4762-9ad6-b703c8204a1b` (SUCCESS 2026-08-05T02:24:06Z) |
 | Cloud Build — gateway image | `98971c3b-9e9a-4eca-82e1-173dfbcadcd2` (SUCCESS 2026-08-05T02:27:06Z) |
-| Cloud Build config (nemo) | `deployment/docker/cloudbuild.nemo.yaml` |
-| Cloud Build config (gateway) | `deployment/docker/cloudbuild.gateway.yaml` |
+| Cloud Build config (nemo) | `c92570cc^:deployment/docker/cloudbuild.nemo.yaml` |
+| Cloud Build config (gateway) | `c92570cc^:deployment/docker/cloudbuild.gateway.yaml` |
 | nemo-guardrails image | `gcr.io/laah-cybernetics/nemo-guardrails:latest@sha256:08ade5e195a9bf900e7fbeafa1bdf09dcdb0e24e849ad32d0448b7d358c1df76` |
 | gateway image | `gcr.io/laah-cybernetics/gateway:61ee539@sha256:88ba038ab719f6d1242fc587616f61389971e2d30f39aba9b5e18d8001d1c4cb` |
 | nemo-guardrails pod (post-rollout) | `nemo-guardrails-66cb5c9ccc-lbln2` (3/3 Running) |
@@ -18,7 +18,7 @@
 | BACKEND_URL | `http://governed-financial-advisor.governance-stack.svc.cluster.local` |
 | UNMOCKED | `1` (all measurements use live GKE backend; no port-forward) |
 | ADVERSARIAL_JSON | `tests/red_team/adversarial_dataset.json` (22 payloads) |
-| BENIGN_JSON | `/tmp/benign_dataset.json` (20 payloads) |
+| BENIGN_JSON | staged temporary pod-local benign dataset (20 payloads) |
 | REQUEST_TIMEOUT_S | `90` |
 | LATENCY_RUNS | `200` (skipped — UNMOCKED=1 bypasses mocked in-process latency) |
 
