@@ -1966,4 +1966,18 @@ def test_doc_scope_includes_poam_260_a1_implementation_plan() -> None:
     assert "docs/compliance/us_fed/AI_600_1_IMPLEMENTATION_PLAN.md" in set(g9.DOC_SCOPE)
 
 
+def test_doc_scope_includes_poam_260_a2_snapshots() -> None:
+    """POAM-2026-260 Workstream A2: the 7 June 2026 compliance snapshots remain in DOC_SCOPE."""
+    snapshots = {
+        "docs/compliance/REGION_GUARD_AUDIT.md",
+        "docs/compliance/cross-region/JURISDICTIONAL_SEPARATION_ANALYSIS.md",
+        "docs/compliance/us_fed/NIST_AI_600_1_US_FED_ANALYSIS.md",
+        "docs/compliance/us_fed/NIST_RMF_CHUNK1_CURRENT_STATE.md",
+        "docs/compliance/us_fed/NIST_RMF_CHUNK3_SELECT_IMPLEMENT.md",
+        "docs/compliance/us_fed/NIST_RMF_CHUNK4_ASSESS_AUTHORIZE.md",
+        "docs/compliance/us_fed/NIST_RMF_CHUNK5_MONITOR_ROADMAP.md",
+    }
+    assert snapshots <= set(g9.DOC_SCOPE)
+
+
 # Regression coverage binding: POAM-2026-224, POAM-2026-260

@@ -5,7 +5,7 @@
 **Auditor:** Automated compliance audit (Roo / CAGE SDLC agent)  
 **Authority:** `.roo/rules §12`, GDPR Art. 44, MAS TRM §4.2  
 **Scope:** All shared modules deployed simultaneously to US_FED, EU_ECB, and APAC_MAS  
-**Status:** DRAFT — Pending engineering review
+**Status:** HISTORICAL POINT-IN-TIME AUDIT (`2026-06-30`; snapshot paths annotated under `POAM-2026-260` — subsequent remediations include `CAGE_DEPLOYMENT_REGION` injection in [`infra/modules/gateway/main.tf#L304`](../../infra/modules/gateway/main.tf#L304) and retirement of `hitl_escalator` / `lula_scheduler`)
 
 ---
 
@@ -40,7 +40,7 @@
 | `src/gateway/governance/normative_provider.py` | 848 | External HTTP (normative provider) |
 | `src/gateway/governance/pii_sanitizer.py` | 334 | PII audit log |
 | `src/gateway/governance/oscal_ssp_exporter.py` | 799 | OSCAL filesystem writes |
-| `src/gateway/governance/hitl_escalator.py` | 370 | HITL SLA / citations |
+| `e050dde3^:src/gateway/governance/hitl_escalator.py` *(retired `#673`)* | 370 | HITL SLA / citations |
 | `src/gateway/governance/constants.py` | 455 | ControlRegistry JSON load |
 | `src/gateway/governance/safety/cbf_engine.py` | 290 | Redis cash-balance state |
 | `src/gateway/governance/governor/governor.py` | 876 | Governance orchestration |
@@ -57,7 +57,7 @@
 | `src/compliance_bridge/metrics.py` | 268 | Langfuse API reads |
 | `src/compliance_bridge/notifier.py` | 656 | External HTTP alerts |
 | `src/compliance_bridge/cmek_guard.py` | 253 | CMEK validation |
-| `src/compliance_bridge/lula_scheduler.py` | 309 | Lula subprocess + loopback HTTP |
+| `bc2e87d6^:src/compliance_bridge/lula_scheduler.py` *(retired `POAM-2026-195`)* | 309 | Lula subprocess + loopback HTTP |
 | `src/compliance_bridge/kms_batch_signer.py` | 378 | KMS signing (async queue) |
 | `src/compliance_bridge/context_accumulator.py` | 366 | Hash chain (pure computation) |
 
@@ -202,9 +202,9 @@ def get_regional_profile(region: str | None = None) -> dict:
 
 ---
 
-### GUARDED-06 — `hitl_escalator.py`: SLA Hours and Regulatory Citation
+### GUARDED-06 — `e050dde3^:src/gateway/governance/hitl_escalator.py` *(retired)*: SLA Hours and Regulatory Citation
 
-**File:** `src/gateway/governance/hitl_escalator.py`
+**File:** `e050dde3^:src/gateway/governance/hitl_escalator.py` *(retired `#673`; HITL now handled by `src/gateway/governance/defer_queue.py`)*
 **Lines:** 73–89 (`get_hitl_sla_hours()`), 91–105 (`get_hitl_regulatory_citation()`)
 **Sink type:** Structured log / escalation record metadata / OTel span attributes (`hitl_override_audit_span()`)
 **Verdict:** ✅ GUARDED (remediated under FINDING-09 — see §3 note below; this section previously described code that did not exist in the module)
@@ -349,7 +349,7 @@ The baseline JSON files (`EU_ECB_BASELINE.json` line 104, `APAC_MAS_BASELINE.jso
 
 ---
 
-### GAP-05 — `compliance_bridge/storage.py`: Single OSCAL Artifact Bucket ⚠️ HIGH
+### GAP-05 — `src/compliance_bridge/storage.py`: Single OSCAL Artifact Bucket ⚠️ HIGH
 
 **File:** `src/compliance_bridge/storage.py`
 **Lines:** 144–148 (`_get_bucket()`)
@@ -373,7 +373,7 @@ The compliance-bridge K8s manifest (`infra/modules/compliance_bridge/main.tf` li
 
 ---
 
-### GAP-06 — `compliance_bridge/audit_workflow.py`: Langfuse Compliance Writes Without Region Guard ⚠️ HIGH
+### GAP-06 — `src/compliance_bridge/audit_workflow.py`: Langfuse Compliance Writes Without Region Guard ⚠️ HIGH
 
 **File:** `src/compliance_bridge/audit_workflow.py`
 **Lines:** 165–175 (`_make_compliance_langfuse()`), 205–212 (`_make_app_langfuse()`), 259–322 (`_ingest_sync()`), 752–765 (context chain GCS write), 892–898 (AARM report GCS write)
@@ -400,7 +400,7 @@ Additionally, `_ingest_sync()` at lines 259–322 writes compliance traces and s
 
 ---
 
-### GAP-07 — `compliance_bridge/evidence_stream.py`: GCS Flush and Redis Stream Without Region Guard ⚠️ HIGH
+### GAP-07 — `75fe0ac4^:src/compliance_bridge/evidence_stream.py` *(moved to `src/gateway/governance/evidence/stream.py`)*: GCS Flush and Redis Stream Without Region Guard ⚠️ HIGH
 
 **File:** `src/gateway/governance/evidence/stream.py`
 **Lines:** 118 (`_GCS_BUCKET`), 110–113 (`_REDIS_URL`), 372–406 (`_upload_to_gcs()`)
@@ -439,9 +439,9 @@ These locations perform pure computation or local filesystem operations with no 
 | N/A-04 | [`src/gateway/governance/governor/governor.py`](../../src/gateway/governance/governor/governor.py) | 110–823 | Governance orchestration; delegates all storage to other modules |
 | N/A-05 | [`src/gateway/infrastructure/telemetry.py`](../../src/gateway/infrastructure/telemetry.py) | 28–45 | OTel tracer factory (`get_tracer()`); no storage writes |
 | N/A-06 | [`src/compliance_bridge/context_accumulator.py`](../../src/compliance_bridge/context_accumulator.py) | 1–366 | SHA-256 hash chain computation; serialization delegated to `audit_workflow.py` |
-| N/A-07 | `385e502e:src/compliance_bridge/lula_scheduler.py` *(retired)* | 1–309 | Retired in-bridge scheduler (replaced by standalone meshed Lula CronJob under `POAM-2026-195`) |
+| N/A-07 | `bc2e87d6^:src/compliance_bridge/lula_scheduler.py` *(retired)* | 1–309 | Retired in-bridge scheduler (replaced by standalone meshed Lula CronJob under `POAM-2026-195`) |
 | N/A-08 | [`src/compliance_bridge/kms_batch_signer.py`](../../src/compliance_bridge/kms_batch_signer.py) | 1–378 | Async KMS signing queue; signs records in-memory, writes signatures back via callback; no direct storage writes |
-| N/A-09 | [`src/gateway/governance/hitl_escalator.py`](../../src/gateway/governance/hitl_escalator.py) | 183–230 | `escalate_to_human()` writes to structured log only; no direct storage writes |
+| N/A-09 | `e050dde3^:src/gateway/governance/hitl_escalator.py` *(retired)* | 183–230 | `escalate_to_human()` wrote to structured log only; superseded by [`src/gateway/governance/defer_queue.py`](../../src/gateway/governance/defer_queue.py) |
 | N/A-10 | [`config/settings.py`](../../config/settings.py) | 30–131 | Configuration class; reads env vars, no storage writes |
 
 ---
@@ -501,7 +501,7 @@ Findings are grouped by remediation pattern to minimize engineering effort.
 **Effort:** Medium — one shared helper function
 **Priority:** P0 (CRITICAL for GAP-01)
 
-Create a shared utility `_get_regional_langfuse_host() -> str` in a new `src/gateway/governance/region_utils.py` module:
+Create a shared `_get_regional_langfuse_host() -> str` helper (proposed `region_utils` module; regional helpers instead live inside active modules):
 
 ```python
 def _get_regional_langfuse_host(
@@ -560,7 +560,7 @@ def _get_bucket() -> str:
     return bucket_map.get(region, os.environ.get("OSCAL_S3_BUCKET", ""))
 ```
 
-Apply the same pattern to `EVIDENCE_STREAM_GCS_BUCKET` in `src/gateway/governance/evidence/stream.py` (GAP-07).
+Apply the same regional-bucket pattern to GCS evidence export (`src/gateway/governance/evidence/stream.py` historical GCS flush env var `EVIDENCE_STREAM_GCS_BUCKET`, superseded by `src/gateway/governance/evidence/cold_store.py`) (GAP-07).
 
 ### 6.4 Pattern D: Terraform Module Updates (Fixes GAP-13, GAP-14)
 
@@ -594,7 +594,7 @@ env { name = "CAGE_DEPLOYMENT_REGION";   value = var.cage_deployment_region }
 | GUARDED-03 | `src/gateway/governance/iso_control.py` | 188, 202–217 | OTel span attributes | — | ✅ GUARDED |
 | GUARDED-04 | `src/gateway/governance/normative_provider.py` | 781–797 | External HTTP + filesystem | — | ✅ GUARDED |
 | GUARDED-05 | `src/gateway/governance/oscal_ssp_exporter.py` | 145–180 | Local filesystem | — | ✅ GUARDED |
-| GUARDED-06 | `src/gateway/governance/hitl_escalator.py` | 78–93, 246–261 | Log metadata | — | ✅ GUARDED |
+| GUARDED-06 | `e050dde3^:src/gateway/governance/hitl_escalator.py` *(retired)* | 78–93, 246–261 | Log metadata | — | ✅ GUARDED |
 | GUARDED-07 | `src/gateway/governance/constants.py` | 245–309 | In-memory singleton | — | ✅ GUARDED |
 | GUARDED-08 | `src/compliance_bridge/cmek_guard.py` | 93–94, 133–134 | Startup log | — | ✅ GUARDED |
 | GUARDED-09 | `infra/targets/gcp-gke/*.tfvars` | — | Terraform region decl. | — | ✅ GUARDED |
@@ -612,16 +612,16 @@ env { name = "CAGE_DEPLOYMENT_REGION";   value = var.cage_deployment_region }
 | GAP-11 | `src/gateway/governance/telemetry_provider.py` | 163–206 | Langfuse telemetry reads | **MEDIUM** | ❌ GAP |
 | GAP-12 | `src/gateway/governance/safety/cbf_engine.py` | 72, 201–240 | Redis cash-balance | **MEDIUM** | ❌ GAP |
 | GAP-13 | `infra/modules/compliance_bridge/main.tf` | 148–156 | Terraform env injection | **MEDIUM** | ❌ GAP |
-| GAP-14 | `infra/modules/gateway/main.tf` | 86–219 | Terraform env injection | **MEDIUM** | ❌ GAP |
+| GAP-14 | `infra/modules/gateway/main.tf` | historical pre-`L304` env block | Terraform env injection | **MEDIUM** | ❌ GAP (snapshot; fixed at `L304`) |
 | N/A-01 | `src/gateway/governance/provenance_chain.py` | 110–127 | Pure computation | — | ➖ N/A |
 | N/A-02 | `src/gateway/governance/routing_seal.py` | 162–181 | Pure computation | — | ➖ N/A |
 | ~~N/A-03~~ | ~~`src/gateway/governance/safety/cbf_engine.py`~~ | — | **v3.0.1:** Removed | — | ➖ N/A |
 | N/A-04 | `src/gateway/governance/governor/governor.py` | 110–823 | Orchestration only | — | ➖ N/A |
 | N/A-05 | `src/gateway/infrastructure/telemetry.py` | 28–45 | Tracer factory | — | ➖ N/A |
 | N/A-06 | `src/compliance_bridge/context_accumulator.py` | 1–366 | Pure computation | — | ➖ N/A |
-| N/A-07 | `385e502e:src/compliance_bridge/lula_scheduler.py` | 1–309 | Retired (`POAM-2026-195`) | — | ➖ N/A |
+| N/A-07 | `bc2e87d6^:src/compliance_bridge/lula_scheduler.py` | 1–309 | Retired (`POAM-2026-195`) | — | ➖ N/A |
 | N/A-08 | `src/compliance_bridge/kms_batch_signer.py` | 1–378 | In-memory queue | — | ➖ N/A |
-| N/A-09 | `src/gateway/governance/hitl_escalator.py` | 183–230 | Log only | — | ➖ N/A |
+| N/A-09 | `e050dde3^:src/gateway/governance/hitl_escalator.py` *(retired)* | 183–230 | Log only | — | ➖ N/A |
 | N/A-10 | `config/settings.py` | 30–131 | Config reads only | — | ➖ N/A |
 
 ---
@@ -659,14 +659,14 @@ This audit was conducted by static code analysis of the files listed in Section 
 **Next steps:**
 1. Open engineering tickets for GAP-01 through GAP-14 in priority order.
 2. Re-run this audit after each remediation batch.
-3. Add a CI check (`scripts/check_region_guards.py`) that statically verifies all new storage/telemetry writes in `src/gateway/governance/` and `src/compliance_bridge/` include a `CAGE_DEPLOYMENT_REGION` guard.
+3. Add a CI region-guard check (proposed; regional posture invariants are now checked via [`tests/fixtures/deployment_region.py`](../../tests/fixtures/deployment_region.py), [`scripts/check_eu_ecb_posture.py`](../../scripts/check_eu_ecb_posture.py), and [`scripts/check_apac_mas_posture.py`](../../scripts/check_apac_mas_posture.py)).
 4. Update `compliance/lula/lula-validation-tqp007.yaml` to assert `OSCAL_S3_BUCKET_EU_ECB` and `OSCAL_S3_BUCKET_APAC_MAS` are set when `CAGE_DEPLOYMENT_REGION` is EU_ECB or APAC_MAS respectively.
 
 ---
 
 *End of REGION_GUARD_AUDIT.md*
 
-### GAP-08 — `compliance_bridge/reconciliation_worker.py`: Redis Balance Writes Without Region Guard ⚠️ MEDIUM
+### GAP-08 — `f8ec5151^:src/compliance_bridge/reconciliation_worker.py` *(moved to `src/gateway/governance/reconciliation/daemon.py`)*: Redis Balance Writes Without Region Guard ⚠️ MEDIUM
 
 **File:** `src/gateway/governance/reconciliation/daemon.py`
 **Lines:** 539–561 (`reconcile()` Redis write), 607–650 (`from_env()`)
@@ -697,7 +697,7 @@ The `reconciliation:verified_balance` key stores the externally reconciled ledge
 
 ---
 
-### GAP-09 — `compliance_bridge/metrics.py`: Langfuse API Reads Without Region Guard ⚠️ MEDIUM
+### GAP-09 — `src/compliance_bridge/metrics.py`: Langfuse API Reads Without Region Guard ⚠️ MEDIUM
 
 **File:** `src/compliance_bridge/metrics.py`
 **Lines:** 100–108 (`_make_app_langfuse()`)
@@ -719,7 +719,7 @@ def _make_app_langfuse():
 
 ---
 
-### GAP-10 — `compliance_bridge/notifier.py`: External Alert Calls Without Region Guard ⚠️ MEDIUM
+### GAP-10 — `src/compliance_bridge/notifier.py`: External Alert Calls Without Region Guard ⚠️ MEDIUM
 
 **File:** `src/compliance_bridge/notifier.py`
 **Lines:** 565–634 (`create_notifier()`), 230–283 (`SlackNotifier`), 301–401 (`PagerDutyNotifier`), 417–481 (`WebhookNotifier`)
@@ -816,20 +816,20 @@ The Terraform module injects a single `OSCAL_S3_BUCKET` value. There is no injec
 
 ### GAP-14 — `infra/modules/gateway/main.tf`: `CAGE_DEPLOYMENT_REGION` Not Injected ⚠️ MEDIUM
 
-**File:** `infra/modules/gateway/main.tf`
-**Lines:** 86–219 (full env block)
-**Sink type:** Terraform env var injection (infrastructure gap)
-**Verdict:** ❌ GAP — MEDIUM
+**File:** [`infra/modules/gateway/main.tf`](../../infra/modules/gateway/main.tf#L304)
+**Lines (at audit date `2026-06-30`):** historical env block prior to `CAGE_DEPLOYMENT_REGION` injection (`HEAD` now injects `CAGE_DEPLOYMENT_REGION` unconditionally from `var.region` at [`main.tf#L304-L331`](../../infra/modules/gateway/main.tf#L304))
+**Sink type:** Terraform env var injection (infrastructure gap — subsequently fixed)
+**Verdict:** ❌ GAP (at audit time `2026-06-30`; remediated at `HEAD`)
 
-**Evidence:**
+**Evidence (snapshot `2026-06-30`):**
 
-Scanning the full env block of `infra/modules/gateway/main.tf` (lines 86–219), `CAGE_DEPLOYMENT_REGION` is **not injected** as an environment variable into the gateway pod. The gateway receives `CAGE_ENV`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `REDIS_URL`, `REDIS_HOST`, `REDIS_PORT`, and `REDIS_PASSWORD` — but not `CAGE_DEPLOYMENT_REGION`.
+Scanning the `2026-06-30` env block of `infra/modules/gateway/main.tf`, `CAGE_DEPLOYMENT_REGION` was **not injected** as an environment variable into the gateway pod at audit time (it now is, via `var.region` at line 304). Prior to remediation, the gateway received `CAGE_ENV`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `REDIS_URL`, `REDIS_HOST`, `REDIS_PORT`, and `REDIS_PASSWORD` — without `CAGE_DEPLOYMENT_REGION`.
 
-This means all application-level `CAGE_DEPLOYMENT_REGION` guards in the gateway (e.g., `uca_logger.py`, `iso_control.py`, `pii_sanitizer.py`, `constants.py`) fall back to the default value `"US_FED"` when deployed via this Terraform module, even for EU_ECB and APAC_MAS clusters.
+This meant all application-level `CAGE_DEPLOYMENT_REGION` guards in the gateway (e.g., `uca_logger.py`, `iso_control.py`, `pii_sanitizer.py`, `constants.py`) fell back to the default value `"US_FED"` when deployed via that historical Terraform module, even for EU_ECB and APAC_MAS clusters.
 
-The K8s template `gateway.yaml.tpl` also does not inject `CAGE_DEPLOYMENT_REGION` — it relies on `advisor-secrets` (via `envFrom.secretRef`) to carry this value, which is an implicit and unverified dependency.
+The historical K8s template `de5534ac:deployment/k8s/gateway.yaml.tpl` also did not inject `CAGE_DEPLOYMENT_REGION` directly — relying on `advisor-secrets` (via `envFrom.secretRef`), which was an implicit and unverified dependency.
 
-**Required fix:** Add an explicit `CAGE_DEPLOYMENT_REGION` env var injection to `infra/modules/gateway/main.tf`, sourced from `var.cage_deployment_region` (which is already declared in the tfvars files).
+**Required fix (applied at `HEAD`):** Inject `CAGE_DEPLOYMENT_REGION` explicitly in [`infra/modules/gateway/main.tf#L304`](../../infra/modules/gateway/main.tf#L304) from `var.region`.
 
 ---
 

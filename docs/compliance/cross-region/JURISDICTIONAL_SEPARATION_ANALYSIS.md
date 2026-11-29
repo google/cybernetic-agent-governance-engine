@@ -221,7 +221,7 @@ def stamp_iso_control(span, control_id: str, region: str) -> None:
 
 | Attribute | Value |
 |-----------|-------|
-| **File** | `src/gateway/governance/ontology.py:162` |
+| **File** | `b4bb9ef7^:src/gateway/governance/ontology.py:162` |
 | **Violation** | Type 1 — Jurisdictional Intermixing |
 | **Severity** | HIGH |
 | **Rule Violated** | R-3, R-6 |
@@ -298,14 +298,14 @@ def stamp_iso_control(span, control_id: str, region: str) -> None:
 
 | Attribute | Value |
 |-----------|-------|
-| **Files** | `src/gateway/governance/hitl_escalator.py`, `src/gateway/governance/prompt_injection_detector.py` |
+| **Files** | `e050dde3^:src/gateway/governance/hitl_escalator.py` *(retired `#673`)*, `src/gateway/governance/prompt_injection_detector.py` |
 | **Violation** | Type 2 — Missing Region Guard |
 | **Severity** | MEDIUM |
 | **Rule Violated** | R-2 |
 
 **Issue:** Both modules declared `Region: US_FED` in their docstrings but contained no runtime `CAGE_DEPLOYMENT_REGION` check. The HITL SLA of 4 hours (SR 26-2 §3.2) is a US Federal Reserve requirement that has no legal force outside US_FED.
 
-**Status: ✅ REMEDIATED.** `hitl_escalator.py` now exposes `get_hitl_sla_hours(region)` (4h US_FED / SR 26-2 §3.2, 2h EU_ECB / DORA Art. 10, 1h APAC_MAS / MAS FEAT §3.2, 4h ISO 42001 §A.8.4 fallback) and `get_hitl_regulatory_citation(region)`, both backed by lookup tables in `constants.py` (`HITL_SLA_HOURS`, `HITL_CITATIONS`). A new `hitl_override_audit_span()` function stamps the resolved citation onto the OTel human-override audit trail (AI600-005). `prompt_injection_detector.py` now exposes `get_injection_citation(region)` (backed by `constants.INJECTION_CITATION`) and attaches it to detection log lines; the detection logic itself remains universal by design. Covered by `tests/test_hitl_escalator.py` and `tests/test_prompt_injection_detector.py::TestGetInjectionCitation`.
+**Status: ✅ REMEDIATED.** `hitl_escalator.py` (later retired in `e050dde3` `#673` in favor of [`src/gateway/governance/defer_queue.py`](../../../src/gateway/governance/defer_queue.py)) exposed `get_hitl_sla_hours(region)` (4h US_FED / SR 26-2 §3.2, 2h EU_ECB / DORA Art. 10, 1h APAC_MAS / MAS FEAT §3.2, 4h ISO 42001 §A.8.4 fallback) and `get_hitl_regulatory_citation(region)`, both backed by lookup tables in `constants.py` (`HITL_SLA_HOURS`, `HITL_CITATIONS`). `hitl_override_audit_span()` stamped the resolved citation onto the OTel human-override audit trail (AI600-005). `prompt_injection_detector.py` now exposes `get_injection_citation(region)` (backed by `constants.INJECTION_CITATION`) and attaches it to detection log lines; the detection logic itself remains universal by design. Covered historically by the retired `hitl_escalator` tests (proposed `test_hitl_escalator` superseded by `tests/test_defer_queue.py`) and `tests/test_prompt_injection_detector.py::TestGetInjectionCitation`.
 
 ---
 
@@ -313,7 +313,7 @@ def stamp_iso_control(span, control_id: str, region: str) -> None:
 
 | Attribute | Value |
 |-----------|-------|
-| **File** | `src/governed_financial_advisor/utils/privacy.py:25` |
+| **File** | `f319c108^:src/governed_financial_advisor/utils/privacy.py:25` *(retired `#113`)* |
 | **Violation** | Type 4 — Shared Utility Contamination (by omission) |
 | **Severity** | LOW |
 | **Rule Violated** | R-3, R-4 |
@@ -801,7 +801,7 @@ lifecycle {
 
 ### DOC-03 ✅ CLOSED — `docs/compliance/universal/IR_PLAN.md` presented NIST SP 800-61 as the universal IRP foundation
 
-> **Closed 2026-07:** `docs/security/IR_PLAN.md` (and the duplicate `docs/compliance/universal/IR_PLAN.md`) were deleted as part of a documentation-scope cleanup. CAGE is a reference architecture, not an operating organization — a fictional Incident Response Plan with placeholder `[TBD]` role incumbents and no real Authorizing Official provided no engineering value. Adopters deploying CAGE in a real regulated environment should author their own jurisdiction-aware IRP, using the compliance mapping in `docs/compliance/` as the control-traceability reference.
+> **Closed 2026-07:** `00442dec^:docs/security/IR_PLAN.md` (and the duplicate historical body in `b9aa1f4f^:docs/compliance/universal/IR_PLAN.md`, replaced at HEAD by a scope-redirect note in [`docs/compliance/universal/IR_PLAN.md`](../universal/IR_PLAN.md)) were deleted as part of a documentation-scope cleanup. CAGE is a reference architecture, not an operating organization — a fictional Incident Response Plan with placeholder `[TBD]` role incumbents and no real Authorizing Official provided no engineering value. Adopters deploying CAGE in a real regulated environment should author their own jurisdiction-aware IRP, using the compliance mapping in `docs/compliance/` as the control-traceability reference.
 
 **Original finding (for historical record):** The Incident Response Plan opened with NIST SP 800-61 as the foundational framework with no ISO 42001 baseline section. NIST SP 800-61 is a US federal standard. EU_ECB deployments are subject to DORA Art. 17-23 incident reporting; APAC_MAS to MAS TRM §11. A real IRP should add a "Universal Baseline (ISO 42001 A.10.1)" section as the opening section, and restructure with explicit `### US_FED (NIST SP 800-61)`, `### EU_ECB (DORA Art. 17-23)`, and `### APAC_MAS (MAS TRM §11)` subsections.
 
@@ -890,11 +890,11 @@ lifecycle {
 
 ---
 
-### DOC-10 🟡 MEDIUM — `docs/SECURITY_AUDIT_REPORT.md` NIST SP 800-53 controls table has no US_FED label
+### DOC-10 🟡 MEDIUM — `fd5e28b7^:docs/SECURITY_AUDIT_REPORT.md` *(removed)* NIST SP 800-53 controls table has no US_FED label
 
 | Attribute | Value |
 |-----------|-------|
-| **File** | `docs/SECURITY_AUDIT_REPORT.md:758` |
+| **File** | `fd5e28b7^:docs/SECURITY_AUDIT_REPORT.md:758` *(removed)* |
 | **Violation** | Type G — Incorrect Hierarchy Presentation |
 | **Severity** | MEDIUM |
 | **Rule Violated** | R-8 |
@@ -967,7 +967,7 @@ lifecycle {
 | `docs/architecture/GATEWAY_ARCHITECTURE.md` | 1 | 🟠 HIGH |
 | `docs/architecture/AUDIT_LOG_SCHEMA.md` | 1 | 🟡 MEDIUM |
 | `docs/architecture/LATENCY_STRATEGY.md` | 1 | 🟡 MEDIUM |
-| `docs/SECURITY_AUDIT_REPORT.md` | 1 | 🟡 MEDIUM |
+| `fd5e28b7^:docs/SECURITY_AUDIT_REPORT.md` *(removed)* | 1 | 🟡 MEDIUM |
 | `docs/operations/DEPLOYMENT_RULES.md` | 1 | 🟡 MEDIUM |
 | `COMPLIANCE.md` | 1 | 🟡 MEDIUM |
 | `infra/modules/k8s_namespace/README.md` | 1 | 🟡 MEDIUM |
@@ -1145,9 +1145,9 @@ Each file must carry `cage.region: EU_ECB` or `cage.region: APAC_MAS` in `metada
 | `src/compliance_bridge/main.py` | 1 | 🟡 MEDIUM |
 | `src/gateway/governance/schemas/thresholds.py` | 1 | 🟡 MEDIUM |
 | `src/gateway/governance/pii_sanitizer.py` | 1 | 🟡 MEDIUM |
-| `src/gateway/governance/hitl_escalator.py` | 1 | 🟡 MEDIUM |
+| `e050dde3^:src/gateway/governance/hitl_escalator.py` *(retired `#673`)* | 1 | 🟡 MEDIUM |
 | `src/gateway/governance/prompt_injection_detector.py` | 1 | 🟡 MEDIUM |
-| `src/governed_financial_advisor/utils/privacy.py` | 1 | 🟢 LOW |
+| `f319c108^:src/governed_financial_advisor/utils/privacy.py` *(retired `#113`)* | 1 | 🟢 LOW |
 
 **Correct reference implementations** (use as templates for all Phase 1 remediations):
 - [`src/gateway/governance/constants.py`](../../../src/gateway/governance/constants.py) — `ControlRegistry` with region-specific JSON profile loading
@@ -1259,7 +1259,7 @@ Findings are grouped into four priority tiers based on severity and deployment r
 | DEP-04 | `gateway.yaml` hardcodes `us-central1` and `CAGE_ENV: dev` | `de5534ac:deployment/k8s/gateway.yaml` | M |
 | DEP-05 | `financial-advisor.yaml` hardcodes `us-central1` | `de5534ac:deployment/k8s/financial-advisor.yaml` | M |
 | DEP-07 | `compliance-bridge.yaml` sets `OSCAL_S3_REGION: "auto"` | `de5534ac:deployment/k8s/compliance-bridge.yaml` | S |
-| DEP-11 | `app_secrets/main.tf` hardcodes `AWS_REGION = "us-east-1"` | `infra/modules/app_secrets/main.tf` | S |
+| DEP-11 | `infra/modules/app_secrets/main.tf` hardcodes `AWS_REGION = "us-east-1"` | `infra/modules/app_secrets/main.tf` | S |
 | DEP-12 | No `eu-prod.tfvars` or `apac-prod.tfvars` | `infra/targets/gcp-gke/` | M |
 | FINDING-05 | ✅ Remediated — `sla_monitor.py` now calls region-aware `get_sla_seconds()` instead of the deprecated flat `EVIDENCE_SLA_SECONDS` | `src/compliance_bridge/sla_monitor.py` | S |
 | CA-02 | AI 600-1 Lula stubs lack `cage.region: US_FED` metadata | `compliance/lula/` | S |
@@ -1270,10 +1270,10 @@ Findings are grouped into four priority tiers based on severity and deployment r
 | ID | Finding | File | Effort |
 |----|---------|------|--------|
 | FINDING-03 | `validate_cmek_configuration()` cites NIST universally | `src/compliance_bridge/cmek_guard.py` | S |
-| FINDING-04 | `TradingKnowledgeGraph.ISO_CONTROL_MAP` embeds EU controls | `src/gateway/governance/ontology.py` | M |
+| FINDING-04 | `TradingKnowledgeGraph.ISO_CONTROL_MAP` embeds EU controls | `b4bb9ef7^:src/gateway/governance/ontology.py` | M |
 | FINDING-07 | ✅ Remediated — `_resolve_pii_retention()` now resolves the citation from `constants.PII_RETENTION_AUTHORITY` at call time | `src/gateway/governance/schemas/thresholds.py` | S |
 | FINDING-08 | ✅ Remediated — `pii_audit_log()` now accepts a `region` param and emits the jurisdiction-specific citation | `src/gateway/governance/pii_sanitizer.py` | S |
-| FINDING-09 | ✅ Remediated — `get_hitl_sla_hours()` / `get_hitl_regulatory_citation()` / `get_injection_citation()` added | `src/gateway/governance/hitl_escalator.py` | S |
+| FINDING-09 | ✅ Remediated — `get_hitl_sla_hours()` / `get_hitl_regulatory_citation()` / `get_injection_citation()` added | `e050dde3^:src/gateway/governance/hitl_escalator.py` *(retired `#673`)* | S |
 | DEP-16 | NIST annotations on all K8s NetworkPolicy resources | `de5534ac:deployment/k8s/network-policy-hardening.yaml` | M |
 | DEP-17 | NIST SC-39 labels on all Namespace definitions | `de5534ac:deployment/k8s/pod-security-admission.yaml` | S |
 | DEP-19 | OPA policy bundle has no jurisdiction-specific overlay | `deployment/opa_config.yaml` | L |
@@ -1287,7 +1287,7 @@ Findings are grouped into four priority tiers based on severity and deployment r
 | ID | Finding | File | Effort |
 |----|---------|------|--------|
 | FINDING-06 | `/v1/controls` returns all frameworks to all regions | `src/compliance_bridge/main.py` | S |
-| FINDING-10 | `scrub_pii()` lacks GDPR Art. 17 audit trail | `src/governed_financial_advisor/utils/privacy.py` | S |
+| FINDING-10 | `scrub_pii()` lacks GDPR Art. 17 audit trail | `f319c108^:src/governed_financial_advisor/utils/privacy.py` *(retired)* | S |
 | DEP-06 | AgentSight DaemonSet in wrong namespace; no GDPR guard | `de5534ac:deployment/k8s/agentsight-daemon.yaml` | M |
 | DEP-14 | `deploy_all.sh` usage text describes `prod` as "NIST compliance" | `deploy_all.sh` | S |
 | DEP-15 | `verify_remote.py` hardcodes `us-central1` fallback URL | `scripts/verify_remote.py` | S |
@@ -1295,8 +1295,8 @@ Findings are grouped into four priority tiers based on severity and deployment r
 | DEP-20 | Redis/PostgreSQL hardening only via `enable_nist_compliance` | `infra/targets/gcp-gke/main.tf` | M |
 | DOC-01 | `README.md` badge row presents NIST as co-equal with ISO 42001 | `README.md` | S |
 | DOC-02 | `README.md` compliance table has no "Jurisdiction" column | `README.md` | S |
-| DOC-03 | `docs/compliance/universal/IR_PLAN.md` presents NIST SP 800-61 as universal IRP | `docs/compliance/universal/IR_PLAN.md` | M |
-| DOC-04 | `docs/compliance/universal/IR_PLAN.md` has no multi-jurisdiction notification structure | `docs/compliance/universal/IR_PLAN.md` | M |
+| DOC-03 | `docs/compliance/universal/IR_PLAN.md` presents NIST SP 800-61 as universal IRP | `b9aa1f4f^:docs/compliance/universal/IR_PLAN.md` | M |
+| DOC-04 | `docs/compliance/universal/IR_PLAN.md` has no multi-jurisdiction notification structure | `b9aa1f4f^:docs/compliance/universal/IR_PLAN.md` | M |
 | DOC-05 | `NIST_CONTROLS.md` has no ISO 42001 universal baseline | `infra/modules/gcp_gke_cluster/NIST_CONTROLS.md` | M |
 | DOC-06 | GKE README uses "NIST Compliance" as synonym for "production" | `infra/modules/gcp_gke_cluster/README.md` | S |
 | DOC-07 | SR 26-2 presented as primary architectural driver | `docs/architecture/GATEWAY_ARCHITECTURE.md` | S |
@@ -1339,9 +1339,9 @@ nist-compliance-gate:
 ```
 Use this pattern as the template for the missing `eu-ecb-compliance-gate` and `apac-mas-compliance-gate` jobs.
 
-### 9.6 Correctly Scoped POAM — `compliance/us_fed/POAM_US_FED.md`
+### 9.6 Correctly Scoped POAM — `docs/compliance/us_fed/POAM_US_FED.md`
 
-[`compliance/us_fed/POAM_US_FED.md`](../us_fed/POAM_US_FED.md) demonstrates the correct pattern for jurisdiction-scoped documentation with explicit `region_scope: US_FED` frontmatter. Use this pattern as the template for all jurisdiction-specific documentation.
+[`docs/compliance/us_fed/POAM_US_FED.md`](../us_fed/POAM_US_FED.md) demonstrates the correct pattern for jurisdiction-scoped documentation with explicit `region_scope: US_FED` frontmatter. Use this pattern as the template for all jurisdiction-specific documentation.
 
 ---
 
@@ -1352,13 +1352,13 @@ Use this pattern as the template for the missing `eu-ecb-compliance-gate` and `a
 | FINDING-01 | 🔴 CRITICAL | Source Code | `src/compliance_bridge/types.py:122` | R-2,R-3,R-5,R-6 |
 | FINDING-02 | 🔴 CRITICAL | Source Code | `src/gateway/governance/iso_control.py:109` | R-1 |
 | FINDING-03 | 🟠 HIGH | Source Code | `src/compliance_bridge/cmek_guard.py:73` | R-2,R-3,R-4 |
-| FINDING-04 | 🟠 HIGH | Source Code | `src/gateway/governance/ontology.py:162` | R-3,R-6 |
+| FINDING-04 | 🟠 HIGH | Source Code | `b4bb9ef7^:src/gateway/governance/ontology.py:162` | R-3,R-6 |
 | FINDING-05 | 🟠 HIGH | Source Code | `src/compliance_bridge/types.py:285` | R-2,R-6 |
 | FINDING-06 | 🟡 MEDIUM | Source Code | `src/compliance_bridge/main.py:332` | R-2,R-3,R-4 |
 | FINDING-07 | ✅ Remediated — see FINDING-07 above | `src/gateway/governance/schemas/thresholds.py` | R-2,R-6 |
 | FINDING-08 | ✅ Remediated — see FINDING-08 above | `src/gateway/governance/pii_sanitizer.py` | R-2,R-3,R-4 |
-| FINDING-09 | ✅ Remediated — see FINDING-09 above | `src/gateway/governance/hitl_escalator.py`, `src/gateway/governance/prompt_injection_detector.py` | R-2 |
-| FINDING-10 | 🟢 LOW | Source Code | `src/governed_financial_advisor/utils/privacy.py:25` | R-3,R-4 |
+| FINDING-09 | ✅ Remediated — see FINDING-09 above | `e050dde3^:src/gateway/governance/hitl_escalator.py`, `src/gateway/governance/prompt_injection_detector.py` | R-2 |
+| FINDING-10 | 🟢 LOW | Source Code | `f319c108^:src/governed_financial_advisor/utils/privacy.py:25` | R-3,R-4 |
 | DEP-01 | 🟠 HIGH | Deployment | `deploy_all.sh:238` | R-2,R-7 |
 | DEP-02 | 🟠 HIGH | Deployment | `deploy_all.sh:100` | R-7 |
 | DEP-03 | 🟠 HIGH | Deployment | `scripts/automated_auditor.py:56` | R-3,R-7 |
@@ -1386,18 +1386,18 @@ Use this pattern as the template for the missing `eu-ecb-compliance-gate` and `a
 | DEP-25 | 🟢 LOW | Deployment | `.github/workflows/security-scan.yml:47` | R-8 |
 | DOC-01 | 🟠 HIGH | Documentation | `README.md:1` | R-8 |
 | DOC-02 | 🟠 HIGH | Documentation | `README.md:133` | R-8 |
-| DOC-03 | 🟠 HIGH | Documentation | `docs/compliance/universal/IR_PLAN.md:27` | R-8 |
-| DOC-04 | 🟠 HIGH | Documentation | `docs/compliance/universal/IR_PLAN.md:313` | R-8 |
+| DOC-03 | 🟠 HIGH | Documentation | `b9aa1f4f^:docs/compliance/universal/IR_PLAN.md:27` | R-8 |
+| DOC-04 | 🟠 HIGH | Documentation | `b9aa1f4f^:docs/compliance/universal/IR_PLAN.md:313` | R-8 |
 | DOC-05 | 🟠 HIGH | Documentation | `infra/modules/gcp_gke_cluster/NIST_CONTROLS.md:1` | R-8 |
 | DOC-06 | 🟠 HIGH | Documentation | `infra/modules/gcp_gke_cluster/README.md:57` | R-8 |
 | DOC-07 | 🟠 HIGH | Documentation | `docs/architecture/GATEWAY_ARCHITECTURE.md:3` | R-8 |
 | DOC-08 | 🟡 MEDIUM | Documentation | `docs/architecture/AUDIT_LOG_SCHEMA.md:180` | R-8 |
 | DOC-09 | 🟡 MEDIUM | Documentation | `docs/architecture/LATENCY_STRATEGY.md:1` | R-8 |
-| DOC-10 | 🟡 MEDIUM | Documentation | `docs/SECURITY_AUDIT_REPORT.md:758` | R-8 |
+| DOC-10 | 🟡 MEDIUM | Documentation | `fd5e28b7^:docs/SECURITY_AUDIT_REPORT.md:758` | R-8 |
 | DOC-11 | 🟡 MEDIUM | Documentation | `docs/operations/DEPLOYMENT_RULES.md:168` | R-8 |
 | DOC-12 | 🟡 MEDIUM | Documentation | `COMPLIANCE.md:70` | R-8 |
 | DOC-13 | 🟡 MEDIUM | Documentation | `infra/modules/k8s_namespace/README.md:84` | R-8 |
-| DOC-14 | 🟢 LOW | Documentation | `docs/compliance/universal/IR_PLAN.md:55` | R-8 |
+| DOC-14 | 🟢 LOW | Documentation | `b9aa1f4f^:docs/compliance/universal/IR_PLAN.md:55` | R-8 |
 | CA-01 | 🟠 HIGH | Compliance | `compliance/lula/lula-validation-sc4.yaml` | R-9 |
 | CA-02 | 🟠 HIGH | Compliance | `compliance/lula/lula-validation-ai600-*.yaml` | R-9 |
 | CA-03 | 🟠 HIGH | Compliance | `compliance/lula/README.md` | R-9 |

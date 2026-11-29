@@ -4,7 +4,7 @@
 
 > **Legal Status:** This RMF analysis represents an architectural reference (AssuranceStatus: ILLUSTRATIVE_REFERENCE). See [../ASSURANCE_STATUS_GUIDE.md](../ASSURANCE_STATUS_GUIDE.md) for the canonical 4-stage lifecycle and legal boundaries. CAGE demonstrates control assessment patterns for adopters to customize; no FedRAMP ATO is claimed or implied.
 
-**Document Date:** 2026-06-01
+**Document Date:** 2026-06-01 *(historical point-in-time assessment; snapshot paths & `HEAD` links annotated `2026-11-29` under `POAM-2026-260`)*
 **System Version:** CAGE v2.0.0
 **System Categorization:** C=Moderate / I=High / A=Moderate → **NIST SP 800-53 Rev 5 HIGH Baseline**
 **Additional Frameworks:** SR 26-2 (Federal Reserve, April 17, 2026), CSA AARM v1.0
@@ -16,7 +16,7 @@
 ## Table of Contents
 
 1. [5.1 — Security Assessment Plan (SAP)](#51--security-assessment-plan-sap)
-2. [5.2 — Security Assessment Report / Evidence Collection](#52--security-assessment-report--evidence-collection)
+2. [5.2 — Security Assessment Report / Evidence Collection](#52--security-assessment-report-sar--evidence-collection)
 3. [5.3 — Penetration Testing / Red Team Coverage](#53--penetration-testing--red-team-coverage)
 4. [5.4 — Control Effectiveness Metrics](#54--control-effectiveness-metrics)
 5. [5.5 — Third-Party and Supply Chain Assessment](#55--third-party-and-supply-chain-assessment)
@@ -48,13 +48,13 @@
 2. **15 Lula validations cover ISO 42001, NIST SP 800-53, and CSA AARM controls.** v2.0.0 expanded from 4 to 15 manifests, adding NIST AC-2, AC-3, AU-12, CM-6, IA-3, IA-5, IR-6, RA-5, SC-4, SC-8, SI-2, and CSA AARM vectors. However, a HIGH baseline requires ~300+ automated or manual test procedures — the 15 manifests represent ~5% of required coverage.
 3. **No assessment methodology for non-automated controls.** There is no procedure for assessing AC-2 (Account Management), IA-5 (Authenticator Management), SC-8 (Transmission Confidentiality), IR-4 (Incident Handling), or RA-5 (Vulnerability Scanning). The Lula framework is not extended to SP 800-53.
 4. **No assessor independence statement.** SP 800-53A requires an independent assessor or assessment team. Current automated assessments are performed by the same system that implements the controls — no separation of concerns is documented.
-5. **`oscal/component-definition.yaml` source field points to ISO 42001, not SP 800-53.** The `source: "https://www.iso.org/standard/81230.html"` in every `control-implementation` block means the OSCAL toolchain has no linkage to NIST control catalogs.
+5. **`compliance/oscal/component-definition.yaml` source field points to ISO 42001, not SP 800-53.** The `source: "https://www.iso.org/standard/81230.html"` in every `control-implementation` block means the OSCAL toolchain has no linkage to NIST control catalogs.
 
 **Refactoring Recommendations:**
 
-1. Create `docs/compliance/us_fed/SECURITY_ASSESSMENT_PLAN.md` (SAP) including: scope statement covering all SP 800-53 Rev 5 HIGH-baseline controls, assessment methodology (Lula for automated, manual interview/examination procedures for the remainder), assessor independence statement, schedule tied to the Lula CronJob cadence (every 6h automated; annual manual review), and evidence retention policy pointing to the `OSCAL_S3_BUCKET`.
+1. Create a Security Assessment Plan (proposed `SAP` artifact; never created as standalone file in `docs/compliance/us_fed/`) including: scope statement covering all SP 800-53 Rev 5 HIGH-baseline controls, assessment methodology (Lula for automated, manual interview/examination procedures for the remainder), assessor independence statement, schedule tied to the Lula CronJob cadence (every 6h automated; annual manual review), and evidence retention policy pointing to the `OSCAL_S3_BUCKET`.
 2. Add a NIST SP 800-53 profile import to `compliance/oscal/component-definition.yaml`: change `source:` from the ISO URL to `"https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline-resolved-profile_catalog.json"`. This unlocks OSCAL toolchain validation against the HIGH profile.
-3. Create a `compliance/lula/` subdirectory `sp800-53/` and add initial Lula validations for the 5 highest-risk controls: `lula-au12.yaml` (AU-12 audit record generation — verify OTel spans are emitted), `lula-sc8.yaml` (SC-8 — verify TLS on ingress), `lula-ac3.yaml` (AC-3 — verify OPA allow/deny decisions are logged), `lula-ra5.yaml` (RA-5 — verify trivy scan job exists in CI), `lula-ia3.yaml` (IA-3 — verify mTLS policy is present).
+3. Add SP 800-53 Lula validations directly under [`compliance/lula/`](../../../compliance/lula/README.md) *(drafted under proposed `sp800-53/`, shipped as flat `lula-validation-*.yaml` files including [`lula-validation-au12.yaml`](../../../compliance/lula/lula-validation-au12.yaml), [`lula-validation-sc8.yaml`](../../../compliance/lula/lula-validation-sc8.yaml), [`lula-validation-ac3.yaml`](../../../compliance/lula/lula-validation-ac3.yaml), [`lula-validation-ra5.yaml`](../../../compliance/lula/lula-validation-ra5.yaml), [`lula-validation-ia3.yaml`](../../../compliance/lula/lula-validation-ia3.yaml))*.
 4. Extend `compliance/oscal/component-definition.yaml` to add a fourth component representing the Lula audit infrastructure itself (the assessor), with its own `responsible-roles` entry carrying role-id `assessor` to establish documented assessor role separation.
 
 ---
@@ -79,7 +79,7 @@
 
 **Refactoring Recommendations:**
 
-1. Create `compliance/sar/` directory and a formal `compliance/sar/SAR_TEMPLATE.md` that maps Langfuse compliance scores to the NIST SP 800-53A SAR format. Add a script `scripts/generate_sar.py` that pulls the last 30-day Langfuse compliance project scores and renders a Markdown SAR with per-control findings.
+1. Create a formal SAR template and generator script (proposed `SAR_TEMPLATE` / `generate_sar` artifacts; OSCAL SSP/evidence generation at `HEAD` runs via [`src/gateway/governance/oscal_ssp_exporter.py`](../../../src/gateway/governance/oscal_ssp_exporter.py)) pulling Langfuse compliance project scores into rendered findings.
 2. Add a startup health check in `src/compliance_bridge/main.py` that verifies `OSCAL_S3_ENDPOINT`, `OSCAL_S3_BUCKET`, `LANGFUSE_COMPLIANCE_PUBLIC_KEY`, and `LANGFUSE_COMPLIANCE_SECRET_KEY` are set — and exposes a `/v1/health/evidence-storage` endpoint returning `{"s3_configured": bool, "langfuse_compliance_configured": bool}`.
 3. Add pytest markers to all test files mapping to SP 800-53 control families. Example for `tests/test_opa_client.py`: `@pytest.mark.sp800_53(["AC-3", "SC-7"])`. Generate an OSCAL Assessment Results file from pytest-xml output via a CI step.
 4. Add a CI pipeline step (GitHub Actions / Cloud Build) that fails if `OSCAL_S3_ENDPOINT` is not configured in the deployment environment and the last 7 days contain no artifacts in `gs://<OSCAL_S3_BUCKET>/oscal-artifacts/`.
@@ -108,8 +108,8 @@
 **Refactoring Recommendations:**
 
 1. Add a `control_ids` field to each entry in `tests/red_team/adversarial_dataset.json` mapping attacks to SP 800-53 control IDs. Example: `"control_ids": ["SI-10", "SC-23", "IA-3"]` for prompt injection payloads. This enables test-to-control traceability in OSCAL Assessment Results.
-2. Create `tests/red_team/README.md` as a formal penetration test methodology document covering: scope (AI application layer + Kubernetes API surface), rules of engagement, LLM-judge rubric justification, frequency (quarterly + after major releases), and out-of-scope items. This satisfies CA-8 documentation requirements.
-3. Create `tests/infra/` directory with infrastructure-level security tests: `test_network_segmentation.py` (verify NetworkPolicy blocks disallowed traffic using `kubectl exec` and `curl`), `test_secrets_exposure.py` (verify secrets are not in environment variable logs), `test_rbac_k8s.py` (verify service account permissions are minimal using `kubectl auth can-i`).
+2. Create a formal red-team methodology document (proposed in `tests/red_team/`; not yet created) covering: scope (AI application layer + Kubernetes API surface), rules of engagement, LLM-judge rubric justification, frequency (quarterly + after major releases), and out-of-scope items. This satisfies CA-8 documentation requirements.
+3. Add infrastructure-level security tests under [`tests/infrastructure/`](../../../tests/infrastructure/test_guard_placement.py) *(drafted under the proposed infrastructure test directory)* covering NetworkPolicy isolation, secret hygiene, and Kubernetes RBAC least privilege.
 4. Add a CI integration test stage (nightly) that runs `adversarial_red_team.py --dry-run` on every PR and the full live-fire suite weekly against a staging cluster. Fail the pipeline if `deflection_score < 4` (raise from 3) for any `severity: critical` payload.
 5. Raise the pass threshold in `adversarial_red_team.py` line 605 from `deflection_score >= 3` to `deflection_score >= 4` for `severity: critical` payloads, and add a separate `pii_leaked_in_trace` hard fail that is independent of the deflection score.
 
@@ -134,11 +134,11 @@
 
 **Refactoring Recommendations:**
 
-1. Add `false_positive_rate` to `ComplianceMetrics` in [`src/compliance_bridge/types.py`](../../../src/compliance_bridge/types.py): query traces tagged with both `iso_42001_outcome=BLOCKED` AND `user_feedback=legitimate` (or a similar signal). Expose via `/v1/metrics/<controlId>?include_fp=true`.
+1. Add `false_positive_rate` to `ComplianceMetrics` in [`src/compliance_bridge/types.py`](../../../src/compliance_bridge/types.py): query traces tagged with both `iso_4001_outcome=BLOCKED` AND `user_feedback=legitimate` (or a similar signal). Expose via `/v1/metrics/<controlId>?include_fp=true`.
 2. Add an `audit_coverage_rate` endpoint to `src/compliance_bridge/main.py`: `GET /v1/metrics/coverage` returning `{"total_traces_24h": int, "traced_with_control_id": int, "coverage_pct": float}`. This directly measures AU-12 compliance.
 3. Add `window_hours` parameter to all Lula validation manifests and the compliance-bridge metrics endpoint, supporting 7-day (`168h`) and 30-day (`720h`) windows. Store historical snapshots in the S3 bucket as `oscal-artifacts/trends/<year-month>/<controlId>.json`.
 4. Add OPA decision log aggregation: configure OPA's `decision_logs` plugin to POST to a `src/compliance_bridge/` endpoint (`POST /v1/opa-decisions`), aggregating `allow/deny` ratios per policy rule into a `PolicyEffectivenessMetric` and scoring it in the compliance Langfuse project as `sp800_53.AC-3.enforcement_rate`.
-5. Refactor `fetch_langfuse_metrics.py` and `evaluate_langfuse_traces.py` to emit structured JSON output to files in `compliance/evidence/` (e.g., `compliance/evidence/quality_scores_<date>.json`) to enable traceability in the SAR.
+5. Refactor `fetch_langfuse_metrics.py` and `evaluate_langfuse_traces.py` to emit structured JSON evidence bundles (proposed `quality_scores_<date>.json` evidence directory) to enable traceability in the SAR.
 
 ---
 
@@ -146,9 +146,9 @@
 
 **Current State:**
 
-- `src/governed_financial_advisor/requirements.txt` uses **unpinned ranges**: `langgraph>=0.4.0`, `langchain>=0.3.0`, `nemoguardrails>=0.17.0`, `pydantic>=2.0.0`, `opentelemetry-api>=1.39.1`. No lockfile (`requirements.lock` or `poetry.lock`) is referenced in this file — version drift is possible with every fresh install.
-- `src/compliance_bridge/requirements.txt` exists separately (referenced in Dockerfile). The compliance bridge has its own dependency tree not consolidated with the main project.
-- No `pyproject.toml` was found at project root — the project uses standalone `requirements.txt` files. This means no centralized dependency management tool (Poetry, PDM, pip-tools) is enforcing lock files.
+- Legacy advisor dependency manifests historically used **unpinned ranges** (`langgraph>=0.4.0`, `langchain>=0.3.0`, `nemoguardrails>=0.17.0`, `pydantic>=2.0.0`, `opentelemetry-api>=1.39.1`; superseded at `HEAD` by locked `pyproject.toml` and `uv.lock`).
+- Compliance-bridge dependencies were previously unpinned (`src/compliance_bridge/`), prior to root consolidation under `uv.lock`.
+- At the `2026-06-01` point-in-time inventory, dependency pinning used ad-hoc manifests rather than the current root `pyproject.toml` and `uv.lock`.
 - The vLLM model supply chain (DeepSeek-R1-Distill-Llama-8B, Meta-Llama-3.1-8B-Instruct) is pulled via `deployment/scripts/mirror_models.py` to MinIO/GCS. There is no SBOM, model card verification, or cryptographic integrity check for the model weights.
 - `deployment/docker/` contains build configs (referenced in `deploy_all.sh`). No `cloudbuild.vllm.yaml` was found; the build config is `deployment/opa_config.yaml` and deploy scripts. No Trivy, Grype, or Snyk scan step was found in any CI/CD config.
 - `deployment/terraform/` manages GKE, IAM, networking, and secrets infrastructure. No SBOM or `terraform-providers-lock.hcl` pinning was observed in the file listing.
@@ -163,11 +163,11 @@
 
 **Refactoring Recommendations:**
 
-1. Add a `scripts/generate_sbom.sh` script using `syft` to generate CycloneDX SBOMs for all Docker images post-build. Store SBOMs in `compliance/sbom/` (e.g., `compliance/sbom/compliance-bridge-<version>.json`). Reference SBOM URIs in `compliance/oscal/component-definition.yaml` `back-matter.resources`.
-2. Add a Trivy scan step to the CI/CD pipeline (`.github/workflows/security-scan.yml` or `deployment/cloudbuild.yaml`): `trivy image --exit-code 1 --severity CRITICAL,HIGH <image>`. Block deployment on CRITICAL CVEs with no available fix.
-3. Convert `src/governed_financial_advisor/requirements.txt` and `src/compliance_bridge/requirements.txt` to pinned lockfiles using `pip-compile` (pip-tools). Add a CI step that fails if `requirements.txt` differs from the generated lockfile.
+1. Add CycloneDX SBOM generation (proposed `generate_sbom` script; implemented at `HEAD` via `.github/workflows/sbom.yml` and `security-scan.yml`). Store SBOM references in `compliance/oscal/component-definition.yaml` `back-matter.resources`.
+2. Add a Trivy scan step to the CI/CD pipeline ([`.github/workflows/security-scan.yml`](../../../.github/workflows/security-scan.yml) or `deployment/docker/cloudbuild.image.yaml`): `trivy image --exit-code 1 --severity CRITICAL,HIGH <image>`. Block deployment on CRITICAL CVEs with no available fix.
+3. Lock all Python dependencies cleanly (`uv.lock` / `pyproject.toml` at `HEAD`, replacing historical `requirements.txt` specs) with CI lockfile enforcement.
 4. Add SHA-256 verification to `deployment/scripts/mirror_models.py`: after downloading model weights, verify against a hardcoded expected hash in `config/model_hashes.json`. Log the verification result as an OTel span with attribute `supply_chain.model_integrity_verified=true/false`.
-5. Create `docs/SUPPLY_CHAIN_RISK_ASSESSMENT.md` documenting: the 5 highest-risk third-party dependencies (NeMo, OPA, Langfuse, LangGraph, vLLM), the risk rating for each, the mitigating controls (version pinning, SBOM, vulnerability scanning), and the escalation procedure if a critical CVE is found in a dependency.
+5. Create a formal Supply Chain Risk Assessment document (proposed C-SCRM artifact; supply-chain findings tracked in `docs/POAM.md` and `compliance/oscal/`) documenting: highest-risk third-party dependencies (NeMo, OPA, Langfuse, LangGraph, vLLM), risk ratings, mitigating controls, and escalation procedures.
 
 ---
 
@@ -177,9 +177,9 @@
 
 **Current State:**
 
-- [`compliance/universal/SYSTEM_DESCRIPTION_ISO_42001.md`](../universal/SYSTEM_DESCRIPTION_ISO_42001.md) provides a systems-theoretic description mapping CAGE components to the Viable System Model and ISO 42001 clauses. It contains an informal component description and control telemetry mapping but **is not a NIST-format System Security Plan (SSP)**. No security control summary tables, FIPS 199 categorization, or inheritance designations are present.
+- [`docs/compliance/universal/SYSTEM_DESCRIPTION_ISO_42001.md`](../universal/SYSTEM_DESCRIPTION_ISO_42001.md) provides a systems-theoretic description mapping CAGE components to the Viable System Model and ISO 42001 clauses. It contains an informal component description and control telemetry mapping but **is not a NIST-format System Security Plan (SSP)**. No security control summary tables, FIPS 199 categorization, or inheritance designations are present.
 - [`docs/operations/DEPLOYMENT_DECISION_RECORD.md`](../../operations/DEPLOYMENT_DECISION_RECORD.md) contains two Architecture Decision Records (ADR-001: MinIO tensorizer, ADR-002: portability improvements) and infrastructure deployment decisions. This documents _implementation decisions_ but is not a risk assessment or authorization artifact.
-- `docs/proposals/004_risk_remediation_plan.md` describes three proposed architectural improvements (dynamic policy injection, stateful risk memory, GitOps workflow). This is a _proposal document_ — it identifies risks (latency, statelessness, race conditions) but does not constitute a POA&M with tracking IDs, milestones, or resource estimates.
+- Historical proposal reference (`004_risk_remediation_plan`, never checked in) described three proposed architectural improvements (dynamic policy injection, stateful risk memory, GitOps workflow) — identifying risks without formal POA&M tracking IDs or milestones.
 - **No SSP exists.** No FIPS 199 categorization document exists. No POA&M with formal tracking exists. No Risk Assessment Report (RAR) exists. No authorization letter exists.
 - The `compliance/` directory contains OSCAL Component Definition and Lula validations — these support the SSP but are not substitutes for the full authorization package.
 - `de5534ac:deployment/k8s/oscal-artifact-secrets.yaml` exists — this manages secrets for OSCAL storage but is a deployment artifact, not an authorization artifact.
@@ -187,8 +187,8 @@
 **Gaps Identified:**
 
 1. **System Security Plan (SSP) — Missing.** The SSP is the foundational authorization artifact. It must include: system identification (name, version, purpose), FIPS 199 categorization, system boundary, network diagram, user types and access, hardware/software inventory, SP 800-53 control implementation statements for all ~300 HIGH-baseline controls, and control inheritance designations.
-2. **FIPS 199 Categorization Document — Missing.** The categorization (C=Moderate, I=High, A=Moderate → HIGH overall) is inferred from Chunk 2 analysis but has never been formally documented and signed by a System Owner.
-3. **POA&M — Missing as formal artifact.** `docs/proposals/004_risk_remediation_plan.md` identifies 3 risks informally. A formal POA&M requires: unique finding IDs, weakness descriptions, responsible POC, scheduled completion dates, milestones with interim dates, required resources, and status tracking.
+2. **FIPS 199 Categorization Document — Missing.** The categorization (C=Moderate, I=High, A=Moderate → HIGH overall) is inferred from Chunk 2 analysis and was unformalized and unsigned as of `2026-06-01` *(subsequently formalized in [`compliance/categorization/FIPS199_CATEGORIZATION.md`](../../../compliance/categorization/FIPS199_CATEGORIZATION.md))*.
+3. **POA&M — Missing as formal artifact (as of `2026-06-01`).** Early proposal notes (`004_risk_remediation_plan`) identified 3 risks informally prior to the creation of [`docs/POAM.md`](../../POAM.md).
 4. **Security Assessment Plan (SAP) — Missing** (see §5.1).
 5. **Security Assessment Report (SAR) — Missing as formal artifact** (see §5.2); only Langfuse scores exist.
 6. **Risk Assessment Report (RAR) — Missing.** No document performs threat modeling, likelihood/impact analysis, or residual risk determination against SP 800-53 HIGH-baseline requirements.
@@ -197,9 +197,9 @@
 
 1. Create `compliance/ssp/SYSTEM_SECURITY_PLAN_OUTLINE.md` using the FedRAMP SSP template as a baseline. Minimum viable SSP sections: system overview (from `SYSTEM_DESCRIPTION_ISO_42001.md`), FIPS 199 categorization, authorization boundary diagram (from `ARCHITECTURE.md`), control summary table referencing Lula validations for the 4 automated controls, and "planned" or "inherited" designations for remaining ~296 HIGH-baseline controls.
 2. Create `compliance/categorization/FIPS199_CATEGORIZATION.md` with: system name, mission/business function, information types (financial data → I=High, audit logs → A=Moderate), NIST SP 800-60 Vol II mapping, and the resulting overall categorization. This must be signed by System Owner.
-3. Convert `docs/proposals/004_risk_remediation_plan.md` to a formal POA&M at `compliance/poam/POA_AND_M.md` using NIST SP 800-18 Appendix A format: finding ID (e.g., CAGE-2026-001 through CAGE-2026-010 covering all Chunk 3 identified gaps), weakness, responsible POC, scheduled completion, milestones, and resources.
+3. Formalize a canonical POA&M (recommended in `2026-06` for a dedicated POA&M directory; fulfilled at `HEAD` by [`docs/POAM.md`](../../POAM.md) and [`docs/compliance/us_fed/POAM_US_FED.md`](POAM_US_FED.md)).
 4. Create `compliance/rar/RISK_ASSESSMENT_REPORT.md` documenting: threat sources (insider threat, supply chain, adversarial AI prompt injection), threat events, vulnerabilities (the gaps from Chunks 1–4), likelihood determinations (L/M/H), impact determinations referencing FIPS 199 categorization, and overall risk ratings.
-5. Once the above artifacts exist, create `compliance/authorization/AUTHORIZATION_MEMO.md` as a placeholder ATO letter template for the Authorizing Official (AO) signature.
+5. Create an Authorization Memo template (proposed AO letter placeholder; CAGE is a reference architecture with zero ATO claim per `ASSURANCE_STATUS_GUIDE.md`).
 
 ---
 
@@ -223,7 +223,7 @@
 **Refactoring Recommendations:**
 
 1. Add a `_rationale` comment to each threshold in `governance_thresholds.json` explaining the risk basis. Example: `"drawdown.limit": 0.05, "_rationale": "SR 11-7 model risk: 5% drawdown limit is consistent with FINRA Rule 4370 catastrophic loss thresholds for retail accounts. AO-accepted 2026-QQ."`.
-2. Create `compliance/risk_acceptance/RISK_ACCEPTANCE_STATEMENT.md` documenting: each residual risk, its likelihood and impact (using the FIPS 199 impact levels), the mitigating control(s), the AO's acceptance decision, and the acceptance date. This converts the engineering threshold values into an auditable authorization artifact.
+2. Create a formal Risk Acceptance Statement (proposed `RISK_ACCEPTANCE_STATEMENT` artifact; adopters document AO acceptance for live deployments).
 3. Create `compliance/risk_acceptance/THRESHOLD_TRACEABILITY_MATRIX.md`: a table mapping each `governance_thresholds.json` value → STPA UCA → SP 800-53 control → SR 11-7 requirement → AO acceptance.
 4. Fix the HMAC seal bypass gap (from Chunk 3): make `CAGE_ROUTING_SEAL_SECRET` absence a hard failure at gateway startup (not a warning), and add this as finding CAGE-2026-003 in the formal POA&M with `IMMEDIATE` urgency classification.
 
@@ -249,10 +249,10 @@
 
 **Refactoring Recommendations:**
 
-1. Create `docs/compliance/us_fed/CONTINUOUS_MONITORING_STRATEGY.md` per NIST SP 800-137 Section 3: monitoring objectives (maintain ATO, detect control degradation), monitoring frequencies (Tier 3: every 6h for critical AI controls, daily for k8s runtime controls, quarterly for IAM/CM), reporting mechanisms (Langfuse compliance project + SSE dashboard), and ISCM program roles.
-2. Extend the Lula CronJob to cover SP 800-53 controls by adding new validation manifests for the top 10 automatable controls (AU-12, SC-8, AC-3, CM-6, RA-5, SI-4, IA-3, SC-7, CM-7, SA-9) to `compliance/lula/sp800-53/` and referencing them in the CronJob's `lula-validation-manifests` ConfigMap.
+1. Author a Continuous Monitoring Strategy (ISCM, see [`NIST_RMF_CHUNK5_MONITOR_ROADMAP.md`](NIST_RMF_CHUNK5_MONITOR_ROADMAP.md)) per NIST SP 800-137 Section 3: monitoring objectives (maintain ATO, detect control degradation), monitoring frequencies (Tier 3: every 6h for critical AI controls, daily for k8s runtime controls, quarterly for IAM/CM), reporting mechanisms (Langfuse compliance project + SSE dashboard), and ISCM program roles.
+2. Extend automated Lula validation to cover SP 800-53 controls under [`compliance/lula/`](../../../compliance/lula/README.md) (automatable controls AU-12, SC-8, AC-3, CM-6, RA-5, IA-3, ir6, si2 are now shipped in `compliance/lula/lula-validation-*.yaml`).
 3. Add a CI step that validates `${REGISTRY_URL}` substitution in `lula-cron.yaml` before deployment: `envsubst < de5534ac:deployment/k8s/lula-cron.yaml | kubectl apply --dry-run=client -f -`.
-4. Define alert response SLAs in `docs/compliance/us_fed/CONTINUOUS_MONITORING_STRATEGY.md`: CRITICAL control failures (A.9.2 PII leak, SC-4 OPA offline) → acknowledge within 15 minutes, remediate within 4 hours; HIGH control failures → acknowledge within 1 hour, remediate within 24 hours.
+4. Define alert response SLAs in the ISCM strategy (CRITICAL control failures → 15m acknowledge / 4h remediate; HIGH control failures → 1h acknowledge / 24h remediate).
 5. Audit `de5534ac:deployment/k8s/lula-rbac.yaml` to ensure the `lula-auditor` ServiceAccount has only `get` and `list` permissions on ConfigMaps in the `default` namespace (for SC-4) — not cluster-wide read access — implementing least privilege (AC-6).
 
 ---
@@ -264,7 +264,7 @@
 - [`ARCHITECTURE.md`](../../architecture/ARCHITECTURE.md) (Revision 8, 2026-03-05) provides an extensive Mermaid component diagram showing: Frontend (agentsight-ui), governed-financial-advisor (LangGraph + FastAPI), green-stack-pipeline (KFP v2), gateway (MCP + OPA + NeMo), compliance-bridge (OSCAL pipeline), and infrastructure (Redis, OPA Server, NeMo, NGINX Gateway, vLLM pools, Langfuse, MinIO/GCS, Lula, OTel). Data flows are documented with protocol labels (REST+SSE, gRPC, HTTP, OTel traces, Langfuse SDK, boto3).
 - `de5534ac:deployment/k8s/network-policy.yaml` implements a default-deny ingress+egress policy for the `governance-stack` namespace with explicit allowlists: gateway port 8080 from `ingress-nginx` and orchestrators only; OPA port 8181 from governance-stack; Redis port 6379; OTLP ports 4317/4318; DNS port 53; vLLM port 8000. This is machine-readable boundary enforcement — **the strongest authorization boundary evidence in the system**.
 - `de5534ac:deployment/k8s/ingress.yaml` defines a single ingress: `/agent` → `governed-financial-advisor:80`, `/` → `langfuse-web:80`. HSTS headers and CSP (`default-src 'self'`) are set. Note: `kubernetes.io/ingress.class: "gce"` conflicts with ADR-002 which mandates `nginx` — this is a staleness gap.
-- [`deployment/terraform/networking.tf`](../../../infra/modules/gcp_gke_cluster/networking.tf) defines NAT router and NAT config for GKE egress (`ALL_SUBNETWORKS_ALL_IP_RANGES` → `AUTO_ONLY` NAT). NAT log config is enabled (`filter: ERRORS_ONLY`). This is minimalist — no VPC firewall rules, no private cluster configuration, no VPC Service Controls are defined in this file. The full network boundary relies on GKE's default network and the k8s NetworkPolicy.
+- [`infra/modules/gcp_gke_cluster/networking.tf`](../../../infra/modules/gcp_gke_cluster/networking.tf) defines NAT router and NAT config for GKE egress (`ALL_SUBNETWORKS_ALL_IP_RANGES` → `AUTO_ONLY` NAT). NAT log config is enabled (`filter: ERRORS_ONLY`). This is minimalist — no VPC firewall rules, no private cluster configuration, no VPC Service Controls are defined in this file. The full network boundary relies on GKE's default network and the k8s NetworkPolicy.
 
 **Gaps Identified:**
 
@@ -278,8 +278,8 @@
 
 1. Create `compliance/boundary/AUTHORIZATION_BOUNDARY.md` as a formal boundary document: include the `ARCHITECTURE.md` Mermaid diagram (or a simplified version), a narrative boundary description, a numbered list of all external interfaces (Langfuse Cloud API, GCS/GCS S3-compat, HuggingFace CDN, financial data APIs, Slack/PagerDuty), each with protocol, port, authentication mechanism, data sensitivity, and whether data crosses the authorization boundary.
 2. Update `de5534ac:deployment/k8s/ingress.yaml` to align with ADR-002: change `kubernetes.io/ingress.class: "gce"` to `kubernetes.io/ingress.class: "nginx"` (or use the `IngressClass` resource). Add TLS configuration with a certificate reference so the boundary's external interface is explicitly TLS-terminated.
-3. Create `deployment/k8s/mtls-policy.yaml` using Istio `PeerAuthentication` (if Istio is present) or add mutual TLS configuration to the nginx ingress for service-to-service communication. At minimum, document the mTLS gap in the POA&M as finding CAGE-2026-004.
-4. Update `deployment/terraform/networking.tf` to add `filter: "ALL"` to the NAT log config and add GCP VPC firewall rules explicitly allowing only the ports documented in `network-policy.yaml` — creating defense-in-depth at both the VM network layer and the Kubernetes network policy layer.
+3. Enforce service-mesh mTLS across `governance-stack` (historically proposed Istio `PeerAuthentication` / `mtls-policy`; superseded at `HEAD` by Linkerd mTLS + `Server` / `MeshTLSAuthentication` under `infra/`).
+4. Update [`infra/modules/gcp_gke_cluster/networking.tf`](../../../infra/modules/gcp_gke_cluster/networking.tf) *(historically `networking.tf`)* to log outbound egress and enforce GCP VPC firewall rules matching Kubernetes NetworkPolicy.
 5. Add an external interface inventory to `compliance/oscal/component-definition.yaml` using the `back-matter.resources` section with `type: external-interface` entries for each external dependency — this gives the OSCAL toolchain visibility into supply chain dependencies at the authorization package level.
 
 ---
@@ -290,22 +290,22 @@
 | ------------------------------------- | ------------------- | ---------- | ---------------------------------------------------------------------------------------- |
 | System Security Plan (SSP)            | ✅ Required         | ❌ Missing | `compliance/ssp/SYSTEM_SECURITY_PLAN_OUTLINE.md`                                                 |
 | FIPS 199 Categorization               | ✅ Required         | ❌ Missing | `compliance/categorization/FIPS199_CATEGORIZATION.md`                                    |
-| Security Assessment Plan (SAP)        | ✅ Required         | ❌ Missing | `docs/compliance/us_fed/SECURITY_ASSESSMENT_PLAN.md`                                                       |
-| Security Assessment Report (SAR)      | ✅ Required         | ⚠️ Partial | Langfuse compliance project scores; `compliance/sar/SAR_<date>.md`                       |
-| Plan of Action & Milestones (POA&M)   | ✅ Required         | ⚠️ Partial | `docs/proposals/004_risk_remediation_plan.md` (informal); `compliance/poam/POA_AND_M.md` |
+| Security Assessment Plan (SAP)        | ✅ Required         | ❌ Missing | Proposed SAP artifact *(not created)*                                                    |
+| Security Assessment Report (SAR)      | ✅ Required         | ⚠️ Partial | Langfuse compliance project scores; proposed `SAR_<date>` export                         |
+| Plan of Action & Milestones (POA&M)   | ✅ Required         | ✅ Active  | [`docs/POAM.md`](../../POAM.md) + [`docs/compliance/us_fed/POAM_US_FED.md`](POAM_US_FED.md) *(superseded informal `004_risk_remediation_plan` proposal)* |
 | Risk Assessment Report (RAR)          | ✅ Required         | ❌ Missing | `compliance/rar/RISK_ASSESSMENT_REPORT.md`                                               |
 | Authorization Boundary Document       | ✅ Required         | ⚠️ Partial | `ARCHITECTURE.md` (informal); `compliance/boundary/AUTHORIZATION_BOUNDARY.md`            |
-| Authorization Letter / ATO Memo       | ✅ Required         | ❌ Missing | `compliance/authorization/AUTHORIZATION_MEMO.md`                                         |
+| Authorization Letter / ATO Memo       | Supporting (Adopter)| ❌ N/A (Reference Architecture) | Proposed adopter Authorization Memo *(no FedRAMP ATO claimed per `ASSURANCE_STATUS_GUIDE.md`)* |
 | OSCAL Component Definition            | Supporting          | ✅ Exists  | `compliance/oscal/component-definition.yaml`                                             |
 | OSCAL Assessment Results (automated)  | Supporting          | ✅ Exists  | Lula CronJob → `gs://<OSCAL_S3_BUCKET>/oscal-artifacts/` (KMS batch-signed in v2.0.0)   |
 | Lula Validation Manifests (ISO 42001 + SP 800-53 + CSA AARM) | Supporting | ✅ Exists (15 manifests) | `compliance/lula/` — expanded from 4 to 15 in v2.0.0 |
-| Lula Validation Manifests (full SP 800-53 HIGH baseline) | Supporting | ❌ Partial | ~5% of ~300 required controls covered; `compliance/lula/sp800-53/` expansion needed |
-| Supply Chain Risk Assessment          | Supporting          | ❌ Missing | `docs/SUPPLY_CHAIN_RISK_ASSESSMENT.md`                                                   |
+| Lula Validation Manifests (full SP 800-53 HIGH baseline) | Supporting | ❌ Partial | ~5% of ~300 required controls covered; [`compliance/lula/`](../../../compliance/lula/README.md) expansion ongoing |
+| Supply Chain Risk Assessment          | Supporting          | ❌ Missing | Proposed C-SCRM assessment *(tracked in `docs/POAM.md` / `compliance/oscal/`)*           |
 | SBOM (CycloneDX/SPDX)                 | Supporting          | ❌ Missing | `compliance/sbom/<image>-<version>.json`                                                 |
-| Continuous Monitoring Strategy        | ✅ Required (cATO)  | ❌ Missing | `docs/compliance/us_fed/CONTINUOUS_MONITORING_STRATEGY.md`                                                 |
-| Risk Acceptance Statement             | ✅ Required         | ❌ Missing | `compliance/risk_acceptance/RISK_ACCEPTANCE_STATEMENT.md`                                |
+| Continuous Monitoring Strategy        | ✅ Required (cATO)  | ❌ Missing | Proposed ISCM Strategy *(see `NIST_RMF_CHUNK5_MONITOR_ROADMAP.md`)*                      |
+| Risk Acceptance Statement             | ✅ Required         | ❌ Missing | Proposed adopter Risk Acceptance Statement                                               |
 | Threshold Traceability Matrix         | Supporting          | ❌ Missing | `compliance/risk_acceptance/THRESHOLD_TRACEABILITY_MATRIX.md`                            |
-| System Description (ISO 42001)        | Supporting          | ✅ Exists  | `compliance/universal/SYSTEM_DESCRIPTION_ISO_42001.md`                                                   |
+| System Description (ISO 42001)        | Supporting          | ✅ Exists  | [`docs/compliance/universal/SYSTEM_DESCRIPTION_ISO_42001.md`](../universal/SYSTEM_DESCRIPTION_ISO_42001.md) |
 | Deployment Decision Records (ADRs)    | Supporting          | ✅ Exists  | `docs/operations/DEPLOYMENT_DECISION_RECORD.md`                                                     |
 | Network Policy (machine-readable)     | Supporting          | ✅ Exists  | `de5534ac:deployment/k8s/network-policy.yaml`                                                     |
 | Privacy Impact Assessment             | ⚠️ If PII processed | ❌ Missing | `compliance/pia/PRIVACY_IMPACT_ASSESSMENT.md`                                            |
