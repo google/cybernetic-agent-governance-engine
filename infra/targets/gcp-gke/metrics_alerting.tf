@@ -39,7 +39,13 @@ locals {
     "absent_over_time(cage_gateway_canary_requests_total{namespace=\"${module.namespace.name}\",outcome=\"permitted\"}[10m])",
     "absent_over_time(cage_gateway_evidence_records_appended_total{namespace=\"${module.namespace.name}\"}[10m])",
     "absent_over_time(cage_gateway_evidenced_requests_permitted_total{namespace=\"${module.namespace.name}\"}[10m])",
+    "absent_over_time(cage_gateway_otlp_span_export_failures_total{namespace=\"${module.namespace.name}\",reason=\"non_success_result\"}[10m])",
+    "absent_over_time(cage_gateway_otlp_span_export_failures_total{namespace=\"${module.namespace.name}\",reason=\"export_exception\"}[10m])",
   ])
+  # POAM-2026-236: sustained OTLP span-export failures (> 0 rate across a 5m
+  # lookback held for 600s > 5m, preventing single transient failures from paging
+  # while reliably firing on unseeded 401 auth errors or collector outages).
+  gateway_otlp_span_export_failures_promql = "sum(rate(cage_gateway_otlp_span_export_failures_total{job=\"gateway-metrics\",namespace=\"${module.namespace.name}\"}[5m])) > 0"
   compliance_bridge_metrics_scrape_failure_promql = join(" or ", [
     "(max by (job, namespace) (up{job=\"compliance-bridge-metrics\",namespace=\"${module.namespace.name}\"}) == 0)",
     "absent_over_time(up{job=\"compliance-bridge-metrics\",namespace=\"${module.namespace.name}\"}[10m])",
@@ -596,6 +602,80 @@ resource "google_monitoring_alert_policy" "gateway_aged_unknown_actuations" {
     condition_prometheus_query_language {
       query                     = "max(cage_gateway_aged_unknown_actuations{job=\"gateway-metrics\",namespace=\"${module.namespace.name}\"}) > 0"
       duration                  = "300s"
+      evaluation_interval       = "60s"
+      disable_metric_validation = true
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = local.alert_channels_valid
+      error_message = local.alert_channels_error_message
+    }
+  }
+
+  depends_on = [module.gke]
+}
+
+resource "google_monitoring_alert_policy" "gateway_otlp_span_export_failures" {
+  count = local.enforcing_posture ? 1 : 0
+
+  project               = var.project_id
+  display_name          = "${var.cluster_name} - Gateway OTLP Span Export Failures (AU-2 / AU-12 / SI-4)"
+  combiner              = "OR"
+  enabled               = true
+  severity              = "CRITICAL"
+  notification_channels = local.resolved_alert_notification_channels
+
+  alert_strategy {
+    auto_close = "1800s"
+  }
+
+  user_labels = {
+    owner       = trimspace(var.alert_owner_label)
+    component   = "gateway"
+    control     = "au-12"
+    environment = var.environment
+  }
+
+  documentation {
+    mime_type = "text/markdown"
+    content   = <<-EOT
+      ## CAGE Gateway OTLP Span Export Failure Alert (NIST SP 800-53 AU-2 / AU-12 / SI-4 / POAM-2026-236)
+
+      - **Owner Label (metadata only; routes nothing):** `${trimspace(var.alert_owner_label)}`
+      - **Delivery Route:** Bound `var.alert_notification_channels` (GCP Pub/Sub terminal sink in reference architecture)
+      - **Cluster:** `${var.cluster_name}` (`${var.namespace}`)
+      - **Metric:** `cage_gateway_otlp_span_export_failures_total{reason}` (partitioned into `non_success_result` and `export_exception`)
+
+      Fires when the gateway's OTLP span-export wrapper records a positive
+      failure rate across a `5m` lookback sustained continuously for `600s`
+      (`10m`, strictly longer than the `5m` lookback so isolated transient blips
+      decay without paging while systematic `401 Unauthorized` credential
+      mismatches or collector outages open an incident reliably).
+
+      **Blast-radius note:** Authoritative `AU-10` audit custody
+      (`EvidenceStreamSink` → Redis DB 1 `cage:evidence:stream` → WORM) does
+      not depend on OTLP/Langfuse, but sustained OTLP export failures blind
+      operational governance telemetry and must be investigated immediately.
+
+      **Missing-library vs. scrape-outage boundary:** Outside an enforcing
+      posture (`staging`/`prod`), `OtlpExportMetrics` degrades to a no-op when
+      `prometheus_client` is absent (`start_metrics_http_server()` fails closed
+      at boot under enforcing postures if `prometheus_client` is missing). When
+      `cage_gateway_otlp_span_export_failures_total{reason}` disappears for `10m`,
+      `prometheus_metrics_scrape_liveness` (`absent_over_time`) alerts
+      generically and does not distinguish an uninstalled/uninitialized library
+      from a GMP `PodMonitoring` scrape failure.
+    EOT
+  }
+
+  conditions {
+    display_name = "OTLP span export failure rate > 0 across 5m window sustained for 600s (10m)"
+
+    condition_prometheus_query_language {
+      query                     = local.gateway_otlp_span_export_failures_promql
+      duration                  = "600s"
       evaluation_interval       = "60s"
       disable_metric_validation = true
     }

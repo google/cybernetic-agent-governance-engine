@@ -197,8 +197,13 @@ def setup_tracing() -> None:
             ContentFilterSpanExporter,
             disable_content_capture,
         )
+        from src.gateway.observability.otlp_export_metrics import (
+            OtlpFailureCountingSpanExporter,
+            otlp_export_metrics,
+        )
 
         disable_content_capture()
+        otlp_export_metrics()
 
         # If a real provider is already installed, do not replace it.
         existing = trace.get_tracer_provider()
@@ -235,10 +240,12 @@ def setup_tracing() -> None:
                             else f"{_otlp_endpoint}/v1/traces"
                         )
                         exporter = ContentFilterSpanExporter(
-                            OTLPSpanExporter(
-                                endpoint=otlp_url,
-                                headers=_otlp_headers,
-                                timeout=_OTLP_EXPORT_TIMEOUT_S,
+                            OtlpFailureCountingSpanExporter(
+                                OTLPSpanExporter(
+                                    endpoint=otlp_url,
+                                    headers=_otlp_headers,
+                                    timeout=_OTLP_EXPORT_TIMEOUT_S,
+                                )
                             )
                         )
                         provider.add_span_processor(
@@ -279,11 +286,13 @@ def setup_tracing() -> None:
                             else None
                         )
                         grpc_exporter = ContentFilterSpanExporter(
-                            GRPCSpanExporter(
-                                endpoint=_otlp_endpoint,
-                                insecure=grpc_insecure,
-                                headers=grpc_headers,
-                                timeout=_OTLP_EXPORT_TIMEOUT_S,
+                            OtlpFailureCountingSpanExporter(
+                                GRPCSpanExporter(
+                                    endpoint=_otlp_endpoint,
+                                    insecure=grpc_insecure,
+                                    headers=grpc_headers,
+                                    timeout=_OTLP_EXPORT_TIMEOUT_S,
+                                )
                             )
                         )
                         provider.add_span_processor(
