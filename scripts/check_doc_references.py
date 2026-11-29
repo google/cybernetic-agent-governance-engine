@@ -116,8 +116,8 @@ _DuplicateKeyRejectingLoader.add_constructor(
 # run this script without --path. CHANGELOG.md and docs/partners/** are outside
 # it by design (a changelog must be free to name removed paths; the partner tree
 # carries a known backlog). Most of the rest of docs/ is outside it until
-# POAM-2026-224 widens it area by area, so a document outside DOC_SCOPE is
-# unverified, not verified.
+# POAM-2026-224 finishes its zero-waiver area-by-area triage, so a document outside
+# DOC_SCOPE is unverified, not verified.
 DOC_SCOPE = (
     "README.md",
     "AGENTS.md",
@@ -126,10 +126,26 @@ DOC_SCOPE = (
     "CONTRIBUTING.md",
     "docs/POAM.md",
     "docs/BREAKING_CHANGES.md",
+    "docs/AGENTIC_SCOPE_STATEMENT.md",
+    "docs/CONTRIBUTOR_ACKNOWLEDGMENTS.md",
+    "docs/EVALUATOR_GUIDE.md",
+    "docs/MCP_SETUP.md",
+    "docs/QUICKSTART.md",
+    "docs/examples",
+    "docs/compliance/ASSURANCE_STATUS_GUIDE.md",
+    "docs/compliance/JURISDICTIONS.md",
     "docs/compliance/OSCAL_EVIDENCE_CLAIM_REGISTER.md",
+    "docs/compliance/REGIONAL_POSTURE_VALIDATION_REPORT.md",
     "docs/compliance/cross-region/POAM_INDEX.md",
+    "docs/compliance/cross-region/banking_regs.md",
+    "docs/compliance/us_fed/PHASE4_LULA_VALIDATION_PLAN.md",
     "docs/compliance/us_fed/POAM_US_FED.md",
+    "docs/compliance/universal/AI_RISK_TAXONOMY.md",
+    "docs/compliance/universal/IR_PLAN.md",
+    "docs/compliance/universal/ISO_42001_COMPLIANCE.md",
+    "docs/compliance/universal/MODEL_CARD_REVIEW.md",
     "docs/compliance/universal/POAM_ISO42001.md",
+    "docs/compliance/universal/SYSTEM_DESCRIPTION_ISO_42001.md",
     "docs/compliance/eu_ecb/POAM_EU_ECB.md",
     "docs/compliance/apac_mas/POAM_APAC_MAS.md",
     "docs/operations/ALERT_QUEUE_READBACK.md",
@@ -556,9 +572,6 @@ def _validate_resolved_path_anchors(
     hash_match = HASH_SYMBOL_ANCHOR_PATTERN.search(stripped_target)
     if hash_match is not None:
         raw_anchor = hash_match.group("anchor")
-        if resolved.suffix.lower() == ".md" and not STRICT_SYMBOL_ANCHORS:
-            if not MD_ROW_ID_ANCHOR_PATTERN.match(raw_anchor.split(":", 1)[0]):
-                return True, ""
         return resolve_symbol_anchor(
             resolved,
             raw_anchor,
@@ -2825,21 +2838,33 @@ def audit_markdown_file(
         local_link_labels: list[tuple[int, int]] = []
         for link in MD_LINK_PATTERN.finditer(line):
             link_target = link.group(2).strip()
-            if (
-                link_target.startswith(("http://", "https://", "mailto:"))
-                or link_target.startswith("#")
-                or is_template_or_pattern(link_target)
-            ):
+            if link_target.startswith(
+                ("http://", "https://", "mailto:")
+            ) or is_template_or_pattern(link_target):
                 continue
 
             # The target is the reference; the label is display text.
             local_link_labels.append(link.span(1))
-            valid, reason = verify_file_path(
-                path.parent,
-                link_target,
-                markdown_link=True,
-                anchor_stats=anchor_stats,
-            )
+            if link_target.startswith("#"):
+                if link_target == "#":
+                    valid, reason = (
+                        False,
+                        f"Empty fragment anchor '#' in '{path.name}'",
+                    )
+                else:
+                    valid, reason = _validate_resolved_path_anchors(
+                        path,
+                        path.name,
+                        f"{path.name}{link_target}",
+                        anchor_stats=anchor_stats,
+                    )
+            else:
+                valid, reason = verify_file_path(
+                    path.parent,
+                    link_target,
+                    markdown_link=True,
+                    anchor_stats=anchor_stats,
+                )
             if not valid:
                 issues.append(
                     Issue(path, line_idx, "Markdown Link", link_target, reason)

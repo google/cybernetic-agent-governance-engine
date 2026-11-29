@@ -1845,3 +1845,72 @@ def test_default_mode_resolves_double_colon_symbol_anchors(
     ]
     assert all("not found" in i.reason for i in issues)
     assert stats.tier1_structural == 2
+
+
+# --- POAM-2026-224: Default-mode #heading-slug validation & Wave 1 scope ----
+
+
+def test_default_mode_validates_markdown_heading_slugs_cross_and_same_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """POAM-2026-224 / #822: validate same-file and cross-file #heading-slug in default mode."""
+    monkeypatch.setattr(g9, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(g9, "STRICT_SYMBOL_ANCHORS", False)
+    g9._extract_structural_symbols_cached.cache_clear()
+
+    guide = tmp_path / "guide.md"
+    guide.write_text(
+        "# Setup Guide\n\n"
+        "## External Adapter & Plugin Architecture (`src/`)\n\n"
+        "## Repeated Heading\n\n"
+        "## Repeated Heading\n",
+        encoding="utf-8",
+    )
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        "- [Valid TOC](#using-cage--python)\n"
+        "- [Broken TOC](#using-cage-with-langgraph)\n"
+        "- [Empty TOC](#)\n"
+        "- [Cross Valid](guide.md#external-adapter--plugin-architecture-src)\n"
+        "- [Cross Dup](guide.md#repeated-heading-1)\n"
+        "- [Cross Broken](guide.md#deleted-section)\n\n"
+        "## Using CAGE & Python\n",
+        encoding="utf-8",
+    )
+    stats = g9.AnchorStats()
+    issues = audit_markdown_file(readme, anchor_stats=stats)
+    assert [(i.line_number, i.reference_type, i.target) for i in issues] == [
+        (2, "Markdown Link", "#using-cage-with-langgraph"),
+        (3, "Markdown Link", "#"),
+        (6, "Markdown Link", "guide.md#deleted-section"),
+    ]
+    assert "not found" in issues[0].reason
+    assert "Empty fragment anchor" in issues[1].reason
+    assert "not found" in issues[2].reason
+    assert stats.tier1_structural == 3
+
+
+def test_doc_scope_includes_wave1_clean_docs() -> None:
+    """POAM-2026-224 Wave 1: verified clean living docs remain in DOC_SCOPE."""
+    wave1 = {
+        "docs/AGENTIC_SCOPE_STATEMENT.md",
+        "docs/CONTRIBUTOR_ACKNOWLEDGMENTS.md",
+        "docs/EVALUATOR_GUIDE.md",
+        "docs/MCP_SETUP.md",
+        "docs/QUICKSTART.md",
+        "docs/examples",
+        "docs/compliance/ASSURANCE_STATUS_GUIDE.md",
+        "docs/compliance/JURISDICTIONS.md",
+        "docs/compliance/REGIONAL_POSTURE_VALIDATION_REPORT.md",
+        "docs/compliance/cross-region/banking_regs.md",
+        "docs/compliance/universal/AI_RISK_TAXONOMY.md",
+        "docs/compliance/universal/IR_PLAN.md",
+        "docs/compliance/universal/ISO_42001_COMPLIANCE.md",
+        "docs/compliance/universal/MODEL_CARD_REVIEW.md",
+        "docs/compliance/universal/SYSTEM_DESCRIPTION_ISO_42001.md",
+        "docs/compliance/us_fed/PHASE4_LULA_VALIDATION_PLAN.md",
+    }
+    assert wave1 <= set(g9.DOC_SCOPE)
+
+
+# Regression coverage binding: POAM-2026-224
