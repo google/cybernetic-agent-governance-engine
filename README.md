@@ -16,7 +16,7 @@ CAGE is domain-agnostic infrastructure. It makes no assumptions about what your 
 - [Architecture overview](#architecture-overview)
 - [Configurable jurisdictional compliance](#configurable-jurisdictional-compliance)
 - [Mathematical foundations](#mathematical-foundations)
-- [Using CAGE with LangGraph (`cage-client`)](#using-cage-with-langgraph-cage-client)
+- [Using CAGE with LangGraph (`cage-client`)](#using-cage-from-python--langgraph-cage-client)
 - [Evaluating on GCP / GKE](#evaluating-on-gcp--gke)
 - [Partner integrations](#partner-integrations)
 - [Security and compliance status](#security-and-compliance-status)
