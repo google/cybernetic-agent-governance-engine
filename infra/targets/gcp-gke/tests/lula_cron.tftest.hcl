@@ -182,12 +182,18 @@ run "staging_plans_lula_cron_active_specs_and_dedicated_ksas" {
       strcontains(google_monitoring_alert_policy.gateway_evidence_append_reconciliation[0].conditions[0].condition_prometheus_query_language[0].query, "[15m]") &&
       strcontains(google_monitoring_alert_policy.gateway_evidence_append_reconciliation[0].conditions[0].condition_prometheus_query_language[0].query, "< 0.85") &&
       strcontains(google_monitoring_alert_policy.gateway_evidence_append_reconciliation[0].conditions[0].condition_prometheus_query_language[0].query, "cage_gateway_evidenced_requests_permitted_total") &&
+      length(google_monitoring_alert_policy.gateway_otlp_span_export_failures) == 1 &&
+      length(google_monitoring_alert_policy.gateway_otlp_span_export_failures[0].conditions) == 1 &&
+      google_monitoring_alert_policy.gateway_otlp_span_export_failures[0].user_labels["owner"] == "platform-compliance-oncall" &&
+      google_monitoring_alert_policy.gateway_otlp_span_export_failures[0].user_labels["control"] == "au-12" &&
+      google_monitoring_alert_policy.gateway_otlp_span_export_failures[0].conditions[0].condition_prometheus_query_language[0].duration == "600s" &&
+      strcontains(google_monitoring_alert_policy.gateway_otlp_span_export_failures[0].conditions[0].condition_prometheus_query_language[0].query, "cage_gateway_otlp_span_export_failures_total") &&
       length(kubernetes_deployment_v1.gateway_canary) == 1 &&
       kubernetes_service_account.workload["gateway_canary"].metadata[0].name == "cage-gateway-canary-sa" &&
       length(coalesce(kubernetes_service_account.workload["gateway_canary"].metadata[0].annotations, tomap({}))) == 0 &&
       kubernetes_network_policy_v1.gateway_canary_egress.metadata[0].name == "gateway-canary-egress"
     )
-    error_message = "CA-7 / AU-12 / AU-5 / SI-4: enforcing deployments must provision single-condition PromQL lula_audit_failure, lula_audit_pod_restart, prometheus_metrics_scrape_liveness, gateway_sustained_refusal_ratio, gateway_zero_permitted_requests, gateway_canary_probe_absent, gateway_canary_pod_health, gateway_evidence_append_reconciliation, and in-mesh Deployment/gateway-canary under cage-gateway-canary-sa"
+    error_message = "CA-7 / AU-12 / AU-5 / SI-4: enforcing deployments must provision single-condition PromQL lula_audit_failure, lula_audit_pod_restart, prometheus_metrics_scrape_liveness, gateway_sustained_refusal_ratio, gateway_zero_permitted_requests, gateway_canary_probe_absent, gateway_canary_pod_health, gateway_evidence_append_reconciliation, gateway_otlp_span_export_failures, and in-mesh Deployment/gateway-canary under cage-gateway-canary-sa"
   }
 
   assert {
@@ -336,9 +342,13 @@ run "custom_alert_owner_label_and_channels_propagate" {
       google_monitoring_alert_policy.gateway_aged_unknown_actuations[0].user_labels["owner"] == "secops-compliance-oncall" &&
       strcontains(google_monitoring_alert_policy.gateway_aged_unknown_actuations[0].documentation[0].content, "secops-compliance-oncall") &&
       contains(google_monitoring_alert_policy.gateway_aged_unknown_actuations[0].notification_channels, "projects/lula-cron-test-project/notificationChannels/12345") &&
-      google_monitoring_alert_policy.gateway_aged_unknown_actuations[0].alert_strategy[0].auto_close == "1800s"
+      google_monitoring_alert_policy.gateway_aged_unknown_actuations[0].alert_strategy[0].auto_close == "1800s" &&
+      google_monitoring_alert_policy.gateway_otlp_span_export_failures[0].user_labels["owner"] == "secops-compliance-oncall" &&
+      strcontains(google_monitoring_alert_policy.gateway_otlp_span_export_failures[0].documentation[0].content, "secops-compliance-oncall") &&
+      contains(google_monitoring_alert_policy.gateway_otlp_span_export_failures[0].notification_channels, "projects/lula-cron-test-project/notificationChannels/12345") &&
+      google_monitoring_alert_policy.gateway_otlp_span_export_failures[0].alert_strategy[0].auto_close == "1800s"
     )
-    error_message = "alert_owner_label, resolved alert_notification_channels, Finding A pod-series reducers/auto_close, Finding B 10m scrape-liveness window, POAM-2026-171 reconciler absence, and POAM-2026-232 UNKNOWN alert policy must propagate across all 11 Cloud Monitoring alert policies"
+    error_message = "alert_owner_label, resolved alert_notification_channels, Finding A pod-series reducers/auto_close, Finding B 10m scrape-liveness window, POAM-2026-171 reconciler absence, POAM-2026-232 UNKNOWN alert policy, and POAM-2026-236 OTLP export failure alert policy must propagate across all 12 Cloud Monitoring alert policies"
   }
 }
 
@@ -371,6 +381,7 @@ run "empty_alert_notification_channels_refused_in_enforcing_posture" {
     google_monitoring_alert_policy.gateway_canary_pod_health,
     google_monitoring_alert_policy.gateway_evidence_append_reconciliation,
     google_monitoring_alert_policy.gateway_aged_unknown_actuations,
+    google_monitoring_alert_policy.gateway_otlp_span_export_failures,
   ]
 }
 
@@ -397,6 +408,7 @@ run "disabled_notification_channel_refused_in_enforcing_posture" {
     google_monitoring_alert_policy.gateway_canary_pod_health,
     google_monitoring_alert_policy.gateway_evidence_append_reconciliation,
     google_monitoring_alert_policy.gateway_aged_unknown_actuations,
+    google_monitoring_alert_policy.gateway_otlp_span_export_failures,
   ]
 }
 
@@ -425,6 +437,7 @@ run "mismatched_notification_channel_name_refused_in_enforcing_posture" {
     google_monitoring_alert_policy.gateway_canary_pod_health,
     google_monitoring_alert_policy.gateway_evidence_append_reconciliation,
     google_monitoring_alert_policy.gateway_aged_unknown_actuations,
+    google_monitoring_alert_policy.gateway_otlp_span_export_failures,
   ]
 }
 
@@ -489,6 +502,7 @@ run "dev_non_enforcing_posture_allows_empty_alert_channels_and_console_notifier"
       length(google_monitoring_alert_policy.main_result_reconciler_absent) == 0 &&
       length(google_monitoring_alert_policy.lula_audit_failure) == 0 &&
       length(google_monitoring_alert_policy.gateway_aged_unknown_actuations) == 0 &&
+      length(google_monitoring_alert_policy.gateway_otlp_span_export_failures) == 0 &&
       local.effective_compliance_alert_channel == "console"
     )
     error_message = "non-enforcing dev posture must omit Cloud Monitoring alert policies and default effective_compliance_alert_channel to console"
