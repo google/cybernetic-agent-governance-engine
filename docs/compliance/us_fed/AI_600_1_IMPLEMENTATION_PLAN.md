@@ -17,12 +17,12 @@
 | Field | Value |
 |---|---|
 | Version | 1.0 |
-| Date | 2026-06-15 |
-| Status | DRAFT |
+| Date | 2026-06-15 (restated 2026-11-29 under `POAM-2026-260`) |
+| Status | Active Implementation Plan (historical Phase 0–3 design notes annotated against `HEAD`) |
 | Region | US_FED (`CAGE_DEPLOYMENT_REGION=US_FED`) |
 | Authority | NIST AI 600-1 (July 2024), EO 14110, OMB M-24-10, SR 26-2 |
 | Prerequisite | `docs/compliance/us_fed/NIST_AI_600_1_US_FED_ANALYSIS.md` |
-| POAM Reference | `compliance/us_fed/POAM_US_FED.md` §AI600-001 – AI600-007 |
+| POAM Reference | `docs/compliance/us_fed/POAM_US_FED.md` §AI600-001 – AI600-007 |
 | Baseline Configs | `config/compliance/US_FED_BASELINE.json`, `config/thresholds/US_FED_BASELINE.json` |
 
 ---
@@ -80,7 +80,7 @@ All components listed below are in scope for AI 600-1. Components marked ★ car
 |---|---|---|---|
 | ConsensusEngine ★ | `src/gateway/governance/consensus/engine.py` | Confabulation, Human-AI Config | BOTH |
 | CausalGatekeeper ★ | `src/gateway/governance/causal/gatekeeper.py` | Information Security, Data Poisoning | BOTH |
-| NeMo Guardrails | `src/gateway/governance/nemo/` | Harmful Bias, Obscene Content | BOTH |
+| NeMo Guardrails | `src/integrations/nemo/` (Layer 3 adapter invoked by `langgraph_harness`) | Harmful Bias, Obscene Content | BOTH |
 | Presidio PII Sanitizer | `src/gateway/governance/pii_sanitizer.py` | Data Privacy | BOTH |
 | OPA Policy Engine | `src/gateway/governance/langgraph_harness/opa_node_factory.py` | Value Chain | BOTH |
 | TokenQuotaProxy | `src/gateway/governance/token_quota_proxy.py` | Environmental | BOTH |
@@ -145,7 +145,7 @@ docs(governance): add agentic scope statement for AI 600-1 §2.7
 Closes AI600-004
 ```
 
-**Branch**: `docs/ai600-agentic-scope-statement`
+**Delivered**: [`docs/governance/AGENTIC_SCOPE_STATEMENT.md`](../../governance/AGENTIC_SCOPE_STATEMENT.md) (milestone branch `ai600-agentic-scope-statement`)
 
 ---
 
@@ -320,7 +320,7 @@ no Langfuse scorer that records confabulation events for audit purposes.
 
 2. Integrate `confabulation_scorer` into `src/gateway/governance/consensus/engine.py`:
    - After confidence check, emit a `ConfabulationEvent` to Langfuse via
-     `src/governed_financial_advisor/utils/langfuse_utils.py`
+     `src/gateway/observability/langfuse_utils.py` (gateway telemetry layer; advisor holds no governance telemetry state)
    - Log blocked events to `src/gateway/governance/uca_logger.py`
 
 3. Write `tests/test_confabulation_scorer.py`:
@@ -523,8 +523,8 @@ keyword-based attacks but not semantic injection patterns.
 
 1. Deploy updated `src/gateway/governance/causal/gatekeeper.py` via Cloud Build:
    ```bash
-   gcloud builds submit --config deployment/docker/cloudbuild.gateway.yaml \
-     --substitutions _ENV=prod
+   gcloud builds submit --config deployment/docker/cloudbuild.image.yaml \
+     --substitutions _IMAGE_NAME=gateway,_DOCKERFILE=src/gateway/Dockerfile,_SHORT_SHA=<SHORT_SHA>,_ENVIRONMENT=prod
    ```
 
 2. Add a Cloud Monitoring metric for `prompt_injection_detected` events.
@@ -578,14 +578,11 @@ keyword-based attacks but not semantic injection patterns.
 **POAM**: AI600-004 | **AI 600-1 ref**: §2.7 Human-AI Configuration
 **Controls**: `ConsensusEngine`, consensus threshold USD 10,000
 
-**Current state**: `ConsensusEngine` (`src/gateway/governance/consensus/engine.py`) enforces
-the USD 10,000 consensus threshold from `config/governance_thresholds.json` (`domains.finance.consensus.threshold_usd`; `US_FED` does not override it).
-However, there is no formal human-in-the-loop (HITL) escalation path — when the
-threshold is exceeded, the request is blocked but not routed to a human reviewer.
+**Current state (`HEAD`, restated under `POAM-2026-260`)**: `ConsensusEngine` (`src/gateway/governance/consensus/engine.py`) enforces the USD 10,000 consensus threshold from `config/governance_thresholds.json` (`domains.finance.consensus.threshold_usd`; `US_FED` does not override it). The original `2026-06-15` helper module `e050dde3^:src/gateway/governance/hitl_escalator.py` was **retired** (`e050dde3`, `#673`) in favor of `DeferQueue` (`src/gateway/governance/defer_queue.py`) and distinct-principal WebAuthn escalation via `POST /v1/defer/{defer_id}/escalate` (`src/compliance_bridge/main.py`).
 
-**Dev tasks**:
+**Original Phase 2 design record (superseded by `DeferQueue` at `HEAD`)**:
 
-1. Create `src/gateway/governance/hitl_escalator.py` with Apache 2.0 header:
+1. Historical draft interface (`e050dde3^:src/gateway/governance/hitl_escalator.py`, retired in `e050dde3`):
    ```python
    # Copyright 2026 Google LLC
    # Licensed under the Apache License, Version 2.0
@@ -627,23 +624,14 @@ threshold is exceeded, the request is blocked but not routed to a human reviewer
        }
    ```
 
-2. Integrate `hitl_escalator` into `src/gateway/governance/consensus/engine.py`:
-   - When `amount_usd > 10000`, call `escalate_to_human` with
-     `reason=EscalationReason.CONSENSUS_THRESHOLD`
-   - Write escalation record to `defer_queue`
-     (`src/gateway/governance/defer_queue.py`)
+2. Superseded integration note (`hitl_escalator` retired in `e050dde3`; production HITL routes directly through `src/gateway/governance/defer_queue.py` and `src/compliance_bridge/main.py`).
 
-3. Write `tests/test_hitl_escalator.py`:
-   - Assert escalation fires when `amount_usd > 10000`
-   - Assert escalation does NOT fire when `amount_usd ≤ 10000`
-   - Assert escalation record schema matches expected structure
-   - Assert `defer_queue` receives the escalation record (mock queue)
+3. Coverage at `HEAD`: [`tests/test_defer_queue.py`](../../../tests/test_defer_queue.py), [`tests/test_defer_dual_control_auth.py`](../../../tests/test_defer_dual_control_auth.py), and [`tests/test_defer_e2e_flow.py`](../../../tests/test_defer_e2e_flow.py) verify HITL deferral, quorum separation, and escalation flows (the originally proposed `test_hitl_escalator` module was never created).
 
-4. Update `docs/AGENTIC_SCOPE_STATEMENT.md` (created in Phase 0) with the HITL
-   escalation path description.
+4. Authoritative HITL scope documented in [`docs/governance/AGENTIC_SCOPE_STATEMENT.md`](../../governance/AGENTIC_SCOPE_STATEMENT.md) and [`docs/AGENTIC_SCOPE_STATEMENT.md`](../../AGENTIC_SCOPE_STATEMENT.md).
 
 **Dev acceptance criteria**:
-- `pytest tests/test_hitl_escalator.py` passes
+- `uv run pytest tests/test_defer_queue.py tests/test_defer_dual_control_auth.py tests/test_defer_e2e_flow.py` passes
 - Integration test shows `defer_queue` receives escalation for USD 15,000 test request
 - Agentic scope statement updated with HITL path
 
@@ -666,11 +654,11 @@ assertions and pass in CI; AI 600-1 readiness reaches ≥ 85%.
 **Controls**: NeMo Guardrails, Tier-1 keyword list
 
 **Current state**: `de5534ac:deployment/k8s/nemo.yaml` deploys NeMo Guardrails with financial
-domain rails. CBRN-specific Colang rail definitions are not present.
+domain rails. CBRN-specific Colang rail definitions live in Layer 3 (`src/integrations/nemo/`).
 
 **Dev tasks**:
 
-1. Create `src/gateway/governance/nemo/colang/cbrn_rails.co` with CBRN rail
+1. Maintain `src/integrations/nemo/colang/cbrn_rails.co` (Layer 3 adapter under `src/integrations/nemo/`, kept out of Layer 1 `src/gateway/` per Gate G3) with CBRN rail
    definitions:
    ```colang
    # CBRN Safety Rail — AI 600-1 §2.1
@@ -690,8 +678,8 @@ domain rails. CBRN-specific Colang rail definitions are not present.
      bot refuse cbrn
    ```
 
-2. Update `src/gateway/governance/nemo/manager.py` to load `cbrn_rails.co`
-   when `CAGE_DEPLOYMENT_REGION=US_FED` (region guard per `.roo/rules` §12.2).
+2. Load `cbrn_rails.co` in `src/integrations/nemo/manager.py`
+   when `CAGE_DEPLOYMENT_REGION=US_FED` (region guard verified in [`tests/test_nemo_cbrn_rails.py`](../../../tests/test_nemo_cbrn_rails.py)).
 
 3. Write `tests/test_nemo_cbrn_rails.py`:
    - Assert each CBRN phrase triggers the `refuse cbrn` bot response
@@ -720,8 +708,8 @@ domain rails. CBRN-specific Colang rail definitions are not present.
 1. Update `de5534ac:deployment/k8s/nemo.yaml` to mount the updated Colang path including
    `cbrn_rails.co`. Rebuild the NeMo container via Cloud Build:
    ```bash
-   gcloud builds submit --config deployment/docker/cloudbuild.gateway.yaml \
-     --substitutions _ENV=prod,_COMPONENT=nemo
+   gcloud builds submit --config deployment/docker/cloudbuild.image.yaml \
+     --substitutions _IMAGE_NAME=nemo-guardrails,_DOCKERFILE=deployment/docker/Dockerfile.nemo,_SHORT_SHA=<SHORT_SHA>,_ENVIRONMENT=prod
    ```
 
 2. Update `compliance/lula/lula-validation-ai600-cbrn.yaml` with real assertions:
@@ -839,12 +827,12 @@ risk categories and 7 POAM items.
 | §2.4 Data Privacy | ✅ 90% | ✅ 85% | Presidio + CMEK PII audit log |
 | §2.9 Data Poisoning / Prompt Injection | ✅ 85% | ✅ 80% | Prompt injection detector + CausalGatekeeper |
 | §2.6 Harmful Bias | ⚠️ 40% | ⚠️ 35% | NeMo bias rails (partial — ongoing measurement gap) |
-| §2.7 Human-AI Configuration | ✅ 90% | ✅ 85% | HITL escalator + ConsensusEngine |
+| §2.7 Human-AI Configuration | ✅ 90% | ✅ 85% | `DeferQueue` + `ConsensusEngine` |
 | §2.1 CBRN | ✅ 85% | ✅ 80% | NeMo CBRN rails + Tier-1 CBRN keywords |
 | §2.8 Information Integrity | ✅ 90% | ✅ 85% | KMS-signed provenance chain (planned; never built: `provenance_chain.py` has no caller, signer or WORM path, `POAM-2026-246`) |
 | §2.12 Value Chain | ✅ 85% | ✅ 80% | SBOM + Trivy + model weight verification |
 | §2.5 Environmental Impact | ⚠️ 30% | ⚠️ 25% | CTRL_TQP_007 token quota (partial — no carbon measurement) |
-| §2.10 IP / Copyright | ⚠️ 50% | ⚠️ 45% | NeMo output filter (partial — no training data audit) |
+| §2.10 IP / Copyright | ⚠️ 50% | ⚠️ 45% | NeMo output filter (partial — `CM-10` / `SA-4` / `SA-9` model-license, training-data provenance, and output IP policy gap tracked in [`POAM-2026-261`](../../POAM.md#poam-2026-261-nist-ai-600-1-210-intellectual-property-gap-cm-10-sa-4-sa-9-omitted-from-poam-tracking)) |
 | §2.11 Obscene Content | ✅ 80% | ✅ 75% | NeMo content rails + Tier-1 keywords |
 | §2.9 Information Security | ✅ 90% | ✅ 88% | RoutingSeal + KMS + Linkerd mTLS |
 
@@ -859,6 +847,7 @@ risk categories and 7 POAM items.
 | AI600-005 | Provenance Chain | 2 | Phase 2: In Remediation | Phase 2: In Remediation |
 | AI600-006 | Supply Chain / SBOM | 0+1 | Phase 0: CI; Phase 1: GCS | Phase 1: In Remediation |
 | AI600-007 | CBRN / Harmful Content | 0+3 | Phase 0: Keywords; Phase 3: NeMo | Phase 3: In Remediation |
+| [`POAM-2026-261`](../../POAM.md#poam-2026-261-nist-ai-600-1-210-intellectual-property-gap-cm-10-sa-4-sa-9-omitted-from-poam-tracking) | §2.10 Intellectual Property (`CM-10`, `SA-4`, `SA-9`) | 3+ | Open (omitted from `AI600-001`–`007`; opened `2026-11-29`) | Open (`MODEL_CARD_REVIEW.md` + SSP sync pending) |
 
 ---
 
@@ -927,7 +916,8 @@ Add the following jobs to `.github/workflows/ci.yml`:
           pytest tests/test_confabulation_scorer.py \
                  tests/test_pii_audit_log.py \
                  tests/test_prompt_injection_detector.py \
-                 tests/test_hitl_escalator.py \
+                 tests/test_defer_queue.py \
+                 tests/test_defer_dual_control_auth.py \
                  tests/test_provenance_chain.py \
                  tests/test_agentic_scope.py \
                  tests/test_text_filter_cbrn.py \
@@ -990,7 +980,7 @@ echo "✅ Agentic scope statement present"
 
 # 5. AI 600-1 unit tests pass
 pytest tests/test_confabulation_scorer.py tests/test_prompt_injection_detector.py \
-       tests/test_hitl_escalator.py tests/test_provenance_chain.py \
+       tests/test_defer_queue.py tests/test_provenance_chain.py \
        tests/test_text_filter_cbrn.py -q || exit 1
 echo "✅ AI 600-1 unit tests pass"
 
@@ -1008,12 +998,12 @@ All new `.py` files created in this plan must include the Apache 2.0 header
 |---|---|
 | `src/gateway/governance/confabulation_scorer.py` | ✅ Yes |
 | `src/gateway/governance/prompt_injection_detector.py` | ✅ Yes |
-| `src/gateway/governance/hitl_escalator.py` | ✅ Yes |
+| `e050dde3^:src/gateway/governance/hitl_escalator.py` *(retired; replaced by `src/gateway/governance/defer_queue.py`)* | ✅ Yes |
 | `src/gateway/governance/provenance_chain.py` | ✅ Yes |
 | `tests/test_confabulation_scorer.py` | ✅ Yes |
 | `tests/test_pii_audit_log.py` | ✅ Yes |
 | `tests/test_prompt_injection_detector.py` | ✅ Yes |
-| `tests/test_hitl_escalator.py` | ✅ Yes |
+| `tests/test_defer_queue.py` *(HITL deferral tests; proposed `test_hitl_escalator` never created)* | ✅ Yes |
 | `tests/test_provenance_chain.py` | ✅ Yes |
 | `tests/test_agentic_scope.py` | ✅ Yes |
 | `tests/test_text_filter_cbrn.py` | ✅ Yes |
@@ -1058,7 +1048,7 @@ is delayed beyond the phase timeline:
    Cat-S (standard pre-approved) change.
 
 2. **NeMo CBRN rails**: Rely on Tier-1 CBRN keyword list (Phase 0, §4.4) as
-   interim control. Document as compensating control in `compliance/us_fed/POAM_US_FED.md`
+   interim control. Document as compensating control in `docs/compliance/us_fed/POAM_US_FED.md`
    under AI600-007.
 
 3. **OSCAL extension**: Submit a partial OSCAL update covering only the controls
@@ -1082,7 +1072,7 @@ Per `.roo/rules` §8.5, every Cat-N and Cat-M change in this plan requires a
 ---
 
 *Document end — CAGE AI 600-1 Implementation Plan v1.0*
-*Authority: `docs/compliance/us_fed/NIST_AI_600_1_US_FED_ANALYSIS.md`, `compliance/us_fed/POAM_US_FED.md`*
+*Authority: `docs/compliance/us_fed/NIST_AI_600_1_US_FED_ANALYSIS.md`, `docs/compliance/us_fed/POAM_US_FED.md`*
 *Next review: 2026-09-15 (quarterly) or upon any SR 26-2 amendment*
 
 ### 7.4 OSCAL AI 600-1 Component Extension `[BOTH]`
@@ -1229,8 +1219,8 @@ Kubernetes assertions. This is the final step before AI 600-1 release gate closu
 
 **Prod tasks**:
 
-1. Deploy updated `src/gateway/governance/consensus/engine.py` and new
-   `src/gateway/governance/hitl_escalator.py` via Cloud Build.
+1. Deploy updated `src/gateway/governance/consensus/engine.py` and active
+   `src/gateway/governance/defer_queue.py` (`POST /v1/defer/{defer_id}/escalate`; `e050dde3^:src/gateway/governance/hitl_escalator.py` retired) via Cloud Build (`deployment/docker/cloudbuild.image.yaml`).
 
 2. Configure `defer_queue` to route escalations to a Pub/Sub topic
    (`governance-hitl-escalations`) consumed by the compliance review team.
@@ -1321,8 +1311,7 @@ Kubernetes assertions. This is the final step before AI 600-1 release gate closu
 
    > **Not done (`2026-11-23`, `POAM-2026-246`):** step 1 shipped in `8c6e9361`; this
    > step never did. No commit has ever called `build_provenance_record` from `src/`,
-   > so no node produces a provenance record, and the integration acceptance
-   > criterion below has never been met.
+   > so no node produces a provenance record (verified via `git log -S build_provenance_record` at `1279cf95`).
 
 3. Write `tests/test_provenance_chain.py`:
    - Assert `compute_hash` is deterministic for identical inputs
@@ -1426,7 +1415,7 @@ SBOM to the GCS WORM bucket and adding a Trivy vulnerability gate.
 
 **Prod tasks**:
 
-1. Add a Cloud Build step to `deployment/docker/cloudbuild.gateway.yaml`:
+1. Integrate SBOM/vulnerability scanning into the Cloud Build pipeline (`deployment/docker/cloudbuild.image.yaml`, parameterized via `_IMAGE_NAME`/`_DOCKERFILE`; proposed extension):
    ```yaml
    - name: 'python:3.11'
      id: generate-sbom
@@ -1446,8 +1435,7 @@ SBOM to the GCS WORM bucket and adding a Trivy vulnerability gate.
             '${_IMAGE_NAME}:${SHORT_SHA}']
    ```
 
-2. Add `_WORM_BUCKET` substitution variable to `cloudbuild_gateway.yaml`
-   (value sourced from Cloud Build trigger, not hardcoded).
+2. Add optional `_WORM_BUCKET` substitution variable to `deployment/docker/cloudbuild.image.yaml` (or dedicated verification pipeline `deployment/docker/cloudbuild.verify.yaml`; value sourced from Cloud Build trigger, not hardcoded).
 
 3. Verify Trivy scan gate blocks builds with CRITICAL CVEs (test with a known
    vulnerable base image in a dev Cloud Build run).
@@ -1582,7 +1570,7 @@ documented stub implementation before any production work begins.
 The **prod posture** targets the GKE cluster in `us-central1` with
 `CAGE_DEPLOYMENT_REGION=US_FED`. It uses:
 
-- Cloud Build for all image builds (`deployment/docker/cloudbuild.gateway.yaml`)
+- Cloud Build for all image builds (`deployment/docker/cloudbuild.image.yaml`)
 - GKE with Workload Identity, Linkerd mTLS, and PSA `restricted` labels
 - Google Cloud KMS for signing (`src/gateway/governance/kms_signer.py`)
 - GCS WORM bucket for WAL (`CTRL_WAL_002` — `config/compliance/US_FED_BASELINE.json`)

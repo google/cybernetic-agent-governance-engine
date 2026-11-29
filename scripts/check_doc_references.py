@@ -173,6 +173,7 @@ DOC_SCOPE = (
     "docs/compliance/universal/PII_SCRUBBING_POLICY.md",
     "docs/compliance/universal/POAM_ISO42001.md",
     "docs/compliance/universal/SYSTEM_DESCRIPTION_ISO_42001.md",
+    "docs/compliance/us_fed/AI_600_1_IMPLEMENTATION_PLAN.md",
     "docs/compliance/us_fed/NIST_RMF_CHUNK2_PREPARE_CATEGORIZE.md",
     "docs/compliance/us_fed/PHASE4_LULA_VALIDATION_PLAN.md",
     "docs/compliance/us_fed/POAM_US_FED.md",
