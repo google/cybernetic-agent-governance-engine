@@ -128,7 +128,7 @@ The UCA record includes:
 - HITL escalation details (if triggered)
 - KMS governance signature (HSM-backed, asymmetric)
 
-**Retention:** 7 years (MAS FEAT A2; `compliance/universal/AUDIT_LOG_RETENTION_SCHEDULE.md`)
+**Retention:** 7 years (MAS FEAT A2; `docs/compliance/universal/AUDIT_LOG_RETENTION_SCHEDULE.md`)
 
 ### 5.2 On-Demand MAS Audit Access
 
@@ -165,7 +165,7 @@ Customers are informed that:
 
 ## 7. Fairness and Non-Discrimination (MAS FEAT F2)
 
-The CAGE system applies counterfactual fairness analysis (DoWhy causal gatekeeper) to all recommendations. Quantitative fairness metrics are computed quarterly — see `compliance/universal/AI_FAIRNESS_ASSESSMENT.md` for the methodology and `compliance/apac_mas/POAM_APAC_MAS.md` (MAS-001) for the FIA schedule.
+The CAGE system applies counterfactual fairness analysis (DoWhy causal gatekeeper) to all recommendations. Quantitative fairness metrics are computed quarterly — see `docs/compliance/universal/AI_FAIRNESS_ASSESSMENT.md` for the methodology and `docs/compliance/apac_mas/POAM_APAC_MAS.md` (MAS-001) for the FIA schedule.
 
 ---
 
@@ -189,8 +189,8 @@ This report is:
 
 ## Related Documents
 
-- `compliance/universal/AI_FAIRNESS_ASSESSMENT.md` — MAS FEAT F2 quantitative fairness metrics
+- `docs/compliance/universal/AI_FAIRNESS_ASSESSMENT.md` — MAS FEAT F2 quantitative fairness metrics
 - `docs/governance/HUMAN_OVERSIGHT_SCOPE.md` — HITL gate, 1-hour APAC_MAS SLA
-- `compliance/universal/AUDIT_LOG_RETENTION_SCHEDULE.md` — 7-year WORM UCA retention
+- `docs/compliance/universal/AUDIT_LOG_RETENTION_SCHEDULE.md` — 7-year WORM UCA retention
 - `docs/compliance/universal/MODEL_CARD_REVIEW.md` — Model transparency and supply chain review
-- `compliance/apac_mas/POAM_APAC_MAS.md` — MAS-004 POAM item
+- `docs/compliance/apac_mas/POAM_APAC_MAS.md` — MAS-004 POAM item

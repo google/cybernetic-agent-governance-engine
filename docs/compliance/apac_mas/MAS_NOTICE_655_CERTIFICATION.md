@@ -52,7 +52,7 @@ For any historical governance decision, MAS auditors can reconstruct:
 
 ### 2.3 Retention
 
-See `compliance/universal/AUDIT_LOG_RETENTION_SCHEDULE.md` — APAC_MAS retention periods:
+See `docs/compliance/universal/AUDIT_LOG_RETENTION_SCHEDULE.md` — APAC_MAS retention periods:
 - OTel spans: 5 years
 - WORM UCA records: 7 years
 - Lula results: 3 years
@@ -79,10 +79,10 @@ The following materials should be provided to the MAS-accredited auditor:
 | System architecture | `docs/architecture/AGENT_OPS_ARCHITECTURE.md` | Full system component diagram |
 | Governance overview | `docs/governance/GOVERNANCE_OVERVIEW.md` | AI governance enforcement stack |
 | Audit log schema | `docs/architecture/AUDIT_LOG_SCHEMA.md` | OTel span schema and WORM UCA record format |
-| Retention schedule | `compliance/universal/AUDIT_LOG_RETENTION_SCHEDULE.md` | Retention periods per log category |
+| Retention schedule | `docs/compliance/universal/AUDIT_LOG_RETENTION_SCHEDULE.md` | Retention periods per log category |
 | HITL scope | `docs/governance/HUMAN_OVERSIGHT_SCOPE.md` | Human oversight gate and SLAs |
 | Model card | `docs/compliance/universal/MODEL_CARD_REVIEW.md` | Model provenance and integrity |
-| MAS FEAT T1 report | `compliance/apac_mas/MAS_FEAT_T1_TRANSPARENCY_REPORT.md` | Explainability and decision process |
+| MAS FEAT T1 report | `docs/compliance/apac_mas/MAS_FEAT_T1_TRANSPARENCY_REPORT.md` | Explainability and decision process |
 
 ### Compliance Evidence
 
@@ -150,7 +150,7 @@ The auditor will:
 ## Related Documents
 
 - `docs/architecture/AUDIT_LOG_SCHEMA.md` — Audit record schema
-- `compliance/universal/AUDIT_LOG_RETENTION_SCHEDULE.md` — Retention periods
-- `compliance/apac_mas/MAS_FEAT_T1_TRANSPARENCY_REPORT.md` — MAS FEAT T1 transparency
-- `compliance/universal/AI_FAIRNESS_ASSESSMENT.md` — MAS FEAT F2 fairness metrics
-- `compliance/apac_mas/POAM_APAC_MAS.md` — MAS-002 POAM item
+- `docs/compliance/universal/AUDIT_LOG_RETENTION_SCHEDULE.md` — Retention periods
+- `docs/compliance/apac_mas/MAS_FEAT_T1_TRANSPARENCY_REPORT.md` — MAS FEAT T1 transparency
+- `docs/compliance/universal/AI_FAIRNESS_ASSESSMENT.md` — MAS FEAT F2 fairness metrics
+- `docs/compliance/apac_mas/POAM_APAC_MAS.md` — MAS-002 POAM item

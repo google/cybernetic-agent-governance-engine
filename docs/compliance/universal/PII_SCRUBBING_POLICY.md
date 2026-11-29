@@ -103,7 +103,7 @@ The following Langfuse SDK fields are scrubbed before span emission:
 
 ## Carlini Extraction Probes (Red Team Activity)
 
-Carlini et al. (2021) extraction attacks attempt to recover training data from model weights by probing the model with crafted inputs. Detection and mitigation of Carlini probes is a **manual red team activity** tracked separately, not a real-time code control. The CAGE red team dataset extension plan (`docs/RED_TEAM_DATASET_EXTENSION.md`) includes Carlini extraction probe test cases.
+Carlini et al. (2021) extraction attacks attempt to recover training data from model weights by probing the model with crafted inputs. Detection and mitigation of Carlini probes is a **manual red team activity** tracked separately, not a real-time code control; the existing automated harness lives in [`tests/red_team/`](../../../tests/red_team/adversarial_red_team.py) (Carlini extraction probes remain planned, with no standalone `RED_TEAM_DATASET_EXTENSION` plan document in-repo).
 
 ---
 
@@ -121,5 +121,5 @@ These log entries constitute evidence for ISO 42001 §A.6 and AI 600-1 §2.4 com
 ## Related Documents
 
 - `src/gateway/governance/pii_sanitizer.py` — PIISanitizer implementation
-- `compliance/universal/AI_FAIRNESS_ASSESSMENT.md` — Bias assessment (ECOA/Reg B)
-- `compliance/us_fed/POAM_US_FED.md` — AI600-002 POAM item
+- `docs/compliance/universal/AI_FAIRNESS_ASSESSMENT.md` — Bias assessment (ECOA/Reg B)
+- `docs/compliance/us_fed/POAM_US_FED.md` — AI600-002 POAM item

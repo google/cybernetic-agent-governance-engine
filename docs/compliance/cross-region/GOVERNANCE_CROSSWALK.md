@@ -11,7 +11,7 @@ This document serves as the formal **Governance Crosswalk**, mapping high-level 
 │  UNIVERSAL BASELINE (all regions: US_FED, EU_ECB, APAC_MAS)        │
 │  • ISO/IEC 42001:2023   • CSA AARM v1.0   • FIPS 140-2/3           │
 ├──────────────────┬──────────────────────┬───────────────────────────┤
-│  US_FED addendum │  EU_ECB addendum     │  APAC_MAS addendum        │
+│  US_FED addendum │  EU_E¸AZZZZZZZZZZZZZCB addendum     │  APAC_MAS addendum        │
 │  SR 26-2         │  EU AI Act 2024/1689 │  MAS FEAT Principles      │
 │  NIST AI 600-1   │  GDPR Art. 22        │  MAS Notice 655           │
 │  NIST SP 800-53  │  DORA 2022/2554      │  MAS TRM §4.2             │
@@ -59,7 +59,7 @@ Different regulatory frameworks apply to different deployment regions. The table
 
 ### 1. Automated Policy Derivation
 
-The `src/governance/transpiler.py` module implements the automated derivation of SC-3 and SC-5. It converts `ProposedUCA` objects from the offline Risk Analyst into:
+The [`src/governed_financial_advisor/governance/transpiler.py`](../../../src/governed_financial_advisor/governance/transpiler.py) module (`PolicyTranspiler`) implements the automated derivation of SC-3 and SC-5. It converts `ProposedUCA` objects from the offline Risk Analyst into:
 
 1.  **Python Actions** for NeMo Guardrails (e.g., `check_data_latency`).
 2.  **Rego Rules** for Open Policy Agent (e.g., `decision = "DENY" if ...`).
