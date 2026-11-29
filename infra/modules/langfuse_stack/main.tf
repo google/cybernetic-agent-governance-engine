@@ -36,90 +36,142 @@ locals {
     trimspace(var.langfuse_compliance_public_key) != "" &&
     trimspace(var.langfuse_compliance_secret_key) != ""
   )
-  compliance_seed_js = <<-JS
+  # Known at plan time so count / for_each / dynamic blocks never depend on
+  # post-apply random_password results when module callers generate gateway keys.
+  seed_gateway_project      = trimspace(var.langfuse_gateway_project_id) != ""
+  seed_isolated_projects    = local.seed_compliance_project || local.seed_gateway_project
+  isolated_projects_seed_js = <<-JS
     const crypto = require("crypto");
     const { spawnSync } = require("child_process");
     const net = require("net");
 
-    const orgId = (process.env.LANGFUSE_INIT_ORG_ID || "CAGE").trim();
-    const orgName = (process.env.LANGFUSE_INIT_ORG_NAME || "CAGE").trim();
-    const projId = (process.env.LANGFUSE_COMPLIANCE_INIT_PROJECT_ID || "").trim();
-    const pk = (process.env.LANGFUSE_COMPLIANCE_INIT_PUBLIC_KEY || "").trim();
-    const sk = (process.env.LANGFUSE_COMPLIANCE_INIT_SECRET_KEY || "").trim();
-    const salt = (process.env.SALT || "").trim();
-    const dbUrl = (process.env.DIRECT_URL || process.env.DATABASE_URL || "").trim();
+    async function main() {
+      const orgId = (process.env.LANGFUSE_INIT_ORG_ID || "CAGE").trim();
+      const orgName = (process.env.LANGFUSE_INIT_ORG_NAME || "CAGE").trim();
+      const salt = (process.env.SALT || "").trim();
+      const dbUrl = (process.env.DIRECT_URL || process.env.DATABASE_URL || "").trim();
 
-    if (!projId || !pk || !sk) {
-      process.exit(0);
-    }
-    if (!salt || !dbUrl) {
-      console.error("[CAGE Langfuse Init] Missing SALT or DATABASE_URL for compliance project seed.");
-      process.exit(1);
-    }
-    const safeId = /^[A-Za-z0-9_.:-]+$/;
-    if (!safeId.test(orgId) || !safeId.test(orgName) || !safeId.test(projId) || !safeId.test(pk)) {
-      console.error("[CAGE Langfuse Init] Unsafe identifier characters in org/project/publicKey.");
-      process.exit(1);
-    }
+      const specs = [
+        {
+          apiKeyId: "cage_comp_apikey_00000001",
+          note: "Provisioned CAGE Compliance Tenant Key",
+          projId: (process.env.LANGFUSE_COMPLIANCE_INIT_PROJECT_ID || "").trim(),
+          pk: (process.env.LANGFUSE_COMPLIANCE_INIT_PUBLIC_KEY || "").trim(),
+          sk: (process.env.LANGFUSE_COMPLIANCE_INIT_SECRET_KEY || "").trim(),
+          label: "compliance",
+        },
+        {
+          apiKeyId: "cage_gw_apikey_0000000001",
+          note: "Provisioned CAGE Gateway Operational Telemetry Key",
+          projId: (process.env.LANGFUSE_GATEWAY_INIT_PROJECT_ID || "").trim(),
+          pk: (process.env.LANGFUSE_GATEWAY_INIT_PUBLIC_KEY || "").trim(),
+          sk: (process.env.LANGFUSE_GATEWAY_INIT_SECRET_KEY || "").trim(),
+          label: "gateway",
+        },
+      ].filter((t) => t.projId || t.pk || t.sk);
 
-    const saltHex = crypto.createHash("sha256").update(salt, "utf8").digest("hex");
-    const fastHash = crypto.createHash("sha256").update(sk).update(saltHex).digest("hex");
-    const hashedSk = "sha256-fast:" + fastHash;
-    const displaySk = (sk.length >= 10 ? sk.slice(0, 6) + "..." + sk.slice(-4) : "sk-lf-...****").replace(/'/g, "");
-
-    const sql = [
-      "INSERT INTO organizations (id, name, created_at, updated_at)",
-      "VALUES ('" + orgId + "', '" + orgName + "', NOW(), NOW())",
-      "ON CONFLICT (id) DO NOTHING;",
-      "INSERT INTO projects (id, name, org_id, created_at, updated_at, has_traces)",
-      "VALUES ('" + projId + "', '" + projId + "', '" + orgId + "', NOW(), NOW(), false)",
-      "ON CONFLICT (id) DO NOTHING;",
-      "DELETE FROM api_keys",
-      "WHERE (fast_hashed_secret_key = '" + fastHash + "' OR hashed_secret_key = '" + hashedSk + "')",
-      "  AND public_key <> '" + pk + "';",
-      "INSERT INTO api_keys (",
-      "  id, created_at, note, public_key, hashed_secret_key, fast_hashed_secret_key,",
-      "  display_secret_key, project_id, scope, is_in_app_agent_key",
-      ") VALUES (",
-      "  'cage_comp_apikey_00000001', NOW(), 'Provisioned CAGE Compliance Tenant Key',",
-      "  '" + pk + "', '" + hashedSk + "', '" + fastHash + "', '" + displaySk + "',",
-      "  '" + projId + "', 'PROJECT'::\"ApiKeyScope\", false",
-      ") ON CONFLICT (public_key) DO UPDATE SET",
-      "  hashed_secret_key      = EXCLUDED.hashed_secret_key,",
-      "  fast_hashed_secret_key = EXCLUDED.fast_hashed_secret_key,",
-      "  display_secret_key     = EXCLUDED.display_secret_key,",
-      "  project_id             = EXCLUDED.project_id,",
-      "  scope                  = EXCLUDED.scope;"
-    ].join("\n");
-
-    const res = spawnSync("prisma", ["db", "execute", "--stdin", "--url", dbUrl], {
-      input: sql,
-      encoding: "utf8",
-      stdio: ["pipe", "inherit", "inherit"]
-    });
-    if (res.status !== 0) {
-      console.error("[CAGE Langfuse Init] prisma db execute failed with status", res.status);
-      process.exit(res.status || 1);
-    }
-
-    const redisHost = (process.env.REDIS_HOST || "").trim();
-    const redisPort = parseInt(process.env.REDIS_PORT || "6379", 10);
-    if (redisHost && Number.isFinite(redisPort)) {
-      const sock = net.createConnection({ host: redisHost, port: redisPort }, () => {
-        const key = "api-key:" + fastHash;
-        sock.write("*2\r\n$3\r\nDEL\r\n$" + Buffer.byteLength(key) + "\r\n" + key + "\r\n*1\r\n$4\r\nQUIT\r\n");
-      });
-      sock.setTimeout(1500, () => sock.destroy());
-      sock.on("error", () => sock.destroy());
-      sock.on("close", () => {
-        console.log("[CAGE Langfuse Init] Provisioned isolated compliance project '" + projId + "'.");
+      if (specs.length === 0) {
         process.exit(0);
+      }
+      for (const t of specs) {
+        if (!t.projId || !t.pk || !t.sk) {
+          console.error("[CAGE Langfuse Init] Incomplete projectId/keypair for " + t.label + " seed.");
+          process.exit(1);
+        }
+      }
+      if (!salt || !dbUrl) {
+        console.error("[CAGE Langfuse Init] Missing SALT or DATABASE_URL for isolated project seed.");
+        process.exit(1);
+      }
+      const safeId = /^[A-Za-z0-9_.:-]+$/;
+      if (!safeId.test(orgId) || !safeId.test(orgName)) {
+        console.error("[CAGE Langfuse Init] Unsafe identifier characters in org.");
+        process.exit(1);
+      }
+
+      const saltHex = crypto.createHash("sha256").update(salt, "utf8").digest("hex");
+      const sqlLines = [
+        "INSERT INTO organizations (id, name, created_at, updated_at)",
+        "VALUES ('" + orgId + "', '" + orgName + "', NOW(), NOW())",
+        "ON CONFLICT (id) DO NOTHING;",
+      ];
+      const fastHashes = [];
+
+      for (const t of specs) {
+        if (!safeId.test(t.projId) || !safeId.test(t.pk)) {
+          console.error("[CAGE Langfuse Init] Unsafe identifier characters in " + t.label + " project/publicKey.");
+          process.exit(1);
+        }
+        const fastHash = crypto.createHash("sha256").update(t.sk).update(saltHex).digest("hex");
+        const hashedSk = "sha256-fast:" + fastHash;
+        const displaySk = (t.sk.length >= 10 ? t.sk.slice(0, 6) + "..." + t.sk.slice(-4) : "sk-lf-...****").replace(/'/g, "");
+        fastHashes.push(fastHash);
+
+        sqlLines.push(
+          "INSERT INTO projects (id, name, org_id, created_at, updated_at, has_traces)",
+          "VALUES ('" + t.projId + "', '" + t.projId + "', '" + orgId + "', NOW(), NOW(), false)",
+          "ON CONFLICT (id) DO NOTHING;",
+          "DELETE FROM api_keys",
+          "WHERE (id = '" + t.apiKeyId + "' OR fast_hashed_secret_key = '" + fastHash + "' OR hashed_secret_key = '" + hashedSk + "')",
+          "  AND public_key <> '" + t.pk + "';",
+          "INSERT INTO api_keys (",
+          "  id, created_at, note, public_key, hashed_secret_key, fast_hashed_secret_key,",
+          "  display_secret_key, project_id, scope, is_in_app_agent_key",
+          ") VALUES (",
+          "  '" + t.apiKeyId + "', NOW(), '" + t.note + "',",
+          "  '" + t.pk + "', '" + hashedSk + "', '" + fastHash + "', '" + displaySk + "',",
+          "  '" + t.projId + "', 'PROJECT'::\"ApiKeyScope\", false",
+          ") ON CONFLICT (public_key) DO UPDATE SET",
+          "  hashed_secret_key      = EXCLUDED.hashed_secret_key,",
+          "  fast_hashed_secret_key = EXCLUDED.fast_hashed_secret_key,",
+          "  display_secret_key     = EXCLUDED.display_secret_key,",
+          "  project_id             = EXCLUDED.project_id,",
+          "  scope                  = EXCLUDED.scope;"
+        );
+      }
+
+      const res = spawnSync("prisma", ["db", "execute", "--stdin", "--url", dbUrl], {
+        input: sqlLines.join("\n"),
+        encoding: "utf8",
+        stdio: ["pipe", "inherit", "inherit"]
       });
-    } else {
-      console.log("[CAGE Langfuse Init] Provisioned isolated compliance project '" + projId + "'.");
+      if (res.status !== 0) {
+        console.error("[CAGE Langfuse Init] prisma db execute failed with status", res.status);
+        process.exit(res.status || 1);
+      }
+
+      const redisHost = (process.env.REDIS_HOST || "").trim();
+      const redisPort = parseInt(process.env.REDIS_PORT || "6379", 10);
+      if (redisHost && Number.isFinite(redisPort) && fastHashes.length > 0) {
+        await new Promise((resolve) => {
+          const sock = net.createConnection({ host: redisHost, port: redisPort }, () => {
+            const cmds = fastHashes.map((h) => {
+              const k = "api-key:" + h;
+              return "*2\r\n$3\r\nDEL\r\n$" + Buffer.byteLength(k) + "\r\n" + k + "\r\n";
+            });
+            cmds.push("*1\r\n$4\r\nQUIT\r\n");
+            sock.write(cmds.join(""));
+          });
+          sock.setTimeout(1500, () => {
+            sock.destroy();
+            resolve();
+          });
+          sock.on("error", () => {
+            sock.destroy();
+            resolve();
+          });
+          sock.on("close", resolve);
+        });
+      }
+      console.log("[CAGE Langfuse Init] Provisioned isolated projects: " + specs.map((t) => t.projId).join(", "));
     }
+
+    main().catch((err) => {
+      console.error("[CAGE Langfuse Init] Unexpected error:", err);
+      process.exit(1);
+    });
   JS
-  startup_wait_js    = <<-JS
+  startup_wait_js           = <<-JS
     const { spawnSync } = require("child_process");
     const http = require("http");
     const net = require("net");
@@ -264,7 +316,7 @@ resource "kubernetes_config_map_v1" "langfuse_startup" {
 }
 
 resource "kubernetes_config_map_v1" "langfuse_compliance_init" {
-  count = local.seed_compliance_project ? 1 : 0
+  count = local.seed_isolated_projects ? 1 : 0
 
   metadata {
     name      = "langfuse-compliance-init"
@@ -272,7 +324,7 @@ resource "kubernetes_config_map_v1" "langfuse_compliance_init" {
   }
 
   data = {
-    "seed_compliance_project.js" = local.compliance_seed_js
+    "seed_isolated_projects.js" = local.isolated_projects_seed_js
   }
 }
 
@@ -301,6 +353,18 @@ resource "random_id" "secret_key" {
 
 # Langfuse secrets
 resource "kubernetes_secret" "langfuse_secrets" {
+  lifecycle {
+    precondition {
+      condition = !local.seed_gateway_project || (
+        trimspace(var.langfuse_gateway_public_key) != "" &&
+        trimspace(var.langfuse_gateway_secret_key) != "" &&
+        (trimspace(var.langfuse_public_key) == "" || var.langfuse_gateway_public_key != var.langfuse_public_key) &&
+        (trimspace(var.langfuse_compliance_public_key) == "" || var.langfuse_gateway_public_key != var.langfuse_compliance_public_key)
+      )
+      error_message = "CAGE Invariant (POAM-2026-236 / F-84 / F-92 / POAM-019): seeding an isolated gateway Langfuse project requires non-empty gateway keys distinct from both advisor (langfuse_public_key) and compliance (langfuse_compliance_public_key) keys."
+    }
+  }
+
   metadata {
     name      = "langfuse-secrets"
     namespace = var.namespace
@@ -323,6 +387,10 @@ resource "kubernetes_secret" "langfuse_secrets" {
     local.seed_compliance_project ? {
       "compliance-public-key" = var.langfuse_compliance_public_key
       "compliance-secret-key" = var.langfuse_compliance_secret_key
+    } : {},
+    local.seed_gateway_project ? {
+      "gateway-public-key" = var.langfuse_gateway_public_key
+      "gateway-secret-key" = var.langfuse_gateway_secret_key
     } : {},
   )
 }
@@ -363,8 +431,8 @@ resource "kubernetes_deployment" "langfuse_web" {
             "config.linkerd.io/skip-outbound-ports" = "5432,6379,3307"
             "cage.io/startup-wait-sha256"           = sha256(local.startup_wait_js)
           },
-          local.seed_compliance_project ? {
-            "cage.io/compliance-seed-sha256" = sha256(local.compliance_seed_js)
+          local.seed_isolated_projects ? {
+            "cage.io/isolated-seed-sha256" = sha256(local.isolated_projects_seed_js)
           } : {},
         )
       }
@@ -386,8 +454,8 @@ resource "kubernetes_deployment" "langfuse_web" {
           image   = var.langfuse_image
           command = ["dumb-init", "--", "/bin/sh", "-c"]
           args = [
-            local.seed_compliance_project
-            ? "node /etc/cage/langfuse-startup/wait_for_backing_stores.js --prisma && exec ./web/entrypoint.sh /bin/sh -c 'node /etc/cage/langfuse-init/seed_compliance_project.js && if [ -n \"$NEXT_PUBLIC_LANGFUSE_CLOUD_REGION\" ]; then exec node --import dd-trace/initialize.mjs ./web/server.js --keepAliveTimeout 110000; else exec node ./web/server.js --keepAliveTimeout 110000; fi'"
+            local.seed_isolated_projects
+            ? "node /etc/cage/langfuse-startup/wait_for_backing_stores.js --prisma && exec ./web/entrypoint.sh /bin/sh -c 'node /etc/cage/langfuse-init/seed_isolated_projects.js && if [ -n \"$NEXT_PUBLIC_LANGFUSE_CLOUD_REGION\" ]; then exec node --import dd-trace/initialize.mjs ./web/server.js --keepAliveTimeout 110000; else exec node ./web/server.js --keepAliveTimeout 110000; fi'"
             : "node /etc/cage/langfuse-startup/wait_for_backing_stores.js --prisma && exec ./web/entrypoint.sh /bin/sh -c 'if [ -n \"$NEXT_PUBLIC_LANGFUSE_CLOUD_REGION\" ]; then exec node --import dd-trace/initialize.mjs ./web/server.js --keepAliveTimeout 110000; else exec node ./web/server.js --keepAliveTimeout 110000; fi'"
           ]
 
@@ -521,6 +589,40 @@ resource "kubernetes_deployment" "langfuse_web" {
                 secret_key_ref {
                   name = kubernetes_secret.langfuse_secrets.metadata[0].name
                   key  = "compliance-secret-key"
+                }
+              }
+            }
+          }
+
+          dynamic "env" {
+            for_each = local.seed_gateway_project ? [1] : []
+            content {
+              name  = "LANGFUSE_GATEWAY_INIT_PROJECT_ID"
+              value = trimspace(var.langfuse_gateway_project_id)
+            }
+          }
+
+          dynamic "env" {
+            for_each = local.seed_gateway_project ? [1] : []
+            content {
+              name = "LANGFUSE_GATEWAY_INIT_PUBLIC_KEY"
+              value_from {
+                secret_key_ref {
+                  name = kubernetes_secret.langfuse_secrets.metadata[0].name
+                  key  = "gateway-public-key"
+                }
+              }
+            }
+          }
+
+          dynamic "env" {
+            for_each = local.seed_gateway_project ? [1] : []
+            content {
+              name = "LANGFUSE_GATEWAY_INIT_SECRET_KEY"
+              value_from {
+                secret_key_ref {
+                  name = kubernetes_secret.langfuse_secrets.metadata[0].name
+                  key  = "gateway-secret-key"
                 }
               }
             }
@@ -824,7 +926,7 @@ resource "kubernetes_deployment" "langfuse_web" {
           }
 
           dynamic "volume_mount" {
-            for_each = local.seed_compliance_project ? [1] : []
+            for_each = local.seed_isolated_projects ? [1] : []
             content {
               name       = "langfuse-compliance-init"
               mount_path = "/etc/cage/langfuse-init"
@@ -876,7 +978,7 @@ resource "kubernetes_deployment" "langfuse_web" {
         }
 
         dynamic "volume" {
-          for_each = local.seed_compliance_project ? [1] : []
+          for_each = local.seed_isolated_projects ? [1] : []
           content {
             name = "langfuse-compliance-init"
             config_map {

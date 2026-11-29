@@ -40,6 +40,10 @@ from src.gateway.observability.content_filter import (
     ContentFilterSpanExporter,
     disable_content_capture,
 )
+from src.gateway.observability.otlp_export_metrics import (
+    OtlpFailureCountingSpanExporter,
+    otlp_export_metrics,
+)
 
 # Raw prompts, responses and end-user identifiers must never reach the
 # retention-locked telemetry backend: force every instrumentation content switch
@@ -599,6 +603,7 @@ def configure_telemetry():  # type: ignore[no-untyped-def]
         #      → auto-derives {TELEMETRY_HOST}/api/public/otel with HTTP Basic Auth
         #   3. No fallback — OTLP export is disabled if neither is set.
         #      The standalone OTel Collector (port 4318) is deprecated and removed.
+        otlp_export_metrics()
         otel_endpoint, otlp_headers = _resolve_otlp_endpoint_and_headers()
         otlp_configured = False
 
@@ -617,10 +622,12 @@ def configure_telemetry():  # type: ignore[no-untyped-def]
                 ):
                     # Use HTTP Exporter — 5 s timeout so failures don't stall the BSP thread
                     otlp_exporter = ContentFilterSpanExporter(
-                        OTLPSpanExporter(
-                            endpoint=otel_endpoint,
-                            headers=otlp_headers,
-                            timeout=_OTLP_EXPORT_TIMEOUT_S,
+                        OtlpFailureCountingSpanExporter(
+                            OTLPSpanExporter(
+                                endpoint=otel_endpoint,
+                                headers=otlp_headers,
+                                timeout=_OTLP_EXPORT_TIMEOUT_S,
+                            )
                         )
                     )
                     provider.add_span_processor(
@@ -651,11 +658,13 @@ def configure_telemetry():  # type: ignore[no-untyped-def]
                         else None
                     )
                     otlp_exporter = ContentFilterSpanExporter(
-                        GRPCSpanExporter(
-                            endpoint=otel_endpoint,
-                            insecure=grpc_insecure,
-                            headers=grpc_headers,
-                            timeout=_OTLP_EXPORT_TIMEOUT_S,
+                        OtlpFailureCountingSpanExporter(
+                            GRPCSpanExporter(
+                                endpoint=otel_endpoint,
+                                insecure=grpc_insecure,
+                                headers=grpc_headers,
+                                timeout=_OTLP_EXPORT_TIMEOUT_S,
+                            )
                         )
                     )
                     provider.add_span_processor(

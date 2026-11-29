@@ -100,8 +100,10 @@ async def _gateway_lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
         run_loop_lag_monitor,
         start_metrics_http_server,
     )
+    from src.gateway.observability.otlp_export_metrics import otlp_export_metrics
 
     governor_metrics()
+    otlp_export_metrics()
     app.state.metrics_server = start_metrics_http_server()
     app.state.loop_lag_task = None
     app.state.normative_polling_task = None
