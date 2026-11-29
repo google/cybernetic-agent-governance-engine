@@ -29,7 +29,7 @@ The authorized action space is enforced at three independent layers:
 1. **OPA Policy Engine** (`src/gateway/governance/langgraph_harness/opa_node_factory.py`):
    Evaluates every tool call against `src/cage_finance/opa/trade_governance.rego`
    (package `trade.governance`). Any tool not explicitly listed in the `allowed_roles` set is
-   denied with a `GovernanceError`. System-level authorization is enforced by `deployment/system_authz.rego`.
+   denied with a `GovernanceError`. Domain-specific policies live in `src/cage_<domain>/opa/`, universal confidence floors run in kernel `ConfidenceStage` (`src/gateway/governance/governor/stages/confidence.py`), and caller admission is enforced by Linkerd `AuthorizationPolicy` (`infra/modules/gateway/mesh-policy/templates/policy.yaml`).
 
 2. **Routing Seal** (`src/gateway/governance/routing_seal.py`):
    Every approved governance decision is sealed with a KMS-signed JWT bound to the
@@ -66,8 +66,7 @@ Two thresholds apply (`CTRL_AGT_001`):
 - **Universal band** (`config/governance_thresholds.json` → `confidence.agent_threshold` 0.95 /
   `confidence.defer_floor` 0.70), identical in every region:
   `src/gateway/governance/governor/stages/confidence.py` (Tier 2) passes ≥ 0.95, asks for approval
-  (REQUIRE_APPROVAL) in 0.70–0.95 and defers below 0.70, for every action. OPA `system_authz.rego`
-  (`confidence_sufficient`, ≥ 0.95 for `execute_trade`) repeats the 0.95 floor.
+  (`REQUIRE_APPROVAL`) in 0.70–0.95, and defers below 0.70 for every action.
 - **Regional trade floor** (`domains.finance.confidence.min_trade_confidence.value`): 0.95 globally, raised by
   the region's `config/thresholds/{REGION}_BASELINE.json` overlay to 0.96 (`APAC_MAS`) and 0.97
   (`EU_ECB`). `src/cage_finance/tiers/trade_confidence_tier.py` enforces it for trade execution with the
@@ -124,7 +123,7 @@ workload identity (`src/gateway/server/workload_identity.py`) and mesh-level
 
 - **Linkerd Workload Identity (`l5d-client-id`)**: `<sa>.<ns>.serviceaccount.identity.linkerd.<trust-domain>` set by the pod-local Linkerd inbound proxy
 - **Trusted Caller Allowlist**: `CAGE_TRUSTED_CLIENT_IDENTITIES` enforced fail-closed (403/401) in every environment
-- **Action Scope**: evaluated per request by OPA RBAC (`deployment/system_authz.rego`), domain Rego policies, and `governor.claimed_actions`
+- **Action Scope**: evaluated per request by domain Rego policies (`src/cage_<domain>/opa/`), kernel `ConfidenceStage`, and `governor.claimed_actions`
 
 ### 3.3 Trust Hierarchy
 

@@ -617,9 +617,17 @@ def _extract_markdown_metric_table_cells(
             in_table = True
             metric_col_indices = []
             for c_idx, hdr in enumerate(cells):
-                hdr_low = hdr.lower()
-                if "metric" in hdr_low:
-                    if skip_langfuse_col and "langfuse metric" in hdr_low:
+                hdr_low = hdr.lower().strip()
+                is_metric_col = hdr_low in {
+                    "metric",
+                    "metrics",
+                    "metric(s)",
+                    "prometheus metric(s)",
+                } or hdr_low.startswith(
+                    ("metric name", "prometheus metric", "langfuse metric")
+                )
+                if is_metric_col:
+                    if skip_langfuse_col and hdr_low.startswith("langfuse metric"):
                         continue
                     metric_col_indices.append(c_idx)
             continue

@@ -45,7 +45,7 @@ The compiler (`python -m src.gateway.governance.stpa_compiler compile --targets 
 | Target | Generated File | Enforcement Mechanism |
 | :--- | :--- | :--- |
 | `opa` (in-memory only) | *(none on disk; domain OPA lives in `src/cage_<domain>/opa/`)* | Optional in-memory target; live STPA UCA checks run on the single Python STPA path (`stpa_validator.py`) |
-| `nemo` | `config/rails/generated_stpa_rails.co` | NeMo Colang 2.x flow; enforced by `nemo/manager.py` |
+| `nemo` | `config/rails/generated_stpa_rails.co` | NeMo Colang 2.x flow; enforced by `src/integrations/nemo/manager.py` |
 | `python` | `src/cage_finance/stpa/uca_rules.py` | `GeneratedSTPAValidator` & `UCA_RULES`; invoked by `STPAValidator` (`src/gateway/governance/stpa_validator.py`) |
 | `langgraph` | `src/cage_finance/stpa/saga_nodes.py` | LangGraph WAL forward + compensating nodes + centralized router |
 | `ftra` | `config/ftra/terminal_registry.json` | FTRA terminal registry consumed by the action-reachability check (`src/gateway/governance/ftra/`) |
@@ -205,11 +205,11 @@ OPA evaluates the **post-reservation** balance — it is responsible for policy 
 | `src/cage_finance/stpa/saga_nodes.py` | Auto-generated LangGraph Saga nodes (do not edit) |
 | `src/cage_finance/safety/fiscal_limit_guard.py` | Multi-agent pre-reservation guard (Redis Lua reserve / release / confirm / reclaim) |
 | `src/governed_financial_advisor/graph/state.py` | `AgentState` with WAL ledger (`completed_transactions`) |
-| `src/governed_financial_advisor/utils/langfuse_utils.py` | `SagaCallbackHandler` OTel interceptor |
+| `src/gateway/observability/langfuse_utils.py` | `SagaCallbackHandler` OTel interceptor |
 | `src/gateway/governance/ontology.py` | Trading Knowledge Graph; `ISO_CONTROL_MAP` short-form alias |
 | `src/compliance_bridge/types.py` | Canonical `ISO_CONTROL_MAP` including `saga_rollback → A.8.4` |
 | `tests/test_stpa_compiler.py` | 33 compiler tests (schema validation, code gen, fail-closed) |
-| `tests/test_fiscal_limit_guard.py` | 16 multi-agent collision tests (fakeredis, no live Redis required) |
+| `tests/cage_finance/test_fiscal_limit_guard.py` | 16 multi-agent collision tests (fakeredis, no live Redis required) |
 | `examples/chaos_agent_playground.py` | Scenarios A–E: adversarial governance demo + Saga chaos tests |
 
 ---

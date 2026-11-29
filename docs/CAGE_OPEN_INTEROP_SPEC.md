@@ -822,72 +822,11 @@ Unary RPC. Execute a named tool via gRPC with governance enforcement.
 
 ---
 
-### 7.3 `rpc Check(CheckRequest) returns (CheckResponse)` — Agent Gateway Adapter (Envoy ext_authz gRPC)
+### 7.3 `rpc Check(CheckRequest) returns (CheckResponse)` — Agent Gateway Adapter *(Retired in `#304` `05267cf9`)*
 
-Cloud-agnostic Envoy `ext_authz` gRPC service. Enforces the full CAGE 8-tier
-governance pipeline (FTRA + 7 in-pipeline tiers) at the network layer before requests reach the application
-container. Compatible with any Envoy-based proxy (Istio, Contour, Emissary)
-and also functions as a **GCP Agent Gateway Service Extension** with zero code
-changes.
+> **Removed (`#304`, `05267cf9`):** The Envoy `ext_authz` / GCP Agent Gateway gRPC adapter (`05267cf9^:src/gateway/server/agent_gateway_adapter.py`) and the Cloud Run Terraform target were deleted when CAGE consolidated on GKE + Linkerd mTLS (`POAM-2026-079` / `POAM-2026-080`). The Gateway authenticates callers strictly via pod-local Linkerd mTLS workload identity (`WorkloadIdentityMiddleware`), so requests forwarded through Envoy or Agent Gateway are rejected with `403`. Retained below solely as a historical wire reference.
 
-**Endpoint:** `grpc://<host>:50051`
-**Service:** `envoy.service.auth.v3.Authorization`
-**Method:** `rpc Check(CheckRequest) returns (CheckResponse)`
-**Auth:** mTLS (caller's certificate validated by service mesh or AGW)
-**Timeout:** 5 seconds (recommended; configurable by the calling proxy)
-
-**Implementation:** [`src/gateway/server/agent_gateway_adapter.py`](../src/gateway/server/agent_gateway_adapter.py)
-
-**`CheckRequest` — relevant fields:**
-
-| Field | Type | Description |
-|---|---|---|
-| `attributes.request.http.body` | `string` | JSON-RPC 2.0 request body (max 64KB) |
-| `attributes.source.principal` | `string` | SPIFFE ID or service account from mTLS peer certificate |
-
-**`CheckResponse` — decision outcomes** (canonical `GovernanceDecision` four-state vocabulary, [`src/gateway/governance/decisions.py`](../src/gateway/governance/decisions.py)):
-
-| Verdict | Response type | HTTP status | Body |
-|---|---|---|---|
-| `ALLOW` | `OkHttpResponse` | 200 (proxy forwards) | — |
-| `DENY` | `DeniedHttpResponse` | 403 | `{"verdict":"DENY","violations":[...]}` |
-| `REQUIRE_APPROVAL` | `DeniedHttpResponse` | 202 | `{"verdict":"REQUIRE_APPROVAL","thread_id":"..."}` |
-| `DEFER` | `DeniedHttpResponse` | 202 | `{"decision":"DEFER","defer_token":"...","classification_reason":"..."}` |
-| Parse error | `DeniedHttpResponse` | 403 | `{"error":"parse_error","message":"..."}` |
-| Body > 64KB | `DeniedHttpResponse` | 403 | `{"error":"parse_error","message":"..."}` |
-
-**On `ALLOW`:** The `OkHttpResponse` carries no governance headers. The
-governor's routing seal never leaves the gateway, and the adapter does not
-inject any credential for the upstream call
-([`agent_gateway_adapter.py`](../src/gateway/server/agent_gateway_adapter.py)).
-Because the gateway authenticates callers by mesh workload identity
-(POAM-2026-080), requests forwarded by Agent Gateway / Envoy are refused with
-`403` by the gateway.
-
-**On `REQUIRE_APPROVAL`:** The action context is complete and evaluable, but
-requires explicit human sign-off. The adapter returns 202 immediately
-(ext_authz timeout is typically 5s). The MCP client must poll
-`GET /v1/approvals/pending?thread_id=<tid>` for the human approval outcome.
-
-**On `DEFER`:** The action context is incomplete or below the
-Confidence-Starvation Boundary (default 0.70) — trusted context or evidence
-is missing. This is structurally distinct from `REQUIRE_APPROVAL`: it routes
-to automated data-hydration, not human triage. The MCP client must poll
-`GET /v1/defer/pending?defer_id=<did>` for the outcome.
-
-> **Field migration:** the legacy DEFER response keys `verdict`, `defer_id`,
-> and `missing_input_reason` were removed. Clients must read `decision`,
-> `defer_token`, and `classification_reason` — see
-> [`docs/BREAKING_CHANGES.md`](BREAKING_CHANGES.md).
-
-**GCP Adaptation note:** When deployed as a GCP AGW Service Extension, this
-endpoint is called by the AGW control plane. No code changes are required —
-AGW uses the same Envoy ext_authz protocol. GCP-specific configuration
-(service extension resource, IAM binding, mTLS CA) is managed in `infra/`
-Terraform modules.
-
-**Compliance:** SC-8 (mTLS), SC-12 (cert lifecycle), AC-3 (access enforcement),
-AU-2 (audit logging), SI-10 (input validation). **Cat-M change — AO pre-approval required.**
+Previously exposed `envoy.service.auth.v3.Authorization` (`rpc Check(CheckRequest) returns (CheckResponse)`) over mTLS, mapping the four canonical [`GovernanceDecision`](../src/gateway/governance/decisions.py) verdicts (`ALLOW` → `OkHttpResponse` `200`, `DENY` → `403`, `REQUIRE_APPROVAL` → `202` with `thread_id`, `DEFER` → `202` with `decision`/`defer_token`/`classification_reason`) without injecting upstream credentials or leaving routing seals outside the gateway.
 
 ---
 

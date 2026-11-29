@@ -381,4 +381,31 @@ def test_negative_f_closing_poam_222_with_dot_metrics_remaining_fails_closed(
     assert main(["--repo-root", str(synth), "--no-floors"]) == 0
 
 
+def test_metric_table_column_detection_strict_to_metric_identifier_headers(
+    tmp_path: Path,
+) -> None:
+    """Metric-name columns reject unknown non-`cage_` collectors while criteria headers do not false-positive."""
+    synth = _build_valid_synth_repo(tmp_path)
+    perf_doc = synth / "docs" / "architecture" / "PERF_BASELINE.md"
+    perf_doc.write_text(
+        "# Perf Baseline\n\n"
+        "| Wave | Target Metric & Invariant |\n"
+        "|---|---|\n"
+        "| Wave C | `0` `cbf_epoch_contended` failures |\n",
+        encoding="utf-8",
+    )
+    assert check_mechanism_references(synth, enforce_floors=False) == []
+
+    # True collector-inventory column ("Metric Name(s)") still fails closed on unknown collectors
+    perf_doc.write_text(
+        "# Perf Baseline\n\n"
+        "| Subsystem | Metric Name(s) |\n"
+        "|---|---|\n"
+        "| FTRA | `ftra_llm_parse_failures_total` |\n",
+        encoding="utf-8",
+    )
+    violations = check_mechanism_references(synth, enforce_floors=False)
+    assert any("ftra_llm_parse_failures_total" in v.detail for v in violations)
+
+
 # Regression coverage binding: POAM-2026-222

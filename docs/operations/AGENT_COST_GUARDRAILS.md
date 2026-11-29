@@ -16,7 +16,7 @@
 5. [Step 4: Keyboard Shortcuts & Tool Separation](#step-4-keyboard-shortcuts--tool-separation)
 6. [Step 5: Day-to-Day Cost-Governed Workflow Lifecycle](#step-5-day-to-day-cost-governed-workflow-lifecycle)
 7. [Step 6: Billing Safeguards & Metrics Auditing](#step-6-billing-safeguards--metrics-auditing)
-8. [Step 7: Engine Architecture Comparison: Dual-Engine vs. Unified Sidebar](#step-7-engine-architecture-comparison-dual-engine-vs-unified-sidebar)
+8. [7. Engine Architecture Comparison: Dual-Engine vs. Unified Sidebar](#7-engine-architecture-comparison-dual-engine-vs-unified-sidebar)
 
 ---
 

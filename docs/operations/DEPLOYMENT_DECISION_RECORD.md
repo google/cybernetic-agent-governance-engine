@@ -33,9 +33,8 @@ removed on 2026-03-15.
 
 ### Decision: `deploy_all.sh` Replaces `deploy_sw.py`
 
-- **Superseded:** `deployment/deploy_sw.py` and `deployment/terraform/` are no
-  longer the deployment entry point. `deployment/terraform/` was removed
-  2026-03-15; `deploy_sw.py` is retained for historical reference only.
+- **Superseded:** The legacy Python deployer (`deploy_sw.py`, retired before repository consolidation) and `deployment/terraform/` (removed
+  2026-03-15) are no longer the deployment entry point.
 - **Current entry point:** [`deploy_all.sh`](../../deploy_all.sh) at the
   repository root.
 
@@ -49,7 +48,7 @@ CAGE_DEPLOYMENT_REGION=US_FED ./deploy_all.sh --target gcp-gke --env prod \
 `deploy_all.sh` performs the following steps in order:
 1. Loads `.env` via selective export (H-16 security pattern — no `allexport`)
 2. Merges the `.env`-derived `otel_exporter_otlp_headers` into
-   `infra/targets/gcp-gke/terraform.auto.tfvars` via
+   gitignored `terraform.auto.tfvars` under [`infra/targets/gcp-gke/`](../../infra/targets/gcp-gke/) via
    [`scripts/gen_tfvars.py`](../../scripts/gen_tfvars.py), keeping every other
    assignment already in that file
 3. Runs `terraform init` and `terraform plan` in the target directory

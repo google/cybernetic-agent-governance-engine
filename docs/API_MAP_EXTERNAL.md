@@ -797,7 +797,7 @@ Validated by [`infrastructure/auth.py`](../src/governed_financial_advisor/infras
 
 ### Secret Hygiene Rules
 
-Per `.roo/rules-code/01-code-standards.md`:
+Per [`AGENTS.md`](../AGENTS.md#secret-hygiene) and [`.agents/rules/security.md`](../.agents/rules/security.md):
 
 - Never embed secrets in source files
 - Kubernetes manifests must use `secretKeyRef` or `secretRef`
@@ -941,7 +941,7 @@ adapter directory.
 | `provider_06` | `NormativeProvider` | Synchronous agent integrity verifier (`1-alpha`, HTTP) |
 | `provider_07` | `NormativeProvider` | Synchronous Bayesian causal suitability oracle (`POST /infer`, `GET /baseline/{region}`, `POST /evidence-chain/{thread_id}`) |
 | `provider_08` | `NormativeProvider` | Synchronous FRIA gate, regional baseline fetch, & Sigstore Rekor evidence custody (HTTPS) |
-| `provider_09` | `EstateProvider` | Infrastructure estate dependency graph snapshot & reconciliation seam (`seams/estate.py`) |
+| `provider_09` | `EstateProvider` | Infrastructure estate dependency graph snapshot & reconciliation seam ([`src/gateway/governance/seams/estate.py`](../src/gateway/governance/seams/estate.py)) |
 | `actuator_01` | `ExecutionActuator` | Downstream mTLS execution actuator with JCS envelope & quorum signatures |
 | `actuator_02` | `ExecutionActuator` + `PolicyAdvisorBridge` | Dynamic sandbox supervisor over mTLS + OCSF telemetry ingestor |
 | `actuator_03` | `QuarantineActuator` + `ExecutionActuator` | Out-of-band DPU hardware quarantine (`POST /v1/dpu/quarantine` over mTLS) |

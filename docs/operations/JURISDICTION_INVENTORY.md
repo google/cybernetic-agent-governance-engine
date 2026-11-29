@@ -121,7 +121,7 @@ Read at `211f7155`, with routing verified by stubbing the model client. Every ro
 |---|---|---|---|---|
 | Agent execution (tool calls) | `VLLM_FAST_API_BASE`, `MODEL_FAST`: Qwen2.5-1.5B-Instruct on `vllm-service` | agent | a proposal, gated by the gateway | node build raises |
 | Agent reasoning | `VLLM_REASONING_API_BASE`, `MODEL_REASONING`: DeepSeek-R1-Distill-Llama-8B on `vllm-reasoning` | agent | a plan, dry-run by the gateway | the supervisor silently uses a mock model; other nodes raise |
-| Graph input and output rails (advisor process) | the advisor's `MODEL_FAST` on `VLLM_FAST_API_BASE`: the agent's execution model | agent environment | a verdict | input: refuse on `none` or judge failure. Output: has never put its question to a model, and always reads safe (POAM-2026-125) |
+| Graph input and output rails (advisor process) | the advisor's `MODEL_FAST` on `VLLM_FAST_API_BASE`: the agent's execution model | agent environment | a verdict | input: refuse on `none` or judge failure. Output: at `211f7155` did not put its question to a model and read safe (`POAM-2026-125`, later remediated in `#568`) |
 | Gateway rails and `verify_content_safety` | `GUARDRAILS_MODEL_NAME` = `served_model_fast`, on `vllm-service` | gateway | a verdict | refuse (POAM-2026-124 fix) |
 | Consensus critics | `CONSENSUS_<ROLE>_URL`, else the routed endpoint, else `VLLM_BASE_URL` (POAM-2026-127); model `CONSENSUS_<ROLE>_MODEL`, else `MODEL_*`, else `gemini-2.5-pro` | gateway | a verdict, parsed strictly | `none`: DENY at or above the threshold. No endpoint: ERROR, so escalate |
 | Compliance-bridge advisory and AARM narratives | `VLLM_BASE_URL`, `REMEDIATION_MODEL` = `served_model_fast` | bridge | a governance artifact, unparsed | `NOT_PERFORMED` or a template |
