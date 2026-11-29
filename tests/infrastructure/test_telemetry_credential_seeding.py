@@ -582,6 +582,9 @@ def test_cross_module_telemetry_credential_seeding_and_isolation() -> None:
     )
 
 
+@pytest.mark.covers_exempt(
+    reason="non-src-target: verifies Terraform HCL cross-module credential seeding across infra/targets/gcp-gke/ and infra/modules/langfuse_stack/ outside --cov=src/ scope"
+)
 def test_unseeded_gateway_key_mutation_fails_closed() -> None:
     """POAM-2026-236 regression check: reproduces d5646d90 unseeded gateway key failure."""
     root_text, module_texts = _load_infra_texts()

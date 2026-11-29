@@ -280,12 +280,16 @@ component-definition:
                    nothing reconciles them against the evidence stream. Every non-staging
                    tier retention-locks Langfuse's raw event bucket for 2555 days
                    (infra/targets/gcp-gke/main.tf), so span events are kept, but the lock
-                   does not make them evidence (POAM-2026-225). Correction (2026-11-18,
-                   POAM-2026-236): module.langfuse (infra/modules/langfuse_stack/main.tf) seeds
-                   only the operational/advisor and compliance project key pairs and never
-                   seeds the gateway telemetry key pair from gateway-secrets, so in-cluster
-                   Langfuse rejects every gateway OTLP span batch with HTTP 401 Unauthorized
-                   and drops 100% of gateway OTLP spans silently until POAM-2026-236 closes.
+                   does not make them evidence (POAM-2026-225). Closed (`2026-11-29`,
+                   POAM-2026-236 via `#966` `d7635755`): `module.langfuse`
+                   (`infra/modules/langfuse_stack/main.tf`) now seeds the isolated
+                   `cage-gateway` project key pair from `gateway-secrets` via
+                   `seed_isolated_projects.js` with Redis `api-key:*` invalidation,
+                   `src/gateway/observability/otlp_export_metrics.py` exports
+                   `cage_gateway_otlp_span_export_failures_total{reason}`, and
+                   `infra/targets/gcp-gke/metrics_alerting.tf` alerts via
+                   `gateway_otlp_span_export_failures` and
+                   `prometheus_metrics_scrape_liveness`.
 
                 4. OPERATIONAL METRICS: the gateway serves Prometheus metrics on
                    CAGE_METRICS_PORT (9090) from a daemon thread started in _gateway_lifespan
@@ -1760,8 +1764,9 @@ component-definition:
                 installs a disabled causal tier. When it is on, an enforcing posture requires
                 CAUSAL_GATEKEEPER_STRICT_MODE=true and live telemetry credentials, the Terraform
                 plan requires a telemetry Secret other than the advisor's (whose dedicated
-                gateway telemetry key pair module.langfuse does not yet seed in Postgres
-                api_keys, POAM-2026-236), every causal failure is a HARD deny with a distinct
+                gateway telemetry key pair `module.langfuse` now seeds into `cage-gateway` in
+                Postgres `api_keys` via `seed_isolated_projects.js`, POAM-2026-236 closed
+                `2026-11-29` in `#966` `d7635755`), every causal failure is a HARD deny with a distinct
                 code (CAUSAL_TELEMETRY_UNAVAILABLE, CAUSAL_INSUFFICIENT_SAMPLES), and synthetic
                 telemetry is never substituted (POAM-2026-088). Safety parameters (thresholds, envelope bounds) are defined in
                 config/governance_thresholds.json and config/safety_params.json. Hazard analysis
@@ -1796,10 +1801,11 @@ component-definition:
                 unavailability writes an unsigned GOVERNANCE_INFRASTRUCTURE_BLOCK record, a
                 CBF rollback writes a CBF_ROLLBACK record, and a fence writes a
                 RECONCILIATION_DISCREPANCY_FENCE record. CBF violations are also emitted as OTel span events with severity
-                WARNING or CRITICAL; these are telemetry only, feed no alerting, and on gcp-gke
-                currently fail OTLP export to in-cluster Langfuse with HTTP 401 Unauthorized
-                because module.langfuse does not seed the gateway telemetry key pair
-                (POAM-2026-236). The
+                WARNING or CRITICAL; these are operational telemetry and feed no compliance
+                alerting, while `POAM-2026-236` closed (`2026-11-29`, `#966` `d7635755`) via
+                `cage-gateway` seeding in `module.langfuse`,
+                `cage_gateway_otlp_span_export_failures_total{reason}`, and Cloud Monitoring
+                alert `gateway_otlp_span_export_failures`. The
                 compliance bridge's evidence-age SLA monitor
                 (src/compliance_bridge/sla_monitor.py) computes per-control metrics from the
                 custody chain every 5 minutes and alerts through the configured notifier
