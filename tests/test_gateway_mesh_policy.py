@@ -826,9 +826,14 @@ def test_all_three_mesh_charts_obey_linkerd_policy_webhook_invariants() -> None:
         'resource "google_monitoring_alert_policy" "gateway_aged_unknown_actuations"'
         in metrics_alert_tf
     )
+    assert (
+        'resource "google_monitoring_alert_policy" "gateway_otlp_span_export_failures"'
+        in metrics_alert_tf
+    )
     assert "cage_gateway_gated_requests_total{" in metrics_alert_tf
     assert "cage_gateway_canary_requests_total{" in metrics_alert_tf
-    assert metrics_alert_tf.count("condition_prometheus_query_language {") == 6
+    assert "cage_gateway_otlp_span_export_failures_total{" in metrics_alert_tf
+    assert metrics_alert_tf.count("condition_prometheus_query_language {") == 7
 
 
-# Regression coverage binding: POAM-007, POAM-2026-007, POAM-2026-080, POAM-2026-195, POAM-2026-227
+# Regression coverage binding: POAM-007, POAM-2026-007, POAM-2026-080, POAM-2026-195, POAM-2026-227, POAM-2026-236

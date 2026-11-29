@@ -942,6 +942,9 @@ module "langfuse" {
   langfuse_compliance_project_id = "cage-compliance"
   langfuse_compliance_public_key = var.langfuse_compliance_public_key
   langfuse_compliance_secret_key = var.langfuse_compliance_secret_key
+  langfuse_gateway_project_id    = "cage-gateway"
+  langfuse_gateway_public_key    = local.effective_gateway_telemetry_public_key
+  langfuse_gateway_secret_key    = local.effective_gateway_telemetry_secret_key
 
   langfuse_init_user_email    = var.langfuse_init_user_email
   langfuse_init_user_password = var.langfuse_init_user_password

@@ -325,3 +325,23 @@ variable "langfuse_compliance_secret_key" {
   sensitive   = true
   default     = ""
 }
+
+variable "langfuse_gateway_project_id" {
+  description = "Isolated gateway operational telemetry project ID seeded at startup alongside langfuse_init_project_id (POAM-2026-236)"
+  type        = string
+  default     = ""
+}
+
+variable "langfuse_gateway_public_key" {
+  description = "Pre-existing public key for the isolated gateway operational telemetry project (POAM-2026-236)"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "langfuse_gateway_secret_key" {
+  description = "Pre-existing secret key for the isolated gateway operational telemetry project (POAM-2026-236)"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
