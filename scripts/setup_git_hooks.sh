@@ -355,11 +355,11 @@ if offenders:
 
 # 3. NeMo ConfigMap snapshot freshness for all config/rails/ files (matches ci.yml nemo-freshness-check)
 _set_progress(2, "nemo_configmap_freshness")
-import yaml
-
 configmap_path = pathlib.Path("infra/modules/nemo_guardrails/nemo-rails-configmap.yaml")
 rails_dir = pathlib.Path("config/rails")
 if configmap_path.is_file() and rails_dir.is_dir():
+    import yaml
+
     cm_doc = yaml.safe_load(configmap_path.read_text(encoding="utf-8"))
     cm_data = cm_doc.get("data", {}) if isinstance(cm_doc, dict) else {}
     disk_files = {
