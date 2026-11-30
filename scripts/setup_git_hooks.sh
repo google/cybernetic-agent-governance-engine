@@ -112,6 +112,10 @@ gate_scripts=(
   scripts/check_k8s_terraform_parity.py
   scripts/check_stpa_freshness.py
   scripts/check_ai600_lula_manifests.py
+  scripts/check_command_payload_hygiene.py
+  scripts/check_policy_drift.py
+  scripts/check_apac_mas_posture.py
+  scripts/check_eu_ecb_posture.py
 )
 
 gates_total=7  # ruff_check + ruff_format + mypy + 4 inline checks
@@ -120,6 +124,9 @@ for gate_script in "${gate_scripts[@]}"; do
     gates_total=$((gates_total + 1))
   fi
 done
+if [[ -f "scripts/check_ftra_registry_staleness.py" ]]; then
+  gates_total=$((gates_total + 1))
+fi
 if [[ -f "scripts/check_oscal_claim_census.py" ]]; then
   gates_total=$((gates_total + 1))
 fi
@@ -226,6 +233,10 @@ for gate_script in "${gate_scripts[@]}"; do
     run_gate "${gate_script#scripts/}" "${repo_py}" "${gate_script}"
   fi
 done
+
+if [[ -f "scripts/check_ftra_registry_staleness.py" ]]; then
+  run_gate "check_ftra_registry_staleness.py" "${repo_py}" scripts/check_ftra_registry_staleness.py --strict
+fi
 
 if [[ -f "scripts/check_oscal_claim_census.py" ]]; then
   run_gate "check_oscal_claim_census.py" "${repo_py}" scripts/check_oscal_claim_census.py \
@@ -342,33 +353,33 @@ if offenders:
         sys.stderr.write(f"  {o}\n")
     sys.exit(1)
 
-# 3. NeMo actions.py ConfigMap snapshot freshness (matches ci.yml nemo-freshness-check)
+# 3. NeMo ConfigMap snapshot freshness for all config/rails/ files (matches ci.yml nemo-freshness-check)
 _set_progress(2, "nemo_configmap_freshness")
+import yaml
+
 configmap_path = pathlib.Path("infra/modules/nemo_guardrails/nemo-rails-configmap.yaml")
-canonical_path = pathlib.Path("config/rails/actions.py")
-if configmap_path.is_file() and canonical_path.is_file():
-    snapshot_lines: list[str] = []
-    in_block = False
-    block_indent = 0
-    for line in configmap_path.read_text(encoding="utf-8").splitlines(keepends=True):
-        stripped = line.lstrip()
-        indent = len(line) - len(stripped)
-        if not in_block:
-            if stripped.startswith("actions.py:"):
-                in_block = True
-                block_indent = indent + 2
-            continue
-        if stripped == "" or indent >= block_indent:
-            snapshot_lines.append(line[block_indent:] if stripped else "\n")
-        else:
-            break
-    snapshot = "".join(snapshot_lines).rstrip("\n") + "\n"
-    canonical = canonical_path.read_text(encoding="utf-8")
-    if not snapshot_lines or snapshot != canonical:
+rails_dir = pathlib.Path("config/rails")
+if configmap_path.is_file() and rails_dir.is_dir():
+    cm_doc = yaml.safe_load(configmap_path.read_text(encoding="utf-8"))
+    cm_data = cm_doc.get("data", {}) if isinstance(cm_doc, dict) else {}
+    disk_files = {
+        p.name: p.read_text(encoding="utf-8")
+        for p in sorted(rails_dir.iterdir())
+        if p.is_file() and not p.name.startswith(".") and p.suffix in {".py", ".yml", ".yaml", ".co"}
+    }
+    if not isinstance(cm_data, dict) or set(cm_data.keys()) != set(disk_files.keys()):
+        missing = sorted(set(disk_files.keys()) - set(cm_data.keys() if isinstance(cm_data, dict) else set()))
+        extra = sorted(set(cm_data.keys() if isinstance(cm_data, dict) else set()) - set(disk_files.keys()))
         sys.stderr.write(
-            "pre-commit: infra/modules/nemo_guardrails/nemo-rails-configmap.yaml actions.py snapshot is stale; run 'make update-nemo-configmap'.\n"
+            f"pre-commit: infra/modules/nemo_guardrails/nemo-rails-configmap.yaml keys diverge from config/rails/ (missing={missing}, extra={extra}); run 'make update-nemo-configmap'.\n"
         )
         sys.exit(1)
+    for fname, canonical in disk_files.items():
+        if cm_data.get(fname) != canonical:
+            sys.stderr.write(
+                f"pre-commit: infra/modules/nemo_guardrails/nemo-rails-configmap.yaml {fname} snapshot is stale; run 'make update-nemo-configmap'.\n"
+            )
+            sys.exit(1)
 
 # 4. Lula manifest README count parity (matches ci.yml lula-ai600-validation)
 _set_progress(3, "lula_readme_parity")
