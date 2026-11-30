@@ -66,6 +66,7 @@ import asyncio
 import datetime
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -76,7 +77,11 @@ from urllib.parse import urlparse
 
 import httpx as _httpx
 
-from src.gateway.governance.env_posture import resolve_deployment_region
+from src.gateway.governance.env_posture import (
+    is_enforcing,
+    resolve_deployment_region,
+    resolve_posture,
+)
 
 logger = logging.getLogger("ComplianceBridge.GovernanceWebhook")
 
@@ -104,34 +109,48 @@ _INFRASTRUCTURE_BLOCK_EVENT_TYPES: frozenset[str] = frozenset(
 # Region guard configuration
 # ---------------------------------------------------------------------------
 
-# Allowed URL hostname suffixes per region
+# Allowed region tokens per jurisdiction
 _REGION_ALLOWED_SUFFIXES: dict[str, list[str]] = {
     "EU_ECB": [
-        ".europe-west1.",
         "europe-west1",
-        ".europe-west3.",
         "europe-west3",
-        ".europe-west4.",
         "europe-west4",
-        # Allow internal/private endpoints within EU region
     ],
     "APAC_MAS": [
-        ".asia-southeast1.",
         "asia-southeast1",
-        ".asia-southeast2.",
         "asia-southeast2",
     ],
     "US_FED": [
-        ".us-central1.",
         "us-central1",
-        ".us-east1.",
         "us-east1",
-        ".us-east4.",
         "us-east4",
-        ".us-west1.",
         "us-west1",
     ],
 }
+
+# Trusted parent domain suffixes for regional webhook endpoints in enforcing
+# postures. Prevents DNS-label spoofing (e.g. europe-west1.attacker.com) by
+# binding the region token to an approved parent domain. Override or extend via
+# CAGE_WEBHOOK_ALLOWED_DOMAINS (comma-separated multi-label domain suffixes).
+_DEFAULT_ALLOWED_WEBHOOK_DOMAINS: tuple[str, ...] = (
+    "run.app",
+    "cloudfunctions.net",
+    "googleapis.com",
+    "svc.cluster.local",
+)
+
+
+def _allowed_webhook_domains() -> tuple[str, ...]:
+    raw = os.environ.get("CAGE_WEBHOOK_ALLOWED_DOMAINS", "").strip()
+    if not raw:
+        return _DEFAULT_ALLOWED_WEBHOOK_DOMAINS
+    domains: list[str] = []
+    for entry in raw.split(","):
+        cleaned = entry.strip().lower().lstrip(".").rstrip(".")
+        if "." in cleaned:
+            domains.append(cleaned)
+    return tuple(domains)
+
 
 # Retry configuration
 _MAX_RETRIES = 3
@@ -217,65 +236,84 @@ class WebhookRegistry:
     # ------------------------------------------------------------------
 
     def _check_region_guard(self, endpoint_url: str) -> None:
-        """Raise ValueError if the endpoint URL violates the region guard.
+        """Raise ValueError if the endpoint URL violates scheme, SSRF, or region guard.
 
-        Production environments (CAGE_ENV=prod): All regions enforce geographic
-        restrictions (US_FED, EU_ECB, APAC_MAS).
+        Enforcing postures (`production`, `staging`, `local`, unknown, unset):
+        require `https://`, reject loopback/private/link-local IP literals and
+        `localhost`, and require the endpoint hostname to match an allowed
+        region token bound immediately before an allowlisted trusted domain
+        (``{region}.{domain}`` or ``*.{region}.{domain}``).
 
-        Staging/dev/test environments: Geographic restrictions are DISABLED to
-        allow multi-region compliance testing on a single staging cluster.
-
-        HIGH-2 FIX: Parse and normalize URL before suffix matching to prevent
-        URL-encoding bypass attacks (e.g., %2e for dots, punycode tricks).
+        Permissive postures (`dev`, `test`, `ci`): allow `https://` and
+        loopback `http://` without geographic restrictions so local testing can
+        exercise all jurisdictions.
         """
-        # Bypass geographic checks for non-production environments
-        cage_env = os.environ.get("CAGE_ENV", "production").lower()
-        if cage_env in (
-            "development",
-            "dev",
-            "test",
-            "ci",
-            "staging",
-            "uat",
-            "preprod",
-        ):
-            return  # Geographic enforcement disabled for staging/dev/test
-
-        allowed_suffixes = _REGION_ALLOWED_SUFFIXES.get(self._region, [])
-        if not allowed_suffixes:
+        parsed = urlparse(endpoint_url)
+        scheme = (parsed.scheme or "").lower()
+        hostname = (parsed.hostname or "").lower().rstrip(".")
+        if not hostname:
             raise ValueError(
-                f"No geographic restrictions configured for region '{self._region}'. "
-                f"This is a configuration error for production deployments."
+                f"WebhookRegistry: endpoint URL '{endpoint_url}' must include a valid hostname."
             )
 
-        # HIGH-2 FIX: Parse URL and normalize hostname to prevent encoding bypass
-        parsed = urlparse(endpoint_url)
-        # urlparse automatically decodes percent-encoded characters in hostname
-        hostname = (parsed.hostname or "").lower()
-
-        # LOW-7 fix: only allow loopback addresses for EU_ECB and APAC_MAS regions.
-        # The previous code also allowed RFC-1918 private ranges (10.x, 192.168.x)
-        # which can span cross-region VPC peering in GCP, bypassing the region guard.
-        # Loopback is safe for local testing; private ranges are not safe in cloud.
-        if hostname in ("localhost", "127.0.0.1", "::1"):
-            return
-
-        # HIGH-2 FIX: Use DNS label matching on normalized hostname instead of
-        # substring matching. Split hostname into labels and check if any complete
-        # label matches the region token. This prevents encoding attacks and
-        # correctly rejects spoofed hostnames like "europe-west1-attacker.com"
-        # where the region token is only a PREFIX of a label, not a full label.
-        labels = hostname.split(".")
-        for suffix in allowed_suffixes:
-            # Normalize: remove leading/trailing dots to get the region token
-            region_token = suffix.lower().strip(".")
-            if region_token in labels:
+        enforcing = is_enforcing(resolve_posture())
+        if not enforcing:
+            if scheme == "https":
                 return
+            if scheme == "http" and hostname in ("localhost", "127.0.0.1", "::1"):
+                return
+            raise ValueError(
+                f"WebhookRegistry: endpoint URL '{endpoint_url}' must use https:// "
+                "(http:// allowed only on loopback in permissive postures)."
+            )
+
+        if scheme != "https":
+            raise ValueError(
+                f"WebhookRegistry: endpoint URL '{endpoint_url}' must use https:// "
+                "in enforcing postures."
+            )
+
+        if hostname == "localhost" or hostname.endswith(".localhost"):
+            raise ValueError(
+                f"WebhookRegistry: loopback endpoint '{endpoint_url}' is forbidden "
+                "in enforcing postures (region guard / SSRF)."
+            )
+        try:
+            ip_obj = ipaddress.ip_address(hostname)
+        except ValueError:
+            ip_obj = None
+        if ip_obj is not None:
+            raise ValueError(
+                f"WebhookRegistry: raw IP literal endpoint '{endpoint_url}' is "
+                "forbidden in enforcing postures."
+            )
+
+        allowed_regions = _REGION_ALLOWED_SUFFIXES.get(self._region, [])
+        if not allowed_regions:
+            raise ValueError(
+                f"No geographic restrictions configured for region '{self._region}'. "
+                "This is a configuration error for enforcing deployments."
+            )
+
+        allowed_domains = _allowed_webhook_domains()
+        if not allowed_domains:
+            raise ValueError(
+                "WebhookRegistry: CAGE_WEBHOOK_ALLOWED_DOMAINS contains no valid trusted domain suffixes."
+            )
+
+        for suffix in allowed_regions:
+            region_token = suffix.lower().strip(".")
+            for domain in allowed_domains:
+                regional_suffix = f"{region_token}.{domain}"
+                if hostname == regional_suffix or hostname.endswith(
+                    f".{regional_suffix}"
+                ):
+                    return
 
         raise ValueError(
             f"WebhookRegistry: endpoint URL '{endpoint_url}' violates region guard for "
-            f"'{self._region}'. Endpoints must be within the allowed region. "
-            f"Cross-region webhook endpoints are rejected with HTTP 422."
+            f"'{self._region}'. Endpoints must use an approved domain within the allowed region. "
+            "Cross-region webhook endpoints are rejected with HTTP 422."
         )
 
     # ------------------------------------------------------------------
