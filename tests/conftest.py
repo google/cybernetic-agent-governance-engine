@@ -76,7 +76,15 @@ except ImportError:
 
 import pytest
 
+from tests.fixtures.cli_guard import (
+    ActiveCliBlocker,
+    guard_subprocess_env,
+    init_session_blocker,
+    is_cli_command,
+    targets_host_cli_dir,
+)
 from tests.fixtures.deployment_region import REGION_MARKERS
+from tests.fixtures.docker_guard import DOCKER_GUARD_SPEC
 from tests.fixtures.dotenv_guard import (
     reachable_dotenv_files,
     refusal,
@@ -89,16 +97,7 @@ from tests.fixtures.gateway_url_guard import (
 from tests.fixtures.gateway_url_guard import (
     refusal as gateway_url_refusal,
 )
-from tests.fixtures.gcloud_guard import (
-    ALLOW_HERMETIC_GCLOUD_MARKER,
-    HermeticGcloudError,
-    direct_refusal_message,
-    discover_host_gcloud_dirs,
-    ensure_gcloud_blocker_dir,
-    guard_subprocess_env,
-    is_gcloud_command,
-    targets_host_gcloud_dir,
-)
+from tests.fixtures.gcloud_guard import GCLOUD_GUARD_SPEC
 from tests.fixtures.selection_flags import applied_marker_names
 
 os.environ.setdefault("LANGCHAIN_TRACING_V2", "false")
@@ -334,23 +333,25 @@ def assert_hermetic_gateway_url_unset(request: pytest.FixtureRequest):
         )
 
 
+_HERMETIC_CLI_GUARD_SPECS = (GCLOUD_GUARD_SPEC, DOCKER_GUARD_SPEC)
+
+
 @pytest.fixture(scope="session")
-def _hermetic_gcloud_blocker(tmp_path_factory: pytest.TempPathFactory):
-    """Session blocker shim directory and sentinel log for hermetic ``gcloud`` gating."""
-    root = tmp_path_factory.mktemp("hermetic_gcloud_guard")
-    sentinel_log = root / "blocked.log"
-    blocker_dir = ensure_gcloud_blocker_dir(root / "bin", sentinel_log)
-    host_dirs = discover_host_gcloud_dirs()
-    return blocker_dir, sentinel_log, host_dirs
+def _hermetic_cli_blockers(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> tuple[ActiveCliBlocker, ...]:
+    """Session blocker shims and sentinel logs for hermetic host-CLI gating."""
+    root = tmp_path_factory.mktemp("hermetic_cli_guard")
+    return tuple(init_session_blocker(root, spec) for spec in _HERMETIC_CLI_GUARD_SPECS)
 
 
 @pytest.fixture(autouse=True)
-def guard_hermetic_gcloud(
+def guard_hermetic_cli(
     request: pytest.FixtureRequest,
     monkeypatch: pytest.MonkeyPatch,
-    _hermetic_gcloud_blocker,
+    _hermetic_cli_blockers: tuple[ActiveCliBlocker, ...],
 ):
-    """Fail closed if a hermetic test invokes host ``gcloud`` without opt-in."""
+    """Fail closed if a hermetic test invokes host ``gcloud`` or ``docker`` without opt-in."""
     if is_live_session(request.config):
         yield
         return
@@ -358,9 +359,15 @@ def guard_hermetic_gcloud(
     import inspect
     import subprocess
 
-    blocker_dir, sentinel_log, host_dirs = _hermetic_gcloud_blocker
-    sentinel_log.write_text("", encoding="utf-8")
-    opted_in = request.node.get_closest_marker(ALLOW_HERMETIC_GCLOUD_MARKER) is not None
+    guard_states = tuple(
+        (
+            blocker,
+            request.node.get_closest_marker(blocker.spec.opt_in_marker) is not None,
+        )
+        for blocker in _hermetic_cli_blockers
+    )
+    for blocker, _ in guard_states:
+        blocker.sentinel_log.write_text("", encoding="utf-8")
 
     orig_init = subprocess.Popen.__init__
     sig = inspect.signature(orig_init)
@@ -370,39 +377,52 @@ def guard_hermetic_gcloud(
         args_val = bound.arguments.get("args")
         executable_val = bound.arguments.get("executable")
         shell_val = bool(bound.arguments.get("shell", False))
-        if not opted_in:
-            if is_gcloud_command(args_val, executable_val, shell=shell_val):
-                raise HermeticGcloudError(
-                    direct_refusal_message(request.node.nodeid, args_val)
+        current_env = bound.arguments.get("env")
+
+        for blocker, opted_in in guard_states:
+            spec = blocker.spec
+            if not opted_in:
+                if is_cli_command(
+                    args_val, spec.basenames, executable_val, shell=shell_val
+                ):
+                    raise spec.error_type(
+                        spec.direct_refusal_formatter(request.node.nodeid, args_val)
+                    )
+            elif spec.block_host_when_opted_in and targets_host_cli_dir(
+                args_val,
+                executable_val,
+                blocker.host_dirs,
+                spec.basenames,
+                shell=shell_val,
+            ):
+                raise spec.error_type(
+                    spec.direct_refusal_formatter(request.node.nodeid, args_val)
                 )
-        elif targets_host_gcloud_dir(
-            args_val, executable_val, host_dirs, shell=shell_val
-        ):
-            raise HermeticGcloudError(
-                direct_refusal_message(request.node.nodeid, args_val)
+            current_env = guard_subprocess_env(
+                current_env,
+                blocker_dir=blocker.blocker_dir,
+                opted_in=opted_in,
+                host_dirs=blocker.host_dirs,
+                block_host_when_opted_in=spec.block_host_when_opted_in,
             )
-        bound.arguments["env"] = guard_subprocess_env(
-            bound.arguments.get("env"),
-            blocker_dir=blocker_dir,
-            opted_in=opted_in,
-            host_gcloud_dirs=host_dirs,
-        )
+
+        bound.arguments["env"] = current_env
         return orig_init(*bound.args, **bound.kwargs)
 
     monkeypatch.setattr(subprocess.Popen, "__init__", _guarded_popen_init)
     yield
-    recorded = (
-        sentinel_log.read_text(encoding="utf-8").strip()
-        if sentinel_log.exists()
-        else ""
-    )
-    if recorded:
-        sentinel_log.write_text("", encoding="utf-8")
-        pytest.fail(
-            f"Hermetic test {request.node.nodeid} invoked blocked gcloud:\n{recorded}\n"
-            f"Mock _gcloud/subprocess or add @pytest.mark.{ALLOW_HERMETIC_GCLOUD_MARKER} "
-            "for an explicit test-local stub."
+    failures: list[str] = []
+    for blocker, _ in guard_states:
+        recorded = (
+            blocker.sentinel_log.read_text(encoding="utf-8").strip()
+            if blocker.sentinel_log.exists()
+            else ""
         )
+        if recorded:
+            blocker.sentinel_log.write_text("", encoding="utf-8")
+            failures.append(blocker.spec.shim_block_formatter(recorded))
+    if failures:
+        pytest.fail(f"Hermetic test {request.node.nodeid}: " + "\n".join(failures))
 
 
 def _setdefault(key: str, value: str) -> None:

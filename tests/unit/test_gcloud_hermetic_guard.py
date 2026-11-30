@@ -14,7 +14,7 @@
 
 """Contract tests for the hermetic ``gcloud`` subprocess guard (Issue #949).
 
-Pins ``tests/fixtures/gcloud_guard.py`` and ``guard_hermetic_gcloud`` in
+Pins ``tests/fixtures/gcloud_guard.py`` and ``guard_hermetic_cli`` in
 ``tests/conftest.py``:
 
 * Direct ``subprocess`` execution of ``gcloud`` in an unmarked hermetic test

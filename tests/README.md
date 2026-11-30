@@ -306,7 +306,8 @@ Port-forward logs are written to `/tmp/pf-*.log`.
 | `test_pii_integration.py`             | `unit`                     | Presidio PII detection regression guard (PII-004)                  |
 | `test_ontology.py`                    | `unit`                     | STPA UCA ontology validation                                       |
 | `test_compliance_bridge.py`           | `unit`                     | OSCAL YAML parsing, Pydantic models, FastAPI endpoints             |
-| `test_trade_governance_rego.py`       | `unit`                     | `finance_policy.rego` RBAC rule evaluation                         |
+| `test_trade_governance_rego.py`       | `unit` / `local`           | `trade_governance.rego` mocked payload and DA-03 OPA CLI checks    |
+| `test_trade_governance_rego_live.py`  | `integration`              | `trade_governance.rego` live OPA REST API RBAC and fail-closed checks |
 | `test_config_manager.py`              | `unit`                     | `ConfigManager` env var resolution                                 |
 | `test_redis_config.py`                | `unit`                     | `AsyncRedisClient` configuration and failover behavior             |
 | `test_pipeline_compilation.py`        | `unit`                     | KFP v2 Green-Stack pipeline compilation                            |

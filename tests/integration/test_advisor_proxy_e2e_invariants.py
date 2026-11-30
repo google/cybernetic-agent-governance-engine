@@ -180,7 +180,7 @@ if str(_PACKAGE_SRC) not in sys.path:
 from cage_conformance import STREAM_RULES, TRACE_RULES, HttpResponse  # noqa: E402
 from cage_conformance import cli as conformance_cli  # noqa: E402
 
-pytestmark = [pytest.mark.unit, pytest.mark.local]
+pytestmark = [pytest.mark.local]
 
 ADVISOR_L5D_ID = (
     "cage-advisor-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local"
@@ -1208,6 +1208,7 @@ def _merge_proxy_and_mcp() -> Starlette:
 
 
 @pytest.mark.asyncio
+@pytest.mark.allow_hermetic_docker
 async def test_advisor_proxy_e2e_all_five_invariants_and_negative_controls(
     e2e_stack: E2EHarness,
     tmp_path: Path,
