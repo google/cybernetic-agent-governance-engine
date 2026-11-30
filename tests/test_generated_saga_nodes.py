@@ -133,10 +133,13 @@ class TestDeriveIdempotencyKey:
         expected = hashlib.sha256(raw.encode()).hexdigest()[:32]
         assert saga._derive_idempotency_key("tx-xyz", "reverse_trade") == expected
 
-    def test_empty_strings_produce_valid_key(self) -> None:
-        key = saga._derive_idempotency_key("", "")
-        assert len(key) == 32
-        assert isinstance(key, str)
+    def test_empty_idempotency_key_or_action_raises(self) -> None:
+        with pytest.raises(ValueError, match="idempotency_key"):
+            saga._derive_idempotency_key("", "reverse_trade")
+        with pytest.raises(ValueError, match="idempotency_key"):
+            saga._derive_idempotency_key("   ", "reverse_trade")
+        with pytest.raises(ValueError, match="action"):
+            saga._derive_idempotency_key("tx-001", "")
 
 
 # ===========================================================================
@@ -298,9 +301,48 @@ class TestForwardExecuteTradeNodeUCA4:
             self._trade_state(), outcome="BLOCKED: governance refused"
         )
 
-        context = returned["completed_transactions"][0]["context_data"]
+        entry = returned["completed_transactions"][0]
+        assert entry["status"] == "BLOCKED"
+        assert entry["idempotency_key"] == ""
+        context = entry["context_data"]
         assert context["outcome"] == "BLOCKED"
         assert context["detail"] == "governance refused"
+
+    @pytest.mark.parametrize(
+        ("outcome_str", "expected_status"),
+        [
+            ("BLOCKED: opa deny", "BLOCKED"),
+            ("DENIED: stpa rule", "DENIED"),
+            ("DEFERRED: hitl required", "DEFERRED"),
+            ("ERROR: downstream failure", "ERROR"),
+            ("UNEXPECTED_STRING", "REJECTED"),
+        ],
+    )
+    def test_unexecuted_outcomes_do_not_trigger_saga_compensation(
+        self, outcome_str: str, expected_status: str
+    ) -> None:
+        _, returned, _ = self._run_forward(self._trade_state(), outcome=outcome_str)
+        entry = returned["completed_transactions"][0]
+        assert entry["status"] == expected_status
+        assert entry["idempotency_key"] == ""
+
+        routed = saga.saga_router_node(
+            _make_state(transactions=returned["completed_transactions"])  # type: ignore[arg-type]
+        )
+        assert routed == {"safety_status": "BLOCKED"}
+
+    def test_missing_or_blank_idempotency_key_fails_closed_before_mcp(self) -> None:
+        state = _make_state(currency="USD", side="buy")
+        call_tool = AsyncMock()
+        client = MagicMock(call_tool=call_tool)
+        with (
+            patch.object(saga, "_get_mcp_client", return_value=client),
+            patch.object(saga, "_run_async", side_effect=asyncio.run),
+        ):
+            gen = saga.forward_execute_trade_node_uca_4(state)  # type: ignore[arg-type]
+            with pytest.raises(ValueError, match="idempotency_key"):
+                next(gen)
+        call_tool.assert_not_called()
 
     def test_sequence_id_increments_from_existing_transactions(self) -> None:
         existing = [_make_ledger_entry(sequence_id=4)]
