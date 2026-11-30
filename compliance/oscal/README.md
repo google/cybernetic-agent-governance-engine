@@ -58,7 +58,7 @@ The [`component-definition.yaml`](./component-definition.yaml) covers these ISO 
 | A.5.2   | Social Impact Assessment   | TypeScript Governance Gateway  | implemented |
 | A.5.3   | Logging and Monitoring     | TypeScript Governance Gateway  | implemented |
 | A.9.2   | Data Transfer to Suppliers | NeMo Guardrails + Presidio PII | implemented |
-| SC-4    | Fiscal Limits (custom)     | OPA Policy Engine              | implemented |
+| SC-4    | Fiscal Limits (custom)     | OPA Policy Engine              | partially-implemented |
 
 ---
 
@@ -174,9 +174,9 @@ The ISO 42001 definition (`component-definition.yaml`) has `props` linking to it
 | [`lula-validation-a52.yaml`](../lula/lula-validation-a52.yaml)   | ISO 42001 A.5.2       | ISO 42001        |
 | [`lula-validation-a53.yaml`](../lula/lula-validation-a53.yaml)   | ISO 42001 A.5.3       | ISO 42001        |
 | [`lula-validation-a92.yaml`](../lula/lula-validation-a92.yaml)   | ISO 42001 A.9.2       | ISO 42001        |
-| [`lula-validation-sc4.yaml`](../lula/lula-validation-sc4.yaml)   | SC-4 Fiscal Limits    | ISO 42001/Custom |
+| [`lula-validation-sc4.yaml`](../lula/lula-validation-sc4.yaml)   | SC-4 Config (`Stub`)  | ISO 42001/Custom |
 | [`lula-validation-au12.yaml`](../lula/lula-validation-au12.yaml) | SP 800-53 AU-12       | SP 800-53        |
-| [`lula-validation-ac3.yaml`](../lula/lula-validation-ac3.yaml)   | SP 800-53 AC-3        | SP 800-53        |
+| [`lula-validation-ac3.yaml`](../lula/lula-validation-ac3.yaml)   | SP 800-53 AC-3 (`Stub`) | SP 800-53      |
 | [`lula-validation-ra5.yaml`](../lula/lula-validation-ra5.yaml)   | SP 800-53 RA-5        | SP 800-53        |
 | [`lula-validation-cm6.yaml`](../lula/lula-validation-cm6.yaml)   | SP 800-53 CM-6 / CA-7 | SP 800-53        |
 | [`lula-validation-ir6.yaml`](../lula/lula-validation-ir6.yaml)   | SP 800-53 IR-6        | SP 800-53        |

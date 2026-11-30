@@ -13,28 +13,31 @@
 # limitations under the License.
 
 # lula-validation-sc4.yaml
-# System Constraint SC-4 — Fiscal Limits and RBAC
+# CAGE Internal Config Check Mapped to SC-4 (Stub under POAM-2026-260)
 #
-# Asserts that the gateway Deployment runs the OPA Unix-socket sidecar with
-# --authorization=basic and that ISO 42001 compliance labels and Rego bundles
-# are present on ConfigMap/opa-policies and ConfigMap/opa-system-authz.
+# Asserts Kubernetes Deployment/ConfigMap configuration only: gateway runs the
+# OPA Unix-socket sidecar with --authorization=basic and ISO 42001 labels and
+# Rego files are present on ConfigMap/opa-policies and ConfigMap/opa-system-authz.
+# Does NOT verify NIST SP 800-53 SC-4 (Information in Shared System Resources),
+# Valkey governance vs memorystore_app separation, or zero cross-session residue;
+# genuine SC-4 shared-resource isolation verification is tracked in POAM-2026-265.
 #
 # References:
 #   - infra/modules/opa_policy/main.tf — ISO 42001-labelled OPA ConfigMaps
 #   - infra/modules/gateway/main.tf — Gateway UDS OPA sidecar
 #   - src/cage_finance/opa/trade_governance.rego — Fiscal/RBAC Rego rules
-#   - src/compliance_bridge/audit_workflow.py — Critical FAIL alert pipeline
+#   - infra/targets/gcp-gke/main.tf — Separate memorystore_governance & memorystore_app
 
 component-definition:
   uuid: c69e1b4c-8d52-5a8b-8e3b-9736eb9fbe23
   metadata:
     title: CAGE Validation — SC4
-    last-modified: '2026-11-08T00:00:00Z'
-    version: 1.1.0
+    last-modified: '2026-11-29T00:00:00Z'
+    version: 1.2.0
     oscal-version: 1.1.2
     remarks: |-
       Region: US_FED. Posture: nist-sp800-53.
-      Notes: System Constraint SC-4: Fiscal Limits and RBAC Enforcement. CRITICAL CONTROL — verified via the gateway OPA UDS sidecar and ISO 42001-labelled opa-policies and opa-system-authz ConfigMaps in governance-stack. Any FAIL on this control triggers an immediate alert via compliance-bridge audit_workflow._step4_alert_on_critical_fail(). See: infra/modules/opa_policy/main.tf for label definitions. See: src/cage_finance/opa/trade_governance.rego for the Rego rules enforcing SC-4. See: src/compliance_bridge/audit_workflow.py for the alert pipeline.
+      Notes: Configuration-only OPA sidecar/ConfigMap presence check (Rated Stub in compliance/lula/README.md under POAM-2026-260; does NOT evidence NIST SP 800-53 SC-4 Information in Shared System Resources). Checks Deployment/gateway OPA UDS sidecar args and opa-policies/opa-system-authz ConfigMap presence in governance-stack; live Valkey cross-session isolation and shared-resource residual-information verification remain tracked in POAM-2026-265. See: infra/modules/opa_policy/main.tf. See: src/cage_finance/opa/trade_governance.rego.
   components:
   - uuid: 3c6ec14f-85af-5735-8a1b-dacc49e1abdc
     type: software

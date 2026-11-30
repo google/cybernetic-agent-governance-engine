@@ -59,11 +59,11 @@ Which ISO 42001 Annex A controls and Clauses have POAM entries vs. which are unt
 | §A.4 | Resource Management | ISO-001 | — | 🟡 Partial |
 | §A.5.2 | Social Impact Assessment | POAM-001 (US_FED), MAS-001 (APAC_MAS) | [`lula-validation-a52.yaml`](../../../compliance/lula/lula-validation-a52.yaml) | ✅ Active Lula |
 | §A.5.3 | Logging and Monitoring | — | [`lula-validation-a53.yaml`](../../../compliance/lula/lula-validation-a53.yaml) | ✅ Active Lula |
-| §A.6.1 | Policy Enforcement | POAM-012 (US_FED), EU-001 (EU_ECB), ISO-004 | [`lula-validation-sc4.yaml`](../../../compliance/lula/lula-validation-sc4.yaml) | ✅ Active Lula |
+| §A.6.1 | Policy Enforcement | POAM-012 (US_FED), EU-001 (EU_ECB), ISO-004 | [`lula-validation-sc4.yaml`](../../../compliance/lula/lula-validation-sc4.yaml) | 🔶 Stub (OPA config presence only; NIST SC-4 shared-resource isolation tracked in `POAM-2026-265`) |
 | §A.6.2 | Data Governance | EU-004 (EU_ECB), MAS-003 (APAC_MAS) | — | 🟡 Partial |
 | §A.8.3 | Supply Chain | POAM-006, POAM-013, POAM-017, POAM-023 (US_FED) | — | 🟡 Partial |
 | §A.8.4 | WAL / Continuity | EU-002 (EU_ECB) | — | 🟡 Partial |
-| §A.9.2 | Access Control | POAM-001, POAM-002 (US_FED) | [`lula-validation-ac2.yaml`](../../../compliance/lula/lula-validation-ac2.yaml), [`lula-validation-ac3.yaml`](../../../compliance/lula/lula-validation-ac3.yaml) | ✅ Active (`ac3`) / 🔶 Stub (`ac2`) |
+| §A.9.2 | Access Control | POAM-001, POAM-002 (US_FED) | [`lula-validation-ac2.yaml`](../../../compliance/lula/lula-validation-ac2.yaml), [`lula-validation-ac3.yaml`](../../../compliance/lula/lula-validation-ac3.yaml) | 🔶 Stub (`ac2`; `ac3` config presence only pending live `PUT /v1/policies` refusal probe under `POAM-2026-266`) |
 | §A.9.3 | Network / Data Protection | POAM-007, POAM-011, POAM-014 (US_FED) | [`lula-validation-ia3.yaml`](../../../compliance/lula/lula-validation-ia3.yaml), [`lula-validation-sc8.yaml`](../../../compliance/lula/lula-validation-sc8.yaml) | ✅ Active Lula (`sc8` checks Memorystore CA pinning only, so it does not evidence POAM-011) |
 | §A.9.4 | Telemetry / Monitoring | POAM-018→ISO, POAM-019→ISO, EU-005 (EU_ECB), MAS-002, MAS-004 (APAC_MAS) | [`lula-validation-a53.yaml`](../../../compliance/lula/lula-validation-a53.yaml) | ✅ Active Lula |
 | §A.9.2 (privacy) | Data Privacy / PII | — | [`lula-validation-a92.yaml`](../../../compliance/lula/lula-validation-a92.yaml) | ✅ Active Lula |
@@ -109,9 +109,9 @@ Which POAM entries have a corresponding Lula validation manifest:
 | [`lula-validation-a53.yaml`](../../../compliance/lula/lula-validation-a53.yaml) | ALL | §A.5.3 | AU-12 | POAM-003 (US_FED, Open — operational telemetry only) |
 | [`lula-validation-a92.yaml`](../../../compliance/lula/lula-validation-a92.yaml) | ALL | §A.9.2 | — | — |
 | [`lula-validation-aarm-vectors.yaml`](../../../compliance/lula/lula-validation-aarm-vectors.yaml) | ALL | §A.5.2, §A.9.4 | — | — |
-| [`lula-validation-sc4.yaml`](../../../compliance/lula/lula-validation-sc4.yaml) | US_FED | §A.6.1 | SC-4 | POAM-012 (US_FED) |
+| [`lula-validation-sc4.yaml`](../../../compliance/lula/lula-validation-sc4.yaml) | US_FED | §A.6.1 | SC-4 | POAM-012 (US_FED); 🔶 Stub (`POAM-2026-265`: OPA config presence only) |
 | [`lula-validation-ac2.yaml`](../../../compliance/lula/lula-validation-ac2.yaml) | US_FED | §A.9.2 | AC-2 | POAM-001 (US_FED) |
-| [`lula-validation-ac3.yaml`](../../../compliance/lula/lula-validation-ac3.yaml) | US_FED | §A.9.2 | AC-3 | POAM-002 (US_FED; ✅ Active Lula) |
+| [`lula-validation-ac3.yaml`](../../../compliance/lula/lula-validation-ac3.yaml) | US_FED | §A.9.2 | AC-3 | POAM-002 (US_FED); 🔶 Stub (`POAM-2026-266`: config presence only) |
 | [`lula-validation-au12.yaml`](../../../compliance/lula/lula-validation-au12.yaml) | US_FED | §A.9.4 | AU-12 | POAM-003 (US_FED, Open) |
 | [`lula-validation-metrics.yaml`](../../../compliance/lula/lula-validation-metrics.yaml) | US_FED | §A.9.4 | AU-12 | — (Prometheus GMP `PodMonitoring`, operational telemetry) |
 | [`lula-validation-cm6.yaml`](../../../compliance/lula/lula-validation-cm6.yaml) | US_FED | §10.2 | CM-6 | — |
