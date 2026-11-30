@@ -12,7 +12,7 @@
 
 | Key Identifier | Purpose | Algorithm / Format | Storage / Custody | Rotation Cadence | Zero-Downtime Overlap |
 |---|---|---|---|---|---|
-| **Cloud KMS HSM Governance Key** (`KMS_GOVERNANCE_KEY`) | Asymmetric signing of compliance evidence records and v3 JWT routing seals (`CTRL_KMS_001`) | ECDSA SHA-256 / NIST P-256 (or RSA-PSS 2048) | Google Cloud KMS (HSM Protection Level) | **90 days** | Supported via JWKS multi-key discovery (`GET /v1/jwks`) |
+| **Cloud KMS HSM Governance Key** (`KMS_GOVERNANCE_KEY`) | Asymmetric signing of compliance evidence records and v3 JWT routing seals (`CTRL_KMS_001`) | ECDSA SHA-256 / NIST P-256 (or RSA-PSS 2048) | Google Cloud KMS (HSM Protection Level) | **90 days** | Supported via JWKS multi-key discovery (`GET /governance/jwks`, `GET /governance/.well-known/jwks.json`) |
 | **Linkerd Workload mTLS Certificates** | Mutual TLS authentication across intra-cluster pod communications (`IA-3 / SC-8`); the gateway authenticates callers by this identity (`src/gateway/server/workload_identity.py`, POAM-2026-080) | ECDSA P-256 TLS 1.3 certificates | Ephemeral in-memory (Linkerd) | **24 hours** (Automated) | Automatic mesh proxy rollover |
 | **Linkerd Trust Anchor & Issuer CA** | Root and intermediate CA for cluster-wide mesh identity | Root: EC P-256 in Google CAS (HSM-backed key, 10-year lifetime); Issuer: ECDSA, issued via cert-manager CSR | Root key never leaves Google CAS; issuer key generated in-cluster by cert-manager (`infra/modules/service_mesh/main.tf`) — no CA key in Terraform state | Issuer: **48 hours** (cert-manager renews 25h before expiry); Root: manual | Dual-anchor rollover window |
 | **Redis Access Secret** (`REDIS_PASSWORD`) | Authentication for Redis evidence stream and state store | High-entropy alphanumeric token | Kubernetes Secret / Secret Manager | **60 days** | Client re-authentication on reconnect |
@@ -33,7 +33,7 @@ CAGE uses asymmetric public-key cryptography for evidence non-repudiation. When 
      --protection-level=hsm
    ```
 2. **Publish New Public Key to JWKS:**
-   The gateway automatically exposes all active public keys under its `/v1/jwks` endpoint. The new key version is added to the JWKS set while the previous version remains listed for verification of in-flight evidence.
+   The gateway automatically exposes all active public keys under `GET /governance/jwks` (and `GET /governance/.well-known/jwks.json`). The new key version is added to the JWKS set while the previous version remains listed for verification of in-flight evidence.
 3. **Promote New Key Version for Signing:**
    Update the `KMS_GOVERNANCE_KEY` environment variable in the Terraform variables (`dev.tfvars` / `prod.tfvars`) and trigger deployment via Cloud Build:
    ```bash

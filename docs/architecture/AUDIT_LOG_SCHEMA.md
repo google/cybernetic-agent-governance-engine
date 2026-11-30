@@ -186,7 +186,7 @@ output, and the audit-record test fails if it appears in `str(receipt)`,
 
 ### Governance Tier Index
 
-The governance pipeline is a **8-tier two-phase symbolic governor** (`proof/model.py` `TIER_LABELS`: Tiers `0.5` through `6`). Active backing verifiers are OPA, Control Barrier Functions (CBF), multi-agent consensus, and TLA+ formal models.
+The governance pipeline is a **7-tier deterministic two-phase symbolic governor** (`proof/model.py` `TIER_LABELS`: `ftra, stpa, confidence, cbf, opa, fiscal, consensus`, plus opt-in `causal` and regional `fria`). Active backing verifiers are OPA, Control Barrier Functions (CBF), multi-agent consensus, and TLA+ formal models.
 
 | Tier | Phase | Gate | Control | Source |
 |------|-------|------|---------|--------|
@@ -195,7 +195,7 @@ The governance pipeline is a **8-tier two-phase symbolic governor** (`proof/mode
 | 3b | Phase 1 (read-only) | OPA policy engine | `CTRL_OPA_005` | `src/gateway/core/policy.py` |
 | 2 | Phase 1 (read-only) | Agentic model confidence threshold (`AGENT_CONFIDENCE_THRESHOLD=0.95`) | `CTRL_AGT_001` | `src/gateway/governance/governor/stages/confidence.py` |
 | 5 | Phase 1 (read-only) | Multi-agent consensus (≥$10,000 USD) | ISO 42001 A.8.4 | `src/gateway/governance/consensus/engine.py` |
-| 6 | Phase 1 (read-only) | DoWhy causal gatekeeper (placebo refutation, p<0.05) | `CTRL_MRM_004`, `CTRL_TEL_003` | `src/gateway/governance/causal/gatekeeper.py` |
+| *(opt-in)* | Phase 1 (read-only) | DoWhy causal gatekeeper (placebo refutation, p<0.05) | `CTRL_MRM_004`, `CTRL_TEL_003` | `src/gateway/governance/causal/gatekeeper.py` |
 | 3a | Phase 2 (mutating) | Control Barrier Function (CBF) | `CTRL_MRM_004` (`h(x)≥0`, γ=0.5) | `src/gateway/governance/safety/cbf_engine.py` |
 | 4 | Phase 2 (mutating) | Fiscal Limit Pre-Reservation (`FiscalLimitGuard`, daily cap $500k) | Redis atomic Lua reservation, confirmed after actuation | `src/cage_finance/safety/fiscal_limit_guard.py` |
 

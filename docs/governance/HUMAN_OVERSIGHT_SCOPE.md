@@ -174,7 +174,7 @@ telemetry staleness limit is `TELEMETRY_MAX_STALENESS_SECONDS` (300 s).
 
 1. **Pre-flight & Parking (`POST /validate-action` → `deferred_id`):** `SymbolicGovernor.validate_action()` evaluates the proposed action under `Profile.DRY_RUN` without minting a seal or mutating barrier state. When `ClassificationEngine` returns `REQUIRE_APPROVAL`, `_park_for_hitl()` writes a `DeferToken` (`DeferReason.HITL_REQUIRED`) to `DeferQueue` and returns `deferred_id` on `GovernanceVerdict`.
 2. **Alert received & SLA window starts:** DeferQueue Pub/Sub message triggers reviewer notification (email/Slack/PagerDuty); SLA timer starts from `escalated_at` timestamp.
-3. **Reviewer accesses:** DeferQueue UI or API endpoint `GET /v1/hitl/queue/{trace_id}`.
+3. **Reviewer accesses:** DeferQueue UI or API endpoints `GET /v1/defer/pending` / `GET /v1/defer/{defer_id}` on Compliance Bridge (or `GET /v1/approvals/pending?user_id=...` on the advisor).
 4. **Reviewer evaluates:** Langfuse trace, governance decision rationale, amount/confidence,
    and the **barrier preview**. Before the trade is parked, `run_pipeline()` previews every
    phase-2 barrier side-effect-free (`phase2_mode()` → `PREVIEW` in

@@ -25,16 +25,11 @@ The contract defines:
 
 ## 1. Policy Ingestion Surface
 
-### 1.1 Endpoint
+### 1.1 Offline Compilation Surface (Supersedes Draft `POST /governance/ingest-policy`)
 
-```
-POST /governance/ingest-policy
-Content-Type: application/json
-```
+> **Status: Offline-Only (`POST /governance/ingest-policy` Not Exposed).** CAGE compiles STPA and OPA policy artifacts offline via [`src/gateway/governance/stpa_compiler.py`](../src/gateway/governance/stpa_compiler.py) and verifies them in CI (`stpa-freshness-check`), rather than accepting unauthenticated runtime HTTP policy ingestion (`CONFORMANCE_VERIFIER_SPEC.md` §4). The runtime policy metadata route is `GET /governance/policy-version` (`thresholds_digest`).
 
-> **Status: Specification Only.** This endpoint is not yet implemented in the gateway. The internal policy translation module exists at `src/gateway/governance/ingress/policy_translator.py` but no HTTP route has been created.
-
-Accepts any supported policy specification format and returns compiled enforcement
+The offline pipeline accepts supported policy specification formats and generates compiled enforcement
 artifacts plus a `policy_version_id` for pinning.
 
 **Request body:**
@@ -185,7 +180,7 @@ Canonical decision vocabulary — see [`src/gateway/governance/decisions.py`](..
 
 ### 2.3 Governance Pipeline Tiers
 
-Before `validate_action()` is invoked, requests are screened by pre-pipeline layers (Aho-Corasick / prompt-injection detection and NeMo Guardrails, including Presidio PII masking). `validate_action()` itself then runs the 8-tier, two-phase governance pipeline (`run_pipeline()` in [`src/gateway/governance/governor/pipeline.py`](../src/gateway/governance/governor/pipeline.py), matching `TIER_LABELS` in [`proof/model.py`](../proof/model.py)), where Phase 1 read-only stages execute sequentially first and Phase 2 mutating stages are gated by `phase2_mode()`: a `HARD` Phase 1 finding skips Phase 2, any other Phase 1 finding (or `Profile.DRY_RUN`) previews it side-effect-free and reports `barrier_preview`, and only a clean Phase 1 under `FULL` / `POST_HITL` commits:
+Before `validate_action()` is invoked, requests are screened by pre-pipeline layers (Aho-Corasick / prompt-injection detection and NeMo Guardrails, including Presidio PII masking). `validate_action()` itself then runs the **7-tier deterministic kernel governance pipeline** (`ftra, stpa, opa, confidence, consensus, cbf, fiscal`, matching `TIER_LABELS` in [`proof/model.py`](../proof/model.py), plus opt-in `causal` and regional `EU_ECB` `fria`, orchestrated via `run_pipeline()` in [`src/gateway/governance/governor/pipeline.py`](../src/gateway/governance/governor/pipeline.py)), where Phase 1 read-only stages execute sequentially first and Phase 2 mutating stages are gated by `phase2_mode()`: a `HARD` Phase 1 finding skips Phase 2, any other Phase 1 finding (or `Profile.DRY_RUN`) previews it side-effect-free and reports `barrier_preview`, and only a clean Phase 1 under `FULL` / `POST_HITL` commits:
 
 | Tier | Phase | Name | Implementation |
 |---|---|---|---|
@@ -196,15 +191,15 @@ Before `validate_action()` is invoked, requests are screened by pre-pipeline lay
 | **Tier 3b** | Phase 1 (Read-Only) | OPA policy evaluation | [`src/gateway/governance/governor/stages/opa.py`](../src/gateway/governance/governor/stages/opa.py), domain Rego policies ([`src/cage_finance/opa/trade_governance.rego`](../src/cage_finance/opa/trade_governance.rego), [`src/cage_healthcare/opa/dosing_governance.rego`](../src/cage_healthcare/opa/dosing_governance.rego)) |
 | **Tier 2** | Phase 1 (Read-Only) | Agent confidence | [`src/gateway/governance/governor/stages/confidence.py`](../src/gateway/governance/governor/stages/confidence.py) |
 | **Tier 5** | Phase 1 (Read-Only) | Multi-Agent Consensus (10 s per-critic timeout) | [`src/gateway/governance/consensus/engine.py`](../src/gateway/governance/consensus/engine.py) |
-| **Tier 6** | Phase 1 (Read-Only) | DoWhy Causal Gatekeeper | [`src/gateway/governance/causal/gatekeeper.py`](../src/gateway/governance/causal/gatekeeper.py) |
+| *(opt-in)* | Phase 1 (Read-Only) | DoWhy Causal Gatekeeper (enabled via `CAGE_CAUSAL_TIER_ENABLED`) | [`src/gateway/governance/causal/gatekeeper.py`](../src/gateway/governance/causal/gatekeeper.py) |
 | **Tier 3a** | Phase 2 (Mutating) | Control Barrier Function (Lua atomic check+commit) | [`src/gateway/governance/safety/cbf_engine.py`](../src/gateway/governance/safety/cbf_engine.py) |
 | **Tier 4** | Phase 2 (Mutating) | Fiscal Limit Pre-Reservation | [`src/cage_finance/safety/fiscal_limit_guard.py`](../src/cage_finance/safety/fiscal_limit_guard.py), [`src/cage_finance/tiers/fiscal_tier.py`](../src/cage_finance/tiers/fiscal_tier.py) |
 
 > PII sanitization (`src/gateway/governance/pii_sanitizer.py`) and confabulation scoring (`src/gateway/governance/confabulation_scorer.py`) are standalone modules invoked outside `run_pipeline()` — PII sanitization runs on audit records inside `src/gateway/governance/uca_logger.py`, and confabulation scoring is a Langfuse observability metric.
 
-> **Tier 0.5 — FTRA formal-model coverage:** FTRA (`ftra`, Tier 0.5) is included in the 8-tier `TIERS` state tuple in [`proof/model.py`](../proof/model.py) for `NoDirectBind` BFS reachability verification.
+> **Tier 0.5 — FTRA formal-model coverage:** FTRA (`ftra`, Tier 0.5) is included in the **7-tier** `TIERS` state tuple in [`proof/model.py`](../proof/model.py) for `NoDirectBind` BFS reachability verification.
 
-> **Tier 3a / Tier 4 — CBF effective-balance & Phase 2 reservation note:** The CBF ([`src/gateway/governance/safety/cbf_engine.py`](../src/gateway/governance/safety/cbf_engine.py)) previews and commits separately. `verify_action()` is a pure, side-effect-free preview (`admits(balance, cost)`); it never debits anything. Intra-window double-spend protection lives in Redis: the commit path (`atomic_verify_and_commit()`, called by `commit_barrier`) nets the running `cbf:debits:total` from the reconciled scalar inside its Lua script and ledgers the admitted debit under its `debit_id` (`cbf:debits` HASH, `cbf:debits:by_time` ZSET); the reconciliation daemon settles those debits with `settle_debits_sync()` only up to the custodian's signed `settled_through` minus a clock-skew margin ([ADR-010](adr/ADR-010-settlement-aware-debit-ledger.md), [`debit_ledger.py`](../src/gateway/governance/safety/debit_ledger.py)). Redis access for Tier 4 is **read-write** (`WATCH/MULTI/EXEC`).
+> **Tier 3a / Tier 4 — CBF effective-balance & Phase 2 reservation note:** The CBF ([`src/gateway/governance/safety/cbf_engine.py`](../src/gateway/governance/safety/cbf_engine.py)) previews and commits separately. `verify_action()` is a pure, side-effect-free preview (`admits(balance, cost)`); it never debits anything. Intra-window double-spend protection lives in Redis: the commit path (`atomic_verify_and_commit()`, called by `commit_barrier`) nets the running `cbf:debits:total` from the reconciled scalar inside its Lua script and ledgers the admitted debit under its `debit_id` (`cbf:debits` HASH, `cbf:debits:by_time` ZSET); the reconciliation daemon settles those debits with `settle_debits_sync()` only up to the custodian's signed `settled_through` minus a clock-skew margin ([ADR-010](adr/ADR-010-settlement-aware-debit-ledger.md), [`debit_ledger.py`](../src/gateway/governance/safety/debit_ledger.py)). Redis access for Tier 4 (`FiscalLimitGuard`) uses an atomic single-shot Lua `EVAL`.
 
 > **Two-Phase Pipeline & Saga Rollback Semantics:** In CAGE v3.0.1, `run_pipeline()` decouples into Phase 1 (read-only validation) and Phase 2 (atomic state mutations via `ReservationScope`). All validation checks run in Phase 1 before balance debits (Tier 3a) or daily limit reservations (Tier 4) occur, eliminating downstream budget leakage. On compensating rollbacks, `FiscalLimitGuard.rollback_state()` and `release()` validate window-key existence to prevent negative counter underflow across TTL boundaries.
 
@@ -250,7 +245,7 @@ Routing seals carry a **30-second TTL** by default (`GOVERNANCE_SEAL_TTL_S`, per
 
 The following are guaranteed stable across minor versions:
 
-- `POST /governance/ingest-policy` request/response schema
+- `GET /governance/policy-version` response schema (`thresholds_digest`)
 - `POST /governance/validate-action` request/response schema
 - `policy_version_id` format (16-char hex prefix of SHA-256)
 - Caller authentication by Linkerd workload identity (`l5d-client-id`, `CAGE_TRUSTED_CLIENT_IDENTITIES`)
@@ -262,7 +257,7 @@ The following are guaranteed stable across minor versions:
 The following may change without a major version bump:
 
 - Webhook payload schema (additive changes only; no field removals without notice)
-- Internal tier ordering within the 8-tier pipeline (`Tier 0.5` through `Tier 6`)
+- Internal tier ordering within the 7-tier deterministic kernel pipeline (plus opt-in `causal` and regional `fria`)
 
 ### 4.3 Version Pinning
 
@@ -287,7 +282,7 @@ agent workflows.
 
 ## 6. Compliance Obligations for Policy Authors
 
-When submitting policies via `POST /governance/ingest-policy`:
+When compiling and submitting policy changes via CI/PR (`stpa_compiler.py`):
 
 - **ACS/AAIF specs:** No OSCAL update required. Compiled artifacts are subject to
   the same NIST SP 800-53 control obligations as native CAGE YAML.

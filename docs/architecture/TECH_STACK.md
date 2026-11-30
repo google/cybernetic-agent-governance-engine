@@ -280,7 +280,7 @@ CAGE's offline evaluation, 3P skill certification, and post-training alignment s
 | **Compliance Metrics**  | Langfuse                     | Dual-project setup; sovereign regional telemetry instances (`us-central1`, `europe-west1`, `asia-southeast1`)               |
 | **Operational & Safety Metrics** | Prometheus / GKE Managed Prometheus (GMP) | NIST SP 800-53 AU-12 (`monitoring_config.managed_prometheus` in [`infra/modules/gcp_gke_cluster/main.tf`](../../infra/modules/gcp_gke_cluster/main.tf)); `/metrics` scrape via Terraform-reconciled `PodMonitoring/gateway-metrics` ([`infra/modules/gateway/metrics-monitors/templates/monitors.yaml`](../../infra/modules/gateway/metrics-monitors/templates/monitors.yaml)) validated by [`compliance/lula/lula-validation-metrics.yaml`](../../compliance/lula/lula-validation-metrics.yaml); covers CBF safety/replication, FTRA boundary checks, MCP rate limiting, and evidence stream/custody/verification |
 | **Real-time Events**    | Server-Sent Events (SSE)     | `GovernanceEventBus`; `asyncio.Queue(maxsize=128)` back-pressure                                                          |
-| **Kernel Monitoring**   | eBPF DaemonSet (AgentSight)  | OpenSSL uprobes; syscall interception; `python3` process targeting                                                         |
+| **Kernel Monitoring**   | eBPF DaemonSet *(retired in GKE; `POAM-021`/`POAM-2026-193`)* | Local Docker Compose demo config only (`deployment/agentsight/`); static `agentsight-daemon` was removed from cluster state |
 | **Sampling**            | 1% general / 100% governance | All governance decisions sampled at 100%; general traces sampled at 1%                                                     |
 
 ---

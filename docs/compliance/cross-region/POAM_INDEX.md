@@ -5,13 +5,12 @@ version: "1.0"
 date: 2026-06-08
 ---
 
-# POA&M Master Index — Cross-Region Traceability Matrix
+# POA&M Master Index — Legacy Per-Region Trackers
+
+> **Authoritative Master Register:** All active `POAM-2026-NNN` items, live closure statuses, and verification evidence are tracked in [`docs/POAM.md`](../../POAM.md). The counts below summarize only the legacy per-region markdown trackers retained for cross-reference.
 
 **System:** Cybernetic AI Governance Engine (CAGE) — Governed Financial Advisor
-**Date:** 2026-06-08
-**Status:** ACTIVE
-
-This index provides a single-page view across all four POAM files. It is the authoritative cross-region traceability document. All POAM files are in `docs/` and are the single source of truth — no external tracking system is used.
+**Status:** LEGACY CROSS-REFERENCE INDEX (See [`docs/POAM.md`](../../POAM.md) for current authoritative status)
 
 ---
 
@@ -57,16 +56,16 @@ Which ISO 42001 Annex A controls and Clauses have POAM entries vs. which are unt
 | §9.3 (Clause) | Management review | ISO-003 | — | 🟡 Partial |
 | §10.2 (Clause) | Corrective action | POAM-004, POAM-020 (US_FED) | — | 🟡 Partial |
 | §A.4 | Resource Management | ISO-001 | — | 🟡 Partial |
-| §A.5.2 | Social Impact Assessment | POAM-001 (US_FED), MAS-001 (APAC_MAS) | [`lula-validation-a52.yaml`](../../../compliance/lula/lula-validation-a52.yaml) | ✅ Active Lula |
-| §A.5.3 | Logging and Monitoring | — | [`lula-validation-a53.yaml`](../../../compliance/lula/lula-validation-a53.yaml) | ✅ Active Lula |
+| §A.5.2 | Social Impact Assessment / Bias Monitoring (`A.5.2` custody metric) | POAM-001 (US_FED), MAS-001 (APAC_MAS) | [`lula-validation-a52.yaml`](../../../compliance/lula/lula-validation-a52.yaml) | ✅ Active Lula (`/v1/metrics/A.5.2` custody verification) |
+| §A.5.3 | System Lifecycle Telemetry (`A.5.3` custody metric) | — | [`lula-validation-a53.yaml`](../../../compliance/lula/lula-validation-a53.yaml) | ✅ Active Lula (`/v1/metrics/A.5.3` custody verification) |
 | §A.6.1 | Policy Enforcement | POAM-012 (US_FED), EU-001 (EU_ECB), ISO-004 | [`lula-validation-sc4.yaml`](../../../compliance/lula/lula-validation-sc4.yaml) | 🔶 Stub (OPA config presence only; NIST SC-4 shared-resource isolation tracked in `POAM-2026-265`) |
 | §A.6.2 | Data Governance | EU-004 (EU_ECB), MAS-003 (APAC_MAS) | — | 🟡 Partial |
 | §A.8.3 | Supply Chain | POAM-006, POAM-013, POAM-017, POAM-023 (US_FED) | — | 🟡 Partial |
 | §A.8.4 | WAL / Continuity | EU-002 (EU_ECB) | — | 🟡 Partial |
 | §A.9.2 | Access Control | POAM-001, POAM-002 (US_FED) | [`lula-validation-ac2.yaml`](../../../compliance/lula/lula-validation-ac2.yaml), [`lula-validation-ac3.yaml`](../../../compliance/lula/lula-validation-ac3.yaml) | 🔶 Stub (`ac2`; `ac3` config presence only pending live `PUT /v1/policies` refusal probe under `POAM-2026-266`) |
 | §A.9.3 | Network / Data Protection | POAM-007, POAM-011, POAM-014 (US_FED) | [`lula-validation-ia3.yaml`](../../../compliance/lula/lula-validation-ia3.yaml), [`lula-validation-sc8.yaml`](../../../compliance/lula/lula-validation-sc8.yaml) | ✅ Active Lula (`sc8` checks Memorystore CA pinning only, so it does not evidence POAM-011) |
-| §A.9.4 | Telemetry / Monitoring | POAM-018→ISO, POAM-019→ISO, EU-005 (EU_ECB), MAS-002, MAS-004 (APAC_MAS) | [`lula-validation-a53.yaml`](../../../compliance/lula/lula-validation-a53.yaml) | ✅ Active Lula |
-| §A.9.2 (privacy) | Data Privacy / PII | — | [`lula-validation-a92.yaml`](../../../compliance/lula/lula-validation-a92.yaml) | ✅ Active Lula |
+| §A.9.4 | Telemetry / Monitoring | POAM-018→ISO, POAM-019→ISO, EU-005 (EU_ECB), MAS-002, MAS-004 (APAC_MAS) | [`lula-validation-a53.yaml`](../../../compliance/lula/lula-validation-a53.yaml) | ✅ Active Lula (see `A.5.3` custody verification above) |
+| §A.9.2 (privacy) | Data Privacy / PII (`A.9.2` custody metric) | — | [`lula-validation-a92.yaml`](../../../compliance/lula/lula-validation-a92.yaml) | ✅ Active Lula (`/v1/metrics/A.9.2` custody verification) |
 
 **Legend:** ✅ Active Lula = production-ready Lula manifest | 🔶 Stub Lula = manifest exists but requires cluster configuration | 🟡 Partial = POAM entry exists but no Lula manifest | ⬜ Not tracked = no POAM entry and no Lula manifest
 

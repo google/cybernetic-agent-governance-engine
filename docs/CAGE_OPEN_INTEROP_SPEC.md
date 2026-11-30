@@ -19,7 +19,7 @@
 8. [Schema Reference](#8-schema-reference)
 9. [Error Reference](#9-error-reference)
 10. [Rate Limits and Quotas](#10-rate-limits-and-quotas)
-11. [Policy Ingestion API](#11-policy-ingestion-api)
+11. [Policy Ingestion (Offline Compilation — Draft HTTP Route Rejected)](#11-policy-ingestion-offline-compilation--draft-http-route-rejected)
 12. [Governance Webhook](#12-governance-webhook)
 13. [Normative Provider Contract (Outbound)](#13-normative-provider-contract-outbound)
 
@@ -128,7 +128,7 @@ API key validated by the Financial Advisory Service authentication layer.
 
 **Required on:**
 - `POST /agent/query`
-- `POST /v1/approvals/{thread_id}/resume`
+- `POST /agent/resume`
 - `POST /v1/nemo/approve-refinement/{proposal_id}`
 - `POST /tools/execute`
 
@@ -424,7 +424,7 @@ Request timeout: 240 seconds.
 **Response 202 Accepted:** Returned when the agent graph reaches a
 human-in-the-loop (HITL) interrupt. The response body includes
 `approval_required: true` along with the interrupt payload. Use
-`POST /v1/approvals/{thread_id}/resume` to continue.
+`POST /agent/resume` to continue.
 
 **Response 401 Unauthorized:** Missing or invalid API key.
 
@@ -441,27 +441,26 @@ constraints in [`QueryRequest`](#86-queryrequest).
 
 ### 5.4 HITL Approval — Resume Thread
 
-#### `POST /v1/approvals/{thread_id}/resume`
+#### `POST /agent/resume`
 
-Resume a thread paused at a HITL interrupt. Injects the human approval
-decision into the agent graph to continue execution. Requires `X-API-Key`.
-
-**Path parameters:**
-
-| Parameter | Description |
-|---|---|
-| `thread_id` | Agent thread UUID |
+Resume a thread paused at a HITL interrupt (`thread_id` supplied in request body). Injects the human approval
+decision (`Command(resume=...)`) into the agent graph to continue execution. Requires `X-API-Key`
+(replaces legacy `POST /v1/approvals/{thread_id}/resume`).
 
 **Required headers:** `X-API-Key`
 
-**Request body** — see [`ApprovalResumeRequest`](#87-approvalresumerequest) schema:
+**Request body** — see [`ResumeRequest`](#87-resumerequest) schema:
 ```json
 {
-  "approved": true,
-  "reviewer": "compliance-officer@example.com",
-  "rationale": "Trade within risk parameters",
-  "comment": "Approved after manual review",
-  "max_slippage_pct": 0.5
+  "thread_id": "thread-uuid",
+  "user_id": "trader-alice",
+  "decision": {
+    "approved": true,
+    "reviewer": "compliance-officer@example.com",
+    "rationale": "Trade within risk parameters",
+    "comment": "Approved after manual review",
+    "max_slippage_pct": 0.5
+  }
 }
 ```
 
@@ -964,17 +963,15 @@ Request body for `POST /agent/query`.
 
 ---
 
-### 8.7 `ApprovalResumeRequest`
+### 8.7 `ResumeRequest`
 
-Request body for `POST /v1/approvals/{thread_id}/resume`.
+Request body for `POST /agent/resume` (replaces legacy `ApprovalResumeRequest` on removed `POST /v1/approvals/{thread_id}/resume`).
 
 | Field | Type | Required | Constraints |
 |---|---|---|---|
-| `approved` | `boolean` | Yes | — |
-| `reviewer` | `string` | Yes | Non-empty |
-| `rationale` | `string` | Yes | Minimum 10 characters |
-| `comment` | `string` | Yes | — |
-| `max_slippage_pct` | `float` | Yes | 0.0–100.0 |
+| `thread_id` | `string` | Yes | LangGraph thread UUID |
+| `user_id` | `string` | Optional | Verified caller principal ID |
+| `decision` | `object` | Yes | Decision object (`approved`, `reviewer`, `rationale`, `comment`, `max_slippage_pct`) |
 
 ---
 
@@ -1106,7 +1103,7 @@ timeout.
 
 ### 9.6 HTTP 410 Gone
 
-Returned by `POST /v1/approvals/{thread_id}/resume` when the HITL TTL has
+Returned by `POST /agent/resume` when the HITL TTL has
 expired and the thread can no longer be resumed.
 
 ```json
@@ -1235,20 +1232,13 @@ ext_authz proxy timeout).
 
 ---
 
-## 11. Policy Ingestion API
+## 11. Policy Ingestion (Offline Compilation — Draft HTTP Route Rejected)
 
-The Policy Ingestion API allows external operators to submit agent policy specifications
-in any supported format (ACS, AAIF, OSCAL, Lula, or native CAGE YAML) and receive
-compiled enforcement artifacts in return.
+CAGE compiles external and native policy specifications (ACS, AAIF, OSCAL, Lula, or native CAGE YAML) **offline** via [`src/gateway/governance/stpa_compiler.py`](../src/gateway/governance/stpa_compiler.py) and enforces parity in CI (`stpa-freshness-check`), rather than exposing unauthenticated runtime HTTP policy ingestion (`POST /governance/ingest-policy` was rejected and `policy_translator.py` removed). Runtime clients inspect the active compiled policy digest via `GET /governance/policy-version`.
 
-**Implementation:** [`src/gateway/governance/ingress/policy_translator.py`](../src/gateway/governance/ingress/policy_translator.py)
+### 11.1 Offline Compilation Input / Output Shape
 
-### 11.1 Ingest Policy
-
-```
-POST /governance/ingest-policy
-Content-Type: application/json
-
+```json
 {
   "spec": { ... }   // ACS, AAIF, OSCAL, Lula, or native CAGE YAML document
 }

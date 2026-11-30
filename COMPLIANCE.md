@@ -276,7 +276,7 @@ Full STPA hazard analysis (UCAs 1–9, Saga pattern, FiscalLimitGuard): [`docs/s
 
     | AI 600-1 Section | Risk Domain | CAGE Implementation | Lula Manifest | POAM |
     | --- | --- | --- | --- | --- |
-    | §2.2 | Confabulation / Hallucination | `confabulation_scorer.py` — confidence gate ≥ 0.95; provenance signing via AgentSight | `lula-validation-ai600-confabulation.yaml` | AI600-001 |
+    | §2.2 | Confabulation / Hallucination | [`ConfidenceStage`](src/gateway/governance/governor/stages/confidence.py) — universal confidence gate ≥ 0.95; passive telemetry via `confabulation_scorer.py` (`agentsight-daemon` retired) | `lula-validation-ai600-confabulation.yaml` | AI600-001 |
     | §2.4 | Data Privacy / PII | `pii_sanitizer.py` (Presidio) — PII scrubbed before LLM; CMEK-encrypted audit log | `lula-validation-ai600-data-privacy.yaml` | AI600-002 |
     | §2.9 | Prompt Injection | `prompt_injection_detector.py` + `src/gateway/governance/causal/gatekeeper.py` WAL integrity | `lula-validation-ai600-prompt-injection.yaml` | AI600-003 |
     | §2.7 | Human-AI Configuration | `defer_queue.py` + `src/cage_finance/tiers/consensus_tier.py` — DEFER SLA ≤ 4 h; consensus threshold $10,000 | `lula-validation-ai600-human-ai-config.yaml` | AI600-005 |

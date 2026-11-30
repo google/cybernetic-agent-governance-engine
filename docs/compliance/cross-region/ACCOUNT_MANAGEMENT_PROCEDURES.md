@@ -97,12 +97,12 @@ No CAGE workload has ClusterAdmin or cluster-scoped write permissions. Lula has 
 
 ## 4. Application Service Account Lifecycle
 
-The compliance bridge and gateway use Langfuse API keys stored in the `advisor-secrets` Kubernetes Secret. API key lifecycle:
+The compliance bridge and gateway use isolated per-workload secrets (`gateway-secrets` and `compliance-bridge-secrets` in `infra/modules/`), separate from `advisor-secrets` (`F-84`). API key lifecycle:
 
 | Event | Process |
 |---|---|
-| **Creation** | Langfuse API key generated in cage-compliance Langfuse project; stored in GCP Secret Manager; mounted as K8s Secret |
-| **Rotation** | Rotate in Langfuse UI → update GCP Secret Manager → rolling restart of compliance bridge pod |
+| **Creation** | Langfuse API key generated in isolated `cage-compliance` / telemetry projects; stored in GCP Secret Manager; mounted into `compliance-bridge` / `gateway` |
+| **Rotation** | Rotate in Langfuse UI → update GCP Secret Manager → rolling restart of owning pod |
 | **Deactivation** | Revoke in Langfuse UI → remove from GCP Secret Manager → verify `/health` endpoint reports `langfuse_compliance_configured: false` |
 
 ---

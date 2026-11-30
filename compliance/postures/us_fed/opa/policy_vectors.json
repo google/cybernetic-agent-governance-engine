@@ -1,6 +1,6 @@
 {
-    "_comment": "Test fixture vectors for trade.governance OPA policy (US_FED posture).",
-    "_policy": "src/governed_financial_advisor/governance/policy/trade_governance.rego",
+    "_comment": "Test fixture vectors for trade.governance OPA policy (US_FED posture). expected_deny_reasons entries are explanatory documentation; trade_governance.rego exports allow, manual_review, and requires_hitl.",
+    "_policy": "src/cage_finance/opa/trade_governance.rego",
     "_nist_controls": [
         "AC-2",
         "AC-3",

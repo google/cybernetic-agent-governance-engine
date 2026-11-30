@@ -50,7 +50,7 @@ flowchart TD
 
 ## 4. Operational Guarantees & Edge Cases
 
-- **Transparent Fallback Mode (`DEGRADED_FAIL_OPEN`)**: If NeMo Guardrails fails to parse its configuration due to a Colang parsing error, it degrades gracefully into a no-op stub rather than crashing the gateway. OPA and STPA remain authoritative, failing closed, while the degradation is stamped in the telemetry (`stpa_hazard=UCA-1_SEMANTIC_BYPASS`).
+- **NeMo Fail-Closed in Enforcing Postures**: In enforcing postures (`production`, `staging`, `local`), Colang/Presidio initialization or screening errors fail closed (`PresidioUnavailableError` / `BLOCK`). Only explicit dev/test postures may substitute the transparent dev fallback while stamping `stpa_hazard=UCA-1_SEMANTIC_BYPASS`.
 - **Telemetry-Gated Causal Inference**: In production, the DoWhy Causal Gatekeeper strictly fails closed if live telemetry is unavailable. There is no mock fallback mechanism for missing telemetry.
 - **Anti-Re-entrance**: NeMo rails feature injected pre-checks to break recursive loops, preventing the LLM from triggering nested governance evaluations on its own outputs.
 
@@ -59,4 +59,4 @@ flowchart TD
 - **Jurisdictional Overlay**: 
   - *US_FED / APAC_MAS*: Causal Gatekeeper is active to satisfy Model Risk Management (MRM) causal validation obligations.
   - *EU_ECB*: Causal Gatekeeper is suppressed per GDPR telemetry restrictions; the phase-1 `fria` tier (EU AI Act Art. 27, `src/gateway/governance/jurisdiction/eu_ai_act/fria_tier.py`) is added after `causal`.
-- **KMS Fallback**: In dev/CI environments where `KMS_GOVERNANCE_KEY` is not provided, the Cryptographic Signer Engine degrades to an HMAC-SHA256 signature using `GOVERNANCE_SALT`. The compliance bridge will flag this as a critical gap if deployed to production.
+- **KMS Trust Anchor & Dev Fallback**: In enforcing postures (`production`, `staging`, `local`), startup requires asymmetric Cloud KMS signing (`CAGE_KMS_PROVIDER=gcp` with `KMS_GOVERNANCE_KEY`, verified out-of-band by `kid`); there is no HMAC-SHA256 fallback in production (`assert_production_posture()`). Dev and CI unit harnesses use in-memory `SoftwareEd25519Provider` (`src/gateway/governance/kms_signer.py`).
