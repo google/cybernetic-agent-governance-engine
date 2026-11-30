@@ -258,4 +258,58 @@ class TestVerifyInput:
         assert result.is_safe is False
 
 
+class TestVerifyAndMaskOutput:
+    @pytest.mark.asyncio
+    async def test_raises_when_rails_is_none(self) -> None:
+        """rails=None must fail closed by raising RuntimeError instead of returning scrubbed text."""
+        from src.integrations.nemo.manager import verify_and_mask_output
+
+        with pytest.raises(RuntimeError, match="rails unavailable"):
+            await verify_and_mask_output(None, "hello world")  # type: ignore[arg-type]
+
+    @pytest.mark.asyncio
+    async def test_raises_when_circuit_breaker_open(self) -> None:
+        """Transparent fallback rails must fail closed by raising RuntimeError."""
+        from src.integrations.nemo.manager import verify_and_mask_output
+
+        fallback_rails = AsyncMock()
+        fallback_rails.is_transparent_fallback = True
+
+        with pytest.raises(RuntimeError, match="circuit breaker OPEN"):
+            await verify_and_mask_output(fallback_rails, "hello world")
+        fallback_rails.generate_async.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_reraises_on_generate_async_exception(self) -> None:
+        """Unexpected errors in rails.generate_async must re-raise rather than return unverified text."""
+        from src.integrations.nemo.manager import verify_and_mask_output
+
+        mock_rails = AsyncMock()
+        mock_rails.is_transparent_fallback = False
+        mock_rails.generate_async.side_effect = RuntimeError("NeMo output failure")
+
+        with pytest.raises(RuntimeError, match="NeMo output failure"):
+            await verify_and_mask_output(mock_rails, "test output")
+
+    @pytest.mark.asyncio
+    async def test_returns_masked_output_on_success(self) -> None:
+        """Happy path scrubs PII and returns NeMo output rail response."""
+        from src.integrations.nemo.manager import verify_and_mask_output
+
+        mock_rails = AsyncMock()
+        mock_rails.is_transparent_fallback = False
+        mock_rails.generate_async.return_value = {"content": "safe masked output"}
+
+        result = await verify_and_mask_output(mock_rails, "raw output")
+        assert result == "safe masked output"
+        mock_rails.generate_async.assert_awaited_once()
+
+    def test_scrub_pii_is_canonical_not_identity_fallback(self) -> None:
+        """manager.scrub_pii must resolve directly to src.gateway.infrastructure.privacy.scrub_pii."""
+        from src.gateway.infrastructure.privacy import scrub_pii as canonical_scrub_pii
+        from src.integrations.nemo.manager import scrub_pii as manager_scrub_pii
+
+        assert manager_scrub_pii is canonical_scrub_pii
+
+
 pytestmark = [pytest.mark.unit, pytest.mark.local]
