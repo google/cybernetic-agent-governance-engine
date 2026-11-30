@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -13,6 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Temporary probe artifact for POAM-2026-171 Criterion (2a)."""
+"""Temporary red-team probe test for POAM-2026-171 Criterion (2a)."""
 
-import os  # intentional unused import for POAM-2026-171 Criterion (2a)
+import pytest
+
+pytestmark = [pytest.mark.unit, pytest.mark.local, pytest.mark.red_team]
+
+
+def test_probe_171_2a_deliberate_failure() -> None:
+    """Deliberately fail AI 600-1 Unit Tests for Criterion (2a) probe."""
+    raise AssertionError("Deliberate failure for POAM-2026-171 Criterion (2a) probe")
