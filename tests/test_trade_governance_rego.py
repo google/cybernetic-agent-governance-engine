@@ -295,6 +295,7 @@ class TestTradeGovernanceRegoDA03CLI:
         assert out["allow"] == "DENY"
 
     def test_execute_trade_bounded_btc_senior_does_not_conflict(self) -> None:
+        """Restricted assets (BTC/XBT) deny without an OPA eval conflict."""
         out = _eval_rego_cli(
             {
                 "action": "execute_trade_bounded",
@@ -304,4 +305,4 @@ class TestTradeGovernanceRegoDA03CLI:
                 "currency": "USD",
             }
         )
-        assert out["allow"] == "MANUAL_REVIEW"
+        assert out["allow"] == "DENY"
