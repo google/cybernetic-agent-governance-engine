@@ -46,8 +46,8 @@ def direct_docker_refusal_message(nodeid: str, args: object) -> str:
         f"Hermetic test {nodeid} attempted to invoke docker ({args!r}) without mocking "
         f"or @pytest.mark.{ALLOW_HERMETIC_DOCKER_MARKER}.\n"
         "Hermetic [local] / [unit, local] runs never probe host container daemons.\n"
-        "Fix by mocking subprocess/docker, installing native binaries in CI, adding "
-        f"@pytest.mark.{ALLOW_HERMETIC_DOCKER_MARKER} for an explicit temporary bridge, "
+        "Fix by mocking subprocess/docker, adding "
+        f"@pytest.mark.{ALLOW_HERMETIC_DOCKER_MARKER} for a test-local stub in tmp_path, "
         "or marking a real container test @pytest.mark.integration."
     )
 
@@ -58,11 +58,11 @@ DOCKER_GUARD_SPEC = CliGuardSpec(
     opt_in_marker=ALLOW_HERMETIC_DOCKER_MARKER,
     exit_code=HERMETIC_DOCKER_EXIT_CODE,
     error_type=HermeticDockerError,
-    block_host_when_opted_in=False,
+    block_host_when_opted_in=True,
     direct_refusal_formatter=direct_docker_refusal_message,
     shim_block_formatter=lambda recorded: (
         f"Hermetic test invoked blocked docker:\n{recorded}\n"
         f"Mock subprocess/docker or add @pytest.mark.{ALLOW_HERMETIC_DOCKER_MARKER} "
-        "for an explicit container opt-in."
+        "with a test-local stub in tmp_path."
     ),
 )

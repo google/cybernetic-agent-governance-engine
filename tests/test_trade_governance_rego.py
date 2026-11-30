@@ -211,14 +211,15 @@ import json as _json
 import shutil as _shutil
 import subprocess as _subprocess
 
-_OPA_BIN = _shutil.which("opa")
-
 
 def _eval_rego_cli(input_doc: dict[str, Any]) -> dict[str, Any]:
-    assert _OPA_BIN is not None
+    opa_bin = _shutil.which("opa")
+    assert opa_bin is not None, (
+        "opa CLI binary must be installed on PATH (POAM-2026-263)"
+    )
     proc = _subprocess.run(
         [
-            _OPA_BIN,
+            opa_bin,
             "eval",
             "--format=json",
             "--data",
@@ -234,7 +235,6 @@ def _eval_rego_cli(input_doc: dict[str, Any]) -> dict[str, Any]:
     return payload["result"][0]["expressions"][0]["value"]
 
 
-@pytest.mark.skipif(_OPA_BIN is None, reason="opa CLI binary not installed on PATH")
 class TestTradeGovernanceRegoDA03CLI:
     """Direct opa eval verification of DA-03 cross-type/sign/action hardening."""
 

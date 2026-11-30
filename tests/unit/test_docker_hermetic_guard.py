@@ -22,8 +22,8 @@ Pins ``tests/fixtures/docker_guard.py`` and ``guard_hermetic_cli`` in
 * Indirect execution via ``bash`` — even when the test creates a ``tmp_path``
   ``docker`` stub and prepends it to ``PATH`` without opting in — is blocked
   by the guard shim (allowance is explicit, never inferred from ``PATH``).
-* Tests carrying ``@pytest.mark.allow_hermetic_docker`` execute cleanly while
-  the temporary Option 1 bridge remains in place prior to native CI ``opa``.
+* Tests carrying ``@pytest.mark.allow_hermetic_docker`` may invoke a test-local
+  stub in ``tmp_path`` while host ``docker`` remains unreachable behind the blocker.
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ def test_guard_subprocess_env_positions_docker_blocker_per_opt_in(
     ]
 
     opted_env = guard_subprocess_env(
-        {"PATH": f"{blocker}{os.pathsep}{stub}{os.pathsep}/usr/bin"},
+        {"PATH": f"{stub}{os.pathsep}/usr/bin"},
         blocker_dir=blocker,
         opted_in=True,
         host_dirs=("/usr/bin",),
@@ -89,6 +89,7 @@ def test_guard_subprocess_env_positions_docker_blocker_per_opt_in(
     )
     assert opted_env["PATH"].split(os.pathsep) == [
         str(stub),
+        str(blocker),
         "/usr/bin",
     ]
 

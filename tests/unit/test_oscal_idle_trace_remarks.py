@@ -316,8 +316,9 @@ class TestLulaNativeObservationsStatisticalSpecs:
         self, tmp_path: Path
     ) -> None:
         lula_bin = _find_lula_binary()
-        if lula_bin is None:
-            pytest.skip("lula binary not installed in this environment")
+        assert lula_bin is not None, (
+            "lula binary must be installed on PATH or ~/.local/bin (POAM-2026-263)"
+        )
 
         current_payload: dict[str, Any] = {}
 

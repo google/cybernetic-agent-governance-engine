@@ -184,6 +184,26 @@ jobs:
           python-version-file: "pyproject.toml"
       - name: Install Dependencies
         run: uv sync --locked --all-groups --all-extras
+      - name: Install OPA and Lula (POAM-2026-263)
+        run: |
+          OPA_VERSION="0.70.0"
+          OPA_SHA256="00d114b94fdb1606a48cccdfc73c9ccdc62c38721150131ae578d5ff3df5c084"
+          LULA_VERSION="0.16.0"
+          LULA_SHA256="5581257b6d0bf446e0a6ca3598de1697565f343f40e73055d0320a11d3a8c25e"
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 5 --retry-connrefused \
+            -o "${RUNNER_TEMP}/opa" \
+            "https://openpolicyagent.org/downloads/v${OPA_VERSION}/opa_linux_amd64_static"
+          echo "${OPA_SHA256}  ${RUNNER_TEMP}/opa" | sha256sum -c -
+          chmod 0755 "${RUNNER_TEMP}/opa"
+          sudo mv "${RUNNER_TEMP}/opa" /usr/local/bin/opa
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 5 --retry-connrefused \
+            -o "${RUNNER_TEMP}/lula" \
+            "https://github.com/defenseunicorns-labs/lula1/releases/download/v${LULA_VERSION}/lula_v${LULA_VERSION}_Linux_amd64"
+          echo "${LULA_SHA256}  ${RUNNER_TEMP}/lula" | sha256sum -c -
+          chmod 0755 "${RUNNER_TEMP}/lula"
+          sudo mv "${RUNNER_TEMP}/lula" /usr/local/bin/lula
+          opa version
+          lula version
       - name: Run Pytest (unit/local)
         env:
           CAGE_ENV: "test"
