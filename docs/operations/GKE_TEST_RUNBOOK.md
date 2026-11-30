@@ -541,8 +541,8 @@ uv run python scripts/test_live_gke_services.py
 # Step 6: Live trade-governance e2e (in-cluster meshed Job running tests/e2e/)
 REGISTRY_URL=<registry> make test-gke-e2e
 
-# Step 7: OPA Rego governance policies against live cluster OPA (20/20 checks)
-uv run pytest tests/test_trade_governance_rego.py --run-integration -v
+# Step 7: OPA Rego governance policies against live cluster OPA (12 checks)
+uv run pytest tests/test_trade_governance_rego_live.py --run-integration -v
 
 # Step 8: Redis durability, maxmemory=noeviction, and namespace isolation
 uv run pytest tests/test_redis_eviction_envelope.py --run-integration -v
