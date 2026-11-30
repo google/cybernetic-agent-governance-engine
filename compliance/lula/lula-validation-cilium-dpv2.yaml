@@ -16,40 +16,44 @@
 # NIST SP 800-53 Rev 5 — SC-7: Boundary Protection (GKE Dataplane V2)
 #
 # Asserts that:
-#   1. The anetd DaemonSet exists in the kube-system namespace.
-#   2. desiredNumberScheduled is greater than 0 (scheduled on cluster nodes).
-#   3. numberReady equals desiredNumberScheduled (all nodes running eBPF data plane).
+#   1. The anetd DaemonSet exists in kube-system with desiredNumberScheduled > 0
+#      and numberReady == desiredNumberScheduled (all nodes running eBPF data plane).
+#   2. Core L3/L4 NetworkPolicies (default-deny-ingress, default-deny-external-egress,
+#      and gateway-egress-l3-l4) exist in governance-stack with non-empty policyTypes
+#      (L7 HTTP filtering and *.googleapis.com narrowing remain tracked under POAM-2026-152).
 #
-# Domain: kubernetes → daemonsets in kube-system namespace
+# Domain: kubernetes → DaemonSets (kube-system) and NetworkPolicies (governance-stack)
 # Provider: opa (inline Rego)
 #
 # References:
 #   - infra/modules/gcp_gke_cluster/main.tf — dataplane_v2_config block
-#   - infra/targets/gcp-gke/network_policy.tf — GKE Dataplane V2 NetworkPolicy & FQDNNetworkPolicy definitions
+#   - infra/targets/gcp-gke/network_policy.tf — GKE Dataplane V2 NetworkPolicy definitions
 #
 # OSCAL Mapping:
 #   component: gke-dataplane-v2
 #   control: sc-7
 #
-# Namespace: kube-system
+# Namespace: kube-system, governance-stack
 
 component-definition:
   uuid: 461af975-dfec-44ca-8e47-8bd2d96223d7
   metadata:
     title: CAGE Validation — SC7 (GKE Dataplane V2)
-    last-modified: '2026-09-06T20:30:00Z'
-    version: 1.0.0
+    last-modified: '2026-11-30T00:00:00Z'
+    version: 1.1.0
     oscal-version: 1.1.2
     remarks: |
       Region: US_FED. Posture: nist-sp800-53.
-      Notes: NIST SP 800-53 Rev 5 SC-7: Boundary Protection — GKE Dataplane V2 (anetd) Enforcement.
-      Namespace: kube-system. Validates that the GKE Dataplane V2 networking and security
-      daemon (anetd) is scheduled and ready across all cluster worker nodes.
+      Notes: NIST SP 800-53 Rev 5 SC-7: Boundary Protection — GKE Dataplane V2 (anetd) & L3/L4 NetworkPolicy Enforcement.
+      Namespace: kube-system, governance-stack. Validates that the GKE Dataplane V2
+      daemonset (anetd) is scheduled and ready across cluster nodes and that core
+      default-deny and gateway L3/L4 NetworkPolicies exist in governance-stack
+      (FQDN wildcard narrowing under POAM-2026-152 remains separate).
   components:
   - uuid: 9f132df5-b1c8-4c30-9051-ab120decacad
     type: software
     title: CAGE Cybernetic Governance Engine
-    description: The Cybernetic AI Governance Engine (CAGE) — GKE Dataplane V2 enforcement.
+    description: The Cybernetic AI Governance Engine (CAGE) — GKE Dataplane V2 & NetworkPolicy enforcement.
     control-implementations:
     - uuid: 42010bfa-0a92-4258-92bc-559ae5d950c4
       source: https://csrc.nist.gov/publications/detail/sp/800-53/rev-5/final
@@ -57,7 +61,7 @@ component-definition:
       implemented-requirements:
       - uuid: 014f6ec9-4609-4a8d-b3f2-bfa24bd51d5e
         control-id: sc7
-        description: Automated lula validation for SC7 Dataplane V2.
+        description: Automated lula validation for SC7 Dataplane V2 and L3/L4 NetworkPolicies.
         links:
         - href: '#826f335f-34f0-4941-9b79-109b26e6901a'
           rel: lula
@@ -79,6 +83,13 @@ component-definition:
                   resource: daemonsets
                   namespaces:
                     - kube-system
+              - name: cage-network-policies
+                resource-rule:
+                  group: networking.k8s.io
+                  version: v1
+                  resource: networkpolicies
+                  namespaces:
+                    - governance-stack
         provider:
           type: opa
           opa-spec:
@@ -87,14 +98,31 @@ component-definition:
             rego: |
               package lula
 
+              import future.keywords.every
               import future.keywords.if
               import future.keywords.in
 
-              validate if {
+              anetd_daemonset_ready if {
                 count(input["anetd-daemonset"]) > 0
                 ds_list := [d | some d in input["anetd-daemonset"]; d.metadata.name == "anetd"]
                 count(ds_list) >= 1
                 ds := ds_list[0]
                 ds.status.desiredNumberScheduled > 0
                 ds.status.numberReady == ds.status.desiredNumberScheduled
+              }
+
+              dataplane_v2_network_policies_present if {
+                count(input["cage-network-policies"]) > 0
+                every req_name in {"default-deny-ingress", "default-deny-external-egress", "gateway-egress-l3-l4"} {
+                  matching := [np | some np in input["cage-network-policies"]; np.metadata.name == req_name]
+                  count(matching) >= 1
+                  every np in matching {
+                    count(object.get(np.spec, "policyTypes", [])) > 0
+                  }
+                }
+              }
+
+              validate if {
+                anetd_daemonset_ready
+                dataplane_v2_network_policies_present
               }

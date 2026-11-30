@@ -17,6 +17,7 @@
 #
 # POAM-007 / POAM-2026-007 / POAM-2026-080 / POAM-2026-195 STATUS: CLOSED 2026-11-13
 # Asserts Linkerd mTLS workload identity enforcement on the gateway Deployment,
+# Linkerd Server/AuthorizationPolicy CRDs and ValidatingAdmissionPolicy/cage-mesh-proxy-required,
 # zero config.linkerd.io/skip-inbound-ports bypass across gateway and compliance-bridge,
 # L3/L4 NetworkPolicy isolation, and in-pod OPA UDS sidecar isolation (zero TCP
 # listener ports, --addr=unix:///var/run/opa/opa.sock, --authorization=basic).
@@ -31,13 +32,13 @@ component-definition:
   uuid: f9dc196a-c256-50dc-8884-955eb90df5a6
   metadata:
     title: CAGE Validation — IA3
-    last-modified: '2026-11-08T00:00:00Z'
-    version: 1.1.0
+    last-modified: '2026-11-30T00:00:00Z'
+    version: 1.2.0
     oscal-version: 1.1.2
     remarks: |-
       Region: US_FED. Posture: nist-sp800-53.
       Notes: NIST SP 800-53 Rev 5 IA-3: Device Identification and Authentication. POAM-007 CLOSED 2026-05-17 — Linkerd mTLS implemented. Namespace: governance-stack.
-      Asserts Linkerd mTLS CAGE_TRUSTED_CLIENT_IDENTITIES enforcement on the gateway Deployment, active NetworkPolicy isolation, and in-pod OPA UDS sidecar execution with zero TCP listener ports (D-195-3).
+      Asserts Linkerd mTLS CAGE_TRUSTED_CLIENT_IDENTITIES enforcement on the gateway Deployment, Linkerd Server/AuthorizationPolicy CRDs and fail-closed ValidatingAdmissionPolicy/cage-mesh-proxy-required, active NetworkPolicy isolation, and in-pod OPA UDS sidecar execution with zero TCP listener ports (D-195-3).
       See: docs/POAM.md — POAM-007 (IA-3: Linkerd mTLS — CLOSED 2026-05-17). See: compliance/continuous-monitoring/ISCM_STRATEGY.md — IA-3 monitoring cadence.
   components:
   - uuid: fb5c6ee6-5166-560c-afa9-9327e94bb14b
@@ -81,6 +82,27 @@ component-definition:
                   resource: networkpolicies
                   namespaces:
                     - governance-stack
+              - name: mesh-servers
+                resource-rule:
+                  group: policy.linkerd.io
+                  version: v1beta3
+                  resource: servers
+                  namespaces:
+                    - governance-stack
+              - name: mesh-authz-policies
+                resource-rule:
+                  group: policy.linkerd.io
+                  version: v1alpha1
+                  resource: authorizationpolicies
+                  namespaces:
+                    - governance-stack
+              - name: mesh-admission-policies
+                resource-rule:
+                  group: admissionregistration.k8s.io
+                  version: v1
+                  resource: validatingadmissionpolicies
+                  namespaces:
+                    - ""
         provider:
           type: opa
           opa-spec:
@@ -131,11 +153,32 @@ component-definition:
                 np.metadata.name in {"default-deny-external-egress", "default-deny-ingress", "gateway-egress-l3-l4"}
               }
 
+              linkerd_mesh_policies_active if {
+                some srv in input["mesh-servers"]
+                srv.metadata.name == "gateway-http"
+                srv.spec.podSelector.matchLabels.app == "gateway"
+                every req_authz in {"gateway-gated", "gateway-canary-trusted"} {
+                  matching_authz := [ap | some ap in input["mesh-authz-policies"]; ap.metadata.name == req_authz]
+                  count(matching_authz) >= 1
+                  every ap in matching_authz {
+                    some ref in ap.spec.requiredAuthenticationRefs
+                    ref.kind == "MeshTLSAuthentication"
+                  }
+                }
+                some vap in input["mesh-admission-policies"]
+                vap.metadata.name == "cage-mesh-proxy-required"
+                vap.spec.failurePolicy == "Fail"
+              }
+
               validate if {
                 count(input["cage-deployments"]) > 0
                 count(input["cage-network-policies"]) > 0
+                count(input["mesh-servers"]) > 0
+                count(input["mesh-authz-policies"]) > 0
+                count(input["mesh-admission-policies"]) > 0
                 gateway_mtls_identity_enforced
                 no_inbound_mesh_port_bypass
                 opa_uds_sidecar_running
                 network_isolation_present
+                linkerd_mesh_policies_active
               }

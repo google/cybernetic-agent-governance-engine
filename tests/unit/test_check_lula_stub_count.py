@@ -862,24 +862,21 @@ class TestNothingSkippedSilently:
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         poam = self._valid_corpus(tmp_path)
-        (tmp_path / "assessment-results.yaml").write_text(
-            "assessment-results: {}\n", encoding="utf-8"
-        )
         (tmp_path / "drafts").mkdir()
         (tmp_path / "schemas").mkdir()
         assert self._run(tmp_path, poam) == 0
         assert (
             "Not scanned (declared non-manifest entries): "
-            "assessment-results.yaml, drafts/, schemas/" in capsys.readouterr().out
+            "drafts/, schemas/" in capsys.readouterr().out
         )
 
     def test_live_repository_has_no_unrecognized_entries(self) -> None:
         assert gate.unrecognized_entries(LULA_DIR) == []
         assert gate.declared_entries(LULA_DIR) == [
-            "assessment-results.yaml",
             "drafts/",
             "schemas/",
         ]
+        assert not (LULA_DIR / "assessment-results.yaml").exists()
 
 
 class TestLulaSspStatusParity:

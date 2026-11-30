@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "detector_sha256": "2349a08be773941e71abf8281e45c5879ba79bdf9bc43a5813574d4c449c58b0",
-  "baseline": 159,
+  "baseline": 144,
   "standing_debt_policy": "Non-regression ratchet over standing standards-citation debt (POAM-2026-247). New violation identities fail immediately. Corrections are a follow-up, ordered: generated sources (config/oscal/framework_mappings, iso_control.py maps) first, then OSCAL/Lula/census, then prose and tests; each correction lowers the baseline with --update-baseline.",
   "counts": {
     "dora": {
@@ -35,7 +35,7 @@
     },
     "nist-ai-600-1": {
       "NONEXISTENT": 7,
-      "WRONG_TITLE": 16
+      "WRONG_TITLE": 1
     },
     "nist-ai-rmf-1.0": {
       "WRONG_TITLE": 2
@@ -163,11 +163,6 @@
     "mas-trm|4.2|WRONG_TITLE|65c121bb98e7fafb": 1,
     "mas-trm|4.2|WRONG_TITLE|90117daeaf7368b1": 1,
     "mas-trm|6.3|EXACT_TITLE_MISMATCH|026a09d6344a4681": 1,
-    "nist-ai-600-1|2.1|WRONG_TITLE|fb5a46c982445e21": 3,
-    "nist-ai-600-1|2.2|WRONG_TITLE|c0259e3a1902e405": 3,
-    "nist-ai-600-1|2.3|WRONG_TITLE|b81aa4b3b22cb454": 3,
-    "nist-ai-600-1|2.5|WRONG_TITLE|faadb3634fb89c9d": 3,
-    "nist-ai-600-1|2.6|WRONG_TITLE|04ae514453cd831e": 3,
     "nist-ai-600-1|2.7|WRONG_TITLE|82b64ef156f5f1fe": 1,
     "nist-ai-600-1|4.2|NONEXISTENT|d1f110e5f309d053": 1,
     "nist-ai-600-1|4.4|NONEXISTENT|d1f110e5f309d053": 1,
@@ -661,6 +656,59 @@
         "nist-ai-600-1": {
           "NONEXISTENT": 7,
           "WRONG_TITLE": 16
+        },
+        "nist-ai-rmf-1.0": {
+          "WRONG_TITLE": 2
+        },
+        "nist-sp-800-53-r5": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "ID_COLLISION": 6,
+          "NONEXISTENT": 1,
+          "WITHDRAWN": 8
+        }
+      },
+      "reason": "lower baseline after corrections"
+    },
+    {
+      "event": "update",
+      "date": "2026-11-30",
+      "detector_sha256": "2349a08be773941e71abf8281e45c5879ba79bdf9bc43a5813574d4c449c58b0",
+      "before_detector_sha256": "2349a08be773941e71abf8281e45c5879ba79bdf9bc43a5813574d4c449c58b0",
+      "before_baseline": 159,
+      "after_baseline": 144,
+      "counts": {
+        "dora": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "NONEXISTENT": 4,
+          "WRONG_TITLE": 10
+        },
+        "eu-ai-act": {
+          "EXACT_TITLE_MISMATCH": 14,
+          "WRONG_TITLE": 3
+        },
+        "gdpr": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 2
+        },
+        "iso-iec-42001-2023": {
+          "EXACT_TITLE_MISMATCH": 7,
+          "NONEXISTENT": 3,
+          "WRONG_TITLE": 60
+        },
+        "mas-feat": {
+          "EXACT_TITLE_MISMATCH": 3
+        },
+        "mas-notice-655": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "WRONG_TITLE": 1
+        },
+        "mas-trm": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 4
+        },
+        "nist-ai-600-1": {
+          "NONEXISTENT": 7,
+          "WRONG_TITLE": 1
         },
         "nist-ai-rmf-1.0": {
           "WRONG_TITLE": 2

@@ -257,9 +257,11 @@ def test_assessment_results_verdict_parser_rejects_not_satisfied_and_zero_observ
     assert ok is False
     assert any("0 observations" in e for e in errors)
 
-    # 5. Committed compliance/lula/assessment-results.yaml (which contains historical
-    # not-satisfied entries) is rejected by the verifier
-    committed_ar = LULA_DIR / "assessment-results.yaml"
+    # 5. Archived compliance/archive/lula-assessment-results-2026-08-29.yaml
+    # (which contains historical not-satisfied entries) is rejected by the verifier
+    committed_ar = (
+        REPO_ROOT / "compliance" / "archive" / "lula-assessment-results-2026-08-29.yaml"
+    )
     if committed_ar.is_file():
         ok_committed, errs_committed = verify_assessment_results_file(committed_ar)
         assert ok_committed is False

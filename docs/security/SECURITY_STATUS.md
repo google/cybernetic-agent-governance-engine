@@ -61,7 +61,7 @@ CAGE v3.0.1 provides a **production-grade AI governance enforcement runtime**. T
 
 ### Compliance Automation (Lula)
 
-`compliance/lula/` holds 33 Lula manifests. `CronJob/lula-audit` and Gate W evaluate the 26 that carry no `planned` or `not-applicable` header. [`compliance/lula/README.md`](../../compliance/lula/README.md) is the only source of ratings: it rates 12 of the 26 Active, only a manifest it rates Active may back a POA&M closure, and each Active row names the rules the manifest's `validate` composes (POAM-2026-219). The SC-8 manifest checks Memorystore CA pinning only, not Linkerd mTLS.
+`compliance/lula/` holds 33 Lula manifests. `CronJob/lula-audit` and Gate W evaluate the 26 that carry no `planned` or `not-applicable` header. [`compliance/lula/README.md`](../../compliance/lula/README.md) is the only source of ratings: it rates 10 of the 26 Active, only a manifest it rates Active may back a POA&M closure, and each Active row names the rules the manifest's `validate` composes (POAM-2026-219, POAM-2026-260). The SC-8 manifest checks Memorystore CA pinning only, not Linkerd mTLS.
 
 Findings are expressed as OSCAL Assessment Results and ingested into Langfuse via direct OTLP (OTel Collector deprecated 2026-05-31; Langfuse native OTLP ingestion is now used). **Additional ISO 42001 Annex A controls and the full NIST SP 800-53 control baseline are not yet mapped or assessed.**
 
