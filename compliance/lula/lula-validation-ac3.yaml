@@ -13,28 +13,31 @@
 # limitations under the License.
 
 # lula-validation-ac3.yaml
-# NIST SP 800-53 Rev 5 — AC-3: Access Enforcement
+# NIST SP 800-53 Rev 5 — AC-3: Access Enforcement (config/presence only; Stub under POAM-2026-260)
 #
-# Asserts that the gateway Deployment runs the read-only OPA Unix-socket
-# sidecar (--addr=unix:///var/run/opa/opa.sock, --authorization=basic, zero TCP
-# ports) and mounts the read-only opa-policies and opa-system-authz ConfigMaps
-# in governance-stack (D-195-3, F-19, F-102, R-15).
+# Asserts Kubernetes Deployment/ConfigMap configuration only: gateway runs the
+# read-only OPA Unix-socket sidecar (--addr=unix:///var/run/opa/opa.sock,
+# --authorization=basic, zero TCP ports) and mounts opa-policies and
+# opa-system-authz (package system.authz, default allow := false) in
+# governance-stack (D-195-3, F-19, F-102, R-15). Does NOT execute live in-pod
+# PUT /v1/policies 401/403 refusal or live RBAC verdicts (POAM-2026-266).
 #
 # References:
 #   - infra/modules/opa_policy/main.tf — OPA policy, system.authz & config ConfigMaps
 #   - infra/modules/gateway/main.tf — Gateway UDS OPA sidecar container
 #   - src/cage_finance/opa/trade_governance.rego — Active domain trade RBAC policy
+#   - compliance/postures/us_fed/opa/constraints_test.rego — CI policy logic tests
 
 component-definition:
   uuid: bf1cba97-1e27-5806-b6f5-f04499ef0a96
   metadata:
     title: CAGE Validation — AC3
-    last-modified: '2026-11-08T00:00:00Z'
-    version: 1.1.0
+    last-modified: '2026-11-29T00:00:00Z'
+    version: 1.2.0
     oscal-version: 1.1.2
     remarks: |-
       Region: US_FED. Posture: nist-sp800-53.
-      Notes: NIST SP 800-53 Rev 5 AC-3: Access Enforcement. Namespace: governance-stack. Automated verification that the gateway Deployment runs its in-pod OPA sidecar over a shared Unix domain socket (http+unix://%2Fvar%2Frun%2Fopa%2Fopa.sock) with --authorization=basic, readOnlyRootFilesystem, and zero TCP listener ports, backed by ISO 42001-labelled opa-policies and opa-system-authz ConfigMaps. See: compliance/continuous-monitoring/ISCM_STRATEGY.md — AC-3 monitoring cadence.
+      Notes: NIST SP 800-53 Rev 5 AC-3: Access Enforcement (Config/Presence Check Only — Rated Stub in compliance/lula/README.md under POAM-2026-260). Namespace: governance-stack. Automated Kubernetes verification that Deployment/gateway runs its in-pod OPA sidecar over a pod-local Unix domain socket (http+unix://%2Fvar%2Frun%2Fopa%2Fopa.sock) with --authorization=basic, readOnlyRootFilesystem, and zero TCP listener ports, backed by ISO 42001-labelled opa-policies and opa-system-authz (default allow := false) ConfigMaps. Live in-pod PUT /v1/policies 401/403 refusal and live RBAC verdict checks remain tracked under POAM-2026-266. See: compliance/continuous-monitoring/ISCM_STRATEGY.md — AC-3 monitoring cadence.
   components:
   - uuid: 319247ba-1fb5-5c62-99a7-24771b750845
     type: software

@@ -167,12 +167,15 @@ component-definition:
                      src/gateway/governance/narrow_receipt.py, inside ReservationScope, required
                      and JCS-verified by the tool before actuation).
 
-                Open: OPA's REST API takes no authentication, and only the gateway has Linkerd
-                Server and AuthorizationPolicy resources, so another pod in the namespace can
-                call OPA or replace its policy (POAM-2026-195, POAM-2026-080). The pod-local
-                identity check and human-only approval have not been verified on a deployed
-                cluster (POAM-2026-167, POAM-2026-196). The operator identities and OIDC issuer
-                in the committed tfvars are example values that an adopter replaces.
+                Open: OPA runs exclusively as a pod-local UDS sidecar (--authorization=basic,
+                ConfigMap/opa-system-authz default allow := false, zero TCP ports;
+                POAM-2026-195 closed) and Linkerd Server/AuthorizationPolicy coverage
+                was completed in POAM-2026-080, while live in-pod PUT /v1/policies 401/403
+                refusal and RBAC verdict probing remain tracked under POAM-2026-266
+                (lula-validation-ac3.yaml is rated Stub, config presence only). Live
+                cluster proof of pod-local identity and human-only approval remains open in
+                POAM-2026-167/POAM-2026-196; committed tfvars use placeholder operator
+                identities that deployers replace.
               props:
                 - name: implementation-status
                   value: partial
@@ -1238,9 +1241,12 @@ component-definition:
                 src/cage_finance/tools/trader_binding.py, configured by
                 CAGE_TRADER_ROLE_BINDINGS); the caller cannot name its own role, and with no
                 bindings configured, as in the reference Terraform, every verified identity is
-                junior. Status is partial: OPA's REST API takes no authentication and has no
-                Linkerd Server policy, so another pod in the namespace could replace the loaded
-                policy (POAM-2026-195).
+                junior. Status is partial: OPA runs on pod-local UDS with
+                --authorization=basic and ConfigMap/opa-system-authz (POAM-2026-195
+                closed), while live in-pod PUT /v1/policies 401/403 refusal verification
+                and CAGE_TRADER_ROLE_BINDINGS deployment coverage remain open
+                (POAM-2026-266; tests/cage_finance/test_trader_binding.py covers role
+                binding logic in CI).
 
                 Workload least privilege: each workload runs as its own Kubernetes service
                 account; those that call Google APIs are bound 1:1 to their own GCP service
@@ -1274,23 +1280,26 @@ component-definition:
               description: |
                 Access enforcement decisions on governed actions come from the governor's OPA
                 stage (src/gateway/governance/governor/stages/opa.py), which queries the active
-                domain's package (finance: src/cage_finance/opa/trade_governance.rego); an OPA
-                DENY is a HARD violation and the action is refused, whereas an OPA or
-                governance dependency failure emits ViolationKind.INFRASTRUCTURE, blocks
-                fail-closed via handle_infrastructure_block(), hash-chains a
-                GOVERNANCE_INFRASTRUCTURE_BLOCK record, and returns HTTP 503 without signing a
-                GOVERNANCE_REFUSAL receipt. The audit trail of a policy refusal is the
-                hash-chained evidence stream: handle_deny() builds a refusal receipt naming the
-                violated tier and violation codes and commits it as a GOVERNANCE_REFUSAL record
-                (publish_refusal in src/gateway/governance/governor/verdicts.py), blocking under
-                EVIDENCE_CHAIN_BLOCKING=true, which Terraform sets. POST
+                domain's package (finance: src/cage_finance/opa/trade_governance.rego) over
+                the pod-local UDS OPA sidecar (--authorization=basic, ConfigMap/opa-system-authz
+                default allow := false; zero TCP ports); an OPA DENY is a HARD violation and
+                the action is refused, whereas an OPA or governance dependency failure emits
+                ViolationKind.INFRASTRUCTURE, blocks fail-closed via handle_infrastructure_block(),
+                hash-chains a GOVERNANCE_INFRASTRUCTURE_BLOCK record, and returns HTTP 503
+                without signing a GOVERNANCE_REFUSAL receipt. The audit trail of a policy
+                refusal is the hash-chained evidence stream: handle_deny() builds a refusal
+                receipt naming the violated tier and violation codes and commits it as a
+                GOVERNANCE_REFUSAL record (publish_refusal in src/gateway/governance/governor/verdicts.py),
+                blocking under EVIDENCE_CHAIN_BLOCKING=true, which Terraform sets. POST
                 /governance/validate-action returns HTTP 403 with the violations and the
                 receipt's proof_hash, or 503 when the record cannot be committed. The compliance
                 bridge re-verifies, KMS-signs and archives these records (see AU-9 and AU-10).
                 OPA itself keeps no decision log (Terraform runs it without a config file;
-                infra/modules/opa_policy/main.tf), and nothing ingests OPA decision logs. Status
-                is partial: live verification of evidence custody is pending (POAM-2026-084),
-                and OPA's REST API takes no authentication (POAM-2026-195).
+                infra/modules/opa_policy/variables.tf create_config_configmap=false), and
+                nothing ingests OPA decision logs. Status is partial: live verification of
+                evidence custody is pending (POAM-2026-084), lula-validation-ac3.yaml is rated
+                Stub (config presence only), and live in-pod PUT /v1/policies 401/403 refusal
+                probing remains open under POAM-2026-266.
               props:
                 - name: implementation-status
                   value: partial
@@ -2087,7 +2096,7 @@ component-definition:
         rlinks:
           - href: "../../compliance/lula/lula-validation-a92.yaml"
       - uuid: "ff18a36b-6dc8-4459-88e8-976fd7c10141"
-        title: "Lula Validation: SC-4 Fiscal Limits (OPA)"
+        title: "Lula Validation: SC-4 OPA Config Check (Stub — not SC-4 isolation)"
         rlinks:
           - href: "../../compliance/lula/lula-validation-sc4.yaml"
 
@@ -2095,7 +2104,7 @@ component-definition:
       # SP 800-53 Lula Validation Stub Files
       # -----------------------------------------------------------------------
       - uuid: "a08c55f1-6d12-445d-b4ae-a99c8b573935"
-        title: "Lula Validation: AU-12 / AC-3 Audit and Access"
+        title: "Lula Validation: AU-12 (Active) / AC-3 (Stub Config Check)"
         rlinks:
           - href: "../../compliance/lula/lula-validation-au12.yaml"
           - href: "../../compliance/lula/lula-validation-ac3.yaml"
