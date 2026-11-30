@@ -245,9 +245,12 @@ class WarrantStage(Stage):
                 warrant_id=warrant.warrant_id if warrant is not None else "",
                 warrant_digest=warrant.digest if warrant is not None else "",
             )
+        from src.gateway.server.workload_identity import current_client_identity
+
+        del params
         actor = (
             os.environ.get("CAGE_WARRANT_ACTOR_ID", "").strip()
-            or str(params.get("actor") or "").strip()
+            or (current_client_identity() or "").strip()
             or None
         )
         system = os.environ.get("CAGE_SYSTEM_ID", "").strip() or "cage-gateway"

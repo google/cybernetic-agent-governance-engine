@@ -65,6 +65,7 @@ RESOLVE_TIMEOUT_S: float = 5.0
 #: Kernel-owned server-bound keys stripped unconditionally from caller params.
 KERNEL_SERVER_INPUT_KEYS: frozenset[str] = frozenset(
     {
+        "actor",
         "approval_token",
         "semantic_score",
         "prompt_injection_verified",

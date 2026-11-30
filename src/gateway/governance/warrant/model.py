@@ -125,9 +125,14 @@ class WarrantScope:
                 return False
             return "*" in values or item in values
 
-        def _admits_optional(values: tuple[str, ...], item: str | None) -> bool:
+        def _admits_optional(
+            values: tuple[str, ...],
+            item: str | None,
+            *,
+            require_wildcard_when_none: bool = False,
+        ) -> bool:
             if item is None:
-                return True
+                return "*" in values if require_wildcard_when_none else True
             if not str(item).strip():
                 return False
             return "*" in values or item in values
@@ -135,7 +140,7 @@ class WarrantScope:
         return (
             _admits_required(self.actions, action)
             and _admits_required(self.jurisdictions, jurisdiction)
-            and _admits_optional(self.actors, actor)
+            and _admits_optional(self.actors, actor, require_wildcard_when_none=True)
             and _admits_optional(self.systems, system)
         )
 
