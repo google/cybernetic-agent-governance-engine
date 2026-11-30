@@ -75,6 +75,12 @@ override_module {
 variables {
   project_id          = "poam-019-test-project"
   authorized_networks = [{ cidr = "203.0.113.7/32", display_name = "test" }]
+  trusted_operator_identities       = ["risk-officer-1@hitl-test.internal", "risk-officer-2@hitl-test.internal"]
+  operator_oidc_issuer              = "https://idp.hitl-test.internal"
+  operator_oidc_audience            = "cage-compliance-bridge"
+  operator_jwks_uri                 = "https://idp.hitl-test.internal/.well-known/jwks.json"
+  operator_webauthn_rp_id           = "console.hitl-test.internal"
+  operator_webauthn_allowed_origins = ["https://console.hitl-test.internal"]
 }
 
 # Nothing loaded: every key is empty. Only the empty-key guard may fire;

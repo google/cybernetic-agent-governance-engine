@@ -57,10 +57,12 @@ variables {
 
   langfuse_compliance_public_key = "fake-compliance-public-key"
   langfuse_compliance_secret_key = "fake-compliance-secret-key"
-  trusted_operator_identities    = ["alice@example.org"]
-  operator_oidc_issuer           = "https://idp.example.org"
-  operator_oidc_audience         = "cage-compliance-bridge"
-  operator_jwks_uri              = "https://idp.example.org/.well-known/jwks.json"
+  trusted_operator_identities       = ["alice@hitl-test.internal", "bob@hitl-test.internal"]
+  operator_oidc_issuer              = "https://idp.hitl-test.internal"
+  operator_oidc_audience            = "cage-compliance-bridge"
+  operator_jwks_uri                 = "https://idp.hitl-test.internal/.well-known/jwks.json"
+  operator_webauthn_rp_id           = "console.hitl-test.internal"
+  operator_webauthn_allowed_origins = ["https://console.hitl-test.internal"]
 }
 
 run "healthcare_mounts_dosing_not_trade_in_gateway_sidecar" {

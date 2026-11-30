@@ -248,7 +248,7 @@ def test_gateway_canary_and_inline_workloads_wire_effective_cage_env() -> None:
 
 
 def test_enforcing_dev_satisfies_downstream_gateway_and_bridge_preconditions() -> None:
-    """Promoting CAGE_ENV to staging requires 1 governance Valkey replica and human OIDC trust anchors."""
+    """Promoting CAGE_ENV to staging requires 1 governance Valkey replica, cluster hardening, and no committed .example HITL placeholders."""
     main_nc = _strip_hcl_comments(_MAIN_TF.read_text(encoding="utf-8"))
     gov_valkey = dict(_extract_blocks("module", main_nc))["memorystore_governance"]
     assert (
@@ -258,30 +258,36 @@ def test_enforcing_dev_satisfies_downstream_gateway_and_bridge_preconditions() -
         "memorystore_governance must provision 1 replica under local.enforcing_posture so gateway WAIT 1 precondition holds"
     )
 
+    placeholder_re = re.compile(r"(?i)(?:@|\.)example(?:\.(?:com|org|net))?")
     for profile_name in ("eu-dev.tfvars", "apac-dev.tfvars"):
-        text = (_GKE_DIR / profile_name).read_text(encoding="utf-8")
+        raw_text = (_GKE_DIR / profile_name).read_text(encoding="utf-8")
+        nc_text = _strip_hcl_comments(raw_text)
         scalars = _parse_tfvars_scalars(_GKE_DIR / profile_name)
         assert scalars.get("environment") == "dev"
         assert scalars.get("enforce_in_dev") == "true"
-        assert scalars.get("operator_oidc_issuer", "").startswith("https://"), (
-            f"{profile_name} must set https:// operator_oidc_issuer for compliance_bridge POAM-2026-196"
+        assert scalars.get("enable_pod_security_standards") == "true", (
+            f"{profile_name} must enable Pod Security Standards under enforcing posture"
         )
-        assert scalars.get("operator_jwks_uri", "").startswith("https://"), (
-            f"{profile_name} must set https:// operator_jwks_uri for compliance_bridge POAM-2026-196"
+        assert scalars.get("pod_security_level") == "restricted", (
+            f"{profile_name} must enforce restricted Pod Security level"
         )
-        assert scalars.get("operator_oidc_audience", "") != "", (
-            f"{profile_name} must set non-empty operator_oidc_audience"
+        assert scalars.get("enable_cmek") == "true", (
+            f"{profile_name} must enable CMEK under enforcing posture"
         )
-        ids_match = re.search(
-            r"(?ms)^trusted_operator_identities\s*=\s*\[(.*?)\]",
-            text,
+        assert scalars.get("enable_binary_authorization") == "true", (
+            f"{profile_name} must enable Binary Authorization under enforcing posture"
         )
-        assert ids_match is not None, (
-            f"{profile_name} must set trusted_operator_identities for compliance_bridge POAM-2026-196"
+        assert scalars.get("enable_private_master_endpoint") == "true", (
+            f"{profile_name} must enable private master endpoint"
         )
-        principals = re.findall(r'"([^"]+)"', ids_match.group(1))
-        assert len(principals) >= 2, (
-            f"{profile_name} must configure human operator identities for HITL quorum"
+        assert scalars.get("enable_private_nodes") == "true", (
+            f"{profile_name} must enable private nodes"
+        )
+        assert not placeholder_re.search(nc_text), (
+            f"{profile_name} must not commit .example/@example.* HITL placeholders (POAM-2026-275)"
+        )
+        assert "10.0.0.0/8" not in nc_text, (
+            f"{profile_name} must not commit RFC1918 10.0.0.0/8 authorized_networks (POAM-2026-275)"
         )
 
 

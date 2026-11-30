@@ -38,10 +38,12 @@ variables {
   evidence_cold_store_location = "us-central1"
   alert_channel                = "pubsub"
   alert_pubsub_topic           = "projects/hitl-test-project/topics/cage-alerts"
-  trusted_operator_identities  = ["risk-officer-1@cage.example", "risk-officer-2@cage.example"]
-  operator_oidc_issuer         = "https://idp.cage.example"
+  trusted_operator_identities  = ["risk-officer-1@hitl-test.internal", "risk-officer-2@hitl-test.internal"]
+  operator_oidc_issuer         = "https://idp.hitl-test.internal"
   operator_oidc_audience       = "cage-compliance-bridge"
-  operator_jwks_uri            = "https://idp.cage.example/.well-known/jwks.json"
+  operator_jwks_uri            = "https://idp.hitl-test.internal/.well-known/jwks.json"
+  webauthn_rp_id               = "console.hitl-test.internal"
+  webauthn_allowed_origins     = ["https://console.hitl-test.internal"]
 }
 
 run "enforcing_valid_human_operator_identities_plans" {
@@ -64,6 +66,42 @@ run "enforcing_empty_operator_identities_is_refused" {
 
   variables {
     trusted_operator_identities = []
+  }
+
+  expect_failures = [
+    kubernetes_deployment.compliance_bridge,
+  ]
+}
+
+run "enforcing_example_operator_identity_is_refused" {
+  command = plan
+
+  variables {
+    trusted_operator_identities = ["risk-officer-1@example.com"]
+  }
+
+  expect_failures = [
+    kubernetes_deployment.compliance_bridge,
+  ]
+}
+
+run "enforcing_example_oidc_issuer_is_refused" {
+  command = plan
+
+  variables {
+    operator_oidc_issuer = "https://idp.cage.example"
+  }
+
+  expect_failures = [
+    kubernetes_deployment.compliance_bridge,
+  ]
+}
+
+run "enforcing_example_webauthn_rp_id_is_refused" {
+  command = plan
+
+  variables {
+    webauthn_rp_id = "console.cage.example"
   }
 
   expect_failures = [
@@ -103,7 +141,7 @@ run "enforcing_non_https_operator_jwks_uri_is_refused" {
   command = plan
 
   variables {
-    operator_jwks_uri = "http://idp.cage.example/.well-known/jwks.json"
+    operator_jwks_uri = "http://idp.hitl-test.internal/.well-known/jwks.json"
   }
 
   expect_failures = [
@@ -119,6 +157,8 @@ run "development_posture_allows_empty_operator_identities" {
     trusted_operator_identities = []
     operator_oidc_issuer        = ""
     operator_jwks_uri           = ""
+    webauthn_rp_id              = ""
+    webauthn_allowed_origins    = []
   }
 
   assert {

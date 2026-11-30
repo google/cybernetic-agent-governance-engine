@@ -74,6 +74,12 @@ variables {
   authorized_networks            = [{ cidr = "203.0.113.7/32", display_name = "test" }]
   langfuse_compliance_public_key = "fake-compliance-public-key"
   langfuse_compliance_secret_key = "fake-compliance-secret-key"
+  trusted_operator_identities       = ["risk-officer-1@hitl-test.internal", "risk-officer-2@hitl-test.internal"]
+  operator_oidc_issuer              = "https://idp.hitl-test.internal"
+  operator_oidc_audience            = "cage-compliance-bridge"
+  operator_jwks_uri                 = "https://idp.hitl-test.internal/.well-known/jwks.json"
+  operator_webauthn_rp_id           = "console.hitl-test.internal"
+  operator_webauthn_allowed_origins = ["https://console.hitl-test.internal"]
 }
 
 run "staging_single_project_binds_gcs_service_agent_and_hsm_cmek" {

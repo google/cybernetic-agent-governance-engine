@@ -104,6 +104,12 @@ variables {
   # An enforcing posture needs distinct compliance telemetry keys (POAM-019).
   langfuse_compliance_public_key = "fake-compliance-public-key"
   langfuse_compliance_secret_key = "fake-compliance-secret-key"
+  trusted_operator_identities       = ["risk-officer-1@hitl-test.internal", "risk-officer-2@hitl-test.internal"]
+  operator_oidc_issuer              = "https://idp.hitl-test.internal"
+  operator_oidc_audience            = "cage-compliance-bridge"
+  operator_jwks_uri                 = "https://idp.hitl-test.internal/.well-known/jwks.json"
+  operator_webauthn_rp_id           = "console.hitl-test.internal"
+  operator_webauthn_allowed_origins = ["https://console.hitl-test.internal"]
 }
 
 # staging.tfvars as CI passes it: the governance instance requires IAM auth and

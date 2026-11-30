@@ -78,7 +78,7 @@ class TestDockerfileAndModuleHardening:
             "ClusterRole must never grant cluster-wide secrets access"
         )
         assert '"*"' not in cr_body
-        for verbs in re.findall(r"verbs\s*=\s*\[([^\]]+)\]", main_tf):
+        for verbs in re.findall(r"verbs\s*=\s*\[([^\]]+)\]", cr_body):
             parsed = set(re.findall(r'"([^"]+)"', verbs))
             assert parsed == {"get", "list"}, (
                 f"Expected read-only get/list verbs, got {parsed}"
@@ -90,8 +90,13 @@ class TestDockerfileAndModuleHardening:
             re.M | re.S,
         )
         assert ns_role_match is not None
-        assert "namespace = var.namespace" in ns_role_match.group(1)
-        assert 'resources  = ["secrets"]' in ns_role_match.group(1)
+        ns_body = ns_role_match.group(1)
+        assert "namespace = var.namespace" in ns_body
+        assert 'resources      = ["secrets"]' in ns_body
+        assert 'resource_names = ["gateway-secrets"]' in ns_body
+        ns_verbs = re.findall(r"verbs\s*=\s*\[([^\]]+)\]", ns_body)
+        assert len(ns_verbs) == 1
+        assert set(re.findall(r'"([^"]+)"', ns_verbs[0])) == {"get"}
 
     def test_lula_cron_security_context_and_linkerd_injection(self) -> None:
         main_tf = (LULA_CRON_DIR / "main.tf").read_text(encoding="utf-8")

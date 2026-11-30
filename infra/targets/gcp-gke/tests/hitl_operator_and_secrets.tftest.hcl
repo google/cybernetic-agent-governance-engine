@@ -69,10 +69,16 @@ override_module {
 }
 
 variables {
-  project_id                     = "hitl-test-project"
-  authorized_networks            = [{ cidr = "203.0.113.7/32", display_name = "test" }]
-  langfuse_compliance_public_key = "fake-compliance-public-key"
-  langfuse_compliance_secret_key = "fake-compliance-secret-key"
+  project_id                        = "hitl-test-project"
+  authorized_networks               = [{ cidr = "203.0.113.7/32", display_name = "test" }]
+  langfuse_compliance_public_key    = "fake-compliance-public-key"
+  langfuse_compliance_secret_key    = "fake-compliance-secret-key"
+  trusted_operator_identities       = ["risk-officer-1@hitl-test.internal", "risk-officer-2@hitl-test.internal"]
+  operator_oidc_issuer              = "https://idp.hitl-test.internal"
+  operator_oidc_audience            = "cage-compliance-bridge"
+  operator_jwks_uri                 = "https://idp.hitl-test.internal/.well-known/jwks.json"
+  operator_webauthn_rp_id           = "console.hitl-test.internal"
+  operator_webauthn_allowed_origins = ["https://console.hitl-test.internal"]
 }
 
 run "staging_default_auto_generates_distinct_gateway_and_advisor_telemetry_keys" {
@@ -80,15 +86,19 @@ run "staging_default_auto_generates_distinct_gateway_and_advisor_telemetry_keys"
 
   assert {
     condition     = length(var.trusted_operator_identities) == 2
-    error_message = "staging.tfvars must supply two human operator OIDC principals for 2-of-2 quorum"
+    error_message = "test run must supply two human operator OIDC principals for 2-of-2 quorum"
   }
   assert {
     condition     = startswith(var.operator_jwks_uri, "https://") && startswith(var.operator_oidc_issuer, "https://")
-    error_message = "staging.tfvars must supply https:// operator_oidc_issuer and operator_jwks_uri"
+    error_message = "test run must supply https:// operator_oidc_issuer and operator_jwks_uri"
   }
   assert {
     condition     = random_password.gateway_telemetry_public_key.length == 32 && random_password.gateway_telemetry_secret_key.length == 32
     error_message = "root module must provision independent random_password resources for gateway and advisor telemetry keys"
+  }
+  assert {
+    condition     = length(kubernetes_manifest.gateway_backend_config) == 1 && module.gateway != null
+    error_message = "staging default enable_cloud_armor = true must materialize BackendConfig and wire it to module.gateway"
   }
 }
 
@@ -120,5 +130,35 @@ run "staging_compliance_seed_and_e2e_operator_jwks_plan_cleanly" {
     condition     = length(module.langfuse) > 0 && length(module.compliance_bridge) == 1
     error_message = "langfuse compliance project seeding and staging e2e_operator_jwks_json must plan cleanly"
   }
+}
+
+run "enforcing_posture_refuses_disabled_pss" {
+  command = plan
+
+  variables {
+    enable_pod_security_standards = false
+  }
+
+  expect_failures = [terraform_data.enforcing_cluster_controls_guard]
+}
+
+run "enforcing_posture_refuses_disabled_cmek" {
+  command = plan
+
+  variables {
+    enable_cmek = false
+  }
+
+  expect_failures = [terraform_data.enforcing_cluster_controls_guard]
+}
+
+run "enforcing_posture_refuses_disabled_binauthz" {
+  command = plan
+
+  variables {
+    enable_binary_authorization = false
+  }
+
+  expect_failures = [terraform_data.enforcing_cluster_controls_guard]
 }
 

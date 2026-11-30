@@ -352,15 +352,15 @@ variable "enable_e2e_mode" {
 }
 
 variable "webauthn_rp_id" {
-  description = "Relying Party ID for human HITL WebAuthn assertion verification (CAGE_WEBAUTHN_RP_ID; POAM-2026-210)."
+  description = "Relying Party ID for human HITL WebAuthn assertion verification (CAGE_WEBAUTHN_RP_ID; POAM-2026-210). Must be set to a real non-example host under enforcing postures."
   type        = string
-  default     = "console.cage.example"
+  default     = ""
 }
 
 variable "webauthn_allowed_origins" {
-  description = "Allowed HTTPS Relying Party origins for human HITL WebAuthn assertions (CAGE_WEBAUTHN_ALLOWED_ORIGINS; POAM-2026-210)."
+  description = "Allowed HTTPS Relying Party origins for human HITL WebAuthn assertions (CAGE_WEBAUTHN_ALLOWED_ORIGINS; POAM-2026-210). Must be set to real non-example HTTPS origins under enforcing postures."
   type        = list(string)
-  default     = ["https://console.cage.example"]
+  default     = []
 }
 
 variable "webauthn_credentials_json" {

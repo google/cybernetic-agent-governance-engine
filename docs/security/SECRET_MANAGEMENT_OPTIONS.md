@@ -43,8 +43,7 @@ Secrets are currently created via one of:
 
 1. **Manual `kubectl` invocation** — operators run `kubectl create secret …`
    by hand using values copied from the secret store.
-2. **`deployment/scripts/create_secret_manual.py`** — a helper script that
-   reads secret values and applies them with `kubectl`.
+2. **Terraform [`infra/modules/app_secrets/main.tf`](../../infra/modules/app_secrets/main.tf)** — provisions Kubernetes Secrets cleanly via Terraform variables / `terraform.auto.tfvars` without passing secret values via `--from-literal` CLI flags (the legacy manual-secret CLI script was retired under `POAM-2026-275`).
 3. **CI pipelines** — GitHub Actions workflows that have both secret-store and
    K8s access inject secrets at deploy time.
 
@@ -230,13 +229,12 @@ CI. On every deployment, the CI pipeline:
 > echo "::add-mask::$LANGFUSE_SECRET_KEY"
 > ```
 
-The `deployment/scripts/create_secret_manual.py` script already implements a
-local variant of this pattern and can serve as a reference.
+The Terraform [`infra/modules/app_secrets/main.tf`](../../infra/modules/app_secrets/main.tf) module handles secret creation declaratively without passing `--from-literal` secrets on process command lines.
 
 ### Pros
 
 - No new operators or CRDs — works with the existing cluster setup.
-- Already partially implemented (`create_secret_manual.py`, existing CI).
+- Already partially implemented (`infra/modules/app_secrets/`, existing CI).
 - Simple to understand and audit.
 
 ### Cons

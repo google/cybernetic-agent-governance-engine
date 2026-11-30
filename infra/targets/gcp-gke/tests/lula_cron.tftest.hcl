@@ -72,10 +72,12 @@ variables {
   authorized_networks            = [{ cidr = "203.0.113.7/32", display_name = "test" }]
   langfuse_compliance_public_key = "fake-compliance-public-key"
   langfuse_compliance_secret_key = "fake-compliance-secret-key"
-  trusted_operator_identities    = ["alice@example.org"]
-  operator_oidc_issuer           = "https://idp.example.org"
-  operator_oidc_audience         = "cage-compliance-bridge"
-  operator_jwks_uri              = "https://idp.example.org/.well-known/jwks.json"
+  trusted_operator_identities       = ["alice@hitl-test.internal", "bob@hitl-test.internal"]
+  operator_oidc_issuer              = "https://idp.hitl-test.internal"
+  operator_oidc_audience            = "cage-compliance-bridge"
+  operator_jwks_uri                 = "https://idp.hitl-test.internal/.well-known/jwks.json"
+  operator_webauthn_rp_id           = "console.hitl-test.internal"
+  operator_webauthn_allowed_origins = ["https://console.hitl-test.internal"]
 }
 
 run "staging_plans_lula_cron_active_specs_and_dedicated_ksas" {
@@ -475,10 +477,12 @@ run "console_compliance_alert_channel_refused_in_enforcing_posture" {
     cage_env                     = "staging"
     evidence_cold_store_location = "us-central1"
     alert_channel                = "console"
-    trusted_operator_identities  = ["alice@example.org"]
-    operator_oidc_issuer         = "https://idp.example.org"
+    trusted_operator_identities  = ["alice@hitl-test.internal", "bob@hitl-test.internal"]
+    operator_oidc_issuer         = "https://idp.hitl-test.internal"
     operator_oidc_audience       = "cage-compliance-bridge"
-    operator_jwks_uri            = "https://idp.example.org/.well-known/jwks.json"
+    operator_jwks_uri            = "https://idp.hitl-test.internal/.well-known/jwks.json"
+    webauthn_rp_id               = "console.hitl-test.internal"
+    webauthn_allowed_origins     = ["https://console.hitl-test.internal"]
   }
 
   expect_failures = [
