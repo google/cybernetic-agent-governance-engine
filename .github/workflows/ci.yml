@@ -230,10 +230,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Full history: G9 verifies revision-pinned paths (`<sha>^:<path>`) and
-          # check_poam_sha_citations.py verifies POA&M citations against git
-          # history; both fail closed in a shallow clone.
+          # Full history + tags: G9 verifies revision-pinned paths (`<sha>^:<path>`)
+          # and check_poam_sha_citations.py verifies commit + tagged_commit refs.
           fetch-depth: 0
+          fetch-tags: true
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -415,6 +415,21 @@ jobs:
         # (runtime reachability verified per '|run' context in pytest-logic).
         run: |
           uv run python scripts/check_fail_closed_coverage.py --verbose
+      - name: Command/payload hygiene contract gate
+        run: |
+          uv run python scripts/check_command_payload_hygiene.py
+      - name: Policy drift detection gate (B2)
+        run: |
+          uv run python scripts/check_policy_drift.py
+      - name: FTRA terminal registry staleness gate
+        run: |
+          uv run python scripts/check_ftra_registry_staleness.py --strict
+      - name: APAC_MAS compliance posture gate
+        run: |
+          uv run python scripts/check_apac_mas_posture.py
+      - name: EU_ECB compliance posture gate
+        run: |
+          uv run python scripts/check_eu_ecb_posture.py
 
   advisory-trace-parity:
     name: "Published Advisory Fix-Trace Parity"
@@ -549,70 +564,177 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - name: Check nemo-rails-configmap actions.py snapshot is current
+      - name: Check nemo-rails-configmap snapshot is current for all config/rails files
         run: |
           python3 - <<'EOF'
+          import difflib
+          import pathlib
+          import re
           import sys
 
           CONFIGMAP = "infra/modules/nemo_guardrails/nemo-rails-configmap.yaml"
-          CANONICAL = "config/rails/actions.py"
+          RAILS_DIR = "config/rails"
 
-          # Extract the actions.py block from the ConfigMap YAML.
-          # The block starts at the line containing "actions.py: |" (or "actions.py: |-")
-          # and ends when the indentation drops back to the data: level.
-          try:
-              with open(CONFIGMAP) as f:
-                  lines = f.readlines()
-          except FileNotFoundError:
+
+          def _parse_configmap_data_stdlib(text: str) -> dict[str, str]:
+              lines = text.splitlines(keepends=True)
+              data: dict[str, str] = {}
+              in_data = False
+              data_indent = 0
+              i = 0
+              while i < len(lines):
+                  raw = lines[i]
+                  stripped = raw.lstrip(" ")
+                  indent = len(raw) - len(stripped)
+                  if not in_data:
+                      if stripped.rstrip("\r\n") == "data:":
+                          in_data = True
+                          data_indent = indent
+                      i += 1
+                      continue
+                  if stripped.strip() == "" or stripped.lstrip().startswith("#"):
+                      i += 1
+                      continue
+                  if indent <= data_indent:
+                      break
+                  key_indent = indent
+                  m = re.match(r"^([A-Za-z0-9_.-]+):\s*(.*)$", stripped.rstrip("\r\n"))
+                  if not m:
+                      i += 1
+                      continue
+                  key, rest = m.group(1), m.group(2)
+                  if rest.startswith("|"):
+                      chomp = "-" if "-" in rest else ("+" if "+" in rest else "")
+                      explicit = re.search(r"\d+", rest)
+                      block_indent = key_indent + int(explicit.group(0)) if explicit else None
+                      i += 1
+                      block_lines: list[str] = []
+                      while i < len(lines):
+                          bl = lines[i]
+                          bs = bl.lstrip(" ")
+                          bi = len(bl) - len(bs)
+                          if bs in ("\n", "\r\n", ""):
+                              block_lines.append("")
+                              i += 1
+                              continue
+                          if block_indent is None:
+                              if bi <= key_indent:
+                                  break
+                              block_indent = bi
+                          elif bi < block_indent:
+                              break
+                          block_lines.append(bl[block_indent:].rstrip("\r\n"))
+                          i += 1
+                      while block_lines and block_lines[-1] == "" and chomp != "+":
+                          block_lines.pop()
+                      val = "\n".join(block_lines)
+                      if block_lines and chomp != "-":
+                          val += "\n"
+                      data[key] = val
+                      continue
+                  if rest.startswith('"'):
+                      buf = rest[1:]
+                      chunks: list[str] = []
+                      while True:
+                          if buf.endswith('"'):
+                              bs_count = len(buf[:-1]) - len(buf[:-1].rstrip("\\"))
+                              if bs_count % 2 == 0:
+                                  chunks.append(buf[:-1])
+                                  i += 1
+                                  break
+                          chunks.append(buf)
+                          i += 1
+                          if i >= len(lines):
+                              break
+                          buf = lines[i].lstrip(" ").rstrip("\r\n")
+                      folded = " ".join(chunks)
+                      out: list[str] = []
+                      k = 0
+                      while k < len(folded):
+                          ch = folded[k]
+                          if ch == "\\" and k + 1 < len(folded):
+                              nxt = folded[k + 1]
+                              escapes = {"n": "\n", "t": "\t", "r": "\r", " ": " ", '"': '"', "\\": "\\"}
+                              out.append(escapes.get(nxt, nxt))
+                              k += 2
+                          else:
+                              out.append(ch)
+                              k += 1
+                      data[key] = "".join(out)
+                      continue
+                  i += 1
+              return data
+
+
+          cm_path = pathlib.Path(CONFIGMAP)
+          if not cm_path.is_file():
               print(f"ERROR: {CONFIGMAP} not found — add the configmap snapshot or update this check.")
               sys.exit(1)
 
-          snapshot_lines = []
-          in_block = False
-          block_indent = None
-          for line in lines:
-              stripped = line.lstrip()
-              indent = len(line) - len(stripped)
-              if not in_block:
-                  if stripped.startswith("actions.py:"):
-                      in_block = True
-                      # block_indent is the indentation of the content lines (one level deeper)
-                      block_indent = indent + 2
-                  continue
-              # Inside the block: collect lines that are indented at block_indent or deeper
-              if stripped == "" or indent >= block_indent:
-                  snapshot_lines.append(line[block_indent:] if stripped else "\n")
-              else:
-                  break  # dedented back — end of block
-
-          if not snapshot_lines:
-              print(f"ERROR: Could not extract actions.py content from {CONFIGMAP}.")
-              print("Ensure the ConfigMap has a 'actions.py:' key under 'data:'.")
-              sys.exit(1)
-
-          snapshot = "".join(snapshot_lines).rstrip("\n") + "\n"
-
+          cm_text = cm_path.read_text(encoding="utf-8")
           try:
-              with open(CANONICAL) as f:
-                  canonical = f.read()
-          except FileNotFoundError:
-              print(f"ERROR: {CANONICAL} not found.")
+              import yaml  # type: ignore[import-untyped]
+
+              doc = yaml.safe_load(cm_text)
+              cm_data = doc.get("data", {}) if isinstance(doc, dict) else {}
+              if not isinstance(cm_data, dict):
+                  cm_data = {}
+          except ModuleNotFoundError:
+              cm_data = _parse_configmap_data_stdlib(cm_text)
+
+          if not cm_data:
+              print(f"ERROR: Could not extract ConfigMap entries from {CONFIGMAP}.")
               sys.exit(1)
 
-          if snapshot == canonical:
-              print(f"OK: {CONFIGMAP} actions.py snapshot matches {CANONICAL}.")
-          else:
-              import difflib
-              diff = list(difflib.unified_diff(
-                  snapshot.splitlines(keepends=True),
-                  canonical.splitlines(keepends=True),
-                  fromfile=f"{CONFIGMAP}:actions.py",
-                  tofile=CANONICAL,
-              ))
-              print("ERROR: ConfigMap actions.py snapshot is stale relative to config/rails/actions.py.")
-              print("Regenerate the snapshot: copy config/rails/actions.py into the ConfigMap data block.")
-              print("".join(diff[:80]))
+          rails_dir = pathlib.Path(RAILS_DIR)
+          if not rails_dir.is_dir():
+              print(f"ERROR: {RAILS_DIR} not found.")
               sys.exit(1)
+
+          canonical_files = {
+              p.name: p.read_text(encoding="utf-8")
+              for p in sorted(rails_dir.iterdir())
+              if p.is_file() and not p.name.startswith(".") and p.suffix in {".py", ".yml", ".yaml", ".co"}
+          }
+          if not canonical_files:
+              print(f"ERROR: No rail config files found under {RAILS_DIR}.")
+              sys.exit(1)
+
+          missing = sorted(set(canonical_files) - set(cm_data))
+          extra = sorted(set(cm_data) - set(canonical_files))
+          failed = False
+
+          if missing or extra:
+              print(
+                  f"ERROR: {CONFIGMAP} keys diverge from {RAILS_DIR} "
+                  f"(missing={missing}, extra={extra}). Run 'make update-nemo-configmap'."
+              )
+              failed = True
+
+          for fname, canonical in canonical_files.items():
+              if fname not in cm_data:
+                  continue
+              snapshot = cm_data[fname]
+              if snapshot != canonical:
+                  diff = list(
+                      difflib.unified_diff(
+                          snapshot.splitlines(keepends=True),
+                          canonical.splitlines(keepends=True),
+                          fromfile=f"{CONFIGMAP}:{fname}",
+                          tofile=f"{RAILS_DIR}/{fname}",
+                      )
+                  )
+                  print(f"ERROR: ConfigMap {fname} snapshot is stale relative to {RAILS_DIR}/{fname}.")
+                  print("Run 'make update-nemo-configmap' to regenerate the ConfigMap.")
+                  print("".join(diff[:80]))
+                  failed = True
+
+          if failed:
+              sys.exit(1)
+          print(
+              f"OK: {CONFIGMAP} matches all {len(canonical_files)} files in {RAILS_DIR} "
+              f"({sorted(canonical_files)})."
+          )
           EOF
 
   no-direct-bind-proof:
@@ -1327,6 +1449,9 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             changed=$(git diff --name-only "$BASE_SHA"...HEAD -- \
+              pyproject.toml \
+              uv.lock \
+              src/governed_financial_advisor/ \
               packages/cage-client/ \
               scripts/smoke_test_client_wheel.sh \
               .github/workflows/publish-client-sdk.yml \
@@ -1335,7 +1460,7 @@ jobs:
               echo "run=true" >> "$GITHUB_OUTPUT"
             else
               echo "run=false" >> "$GITHUB_OUTPUT"
-              echo "No cage-client / wheel-smoke changes in PR; skipping built-wheel smoke."
+              echo "No cage-client / dependency / advisor / wheel-smoke changes in PR; skipping built-wheel smoke."
             fi
           fi
       - name: Install uv
@@ -1373,6 +1498,8 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             changed=$(git diff --name-only "$BASE_SHA"...HEAD -- \
+              pyproject.toml \
+              uv.lock \
               proof/ \
               packages/cage-conformance/ \
               scripts/check_conformance_sync.py \

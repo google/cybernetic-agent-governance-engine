@@ -33,10 +33,16 @@ COMMIT_SHA="${COMMIT_SHA:-$(git -C "$REPO_ROOT" rev-parse --short=12 HEAD 2>/dev
 WHEEL_PATH="dist/cage_conformance-${CONF_VERSION}-py3-none-any.whl"
 SDIST_PATH="dist/cage_conformance-${CONF_VERSION}.tar.gz"
 SMOKE_TMP="$(mktemp -d)"
+LOCK_CONSTRAINTS="${SMOKE_TMP}/uv-constraints.txt"
 cleanup() {
   rm -rf "$SMOKE_TMP"
 }
 trap cleanup EXIT
+
+(
+  cd "$REPO_ROOT"
+  uv export --locked --no-hashes --no-emit-workspace --all-extras --all-groups --format requirements.txt
+) | python3 -c 'import re, sys; pat = re.compile(r"^[A-Za-z0-9_.-]+=="); [sys.stdout.write(line) for line in sys.stdin if pat.match(line)]' > "$LOCK_CONSTRAINTS"
 
 echo "=== Phase 1a: bare wheel smoke (${WHEEL_PATH}, zero third-party deps) ==="
 WHEEL_VENV="${SMOKE_TMP}/wheel-venv"
@@ -100,7 +106,7 @@ uv pip install --python "$SDIST_VENV/bin/python" --no-deps "$SDIST_PATH"
   --runner-identity "ci-sdist-smoke@github-actions" >/dev/null
 
 echo "=== Phase 2: [attest] extra smoke (${WHEEL_PATH}[attest]) ==="
-uv pip install --python "$WHEEL_VENV/bin/python" "${WHEEL_PATH}[attest]"
+uv pip install --python "$WHEEL_VENV/bin/python" --constraint "$LOCK_CONSTRAINTS" "${WHEEL_PATH}[attest]"
 AUDIENCE_OUT="$("$WHEEL_VENV/bin/cage-conformance" audience "$REPORT_JSON")"
 grep -q "^cage-conformance:sha256:" <<<"$AUDIENCE_OUT"
 VERIFY_ATTEST_OUT="$("$WHEEL_VENV/bin/cage-conformance" verify-report "$REPORT_JSON")"

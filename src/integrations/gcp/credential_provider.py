@@ -38,8 +38,10 @@ Usage:
     headers = {"Authorization": token.authorization_header}
 """
 
+import asyncio
 import logging
 import threading
+import weakref
 from datetime import datetime, timedelta, timezone
 from typing import ClassVar
 
@@ -61,7 +63,8 @@ class GcpOidcCredentialProvider:
     """
     GCP Cloud Run OIDC ID token provider with TTL-aware caching.
 
-    Thread-safe implementation with explicit locking around cache updates.
+    Uses per-event-loop async locking around cache population so concurrent
+    coroutines never block the event loop thread across metadata server I/O.
     """
 
     # Class-level client (shared across instances, lazy-initialized)
@@ -77,7 +80,20 @@ class GcpOidcCredentialProvider:
         """
         self._token_ttl_seconds = token_ttl_seconds
         self._cache: dict[str, BearerToken] = {}
-        self._cache_lock = threading.Lock()
+        self._loop_locks: weakref.WeakKeyDictionary[
+            asyncio.AbstractEventLoop, asyncio.Lock
+        ] = weakref.WeakKeyDictionary()
+        self._loop_locks_guard = threading.Lock()
+
+    def _get_cache_lock(self) -> asyncio.Lock:
+        """Return the ``asyncio.Lock`` bound to the active running event loop."""
+        loop = asyncio.get_running_loop()
+        with self._loop_locks_guard:
+            lock = self._loop_locks.get(loop)
+            if lock is None:
+                lock = asyncio.Lock()
+                self._loop_locks[loop] = lock
+            return lock
 
     @classmethod
     def from_env(
@@ -130,9 +146,9 @@ class GcpOidcCredentialProvider:
             logger.debug("Using cached OIDC token for audience=%s", target_url)
             return cached_token
 
-        # Cache miss or expired — mint fresh token (exclusive lock)
-        with self._cache_lock:
-            # Double-check cache after acquiring lock (another thread may have updated)
+        # Cache miss or expired — mint fresh token (non-blocking loop-scoped async lock)
+        async with self._get_cache_lock():
+            # Double-check cache after acquiring lock (another task may have updated)
             cached_token = self._cache.get(target_url)
             if cached_token is not None and not cached_token.is_expired:
                 # Logs the audience URL only; the OIDC token value is never logged.

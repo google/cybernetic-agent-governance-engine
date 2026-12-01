@@ -32,14 +32,20 @@ CLIENT_VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject
 WHEEL_PATH="dist/cage_client-${CLIENT_VERSION}-py3-none-any.whl"
 SMOKE_TMP="$(mktemp -d)"
 SMOKE_VENV="${SMOKE_TMP}/wheel-venv"
+LOCK_CONSTRAINTS="${SMOKE_TMP}/uv-constraints.txt"
 cleanup() {
   rm -rf "$SMOKE_TMP"
 }
 trap cleanup EXIT
 
+(
+  cd "$REPO_ROOT"
+  uv export --locked --no-hashes --no-emit-workspace --all-extras --all-groups --format requirements.txt
+) | python3 -c 'import re, sys; pat = re.compile(r"^[A-Za-z0-9_.-]+=="); [sys.stdout.write(line) for line in sys.stdin if pat.match(line)]' > "$LOCK_CONSTRAINTS"
+
 echo "=== Phase 1: bare wheel smoke (${WHEEL_PATH}, zero optional extras) ==="
 uv venv "$SMOKE_VENV"
-uv pip install --python "$SMOKE_VENV/bin/python" "$WHEEL_PATH" pytest
+uv pip install --python "$SMOKE_VENV/bin/python" --constraint "$LOCK_CONSTRAINTS" "$WHEEL_PATH" pytest
 SMOKE_VENV="$SMOKE_VENV" CLIENT_VERSION="$CLIENT_VERSION" "$SMOKE_VENV/bin/python" -I - <<'EOF'
 import importlib.util
 import os
@@ -71,5 +77,5 @@ EOF
 "$SMOKE_VENV/bin/pytest" tests/test_cage_client_standalone.py -v -o addopts="" -W ignore::pytest.PytestUnknownMarkWarning
 
 echo "=== Phase 2: [langgraph] extra smoke (${WHEEL_PATH}[langgraph]) ==="
-uv pip install --python "$SMOKE_VENV/bin/python" "${WHEEL_PATH}[langgraph]"
+uv pip install --python "$SMOKE_VENV/bin/python" --constraint "$LOCK_CONSTRAINTS" "${WHEEL_PATH}[langgraph]"
 "$SMOKE_VENV/bin/pytest" tests/ -v -o addopts="" -W ignore::pytest.PytestUnknownMarkWarning
