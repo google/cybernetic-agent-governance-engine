@@ -841,47 +841,6 @@ jobs:
           path: sbom.json
           retention-days: 90
 
-  integration-smoke:
-    name: "Integration Smoke Tests"
-    runs-on: ubuntu-latest
-    # Hard gate: requires live GKE cluster (GOOGLE_CREDENTIALS secret + kubeconfig).
-    # Move to ci-integration.yml nightly workflow when cluster access is unavailable.
-    # Fork PRs never have access to repository secrets, so skip the job entirely to
-    # prevent spurious failures and avoid leaking the absence of secrets in log output.
-    if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
-    needs: [pytest-logic]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: true
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version-file: "pyproject.toml"
-      - name: Install dependencies
-        run: uv sync --all-groups --all-extras
-      - name: Run integration smoke tests
-        env:
-          CAGE_ENV: "ci"
-          LANGFUSE_POSTURE_DRY_RUN: "true"
-          OPENAI_API_KEY: "sk-dummy"
-          MODEL_REASONING: "casperhansen/deepseek-r1-distill-qwen-14b-awq"
-          MODEL_FAST: "Qwen/Qwen2.5-7B-Instruct"
-          VLLM_API_KEY: "dummy"
-          VLLM_GATEWAY_URL: "http://localhost:8081/v1"
-          REDIS_URL: "redis://localhost:6379/0"
-          OPA_URL: "http://localhost:8181"
-          LANGFUSE_HOST: "http://localhost:3000"
-          LANGFUSE_PUBLIC_KEY: "pk-dummy"
-          LANGFUSE_SECRET_KEY: "sk-dummy"
-        run: uv run pytest -p no:langsmith -p no:langsmith_plugin tests/ -m integration --timeout=30 -x -q --ignore=tests/load --ignore=tests/red_team --no-cov
-
   ai600-unit-tests:
     name: "AI 600-1 Unit Tests"
     runs-on: ubuntu-latest
