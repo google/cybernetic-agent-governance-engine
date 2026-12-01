@@ -892,9 +892,9 @@ variable "operator_oidc_issuer" {
 }
 
 variable "operator_oidc_audience" {
-  description = "Expected OIDC audience claim for human HITL operator JWTs on compliance-bridge (CAGE_OPERATOR_OIDC_AUDIENCE; POAM-2026-196)."
+  description = "Expected OIDC audience claim for human HITL operator JWTs on compliance-bridge (CAGE_OPERATOR_OIDC_AUDIENCE; POAM-2026-196 / POAM-2026-280). Must be supplied as a registered IdP OAuth client ID or API audience in terraform.auto.tfvars under enforcing postures."
   type        = string
-  default     = "cage-compliance-bridge"
+  default     = ""
 }
 
 variable "operator_jwks_uri" {
