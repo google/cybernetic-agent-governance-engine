@@ -34,7 +34,7 @@
 #   - enable_cmek=true (requires KMS key — set kms_key_id in terraform.auto.tfvars)
 #   - enable_pod_security_standards=true (restricted)
 #   - enable_private_nodes=true
-#   - Authorized networks: operator CIDRs only, never 0.0.0.0/0 (an untargeted plan refuses it, POAM-2026-126; -target skips that, POAM-2026-180)
+#   - Authorized networks: operator CIDRs only, never 0.0.0.0/0 (refused in both untargeted plans and -target=module.gke, POAM-2026-126 / POAM-2026-180; a partial list still drops omitted live CIDRs)
 #   - enable_deletion_protection=false (ephemeral — can be destroyed)
 #
 # What this proves:
@@ -120,8 +120,11 @@ enable_fqdn_network_policy = true
 # Supply them with TF_VAR_authorized_networks or a --var-file after this profile:
 #   export TF_VAR_authorized_networks='[{cidr="203.0.113.10/32",display_name="deployer egress"}]'
 # Terraform's kubernetes and helm providers use the public endpoint, so the machine
-# running terraform must be on the list. An untargeted staging plan refuses an empty
-# list or a /0 whatever flag is set (POAM-2026-126, POAM-2026-181; -target=module.gke skips it, POAM-2026-180).
+# running terraform must be on the list. Every staging plan (including
+# -target=module.gke, because module.gke depends on control_plane_access_guard)
+# refuses an empty list or a /0 whatever flag is set (POAM-2026-126, POAM-2026-181,
+# POAM-2026-180). The residual lockout risk is supplying a partial non-empty list,
+# which satisfies the guard while dropping omitted live CIDRs on apply.
 # The cluster's own node, Pod and Service ranges can always reach the control plane.
 
 # ─── Cost Optimization (Staging: Dev-Scale Hardware) ──────────────────────────
