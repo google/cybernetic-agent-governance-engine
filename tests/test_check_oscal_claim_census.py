@@ -49,8 +49,8 @@ def test_committed_census_passes_validation_and_counts() -> None:
 
     assert counts == {
         "HOLDS": 29,
-        "WEAKER": 69,
-        "NOT_IN_FORCE": 22,
+        "WEAKER": 73,
+        "NOT_IN_FORCE": 18,
         "INHERITED": 45,
         "ROLLUP": 35,
         "NOT_A_CLAIM": 13,
@@ -499,3 +499,53 @@ def test_poam_2026_260_workstream_b_opa_sc4_ac3_restated() -> None:
     assert errs == []
     assert "compliance/lula/lula-validation-ac3.yaml" not in active_lula
     assert "compliance/lula/lula-validation-sc4.yaml" not in active_lula
+
+
+def test_poam_2026_277_nonholding_oscal_claims_restated() -> None:
+    """POAM-2026-277: restated OSCAL claims clear all paths_missing and phantom symbols."""
+    repo_root = Path(__file__).resolve().parents[1]
+    oscal_dir = repo_root / "compliance" / "oscal"
+    census_rows = census_mod.load_census(oscal_dir / "evidence_claim_census.jsonl")
+    assert all(row.get("paths_missing") == [] for row in census_rows)
+
+    by_id = {row["id"]: row for row in census_rows}
+    extracted = census_mod.extract_all_oscal_claims(oscal_dir)
+    restated_ids = (
+        "system-security-plan.yaml#g7000003-0000-4000-8000-000000000003",
+        "system-security-plan.yaml#h8000003-0000-4000-8000-000000000003",
+        "system-security-plan.yaml#h8000003-0000-4000-8000-000000000004",
+        "system-security-plan.yaml#g7000004-0000-4000-8000-000000000004",
+        "system-security-plan.yaml#h8000004-0000-4000-8000-000000000005",
+        "system-security-plan.yaml#g7000005-0000-4000-8000-000000000005",
+        "system-security-plan.yaml#g7000006-0000-4000-8000-000000000006",
+        "system-security-plan.yaml#h8000006-0000-4000-8000-000000000007",
+        "system-security-plan.yaml#g7000007-0000-4000-8000-000000000007",
+        "system-security-plan.yaml#g7000008-0000-4000-8000-000000000008",
+        "component-definition.yaml#d4e5f6a7-b8c9-0123-defa-234567890123",
+        "component-definition.yaml#e5f6a7b8-c9d0-1234-efab-345678901234",
+        "component-definition.yaml#aarm2026-v3-confused-deputy",
+        "component-definition.yaml#aarm2026-v4-cross-agent",
+        "component-definition.yaml#tqp007-req-0001-0000-0000-000000000001",
+        "component-definition.yaml#b31c7a0f-6d4e-7b11-0e5c-f63b9a0d1e4b",
+        "component-definition.yaml#b6b7-req-a84-cer-00001111",
+    )
+    stale_phrases = (
+        "nist.control_id",
+        "iso42001.control_id",
+        "AgentSight eBPF monitor",
+        "stpaGovernanceMiddleware.ts",
+        "TOKEN_QUOTA_FAIL_CLOSED",
+        "integration_implementation_plan.md",
+        "ROLES_AND_RESPONSIBILITIES.md",
+        "OPA_STRICT_MODE=true",
+        "CBF_ALLOW_STALE_STATE=false",
+        "thresholds_meta.fallback_used=False",
+        "claimed_actions",
+    )
+    for cid in restated_ids:
+        row = by_id[cid]
+        assert row["disposition"] != "restate", f"{cid} still marked restate"
+        assert row["description_sha256"] == extracted[cid]["description_sha256"]
+        oscal_text = extracted[cid]["text"]
+        for phrase in stale_phrases:
+            assert phrase not in oscal_text, f"{cid} retains stale phrase: {phrase}"

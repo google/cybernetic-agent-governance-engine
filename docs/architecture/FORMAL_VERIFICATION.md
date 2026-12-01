@@ -214,15 +214,13 @@ The CAGE governance pipeline is modelled as a deterministic state machine and ve
 
 **Proof results (run: `uv run python proof/model.py`):**
 
-> **Output from before #574.** #574 removed `causal` from the tuple, so this block and the other Step 7 counts (38 / 19 / 35 / 36 over eight positions) no longer match the model. At HEAD the command prints gated 34, ungated 17, skipped-tier (`cbf`) 31, NARROW 7 and ungated-NARROW 32 over seven tiers, and `tests/test_no_direct_bind_proof.py` pins 34 / 17 / 31. Step 7 has not yet been rewritten for #574.
-
 ```
-[gated]   Reachable states: 38
-[gated]   No-Direct-Bind holds over all 38 reachable states: True
+[gated]   Reachable states: 34
+[gated]   No-Direct-Bind holds over all 34 reachable states: True
 [gated]   EXECUTED states: 1
 [gated]     → resolvedAllow=True  seal_present=True
 
-[ungated] Reachable states: 19
+[ungated] Reachable states: 17
 [ungated] No-Direct-Bind holds: False
 [ungated] direct-bind shortcut produces a violation: True
 [ungated] Counterexample state:
@@ -231,22 +229,22 @@ The CAGE governance pipeline is modelled as a deterministic state machine and ve
 [ungated]   seal_present  = False
 [ungated]   tier_results  = {'ftra': 'PASS', 'stpa': 'PASS', 'opa': 'PASS',
                              'confidence': 'PASS', 'consensus': 'PASS',
-                             'causal': 'PASS', 'cbf': 'PASS', 'fiscal': 'PASS'}
+                             'cbf': 'PASS', 'fiscal': 'PASS'}
 
 NARROW state-space sub-proofs (C1-sub audit remediation):
-  NARROW states: 8
+  NARROW states: 7
     → resolvedAllow=True  seal_present=True  narrower_present=True  clamped_params_valid=True
-  NARROW states have resolvedAllow=TRUE and seal_present=TRUE: True
+  I-6 narrow_valid (NARROW => seal_present, resolvedAllow, clamped_params_valid): True
   Every reachable phase is in PHASES: True
 
 Ungated NARROW negative control (C1-sub):
-  Reachable states: 36
+  Reachable states: 32
   No-Direct-Bind holds: False
 
 ✅ All assertions passed.
 ```
 
-The gated architecture has exactly **one** reachable `EXECUTED` state, and in that state `resolvedAllow = TRUE` and `seal_present = True`. The `SEAL_ISSUED` → `EXECUTED` transition additionally marks the seal `seal_consumed = True`, enforcing single use. The ungated variant reaches `EXECUTED` with `resolvedAllow = FALSE` — a direct-bind violation — even when all eight tiers pass, because no seal was issued and no seal was verified. NARROW paths issue seals on clamped parameters; transient operational failures are `HARD` violations and terminate in `DENIED`.
+The gated architecture has exactly **one** reachable `EXECUTED` state, and in that state `resolvedAllow = TRUE` and `seal_present = True`. The `SEAL_ISSUED` → `EXECUTED` transition additionally marks the seal `seal_consumed = True`, enforcing single use. The ungated variant reaches `EXECUTED` with `resolvedAllow = FALSE` — a direct-bind violation — even when all seven modeled tiers pass, because no seal was issued and no seal was verified (`EU_ECB` `fria` extends the per-region model to `38` reachable states). NARROW paths issue seals on clamped parameters; transient operational failures are `HARD` violations and terminate in `DENIED`.
 
 ### Evaluation Order: Sequential Two-Phase Pipeline
 
@@ -283,10 +281,10 @@ The proof file also verifies these sub-cases:
 
 | Sub-proof | Configuration modelled | Invariant holds? | Interpretation |
 | --------- | ---------------------- | ---------------- | -------------- |
-| Gap 1 (no routing seal on approval) | `ungated_transitions()` — seal-issuance step removed structurally | ❌ **No** — violation confirmed (19 states) | Confirms the seal gate is load-bearing, not decorative |
-| Gap 2 (pre-fix `govern()` & actuator verification) | All tiers pass; no seal issued; actuator gate active vs inactive | ❌ **No** — violation confirmed (19 states) | Proves both seal issuance and actuator verification are load-bearing |
-| Gap 4 (DoWhy absent) | Causal tier silently skipped (always PASS) | ✅ Yes (structurally, 35 states) | Seal path preserved, but causal tier absent from gate; production startup `RuntimeError` prevents this configuration |
-| C1-sub (ungated NARROW negative control) | NARROW decision reaches `EXECUTED` without seal verification | ❌ **No** — violation confirmed (36 states) | Proves the seal gate is load-bearing for the NARROW path, not only for plain ALLOW |
+| Gap 1 (no routing seal on approval) | `ungated_transitions()` — seal-issuance step removed structurally | ❌ **No** — violation confirmed (17 states) | Confirms the seal gate is load-bearing, not decorative |
+| Gap 2 (pre-fix `govern()` & actuator verification) | All tiers pass; no seal issued; actuator gate active vs inactive | ❌ **No** — violation confirmed (17 states) | Proves both seal issuance and actuator verification are load-bearing |
+| Gap 3 (skipped required tier `cbf`) | Required `cbf` tier omitted (`reachable_without_cbf()`) | ✅ Yes (structurally, 31 states) | Seal path preserved, but `cbf` absent from gate; production startup `required_tiers` check prevents this configuration |
+| C1-sub (ungated NARROW negative control) | NARROW decision reaches `EXECUTED` without seal verification | ❌ **No** — violation confirmed (32 states) | Proves the seal gate is load-bearing for the NARROW path, not only for plain ALLOW |
 
 For Gap 4, the structural invariant is preserved because the seal is still issued after the remaining tiers pass. However, the *completeness* of the gate is degraded — a mandatory tier is absent. The production startup assertions (see Step 7.1 below) prevent these configurations from being reachable in production at all, closing the gap at the deployment boundary rather than the runtime boundary.
 
@@ -647,7 +645,7 @@ Bounded: one request (FtraBoundary), three turns with one ticket per turn and a 
 | 4 | AARM 11-vector neutralization | **10/11 NEUTRALIZED** (V11 PARTIAL — POAM-022) |
 | 5 | FiscalLimitGuard race-condition proof | **PASS** |
 | 6 | KMS HSM non-repudiation proof | **PASS** |
-| 7 | NoDirectBind invariant — exhaustive state-space proof over 38 gated reachable states, including NARROW via re-verified clamped params | **PASS** |
+| 7 | NoDirectBind invariant — exhaustive state-space proof over 34 gated reachable states (universal 7-tier model; `EU_ECB` `fria`: 38), including NARROW via re-verified clamped params | **PASS** |
 | 8 | CBF discrete-time invariance — invariant-parametric $h(S(t+1)) \ge (1-\gamma) \cdot h(S(t))$, V1–V4 invariant validation, Lua atomic check+commit+debit, shared fence HWM, replica `WAIT` barrier, reconciler-`kid`-verified ground truth | **PASS** (only finance `CashBarrier` enforced — POAM-2026-078) |
 | 9 | Routing seal v3 integrity — asymmetric JWT signed via KMS HSM (dev fallback: 4-tuple HMAC), 30s TTL, constant-time compare | **PASS** |
 | 10 | Provenance hash chain — SHA-256, $O(n)$ tamper detection, deterministic RFC 8785 JCS serialization | **PASS** |

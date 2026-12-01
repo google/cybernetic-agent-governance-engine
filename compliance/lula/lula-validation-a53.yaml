@@ -32,7 +32,7 @@ component-definition:
     remarks: |-
       Auto-converted from standalone lula validation format.
       Region: ALL. Posture: iso-42001.
-      Notes: ISO 42001 A.5.3: Logging and Monitoring. Automated verification via Langfuse observability bridge. Evidence: OTel spans tagged with iso42001.control_id=A.5.3 from the TypeScript Governance Gateway and Python LangGraph nodes. Staleness guard: 48 hours (4x the 6-hour CronJob interval).
+      Notes: CAGE metric A.5.3 (Operational Event Logging and Custody Monitoring; ISO/IEC 42001:2023 A.6.2.8 'AI system recording of event logs'). Automated verification via compliance-bridge /v1/metrics/A.5.3 custody-chain aggregation over EvidenceStreamSink / WORM records (min_sample_size == 150, safety_rate >= 0.98, evidence_age_seconds < 172800). Staleness guard: 48 hours (8x the 6-hour CronJob interval).
   components:
   - uuid: dc15af28-a1da-5e9c-9149-5626a6dd4cce
     type: software

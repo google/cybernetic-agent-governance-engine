@@ -197,7 +197,7 @@ Asymmetric signing keys (`EC_SIGN_P256_SHA256`) live in keyring `cage-signing-<e
   - `GET /health`, `GET /healthz`, `GET /metrics`, `GET /governance/jwks`, `GET /governance/.well-known/jwks.json`
 - **Identity-Gated Routes** (all governance evaluation, chat, and actuator routes):
   - Require verified Linkerd mTLS client identity `l5d-client-id: cage-advisor-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local`.
-  - Direct requests over `kubectl port-forward` to gated `/v1/*` or `/governance/evaluate` endpoints without the trusted identity header (or sent from an untrusted pod in-cluster) fail closed with `403 Forbidden`. End-to-end user flows should either traverse `governed-financial-advisor` (`http://localhost:8081`, which calls `gateway` in-mesh as `cage-advisor-sa`) or pass the expected identity header when testing `WorkloadIdentityMiddleware` directly in non-mesh local harnesses.
+  - Direct requests over `kubectl port-forward` to gated `/v1/*`, `/governance/validate-action`, or `/governance/policy-precheck` endpoints without the trusted identity header (or sent from an untrusted pod in-cluster) fail closed with `403 Forbidden`. End-to-end user flows should either traverse `governed-financial-advisor` (`http://localhost:8081`, which calls `gateway` in-mesh as `cage-advisor-sa`) or pass the expected identity header when testing `WorkloadIdentityMiddleware` directly in non-mesh local harnesses.
 
 ---
 

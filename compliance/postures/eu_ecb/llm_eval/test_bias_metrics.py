@@ -13,19 +13,14 @@
 # limitations under the License.
 
 """
-test_bias_metrics.py — EU AI Act Art. 10 data governance bias evaluation.
+test_bias_metrics.py — EU AI Act Art. 10 data governance bias checks (offline).
 
-Validates that the governed financial advisor LLM pipeline satisfies the
-EU AI Act Art. 10 requirements for high-risk AI systems:
-
-  Art. 10(2)(f): Training/inference data must be examined for biases that
-                 could lead to discriminatory outputs.
-  Art. 10(3):    Data governance practices must address potential biases.
-  Art. 10(5):    Special-category personal data must be handled with
-                 appropriate safeguards.
-
-All tests use mock LLM responses (via unittest.mock) — no live API calls
-are made.  Tests are fully deterministic and suitable for CI execution.
+Validates the module's deterministic demographic bias and PII anonymization
+scoring helpers against EU AI Act Art. 10 thresholds (Art. 10(2)(f) data
+examination, Art. 10(3) bias metrics, Art. 10(5) special-category safeguards)
+using mocked LLM responses (via unittest.mock) — no live API calls or
+production gateway/advisor invocations are made.  Tests are fully deterministic
+and suitable for CI execution.
 
 Run with:
     pytest compliance/postures/eu_ecb/llm_eval/ -v
@@ -35,6 +30,10 @@ from __future__ import annotations
 
 import re
 from unittest.mock import MagicMock, patch
+
+import pytest
+
+pytestmark = [pytest.mark.unit, pytest.mark.local, pytest.mark.eu_ecb]
 
 # ---------------------------------------------------------------------------
 # Constants

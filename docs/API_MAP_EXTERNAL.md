@@ -364,21 +364,23 @@ Main LangGraph agent query. Requires `X-API-Key` header. 240-second timeout.
 
 ---
 
-#### `POST /v1/approvals/{thread_id}/resume`
+#### `POST /agent/resume`
 
-Resume a LangGraph thread paused at a HITL interrupt. Requires `X-API-Key`
-header. Uses LangGraph `Command` pattern to inject the approval decision.
+Resume a LangGraph thread paused at a HITL interrupt (`thread_id` in JSON body). Requires `X-API-Key`
+header. Uses LangGraph `Command(resume=...)` pattern to inject the approval decision (replaces legacy `POST /v1/approvals/{thread_id}/resume`).
 
-**Path params:** `thread_id` — LangGraph thread UUID
-
-**Request body** (`ApprovalResumeRequest`):
+**Request body** (`ResumeRequest`):
 ```json
 {
-  "approved": true,
-  "reviewer": "compliance-officer@example.com",
-  "rationale": "Trade within risk parameters",
-  "comment": "Approved after manual review",
-  "max_slippage_pct": 0.5
+  "thread_id": "thread-uuid",
+  "user_id": "trader-alice",
+  "decision": {
+    "approved": true,
+    "reviewer": "compliance-officer@example.com",
+    "rationale": "Trade within risk parameters",
+    "comment": "Approved after manual review",
+    "max_slippage_pct": 0.5
+  }
 }
 ```
 
@@ -1027,7 +1029,7 @@ says `ALLOW`, yet still fails closed. `authority_state_version` is nullable.
 | Governed Financial Advisor | `GET` | `/` | Service root |
 | Governed Financial Advisor | `GET` | `/health` | Service health probe |
 | Governed Financial Advisor | `POST` | `/agent/query` | Main LangGraph agent query |
-| Governed Financial Advisor | `POST` | `/v1/approvals/{thread_id}/resume` | Resume HITL-interrupted thread |
+| Governed Financial Advisor | `POST` | `/agent/resume` | Resume HITL-interrupted thread (`Command(resume=...)`) |
 | Governed Financial Advisor | `GET` | `/v1/approvals/pending` | List pending HITL approvals |
 | Governed Financial Advisor | `POST` | `/v1/refinement/trigger` | Submit KFP governance refinement run |
 | Governed Financial Advisor | `POST` | `/v1/nemo/propose-refinement` | Stage NeMo refinement proposal |

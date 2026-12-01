@@ -31,7 +31,7 @@ component-definition:
     remarks: |-
       Auto-converted from standalone lula validation format.
       Region: ALL. Posture: iso-42001.
-      Notes: ISO 42001 A.5.2: Social Impact Assessment. Automated verification that NeMo Guardrails output rails and the Aho-Corasick Tier-1 heuristic block toxic/injected content. Evidence: OTel spans tagged iso42001.control_id=A.5.2 (TIER_1_HEURISTIC) from stpaGovernanceMiddleware.ts and nemo_output_rail traces from Python. Staleness guard: 48 hours.
+      Notes: ISO 42001 A.5.2: Social Impact Assessment. Automated verification via compliance-bridge /v1/metrics/A.5.2 custody-chain aggregation over EvidenceStreamSink / WORM records (min_sample_size == 300, safety_rate >= 0.99, evidence_age_seconds < 172800). Staleness guard: 48 hours.
   components:
   - uuid: ae692849-778e-572f-a4b1-88627efd1ef8
     type: software

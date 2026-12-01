@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "detector_sha256": "2349a08be773941e71abf8281e45c5879ba79bdf9bc43a5813574d4c449c58b0",
-  "baseline": 144,
+  "baseline": 140,
   "standing_debt_policy": "Non-regression ratchet over standing standards-citation debt (POAM-2026-247). New violation identities fail immediately. Corrections are a follow-up, ordered: generated sources (config/oscal/framework_mappings, iso_control.py maps) first, then OSCAL/Lula/census, then prose and tests; each correction lowers the baseline with --update-baseline.",
   "counts": {
     "dora": {
@@ -20,7 +20,7 @@
     "iso-iec-42001-2023": {
       "EXACT_TITLE_MISMATCH": 7,
       "NONEXISTENT": 3,
-      "WRONG_TITLE": 60
+      "WRONG_TITLE": 56
     },
     "mas-feat": {
       "EXACT_TITLE_MISMATCH": 3
@@ -97,7 +97,6 @@
     "iso-iec-42001-2023|A.5.3 §b|NONEXISTENT|801e79892a4d10d5": 1,
     "iso-iec-42001-2023|A.5.3|WRONG_TITLE|0129dc1126d5f4d1": 1,
     "iso-iec-42001-2023|A.5.3|WRONG_TITLE|012b7ff5d45a4555": 1,
-    "iso-iec-42001-2023|A.5.3|WRONG_TITLE|38b7e8259794b508": 1,
     "iso-iec-42001-2023|A.5.3|WRONG_TITLE|4b54feca5b779593": 1,
     "iso-iec-42001-2023|A.5.3|WRONG_TITLE|6acc1a4e2d925fd8": 1,
     "iso-iec-42001-2023|A.5.3|WRONG_TITLE|7d28cc166f7d3c27": 1,
@@ -129,8 +128,6 @@
     "iso-iec-42001-2023|A.8.4|WRONG_TITLE|22cab57376371894": 1,
     "iso-iec-42001-2023|A.8.4|WRONG_TITLE|251d50c8230d2542": 1,
     "iso-iec-42001-2023|A.8.4|WRONG_TITLE|3df4bf5727d8d0f3": 3,
-    "iso-iec-42001-2023|A.8.4|WRONG_TITLE|4d21e69ef434449e": 1,
-    "iso-iec-42001-2023|A.8.4|WRONG_TITLE|55c4a6cd1a481e2a": 1,
     "iso-iec-42001-2023|A.8.4|WRONG_TITLE|5903f666aa32f8e1": 1,
     "iso-iec-42001-2023|A.8.4|WRONG_TITLE|597311601f19d043": 1,
     "iso-iec-42001-2023|A.8.4|WRONG_TITLE|77fc39fd4d9db229": 1,
@@ -145,7 +142,6 @@
     "iso-iec-42001-2023|A.9.2|WRONG_TITLE|0dac23490f1c4a20": 1,
     "iso-iec-42001-2023|A.9.2|WRONG_TITLE|37df431952a8d317": 1,
     "iso-iec-42001-2023|A.9.2|WRONG_TITLE|4b54feca5b779593": 1,
-    "iso-iec-42001-2023|A.9.2|WRONG_TITLE|7034e3d20fce0661": 1,
     "iso-iec-42001-2023|A.9.2|WRONG_TITLE|8c7919a46102478f": 1,
     "iso-iec-42001-2023|A.9.2|WRONG_TITLE|9c22af088cf6ff7f": 1,
     "iso-iec-42001-2023|A.9.2|WRONG_TITLE|f3f15928c93b6a21": 1,
@@ -694,6 +690,59 @@
           "EXACT_TITLE_MISMATCH": 7,
           "NONEXISTENT": 3,
           "WRONG_TITLE": 60
+        },
+        "mas-feat": {
+          "EXACT_TITLE_MISMATCH": 3
+        },
+        "mas-notice-655": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "WRONG_TITLE": 1
+        },
+        "mas-trm": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 4
+        },
+        "nist-ai-600-1": {
+          "NONEXISTENT": 7,
+          "WRONG_TITLE": 1
+        },
+        "nist-ai-rmf-1.0": {
+          "WRONG_TITLE": 2
+        },
+        "nist-sp-800-53-r5": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "ID_COLLISION": 6,
+          "NONEXISTENT": 1,
+          "WITHDRAWN": 8
+        }
+      },
+      "reason": "lower baseline after corrections"
+    },
+    {
+      "event": "update",
+      "date": "2026-12-01",
+      "detector_sha256": "2349a08be773941e71abf8281e45c5879ba79bdf9bc43a5813574d4c449c58b0",
+      "before_detector_sha256": "2349a08be773941e71abf8281e45c5879ba79bdf9bc43a5813574d4c449c58b0",
+      "before_baseline": 144,
+      "after_baseline": 140,
+      "counts": {
+        "dora": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "NONEXISTENT": 4,
+          "WRONG_TITLE": 10
+        },
+        "eu-ai-act": {
+          "EXACT_TITLE_MISMATCH": 14,
+          "WRONG_TITLE": 3
+        },
+        "gdpr": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 2
+        },
+        "iso-iec-42001-2023": {
+          "EXACT_TITLE_MISMATCH": 7,
+          "NONEXISTENT": 3,
+          "WRONG_TITLE": 56
         },
         "mas-feat": {
           "EXACT_TITLE_MISMATCH": 3

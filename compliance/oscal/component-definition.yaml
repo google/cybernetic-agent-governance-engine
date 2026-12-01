@@ -4,7 +4,7 @@ component-definition:
     title: Cybernetic Governance Engine — ISO 42001 AIMS Component Definition
     version: 1.0.0
     oscal-version: 1.0.4
-    last-modified: '2026-11-30T03:25:07Z'
+    last-modified: '2026-11-30T23:16:29Z'
     remarks: 'This component definition maps technical enforcement components to ISO/IEC
       42001:2023 Annex A controls. Each implemented requirement links to a Lula validation
       manifest for automated continuous compliance.
@@ -47,13 +47,18 @@ component-definition:
       implemented-requirements:
       - uuid: d4e5f6a7-b8c9-0123-defa-234567890123
         control-id: A.5.2
-        description: 'Aho-Corasick Tier-1 and NeMo Guardrails block toxic/injected
-          content at ingress. All blocks are tagged iso42001.control_id=A.5.2 on OTel
-          spans.
+        description: 'Stage 1 deterministic keyword scanning (ac_keyword_scan in src/gateway/governance/text_filter.py)
+          screens requests routed through the gateway inference proxy and advisor
+          input rail; optional in-process NeMo Colang rails execute only when CAGE_NEMO_ENABLED=true
+          on a semantic model backend. Operational OTel spans use stamp_iso_control()
+          (src/gateway/governance/iso_control.py) writing iso42001.control; authoritative
+          A.5.2 metrics come from hash-chained EvidenceStreamSink/WORM records.
 
           '
-        remarks: 'Implemented in stpaGovernanceMiddleware.ts: stampIsoControl(TIER_1_HEURISTIC).
-          Verified by NeMo output_rail Python traces tagged nemo_output_rail → A.5.2.
+        remarks: 'Implemented in Python gateway (src/gateway/governance/iso_control.py::stamp_iso_control,
+          src/gateway/governance/text_filter.py::ac_keyword_scan; no legacy TypeScript
+          gateway exists). lula-validation-a52.yaml evaluates GET /v1/metrics/A.5.2
+          custody-chain counts (sample_size_met >= 300, safety_rate == 1.0).
 
           '
         links:
@@ -62,12 +67,17 @@ component-definition:
           text: 'Lula validation: A.5.2 Social Impact'
       - uuid: e5f6a7b8-c9d0-1234-efab-345678901234
         control-id: A.5.3
-        description: 'All governance events emit OTel spans tagged iso42001.control_id=A.5.3,
-          providing a continuous audit trail of AI system activity.
+        description: 'Authoritative A.5.3 governance audit records are written to
+          the hash-chained Redis DB 1 stream (cage:evidence:stream) and KMS-signed
+          WORM archive (EvidenceStreamSink, EvidenceCustodian). Operational OTel spans
+          for instrumented paths carry iso42001.control via stamp_iso_control().
 
           '
-        remarks: 'Implemented in stpaGovernanceMiddleware.ts: stampIsoControl(TIER_2_SEMANTIC).
-          The compliance-bridge aggregates these spans into a time-windowed safety_rate.
+        remarks: 'Implemented in Python (src/gateway/governance/iso_control.py::stamp_iso_control
+          for OTel telemetry; src/gateway/governance/evidence/stream.py + src/compliance_bridge/metrics.py
+          /v1/metrics/A.5.3 for safety_rate over custody records, never OTel spans;
+          no legacy TypeScript gateway exists). lula-validation-a53.yaml enforces
+          sample_size_met >= 150.
 
           '
         links:
@@ -271,8 +281,11 @@ component-definition:
           routing seals (gateway-seal via KMS_GOVERNANCE_KEY) issued exclusively by
           the gateway and verified with single-use consumption before actuation. The
           advisor pod runs with zero cloud identity and zero signing keys.
-        remarks: Implemented in src/gateway/governance/routing_seal.py (sign_seal,
-          verify_and_consume_seal) and enforced in src/gateway/governance/consequence_gateway.py.
+        remarks: Implemented in src/gateway/governance/routing_seal.py (generate_seal,
+          generate_seal_with_evidence, verify_and_consume_seal) and enforced at ActuatorRegistry
+          dispatch (src/gateway/governance/execution_actuator.py); ConsequenceGateway
+          (src/gateway/governance/consequence_gateway.py) enforces single-use consumption
+          for normative-provider ConsequenceTokens.
       - uuid: aarm2026-v4-cross-agent
         control-id: SC-8
         description: 'AARM-V4 Cross-Agent Propagation is reduced, not eliminated:
@@ -329,12 +342,11 @@ component-definition:
   - uuid: tqp007-component-0001-0000-0000-000000000001
     title: TokenQuotaProxy
     type: software
-    description: 'Kubernetes sidecar that enforces per-agent token spending quotas
-      to prevent resource exhaustion and denial-of-governance attacks. Uses Redis
-      as a distributed counter backend. When Redis is unavailable, the proxy must
-      fail-CLOSED (deny all inference requests) rather than fail-OPEN (allow uncapped
-      token spending). CTRL_TQP_007 asserts that the fail-closed behavior is configured
-      at deployment time.
+    description: 'In-process circuit breaker inside the CAGE gateway inference proxy
+      (src/gateway/governance/token_quota_proxy.py, src/gateway/server/inference_proxy.py)
+      enforcing per-session step/token quotas against Redis. On Redis errors inside
+      check_and_increment(), it unconditionally fails CLOSED by raising QuotaExceededError;
+      from_env() still defaults REDIS_URL to redis://localhost:6379 if unset.
 
       '
     purpose: 'Prevents denial-of-governance via uncapped LLM token spending. Implements
@@ -351,21 +363,21 @@ component-definition:
       implemented-requirements:
       - uuid: tqp007-req-0001-0000-0000-000000000001
         control-id: A.8.4
-        description: 'CTRL_TQP_007: TokenQuotaProxy enforces token spending quotas
-          to prevent resource exhaustion. When Redis is unavailable, TOKEN_QUOTA_FAIL_CLOSED=true
-          causes the proxy to deny all inference requests rather than allowing uncapped
-          spending (fail-open). This implements ISO 42001 §A.8.4 AI System Operation
-          Controls — specifically the requirement that AI system resource constraints
-          are enforced even during dependency failures.
+        description: 'CTRL_TQP_007: TokenQuotaProxy (src/gateway/governance/token_quota_proxy.py)
+          enforces per-session and per-workload token/step quotas in-process within
+          the gateway inference proxy (src/gateway/server/inference_proxy.py; no standalone
+          token-quota-proxy Deployment or fail-open toggle env var exists). When Redis
+          is unavailable during check_and_increment(), TokenQuotaProxy raises QuotaExceededError
+          unconditionally (failing closed); however, TokenQuotaProxy.from_env() still
+          defaults an unset REDIS_URL to redis://localhost:6379, and compliance/lula/lula-validation-tqp007.yaml
+          is rated Stub (checks gateway readiness and non-empty REDIS_URL only).
 
           '
-        remarks: 'Described as an env var TOKEN_QUOTA_FAIL_CLOSED=true on a token-quota-proxy
-          Deployment in the governance-stack namespace, but neither the variable nor
-          that Deployment appears in the committed Terraform or source. The linked
-          Lula manifest does not check the variable: since #664 it checks only that
-          the gateway is ready and sets REDIS_URL, and it is rated Stub (POAM-2026-219).
-          STPA hazard: H-7 (TokenQuotaProxy fail-OPEN scenario). POAM reference: ISO-004
-          (POAM_ISO42001.md).
+        remarks: 'Fail-closed behavior is hardcoded in TokenQuotaProxy.check_and_increment()
+          (no quota fail-open toggle env var or standalone token-quota-proxy Deployment
+          exists in src/ or infra/). compliance/lula/lula-validation-tqp007.yaml checks
+          only gateway readiness and REDIS_URL presence and is rated Stub (POAM-2026-219).
+          STPA hazard: H-7. POAM reference: ISO-004 (docs/compliance/universal/POAM_ISO42001.md).
 
           '
         links:
@@ -376,11 +388,11 @@ component-definition:
     type: software
     description: 'FlowSignal (provider_01) integration providing distributed consequence
       authority verification and single-use consumption enforcement. Implements a
-      two-phase consequence token model: governance evaluation (OPA + FlowSignal authority
-      determination) produces a short-TTL, single-use, KMS-signed ConsequenceToken
-      (JWS) that execution adapters verify and atomically consume via Redis (SET NX
-      PX) before side-effects execute. Key namespace: flowsignal:token:* (90s TTL,
-      exceeds 60s token TTL by safety margin). Prevents TOCTOU attacks on authority
+      two-phase consequence token model: governance evaluation produces a short-TTL,
+      single-use, KMS-signed ConsequenceToken (JWS) that ConsequenceGateway verifies
+      and atomically consumes via Redis (SET NX EX + WAIT) before side-effects execute.
+      Key namespace in ConsequenceAuthorityStore: consequence:token:* (90s minimum
+      TTL, exceeds 60s token TTL by safety margin). Prevents TOCTOU attacks on authority
       consumption and substitution attacks via binding-hash verification.
 
 
@@ -390,7 +402,7 @@ component-definition:
       alg:none and algorithm confusion attacks. ConsequenceGateway (library primitive
       for normative-provider tokens; not on the governor ALLOW path, whose boundary
       is verify_and_consume_seal: verify the routing seal, then consume its nonce)
-      6-step evaluation (src/gateway/governance/consequence_gateway.py): JWS signature
+      7-step evaluation (src/gateway/governance/consequence_gateway.py): JWS signature
       verification, TTL check, action digest recomputation via RFC 8785 JCS canonicalization,
       digest comparison (TOCTOU closure), atomic single-use consumption on a pinned
       connection with Redis WAIT replica acknowledgement (src/gateway/infrastructure/redis_replication.py;
@@ -418,7 +430,7 @@ component-definition:
     - name: software-version
       value: 0.2.0
     - name: redis-key-namespace
-      value: flowsignal:token:*
+      value: consequence:token:*
     - name: token-ttl-seconds
       value: '60'
     - name: consumption-marker-ttl-seconds
@@ -446,18 +458,14 @@ component-definition:
       - uuid: b31c7a0f-6d4e-7b11-0e5c-f63b9a0d1e4b
         control-id: A.8.4
         description: 'FLOWSIGNAL-001: FlowSignal consequence authority integration
-          enforces distributed single-use consumption for AI governance decisions.
-          The ConsequenceAuthorityStore (src/gateway/governance/consequence_authority_store.py)
-          uses atomic Redis SET NX PX operations to prevent replay attacks and TOCTOU
-          race conditions across N GKE replicas. CAGE_NORMATIVE_PROVIDER=provider_01
-          is configured via env var (not hardcoded), enabling runtime provider selection.
-          FlowSignal mTLS secrets (FLOWSIGNAL_CLIENT_CERT, FLOWSIGNAL_CLIENT_KEY,
-          FLOWSIGNAL_CA_BUNDLE) must be referenced via secretKeyRef when present —
-          never inline value: fields. Redis key namespace flowsignal:token:* is isolated
-          from existing prefixes (fiscal:*, DEFER:*, safety:*) to prevent cross-concern
-          key collisions. This implements ISO 42001 §A.8.4 AI System Operation Controls
-          — specifically the requirement that consequence authority is cryptographically
-          bound, tamper-evident, and enforced at the execution boundary.
+          enforces distributed single-use consumption for normative-provider governance
+          determinations. ConsequenceAuthorityStore (src/gateway/governance/consequence_authority_store.py)
+          uses atomic Redis SET NX EX operations under key prefix consequence:token:<rec>
+          (isolated from fiscal:*, DEFER:*, safety:*) with Redis WAIT replica acknowledgement
+          to prevent replay attacks and TOCTOU races across GKE replicas. CAGE_NORMATIVE_PROVIDER=provider_01
+          selects the provider at runtime without hardcoded vendor logic in src/gateway/,
+          and mTLS secrets (FLOWSIGNAL_CLIENT_CERT, FLOWSIGNAL_CLIENT_KEY, FLOWSIGNAL_CA_BUNDLE)
+          use secretKeyRef when present.
 
 
           Phase 2 extensions: ConsequenceToken JWS (src/gateway/governance/consequence_token.py)
@@ -471,7 +479,7 @@ component-definition:
           is the single-use boundary for normative-provider ConsequenceTokens and
           is not on the governor ALLOW path (there, verify_and_consume_seal verifies
           the routing seal and only then consumes its nonce). It implements vendor-agnostic
-          6-step evaluation: (1) JWS signature verification via KMSGovernanceSigner.verify_raw(),
+          7-step evaluation: (1) JWS signature verification via KMSGovernanceSigner.verify_raw(),
           (2) TTL check, (3-4) action digest recomputation and comparison (TOCTOU
           closure), (5) atomic consumption via ConsequenceAuthorityStore.consume_once()
           with binding-hash verification (substitution defense) and Redis WAIT replica
@@ -482,23 +490,20 @@ component-definition:
           REDIS_ERROR, CONSUMPTION_NOT_REPLICATED, ACTION_BINDING_MISMATCH, ALREADY_CONSUMED,
           AUTHORITY_RECORD_BINDING_MISMATCH). Evidence pipeline migrated to RFC 8785
           JSON Canonicalization Scheme (JCS) for deterministic cross-platform/cross-language
-          evidence hashing (replaces json.dumps(sort_keys=True) in the former normative_provider.py
-          async FRIA attestation, removed by refactor/fria-jurisdiction). R5 mitigation:
-          pii_sanitizer.py JWS log-scrubbing via eyJ-anchored regex pattern plus key-based
-          denylist (token, consequence_token, jws, jwt, bearer_token) prevents ConsequenceToken
-          leakage in audit logs and Langfuse telemetry.
+          evidence hashing. R5 mitigation: pii_sanitizer.py JWS log-scrubbing via
+          eyJ-anchored regex pattern plus key-based denylist (token, consequence_token,
+          jws, jwt, bearer_token) prevents ConsequenceToken leakage in audit logs
+          and telemetry.
 
           '
-        remarks: 'Implemented across Phase 1 and Phase 2 of the FlowSignal integration
-          plan (plans/flowsignal_integration_implementation_plan.md). Phase 1: ConsequenceAuthorityStore
-          distributed atomicity guarantees via Redis SET NX PX. Phase 2: ConsequenceToken
-          KMS-signed JWS, ConsequenceGateway 6-step verification (normative-provider
-          tokens only; not on the governor ALLOW path), RFC 8785 JCS evidence canonicalization,
-          R5 log-scrubbing. Binding hash (SHA-256 of thread_id:actor_id:action_digest:authority_state_version)
-          stored as the marker value enables substitution-attack detection. Reference
-          architecture: Lula validation enforces illustrative patterns; adopters should
-          adapt namespace prefixes, secret names, and KMS key configurations to their
-          environments.
+        remarks: 'Phase 1: ConsequenceAuthorityStore (src/gateway/governance/consequence_authority_store.py)
+          atomic single-use consumption via Redis SET NX EX + WAIT on consequence:token:<rec>.
+          Phase 2: ConsequenceToken KMS-signed JWS (src/gateway/governance/consequence_token.py),
+          ConsequenceGateway 7-step verification (src/gateway/governance/consequence_gateway.py;
+          normative-provider tokens only, not on the governor ALLOW path), RFC 8785
+          JCS evidence canonicalization, and pii_sanitizer.py JWS scrubbing. Note:
+          compliance/lula/lula-validation-flowsignal.yaml still evaluates deployment
+          env posture with legacy flowsignal:token: label in its Rego/notes.
 
           '
         links:
@@ -622,7 +627,7 @@ component-definition:
     - name: control-structure-input
       value: config/stpa/
     - name: last-compiled
-      value: '2026-11-30T03:25:07Z'
+      value: '2026-11-30T23:16:29Z'
     - name: uca-count
       value: '12'
     control-implementations:
@@ -703,7 +708,7 @@ component-definition:
     - name: source-file
       value: src/gateway/governance/governor/stages/ftra.py
     - name: last-compiled
-      value: '2026-11-30T03:25:07Z'
+      value: '2026-11-30T23:16:29Z'
     control-implementations:
     - uuid: ftra0001-ctrl-impl-8000-classifier01
       source: https://csrc.nist.gov/projects/cprt/api/cprt/framework/version/SP_800_53_5_1_1/home
