@@ -54,7 +54,11 @@ import os
 from datetime import datetime, timezone
 from typing import Any
 
-from src.gateway.governance.env_posture import resolve_deployment_region
+from src.gateway.governance.env_posture import (
+    is_enforcing,
+    resolve_deployment_region,
+    resolve_posture,
+)
 
 from .evidence_custodian import (
     EvidenceCustodyIntegrityError,
@@ -113,11 +117,21 @@ except ImportError:  # pragma: no cover - optional runtime dependency
 
 
 def _is_disabled() -> bool:
-    return os.environ.get("EVIDENCE_SLA_DISABLED", "").strip() == "1"
+    disabled = os.environ.get("EVIDENCE_SLA_DISABLED", "").strip() == "1"
+    if disabled and is_enforcing(resolve_posture()):
+        raise RuntimeError(
+            "[sla_monitor] EVIDENCE_SLA_DISABLED=1 is forbidden in enforcing postures."
+        )
+    return disabled
 
 
 def _is_lula_deadman_disabled() -> bool:
-    return os.environ.get("LULA_AUDIT_DEADMAN_DISABLED", "").strip() == "1"
+    disabled = os.environ.get("LULA_AUDIT_DEADMAN_DISABLED", "").strip() == "1"
+    if disabled and is_enforcing(resolve_posture()):
+        raise RuntimeError(
+            "[sla_monitor] LULA_AUDIT_DEADMAN_DISABLED=1 is forbidden in enforcing postures."
+        )
+    return disabled
 
 
 def _lula_audit_max_age_seconds() -> int:
@@ -485,6 +499,35 @@ async def _maybe_emit_notifier_heartbeat(
     return last_hb_monotonic
 
 
+async def _emit_aged_unknown_probe_error(
+    *,
+    current_time: float,
+    reason: str,
+) -> OscalFinding:
+    now_ts = int(current_time)
+    remarks = (
+        "Failed to inspect fiscal:unverified_unknown aged unresolved UNKNOWN "
+        f"actuations ({reason}); broker reconciliation backlog cannot be verified."
+    )
+    finding = OscalFinding(
+        control_id="SC-4",
+        result="FAIL",
+        assessment_status="aged_unknown_actuations_probe_error",
+        finding_id=f"aged-unknown-actuations-probe-error-{now_ts}",
+        remarks=remarks,
+        safety_rate=0.0,
+    )
+    if AGED_UNKNOWN_ACTUATIONS_ALERTS_TOTAL is not None:
+        AGED_UNKNOWN_ACTUATIONS_ALERTS_TOTAL.inc()
+    logger.critical("[sla_monitor] 🚨 %s", remarks)
+    await _dispatch_sla_error_alerts(
+        findings=[finding],
+        audit_id=f"aged-unknown-probe-error-{now_ts}",
+        label="Aged UNKNOWN actuation probe error",
+    )
+    return finding
+
+
 async def _check_aged_unknown_actuations(
     *,
     now: float | None = None,
@@ -503,24 +546,36 @@ async def _check_aged_unknown_actuations(
 
             client = gw_redis
         except Exception as exc:
-            logger.debug(
+            logger.warning(
                 "[sla_monitor] Redis client unavailable for UNKNOWN check: %s", exc
             )
-            return None
+            return await _emit_aged_unknown_probe_error(
+                current_time=current_time,
+                reason=f"redis import unavailable: {exc}",
+            )
     if client is None:
-        return None
+        return await _emit_aged_unknown_probe_error(
+            current_time=current_time,
+            reason="redis client not initialized",
+        )
     try:
         get_raw = getattr(client, "get_raw_client", None)
         raw: Any = await get_raw() if get_raw is not None else client
         if raw is None:
-            return None
+            return await _emit_aged_unknown_probe_error(
+                current_time=current_time,
+                reason="raw redis client unavailable",
+            )
         zrange = raw.zrangebyscore("fiscal:unverified_unknown", "-inf", cutoff)
         aged_ids = await zrange if inspect.isawaitable(zrange) else zrange
     except Exception as exc:
         logger.warning(
             "[sla_monitor] Failed to inspect fiscal:unverified_unknown: %s", exc
         )
-        return None
+        return await _emit_aged_unknown_probe_error(
+            current_time=current_time,
+            reason=f"{type(exc).__name__}: {exc}",
+        )
     if not aged_ids:
         return None
 
@@ -545,21 +600,11 @@ async def _check_aged_unknown_actuations(
     if AGED_UNKNOWN_ACTUATIONS_ALERTS_TOTAL is not None:
         AGED_UNKNOWN_ACTUATIONS_ALERTS_TOTAL.inc()
     logger.critical("[sla_monitor] 🚨 %s", remarks)
-    audit_id = f"aged-unknown-{now_ts}"
-    try:
-        notifier = create_notifier()
-        delivered = (await notifier.send_critical_alert([finding], audit_id)) is True
-        if not delivered:
-            logger.error(
-                "[sla_monitor] Aged UNKNOWN actuation alert NOT delivered (%s)",
-                audit_id,
-            )
-    except Exception as exc:
-        logger.error(
-            "[sla_monitor] Failed to send aged UNKNOWN actuation alert (%s): %s",
-            audit_id,
-            exc,
-        )
+    await _dispatch_sla_error_alerts(
+        findings=[finding],
+        audit_id=f"aged-unknown-{now_ts}",
+        label="Aged UNKNOWN actuation",
+    )
     return finding
 
 
@@ -579,6 +624,8 @@ async def run_sla_monitor() -> None:
     if _is_disabled():
         logger.info("[sla_monitor] EVIDENCE_SLA_DISABLED=1 — monitor not started.")
         return
+    # Enforce posture check on LULA_AUDIT_DEADMAN_DISABLED=1 at startup as well.
+    _is_lula_deadman_disabled()
 
     poll_interval = _poll_interval()
     active_region = resolve_deployment_region()

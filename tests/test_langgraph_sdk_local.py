@@ -34,22 +34,23 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-# Load local-dev.env if present
-try:
-    from dotenv import load_dotenv
 
-    _local_env = (
-        pathlib.Path(__file__).parent.parent
-        / "config"
-        / "environments"
-        / "local-dev.env"
-    )
-    if _local_env.exists():
-        load_dotenv(_local_env, override=False)
-except ImportError:
-    pass
+def _load_local_dev_env() -> None:
+    """Load config/environments/local-dev.env inside live integration tests only."""
+    try:
+        from dotenv import load_dotenv
 
-pytestmark = [pytest.mark.local]
+        local_env = (
+            pathlib.Path(__file__).parent.parent
+            / "config"
+            / "environments"
+            / "local-dev.env"
+        )
+        if local_env.exists():
+            load_dotenv(local_env, override=False)
+    except ImportError:
+        pass
+
 
 _LANGGRAPH_DEV_ENABLED = os.environ.get("LANGGRAPH_DEV_ENABLED", "").lower() in (
     "true",
@@ -67,6 +68,7 @@ _skip_unless_langgraph_dev = pytest.mark.skipif(
 )
 
 
+@pytest.mark.integration
 @_skip_unless_langgraph_dev
 def test_langgraph_server_connectivity() -> None:
     """Validate LangGraph SDK server is listening at localhost:2024.
@@ -78,6 +80,7 @@ def test_langgraph_server_connectivity() -> None:
     Prerequisites:
         - LangGraph SDK server running: bash scripts/dev_local.sh
     """
+    _load_local_dev_env()
     sdk_base_url = "http://localhost:2024"
 
     # Try /ok endpoint first (common health check pattern)
@@ -110,6 +113,7 @@ def test_langgraph_server_connectivity() -> None:
         )
 
 
+@pytest.mark.integration
 @_skip_unless_langgraph_dev
 async def test_anti_mock_model_guard() -> None:
     """Execute a run and verify active model is NOT MockChatModel.
@@ -123,6 +127,7 @@ async def test_anti_mock_model_guard() -> None:
         - LangGraph SDK server running: bash scripts/dev_local.sh
         - Host Ollama at http://localhost:11434 with qwen2.5:3b pre-pulled
     """
+    _load_local_dev_env()
     try:
         from langgraph_sdk import get_client
     except ImportError:
@@ -195,6 +200,7 @@ async def test_anti_mock_model_guard() -> None:
         )
 
 
+@pytest.mark.integration
 @_skip_unless_langgraph_dev
 async def test_in_process_and_gateway_gates() -> None:
     """Send payload and verify traversal through NeMo, FTRA, safety_check, and interruption.
@@ -210,6 +216,7 @@ async def test_in_process_and_gateway_gates() -> None:
         - Gateway service healthy at http://localhost:8080
         - OPA service healthy at http://localhost:8181
     """
+    _load_local_dev_env()
     try:
         from langgraph_sdk import get_client
     except ImportError:
@@ -304,6 +311,7 @@ async def test_in_process_and_gateway_gates() -> None:
     assert len(state["values"]["messages"]) > 0, "Run state has no messages"
 
 
+@pytest.mark.integration
 def test_langgraph_sdk_client_initialization() -> None:
     """Validate LangGraph SDK client can connect to local dev server.
 
@@ -317,6 +325,7 @@ def test_langgraph_sdk_client_initialization() -> None:
     model calls and multi-container orchestration beyond the scope of a
     unit/integration boundary test).
     """
+    _load_local_dev_env()
     # Anti-mock guard: Ensure we are NOT using a test double when Ollama is configured.
     # If OLLAMA_BASE_URL is set, we expect real Ollama connectivity, not MockChatModel.
     ollama_url = os.environ.get("OLLAMA_BASE_URL")
@@ -343,6 +352,8 @@ def test_langgraph_sdk_client_initialization() -> None:
     assert hasattr(client, "runs"), "Client missing .runs attribute"
 
 
+@pytest.mark.unit
+@pytest.mark.local
 def test_uncheckpointed_graph_factory_exists() -> None:
     """Validate create_uncheckpointed_graph() entry point exists.
 
@@ -369,6 +380,8 @@ def test_uncheckpointed_graph_factory_exists() -> None:
     assert hasattr(graph, "stream"), "Compiled graph missing .stream method"
 
 
+@pytest.mark.unit
+@pytest.mark.local
 def test_ollama_deployed_outside_container() -> None:
     """Verify Ollama is deployed outside the container and connected via host bridge.
 

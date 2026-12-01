@@ -25,7 +25,7 @@ regions.  EU_ECB deployments should cite GDPR Art. 32; APAC_MAS should cite
 MAS TRM §9.1.  Added a ``region`` parameter so the correct citation is emitted
 based on CAGE_DEPLOYMENT_REGION.
 
-Validation checks (all must pass in production/staging):
+Validation checks (all must pass in enforcing postures — production/staging/local/unset):
   1. CMEK_KEY_RESOURCE_NAME env var is set and has valid KMS key path format.
   2. (Optional / best-effort) GCS bucket has CMEK configured:
      Reads the bucket's encryption config via the Google Cloud Storage Python
@@ -39,7 +39,11 @@ Environment variables:
   CMEK_KEY_RESOURCE_NAME  — full KMS key name, e.g.:
                               projects/my-proj/locations/global/keyRings/cage/cryptoKeys/oscal-key
   OSCAL_BUCKET_NAME       — GCS bucket to check (also used by storage.py)
-  CMEK_CHECK_DISABLED     — set to "1" to skip the guard entirely (dev/CI)
+  CMEK_CHECK_DISABLED     — set to "1" to skip the guard in permissive postures
+                            (dev/test/ci only; raises RuntimeError if set in
+                            enforcing postures)
+  CAGE_ENV / ENVIRONMENT  — posture resolved via resolve_posture() (defaults to
+                            production when unset)
   CAGE_DEPLOYMENT_REGION  — controls which regulatory citation is emitted
                               US_FED  → NIST SC-28 / FedRAMP HIGH
                               EU_ECB  → GDPR Art. 32
@@ -47,9 +51,10 @@ Environment variables:
                               (default: ISO 42001 A.8.4 universal citation)
 
 Hard-fail behaviour:
-  Raises RuntimeError in non-dev environments when CMEK_KEY_RESOURCE_NAME is
-  absent or has an invalid format.  GCS metadata mismatches are WARNING-only
-  (best-effort) to avoid blocking deployments without GCS auth.
+  Raises RuntimeError in enforcing postures when CMEK_CHECK_DISABLED=1 or
+  when CMEK_KEY_RESOURCE_NAME is absent or has an invalid format.  GCS
+  metadata mismatches are WARNING-only (best-effort) to avoid blocking
+  deployments without GCS auth.
 """
 
 from __future__ import annotations
@@ -58,7 +63,11 @@ import logging
 import os
 import re
 
-from src.gateway.governance.env_posture import resolve_deployment_region
+from src.gateway.governance.env_posture import (
+    is_enforcing,
+    resolve_deployment_region,
+    resolve_posture,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -67,8 +76,6 @@ logger = logging.getLogger(__name__)
 _KMS_KEY_PATTERN = re.compile(
     r"^projects/[^/]+/locations/[^/]+/keyRings/[^/]+/cryptoKeys/[^/]+"
 )
-
-_DEV_ENVS = {"development", "dev", "test", "ci"}
 
 # ---------------------------------------------------------------------------
 # FINDING-03 (HIGH) — Jurisdictional encryption citation map
@@ -86,10 +93,6 @@ _ENCRYPTION_CITATION_DEFAULT = "ISO 42001 A.8.4 (AI system operation controls)"
 
 def _is_disabled() -> bool:
     return os.environ.get("CMEK_CHECK_DISABLED", "").strip() == "1"
-
-
-def _current_env() -> str:
-    return os.environ.get("ENVIRONMENT", "development").lower()
 
 
 def _get_region() -> str:
@@ -119,11 +122,25 @@ def validate_cmek_configuration(region: str | None = None) -> dict:
         }
 
     Raises:
-        RuntimeError — if CMEK_KEY_RESOURCE_NAME is absent or malformed in
-                       non-dev environments (hard fail).
+        RuntimeError — if CMEK_CHECK_DISABLED=1 or CMEK_KEY_RESOURCE_NAME is
+                       absent or malformed in enforcing postures (hard fail).
     """
+    posture = resolve_posture()
+    enforcing = is_enforcing(posture)
+
     if _is_disabled():
-        logger.info("[cmek_guard] CMEK_CHECK_DISABLED=1 — skipping CMEK validation.")
+        if enforcing:
+            msg = (
+                f"[compliance-bridge] CMEK_CHECK_DISABLED=1 is forbidden in "
+                f"enforcing posture ({posture.value}). Unset CMEK_CHECK_DISABLED "
+                "and configure CMEK_KEY_RESOURCE_NAME."
+            )
+            logger.error(msg)
+            raise RuntimeError(msg)
+        logger.info(
+            "[cmek_guard] CMEK_CHECK_DISABLED=1 — skipping CMEK validation (posture=%s).",
+            posture.value,
+        )
         return {
             "cmek_enabled": False,
             "key_name": None,
@@ -135,12 +152,11 @@ def validate_cmek_configuration(region: str | None = None) -> dict:
     active_region = region if region is not None else _get_region()
     citation = _ENCRYPTION_CITATION.get(active_region, _ENCRYPTION_CITATION_DEFAULT)
 
-    env = _current_env()
     key_name = os.environ.get("CMEK_KEY_RESOURCE_NAME", "").strip()
     warnings: list[str] = []
 
     # ------------------------------------------------------------------
-    # Check 1: Key name must be present and well-formed in non-dev envs
+    # Check 1: Key name must be present and well-formed in enforcing postures
     # ------------------------------------------------------------------
     if not key_name:
         msg = (
@@ -149,8 +165,10 @@ def validate_cmek_configuration(region: str | None = None) -> dict:
             f"Set CMEK_KEY_RESOURCE_NAME to a Cloud KMS key to comply with "
             f"{citation}."
         )
-        if env in _DEV_ENVS:
-            logger.warning("[cmek_guard] %s (dev env — continuing)", msg)
+        if not enforcing:
+            logger.warning(
+                "[cmek_guard] %s (posture=%s — continuing)", msg, posture.value
+            )
             return {
                 "cmek_enabled": False,
                 "key_name": None,
@@ -166,8 +184,10 @@ def validate_cmek_configuration(region: str | None = None) -> dict:
             "Expected: projects/{project}/locations/{location}/keyRings/{ring}/cryptoKeys/{key}. "
             f"({citation})"
         )
-        if env in _DEV_ENVS:
-            logger.warning("[cmek_guard] %s (dev env — continuing)", msg)
+        if not enforcing:
+            logger.warning(
+                "[cmek_guard] %s (posture=%s — continuing)", msg, posture.value
+            )
             warnings.append(msg)
         else:
             raise RuntimeError(msg)

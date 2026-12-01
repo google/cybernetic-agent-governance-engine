@@ -1258,12 +1258,8 @@ def requires_port_forward(pytestconfig, backend_url: str) -> None:
 
     # ─── Issue 4: Langfuse Compliance Project & Key Bootstrap ───
     try:
-        pk_comp = os.environ.get(
-            "LANGFUSE_COMPLIANCE_PUBLIC_KEY", "REDACTED_LANGFUSE_COMPLIANCE_PK"
-        )
-        sk_comp = os.environ.get(
-            "LANGFUSE_COMPLIANCE_SECRET_KEY", "REDACTED_LANGFUSE_COMPLIANCE_SK"
-        )
+        pk_comp = os.environ.get("LANGFUSE_COMPLIANCE_PUBLIC_KEY", "").strip()
+        sk_comp = os.environ.get("LANGFUSE_COMPLIANCE_SECRET_KEY", "").strip()
 
         # Check if in-cluster postgresql-0 exists (legacy StatefulSet) vs Cloud SQL (Track 6c)
         has_incluster_pg = (
@@ -1283,29 +1279,31 @@ def requires_port_forward(pytestconfig, backend_url: str) -> None:
         )
 
         if has_incluster_pg:
-            # 1. PostgreSQL DB Seeding via kubectl exec
-            # Generate a fresh bcrypt hash of the secret key (11 rounds, matches Langfuse default)
+            if not pk_comp or not sk_comp:
+                pytest.fail(
+                    "In-cluster PostgreSQL seeding requires LANGFUSE_COMPLIANCE_PUBLIC_KEY "
+                    "and LANGFUSE_COMPLIANCE_SECRET_KEY to be configured."
+                )
+            # 1. PostgreSQL DB Seeding via kubectl exec (no sh -c / SQL f-string interpolation)
             hashed_secret = bcrypt.hashpw(sk_comp.encode(), bcrypt.gensalt(11)).decode(
                 "utf-8"
             )
-            display_secret = "sk-lf-...3162"
+            display_secret = (
+                f"sk-lf-...{sk_comp[-4:]}" if len(sk_comp) >= 4 else "sk-lf-****"
+            )
 
-            sql_script = f"""
-            -- Ensure cage-compliance project exists
+            sql_script = """
             INSERT INTO projects (id, name, org_id, created_at, updated_at, has_traces)
             VALUES ('cage-compliance', 'cage-compliance', 'CAGE', NOW(), NOW(), false)
             ON CONFLICT (id) DO NOTHING;
 
-            -- Upsert compliance api key.
-            -- fast_hashed_secret_key is intentionally NULL: Langfuse's apiAuth.ts lazily
-            -- populates it via bcrypt fallback on the first successful authentication.
             INSERT INTO api_keys (id, note, public_key, hashed_secret_key, display_secret_key, project_id, fast_hashed_secret_key, scope)
             VALUES (
               'cmpa7dkag0001zt07e609comp',
               'Provisioned Compliance Key',
-              '{pk_comp}',
-              '{hashed_secret}',
-              '{display_secret}',
+              :'pk_comp',
+              :'hashed_secret',
+              :'display_secret',
               'cage-compliance',
               NULL,
               'PROJECT'::"ApiKeyScope"
@@ -1338,9 +1336,8 @@ def requires_port_forward(pytestconfig, backend_url: str) -> None:
                     )
                     if secret_out:
                         pg_password = base64.b64decode(secret_out.strip()).decode()
-                except Exception:
+                except subprocess.SubprocessError:
                     pass
-            env_vars = f"PGPASSWORD={pg_password}"
             subprocess.run(
                 [
                     "kubectl",
@@ -1350,9 +1347,19 @@ def requires_port_forward(pytestconfig, backend_url: str) -> None:
                     "-n",
                     "governance-stack",
                     "--",
-                    "sh",
-                    "-c",
-                    f"env {env_vars} psql -U langfuse -d langfuse",
+                    "env",
+                    f"PGPASSWORD={pg_password}",
+                    "psql",
+                    "-U",
+                    "langfuse",
+                    "-d",
+                    "langfuse",
+                    "-v",
+                    f"pk_comp={pk_comp}",
+                    "-v",
+                    f"hashed_secret={hashed_secret}",
+                    "-v",
+                    f"display_secret={display_secret}",
                 ],
                 input=sql_script,
                 text=True,
@@ -1373,26 +1380,20 @@ def requires_port_forward(pytestconfig, backend_url: str) -> None:
                 "✅ [pytest bootstrap] Cloud SQL posture: preserving isolated LANGFUSE_COMPLIANCE_* credentials."
             )
 
-        # 3. Inject keys into os.environ for integration tests
-        # Keys are sourced from env vars (set via setup_test_env.sh or CI secrets).
-        # LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY must be set before running
-        # integration tests — see .env.example for the required variable names.
         if not os.environ.get("LANGFUSE_PUBLIC_KEY"):
             print(
-                "\n⚠️ [pytest bootstrap] LANGFUSE_PUBLIC_KEY not set — Langfuse integration tests will be skipped."
+                "\n⚠️ [pytest bootstrap] LANGFUSE_PUBLIC_KEY not set — Langfuse integration tests may fail."
             )
         if not os.environ.get("LANGFUSE_SECRET_KEY"):
             print(
-                "\n⚠️ [pytest bootstrap] LANGFUSE_SECRET_KEY not set — Langfuse integration tests will be skipped."
+                "\n⚠️ [pytest bootstrap] LANGFUSE_SECRET_KEY not set — Langfuse integration tests may fail."
             )
-        os.environ["LANGFUSE_COMPLIANCE_PUBLIC_KEY"] = pk_comp
-        os.environ["LANGFUSE_COMPLIANCE_SECRET_KEY"] = sk_comp
-        os.environ["SKIP_LANGFUSE_CHECKS"] = "0"
-        print(
-            "🚀 [pytest bootstrap] Set LANGFUSE_COMPLIANCE_* env vars and set SKIP_LANGFUSE_CHECKS=0."
-        )
-
-    except Exception as e:
+        if pk_comp:
+            os.environ["LANGFUSE_COMPLIANCE_PUBLIC_KEY"] = pk_comp
+        if sk_comp:
+            os.environ["LANGFUSE_COMPLIANCE_SECRET_KEY"] = sk_comp
+        os.environ["SKIP_LANGFUSE_CHECKS"] = os.environ.get("SKIP_LANGFUSE_CHECKS", "0")
+    except subprocess.SubprocessError as e:
         print(f"\n⚠️ [pytest bootstrap] Langfuse compliance bootstrapping failed: {e}")
 
 

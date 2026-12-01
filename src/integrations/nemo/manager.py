@@ -664,12 +664,7 @@ def _deduplicate_response(text: str) -> str:
     return "\n".join(seen) if seen else text
 
 
-try:
-    from src.gateway.infrastructure.privacy import scrub_pii
-except ImportError:
-
-    def scrub_pii(text: str, emit_jurisdiction_audit: bool = False) -> str:  # type: ignore[misc]  # fallback signature must match imported variant
-        return text
+from src.gateway.infrastructure.privacy import scrub_pii
 
 
 async def verify_input(
@@ -778,12 +773,48 @@ async def verify_input(
 
 
 async def verify_and_mask_output(rails: LLMRails, text: str) -> str:
-    """Verify and mask output strings (Interceptor pattern)."""
+    """Verify and mask output strings (Interceptor pattern, fail-closed)."""
     with tracer.start_as_current_span("guardrails.verify_and_mask_output") as span:
         scrubbed_text = scrub_pii(text)
         span.set_attribute(OBSERVATION_TYPE, "span")
         span.set_attribute(OBSERVATION_NAME, "nemo_output_masking")
         span.set_attribute(SPAN_ATTR_CONTENT_OUTPUT_LENGTH, len(text))
+
+        # --- Transparent Fallback Circuit Breaker ---
+        if getattr(rails, "is_transparent_fallback", False):
+            span.set_attribute(
+                OBSERVATION_METADATA_STPA_HAZARD,
+                "UCA-3_SEMANTIC_OUTPUT_BYPASS",
+            )
+            span.set_attribute(OBSERVATION_METADATA_ISO_CONTROL, "A.5.2")
+            span.set_attribute(
+                OBSERVATION_METADATA_FALLBACK_REASON,
+                "NeMo_config_parse_failed",
+            )
+            stamp_iso_control(
+                span, ingress_stage=1, control="A.5.2", outcome="DEGRADED"
+            )
+            logger.warning(
+                "🔴 verify_and_mask_output: NeMo circuit breaker OPEN — "
+                "rejecting output (fail-closed)."
+            )
+            span.set_attribute(
+                OBSERVATION_METADATA_GOVERNANCE_STATE,
+                "CIRCUIT_OPEN_REJECTED",
+            )
+            span.set_status(Status(StatusCode.ERROR))
+            raise RuntimeError(
+                "NeMo circuit breaker OPEN — output rail unavailable (fail-closed)."
+            )
+
+        if rails is None:
+            logger.error(
+                "verify_and_mask_output: no NeMo rails — failing closed (no verdict)."
+            )
+            _mark_no_verdict(span, CONTENT_SAFETY_RAILS_UNAVAILABLE)
+            raise RuntimeError(
+                "NeMo rails unavailable — verify_and_mask_output cannot run."
+            )
 
         try:
             res = await rails.generate_async(
@@ -801,8 +832,8 @@ async def verify_and_mask_output(rails: LLMRails, text: str) -> str:
         except Exception as exc:
             logger.error("NeMo Output Verification Error: %s", exc)
             span.record_exception(exc)
-            span.set_status(Status(StatusCode.ERROR))
-            return scrubbed_text
+            _mark_no_verdict(span, CONTENT_SAFETY_ERROR)
+            raise
 
 
 # ---------------------------------------------------------------------------

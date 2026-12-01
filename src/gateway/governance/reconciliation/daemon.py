@@ -1632,7 +1632,17 @@ def read_verified_balance(
             )
             return None
 
-        if signer is not None:
+        if signer is None:
+            from src.gateway.governance.env_posture import is_enforcing
+
+            if is_enforcing():
+                logger.critical(
+                    "Verified state for %s cannot be trusted without a verifier "
+                    "signer under enforcing posture — failing closed.",
+                    invariant_id,
+                )
+                return None
+        else:
             from src.gateway.governance.reconciliation.trust import (
                 verify_snapshot_signature,
             )
