@@ -78,12 +78,17 @@ pod_security_level = "baseline"
 # NIST Compliance - Advanced Configuration
 # ═══════════════════════════════════════════════════════════════════════════════
 
-# Master authorized networks (SC-7: Boundary Protection)
-# Only these CIDR ranges can access the Kubernetes API
+# Master authorized networks (SC-7: Boundary Protection, POAM-2026-126)
+# Only these CIDR ranges can access the Kubernetes API. Untargeted enforcing
+# plans (staging, prod, or enforce_in_dev = true) refuse an empty list or /0.
+# When updating an existing cluster, include ALL currently configured
+# masterAuthorizedNetworksConfig CIDRs plus your current deployer egress IP —
+# omitting a live CIDR drops it on apply (and -target=module.gke bypasses the
+# empty-list guard per POAM-2026-180), locking out control-plane access.
 # authorized_networks = [
 #   {
 #     cidr         = "203.0.113.0/24"
-#     display_name = "Corporate VPN"
+#     display_name = "owner:platform;purpose:corporate-vpn"
 #   }
 # ]
 
@@ -169,6 +174,68 @@ enable_compliance_bridge = false
 
 # Compliance bridge container image (must be pinned by @sha256: digest when Binary Authorization is enabled)
 # compliance_bridge_image = "gcr.io/your-project/compliance-bridge@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Human HITL Operator Identity & WebAuthn (Required in Enforcing Postures)
+# ═══════════════════════════════════════════════════════════════════════════════
+# POAM-2026-196 / POAM-2026-210 / POAM-2026-275: Enforcing profiles (staging,
+# prod, eu-dev, apac-dev) ship no HITL OIDC or WebAuthn values and fail closed
+# at plan time on empty values or .example / @example.* domains. Never supply
+# non-resolving custom hostnames to bypass the guard; treat first activation
+# on a cluster as a commissioning step verified end-to-end.
+#
+# Defaults in variables.tf:
+#   - trusted_operator_identities, operator_oidc_issuer, operator_jwks_uri,
+#     operator_webauthn_rp_id, operator_webauthn_allowed_origins default to
+#     empty ([] / "") and must be supplied below (or via TF_VAR_*).
+#   - operator_oidc_audience defaults to "cage-compliance-bridge"; override it
+#     with your IdP's registered OAuth 2.0 client ID / API audience or runtime
+#     JWT aud verification will reject tokens even though terraform plan passes.
+#
+# IMPORTANT — `sub` claim, NOT email address:
+#   src/compliance_bridge/oidc_verifier.py requires ["exp","iss","aud","sub"]
+#   and src/compliance_bridge/auth.py (require_operator_identity and
+#   ensure_human_operator_principal) compares jwt_claims["sub"] verbatim
+#   against CAGE_TRUSTED_OPERATOR_IDENTITIES. For IdPs with opaque subject IDs
+#   (such as Google OIDC's numeric `sub`), entering an email address passes
+#   terraform plan but denies every approval token at runtime.
+#
+# Sourcing & decision owners:
+#   - trusted_operator_identities:       security / risk-governance owner; exact
+#                                        human OIDC `sub` claims (no workload SVIDs).
+#   - operator_oidc_issuer:              IAM / platform owner; copy `issuer` verbatim
+#                                        from <idp>/.well-known/openid-configuration
+#                                        (Google OIDC: "https://accounts.google.com").
+#   - operator_jwks_uri:                 IAM / platform owner; copy `jwks_uri` verbatim
+#                                        from <idp>/.well-known/openid-configuration
+#                                        (Google OIDC: "https://www.googleapis.com/oauth2/v3/certs").
+#   - operator_oidc_audience:            IAM / platform owner; registered OAuth 2.0
+#                                        client ID / API audience from your IdP.
+#   - operator_webauthn_rp_id:           platform / security owner; lowercase DNS
+#                                        domain (no scheme or port) of the approval UI.
+#   - operator_webauthn_allowed_origins: platform / security owner; exact https://
+#                                        origin(s) within operator_webauthn_rp_id scope.
+#
+# trusted_operator_identities       = ["<OPERATOR_OIDC_SUB_CLAIM>"]
+# operator_oidc_issuer              = "<IDP_ISSUER_HTTPS_URL>"
+# operator_oidc_audience            = "<REGISTERED_OAUTH_CLIENT_ID_OR_AUDIENCE>"
+# operator_jwks_uri                 = "<IDP_JWKS_HTTPS_URL>"
+# operator_webauthn_rp_id           = "<REGISTERED_WEBAUTHN_RP_DOMAIN>"
+# operator_webauthn_allowed_origins = ["https://<REGISTERED_WEBAUTHN_RP_HOST>"]
+#
+# JWKS egress allowlist (add in the SAME change as operator_jwks_uri):
+#   FQDNNetworkPolicy/compliance-bridge-egress-fqdn defaults to only the four
+#   Google API hosts below (variables.tf). Include your IdP's JWKS hostname
+#   (e.g., "www.googleapis.com" for Google OIDC) or live JWKS fetches are
+#   blocked at egress and OidcVerifier._resolve_key fails closed with
+#   `JWKS fetch failed (...)`.
+# compliance_bridge_egress_allowed_fqdns = [
+#   "storage.googleapis.com",
+#   "cloudkms.googleapis.com",
+#   "pubsub.googleapis.com",
+#   "oauth2.googleapis.com",
+#   "<IDP_JWKS_HOST>",
+# ]
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Alert Routing & Compliance-Bridge Notifier (Required in Enforcing Postures)
