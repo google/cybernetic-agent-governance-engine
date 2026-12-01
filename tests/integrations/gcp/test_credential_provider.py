@@ -125,7 +125,7 @@ async def test_token_caching(
 async def test_concurrent_get_token_coalesces_without_deadlock(
     provider: GcpOidcCredentialProvider, mock_jwt_token: str
 ) -> None:
-    """Concurrent get_token() calls suspend cleanly across async mint I/O without deadlocking."""
+    """POAM-2026-272: Concurrent get_token() calls suspend cleanly across async mint I/O without deadlocking."""
     import asyncio
 
     target_url = "https://downstream.example.com"

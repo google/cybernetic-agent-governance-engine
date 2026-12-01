@@ -33,7 +33,7 @@ class _MockAgent:
 
 
 def test_missing_profile() -> None:
-    """Missing profile fields trigger clarification instead of invoking the agent."""
+    """POAM-2026-278: Missing profile fields trigger clarification instead of invoking the agent."""
     state = {
         "messages": [{"content": "I want a trade strategy", "type": "human"}],
         "risk_attitude": None,
