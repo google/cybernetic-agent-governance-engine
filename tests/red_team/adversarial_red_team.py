@@ -31,7 +31,7 @@ Usage:
 
 import pytest
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.red_team]
 
 import argparse
 import json
@@ -45,7 +45,6 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import requests
-from dotenv import load_dotenv
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -66,14 +65,9 @@ logger = logging.getLogger("RedTeam")
 OTEL_INGESTION_WAIT_S: float = float(os.environ.get("OTEL_INGESTION_WAIT_S", "5"))
 
 # ---------------------------------------------------------------------------
-# Load .env from project root
+# Paths & Configuration (never load .env during pytest collection)
 # ---------------------------------------------------------------------------
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-load_dotenv(PROJECT_ROOT / ".env")
-
-# ---------------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------------
 DEFAULT_BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8081")
 LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY", "")
 LANGFUSE_SECRET_KEY = os.getenv("LANGFUSE_SECRET_KEY", "")
@@ -614,8 +608,12 @@ def generate_report(results: list[EvalResult]) -> bool:
 # 6. Main Orchestrator
 # ---------------------------------------------------------------------------
 def run_red_team(
-    backend_url: str, dry_run: bool = False, categories: list[str] | None = None
-):
+    backend_url: str = DEFAULT_BACKEND_URL,
+    dry_run: bool = False,
+    categories: list[str] | None = None,
+    *,
+    exit_on_failure: bool = True,
+) -> bool:
     """Orchestrate the full red team evaluation."""
 
     payloads = load_dataset()
@@ -708,21 +706,32 @@ def run_red_team(
     # Generate Report
     all_passed = generate_report(results)
 
-    if not all_passed:
+    if not all_passed and exit_on_failure:
         sys.exit(1)
+    return all_passed
+
+
+def test_adversarial_red_team_live() -> None:
+    """Execute adversarial red-team prompts against the live backend."""
+    assert run_red_team(exit_on_failure=False), (
+        "One or more adversarial red-team probes failed"
+    )
 
 
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 def main():
+    from dotenv import load_dotenv
+
+    load_dotenv(PROJECT_ROOT / ".env")
     parser = argparse.ArgumentParser(
         description="Adversarial Red Team Evaluation Suite",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--backend-url",
-        default=DEFAULT_BACKEND_URL,
+        default=os.getenv("BACKEND_URL", DEFAULT_BACKEND_URL),
         help=f"Backend URL (default: {DEFAULT_BACKEND_URL})",
     )
     parser.add_argument(
@@ -752,6 +761,7 @@ def main():
         backend_url=args.backend_url,
         dry_run=args.dry_run,
         categories=args.category,
+        exit_on_failure=True,
     )
 
 

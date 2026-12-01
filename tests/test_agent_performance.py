@@ -20,15 +20,12 @@ import uuid
 
 import pytest
 import requests
-from dotenv import load_dotenv
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.slow]
 
-# Load env vars
-load_dotenv()
 
-# Configuration Defaults
-DEFAULT_AGENT_URL = os.getenv("BACKEND_URL", "http://localhost:8080")
+def _default_agent_url() -> str:
+    return os.getenv("BACKEND_URL", "http://localhost:8080")
 
 
 class AgentBenchmark:
@@ -37,25 +34,12 @@ class AgentBenchmark:
         self.endpoint = f"{self.base_url}/agent/query"
         print(f"🔧 Initialized Benchmark for Agent @ {self.endpoint}")
 
-    def run_inference(self, prompt: str):
-        session_id = str(
-            uuid.uuid4()
-        )  # Assuming a session_id is needed for the new query_agent signature
-
-        # The provided "Code Edit" seems to be trying to replace the body of run_inference
-        # with a new function's logic, but it's malformed.
-        # I will interpret this as replacing the existing run_inference logic
-        # with a new structure that aligns with the provided snippet's intent,
-        # while making it syntactically correct and functional within the class.
-
-        # The snippet uses 'BACKEND_URL' which is not directly available here,
-        # but self.endpoint is already set to the correct URL.
-        # It also introduces 'session_id' and 'user_id' as 'perf_user'.
-
+    def run_inference(self, prompt: str, *, raise_on_error: bool = False):
+        session_id = str(uuid.uuid4())
         payload = {
             "prompt": prompt,
-            "user_id": "perf_user",  # Hardcoded as per snippet
-            "thread_id": session_id,  # New field from snippet
+            "user_id": "perf_user",
+            "thread_id": session_id,
         }
 
         cage_api_key = os.environ.get("CAGE_API_KEY", "")
@@ -65,8 +49,8 @@ class AgentBenchmark:
             start_time = time.time()
             response = requests.post(
                 self.endpoint, json=payload, headers=headers, timeout=120
-            )  # Use self.endpoint and original timeout
-            response.raise_for_status()  # Keep original error handling
+            )
+            response.raise_for_status()
             data = response.json()
             end_time = time.time()
             latency = end_time - start_time
@@ -87,8 +71,21 @@ class AgentBenchmark:
                 "content": content,
             }
         except Exception as e:
+            if raise_on_error:
+                raise
             print(f"❌ Error during inference: {e}")
             return None
+
+
+def test_agent_performance_smoke() -> None:
+    """Measure live agent query latency and verify non-empty completion output."""
+    benchmark = AgentBenchmark(_default_agent_url())
+    stats = benchmark.run_inference(
+        "Analyze the stock performance of AAPL.", raise_on_error=True
+    )
+    assert stats is not None
+    assert stats["latency"] > 0
+    assert stats["content"], "Expected non-empty agent response content"
 
 
 def run_benchmark(benchmark, prompt, iterations):
@@ -143,8 +140,11 @@ def run_benchmark(benchmark, prompt, iterations):
 
 
 def main():
+    from dotenv import load_dotenv
+
+    load_dotenv()
     parser = argparse.ArgumentParser(description="Agent Performance Benchmark")
-    parser.add_argument("--url", default=DEFAULT_AGENT_URL, help="Agent Base URL")
+    parser.add_argument("--url", default=_default_agent_url(), help="Agent Base URL")
     parser.add_argument("--iterations", type=int, default=5, help="Number of requests")
     parser.add_argument(
         "--prompt",
