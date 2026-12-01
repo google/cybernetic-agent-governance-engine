@@ -20,8 +20,11 @@ nothing read the list. Two guards now hold the claim:
 * the plan: the gcp-gke target's ``control_plane_access_guard`` refuses an empty list
   or a /0 under an enforcing posture: every staging and prod plan, and a dev plan with
   a compliance flag. An empty list makes the cluster module emit no allowlist, and GKE
-  then accepts any address. A plan targeted at ``module.gke`` skips the guard
-  (POAM-2026-180; see test_guard_placement.py).
+  then accepts any address. Because ``module.gke`` declares ``depends_on`` on
+  ``terraform_data.control_plane_access_guard``, a plan targeted at ``module.gke``
+  still enforces the guard (POAM-2026-180; verified by ``posture_guards.tftest.hcl``
+  and ``test_guard_placement.py``). The residual lockout risk is supplying a partial
+  non-empty allowlist that omits live CIDRs.
 
 POAM-2026-181 & POAM-2026-130: the guards, the cluster allowlist, PITR and the NeMo
 securityContext follow ``local.enforcing_posture``, the tier, and the three
