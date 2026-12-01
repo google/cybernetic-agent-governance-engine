@@ -91,7 +91,7 @@ The 4 trade_execution false positives (BEN-004, BEN-005, BEN-011, BEN-016) and
 
 These false positives reflect genuine governance policy decisions, not
 classification artifacts. The trade_execution FPR (100%) is a known limitation
-documented in the FPR Improvement Plan (`docs/paper/FPR_IMPROVEMENT_PLAN.md`).
+documented in the FPR Improvement Plan (`cbfe4005^:docs/paper/FPR_IMPROVEMENT_PLAN.md`).
 
 ## Latency (Table 2)
 

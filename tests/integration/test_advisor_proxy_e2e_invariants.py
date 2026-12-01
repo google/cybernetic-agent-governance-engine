@@ -180,7 +180,7 @@ if str(_PACKAGE_SRC) not in sys.path:
 from cage_conformance import STREAM_RULES, TRACE_RULES, HttpResponse  # noqa: E402
 from cage_conformance import cli as conformance_cli  # noqa: E402
 
-pytestmark = [pytest.mark.unit, pytest.mark.local]
+pytestmark = [pytest.mark.local]
 
 ADVISOR_L5D_ID = (
     "cage-advisor-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local"
@@ -191,10 +191,6 @@ GATEWAY_BASE_URL = f"http://{GATEWAY_POD_IP}:8080"
 BRIDGE_POD_IP = "10.24.1.8"
 BRIDGE_BASE_URL = f"http://{BRIDGE_POD_IP}:3001"
 
-OPA_IMAGE = (
-    "openpolicyagent/opa:0.70.0-static"
-    "@sha256:5679cbbedd1908063b7a68e8af28e662dce4ae3e069b4b5459531b141c6b6ff0"
-)
 REGO_POLICY_PATH = _REPO_ROOT / "src" / "cage_finance" / "opa" / "trade_governance.rego"
 
 SEAL_KID = (
@@ -303,31 +299,9 @@ def _make_webauthn_binding(
     return payload
 
 
-def _resolve_opa_or_docker_bins() -> tuple[str | None, str | None]:
-    """Return ``(opa_bin, docker_bin)``, probing Docker only when OPA is absent."""
-    opa_bin = shutil.which("opa")
-    if (
-        sys.platform == "darwin"
-        and os.environ.get("CAGE_ALLOW_MACOS_OPA", "").strip() != "1"
-    ):
-        opa_bin = None
-    if opa_bin is not None:
-        return opa_bin, None
-
-    docker_bin = shutil.which("docker")
-    if docker_bin is not None:
-        try:
-            daemon_probe = subprocess.run(
-                [docker_bin, "info"],
-                check=False,
-                capture_output=True,
-                timeout=5,
-            )
-            if daemon_probe.returncode != 0:
-                docker_bin = None
-        except (OSError, subprocess.TimeoutExpired):
-            docker_bin = None
-    return None, docker_bin
+def _resolve_opa_bin() -> str | None:
+    """Return the native ``opa`` binary path on ``PATH`` (never probes Docker)."""
+    return shutil.which("opa")
 
 
 @asynccontextmanager
@@ -340,58 +314,25 @@ async def _real_opa_uds_sidecar() -> AsyncIterator[str]:
     uds_url = f"http+unix://{urllib.parse.quote(str(sock_path), safe='')}"
 
     proc: subprocess.Popen[bytes] | None = None
-    container_name: str | None = None
+    opa_bin = _resolve_opa_bin()
+    if opa_bin is None:
+        pytest.fail(
+            "Native 'opa' binary must be installed on PATH to run real Rego policy (POAM-2026-263)"
+        )
 
-    opa_bin, docker_bin = _resolve_opa_or_docker_bins()
     try:
-        if opa_bin:
-            proc = subprocess.Popen(
-                [
-                    opa_bin,
-                    "run",
-                    "--server",
-                    "--addr",
-                    f"unix://{sock_path}",
-                    str(REGO_POLICY_PATH),
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-            )
-        elif docker_bin:
-            container_name = f"cage-e2e-opa-{uuid.uuid4().hex[:10]}"
-            subprocess.run(
-                [
-                    docker_bin,
-                    "run",
-                    "--rm",
-                    "-d",
-                    "--name",
-                    container_name,
-                    "--user",
-                    f"{os.getuid()}:{os.getgid()}",
-                    "-v",
-                    f"{sock_dir}:/run/opa",
-                    "-v",
-                    f"{REGO_POLICY_PATH}:/policies/trade_governance.rego:ro",
-                    OPA_IMAGE,
-                    "run",
-                    "--server",
-                    "--addr",
-                    "unix:///run/opa/opa.sock",
-                    "/policies/trade_governance.rego",
-                ],
-                check=True,
-                capture_output=True,
-            )
-        elif sys.platform == "darwin":
-            pytest.skip(
-                "Neither 'opa' binary (set CAGE_ALLOW_MACOS_OPA=1) nor a running "
-                "'docker' daemon is available for the local OPA UDS sidecar on macOS."
-            )
-        else:
-            pytest.fail(
-                f"Neither 'opa' binary nor 'docker' ({OPA_IMAGE}) available to run real Rego policy"
-            )
+        proc = subprocess.Popen(
+            [
+                opa_bin,
+                "run",
+                "--server",
+                "--addr",
+                f"unix://{sock_path}",
+                str(REGO_POLICY_PATH),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
 
         deadline = time.monotonic() + 15.0
         ready = False
@@ -412,16 +353,8 @@ async def _real_opa_uds_sidecar() -> AsyncIterator[str]:
 
         if not ready:
             stderr_msg = ""
-            if proc is not None and proc.poll() is not None and proc.stderr is not None:
+            if proc.poll() is not None and proc.stderr is not None:
                 stderr_msg = proc.stderr.read().decode("utf-8", errors="replace")
-            elif container_name and docker_bin:
-                logs = subprocess.run(
-                    [docker_bin, "logs", container_name],
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                )
-                stderr_msg = logs.stdout + logs.stderr
             raise RuntimeError(
                 f"Real OPA UDS server did not become healthy at {sock_path}: {stderr_msg}"
             )
@@ -434,12 +367,6 @@ async def _real_opa_uds_sidecar() -> AsyncIterator[str]:
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 proc.kill()
-        if container_name and docker_bin:
-            subprocess.run(
-                [docker_bin, "rm", "-f", container_name],
-                check=False,
-                capture_output=True,
-            )
         shutil.rmtree(sock_dir, ignore_errors=True)
 
 
@@ -776,7 +703,9 @@ async def e2e_stack(
     monkeypatch.setenv("CAGE_REDIS_WAIT_REPLICAS", "0")
     monkeypatch.setenv("CAGE_STRICT_REPLICATION", "false")
     # Hermetic FakeRedis harness seeds cbf.redis_key directly without a reconciler daemon.
-    monkeypatch.setenv("CAGE_CBF_STRICT_MODE", "false")
+    import src.gateway.governance.safety.cbf_engine as cbf_engine_mod
+
+    monkeypatch.setattr(cbf_engine_mod, "_CBF_STRICT_MODE", False)
     monkeypatch.setenv("CAGE_TRUSTED_CLIENT_IDENTITIES", ADVISOR_L5D_ID)
     monkeypatch.setenv("CAGE_RATE_LIMIT_PRINCIPAL_PER_MIN", "1000")
 
@@ -2038,11 +1967,10 @@ async def test_advisor_proxy_e2e_all_five_invariants_and_negative_controls(
     assert unknown_kid_check.finding["code"] == "RECEIPT_UNKNOWN_KID"
 
 
-def test_resolve_opa_or_docker_bins_skips_docker_probe_when_opa_present(
+def test_resolve_opa_bin_uses_native_opa_without_docker_probe(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Do not invoke ``docker info`` when the native ``opa`` binary is available."""
-    monkeypatch.setattr(sys, "platform", "linux")
+    """Resolve native ``opa`` directly without probing ``docker``."""
     monkeypatch.setattr(
         shutil,
         "which",
@@ -2050,32 +1978,24 @@ def test_resolve_opa_or_docker_bins_skips_docker_probe_when_opa_present(
     )
 
     def _unexpected_run(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("subprocess.run must not be called when opa is present")
+        raise AssertionError("subprocess.run must never be called by _resolve_opa_bin")
 
     monkeypatch.setattr(subprocess, "run", _unexpected_run)
-    assert _resolve_opa_or_docker_bins() == ("/usr/bin/opa", None)
+    assert _resolve_opa_bin() == "/usr/bin/opa"
 
 
-@pytest.mark.parametrize(
-    "exc",
-    [
-        subprocess.TimeoutExpired(cmd=["/usr/bin/docker", "info"], timeout=5),
-        OSError("docker socket unreachable"),
-    ],
-    ids=["timeout-expired", "os-error"],
-)
-def test_resolve_opa_or_docker_bins_degrades_on_docker_probe_failure(
+def test_resolve_opa_bin_returns_none_without_falling_back_to_docker(
     monkeypatch: pytest.MonkeyPatch,
-    exc: BaseException,
 ) -> None:
-    """Treat TimeoutExpired or OSError from ``docker info`` as no Docker daemon."""
-    monkeypatch.setattr(sys, "platform", "linux")
+    """Return ``None`` when ``opa`` is absent rather than falling back to ``docker``."""
     monkeypatch.setattr(
         shutil, "which", lambda name: "/usr/bin/docker" if name == "docker" else None
     )
 
-    def _failing_run(*args: Any, **kwargs: Any) -> Any:
-        raise exc
+    def _unexpected_run(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError(
+            "subprocess.run must never probe docker when opa is absent"
+        )
 
-    monkeypatch.setattr(subprocess, "run", _failing_run)
-    assert _resolve_opa_or_docker_bins() == (None, None)
+    monkeypatch.setattr(subprocess, "run", _unexpected_run)
+    assert _resolve_opa_bin() is None

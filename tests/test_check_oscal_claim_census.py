@@ -49,8 +49,8 @@ def test_committed_census_passes_validation_and_counts() -> None:
 
     assert counts == {
         "HOLDS": 29,
-        "WEAKER": 67,
-        "NOT_IN_FORCE": 24,
+        "WEAKER": 69,
+        "NOT_IN_FORCE": 22,
         "INHERITED": 45,
         "ROLLUP": 35,
         "NOT_A_CLAIM": 13,
@@ -458,3 +458,44 @@ def test_poam_235_holds_rejects_missing_test_fn_and_fallback_seal_or_software_si
         "software-fallback test signers without KMS/IaC verification" in e
         for e in errs_sw
     ), errs_sw
+
+
+def test_poam_2026_260_workstream_b_opa_sc4_ac3_restated() -> None:
+    """POAM-2026-260 Workstream B: restated OPA/AC-3/SC-4/A.8.4 OSCAL & census claims stay synced."""
+    repo_root = Path(__file__).resolve().parents[1]
+    oscal_dir = repo_root / "compliance" / "oscal"
+    census_rows = census_mod.load_census(oscal_dir / "evidence_claim_census.jsonl")
+    by_id = {row["id"]: row for row in census_rows}
+    extracted = census_mod.extract_all_oscal_claims(oscal_dir)
+
+    target_ids = (
+        "system-security-plan.yaml#g7000002-0000-4000-8000-000000000002",
+        "system-security-plan.yaml#h8000002-0000-4000-8000-000000000002",
+        "system-security-plan.yaml#g7000012-0000-4000-8000-000000000012",
+        "sp800-53-component-definition.yaml#12e40b44-a5eb-4e0d-b319-42bab7d5d10a",
+        "sp800-53-component-definition.yaml#d3a6a007-74a4-4c0f-b2ba-d68bb2c395ff",
+        "sp800-53-component-definition.yaml#f919c0a0-f04d-4925-8605-6a759f9ee94e",
+        "component-definition.yaml#b8c9d0e1-f2a3-4567-bcde-678901234567",
+        "component-definition.yaml#b8c9d0e1-f2a3-4567-bcde-us-fed-sc4-01",
+    )
+    stale_phrases = (
+        "opa-compliance-status",
+        "ADR009_ACTION_NOT_CLAIMED",
+        "governor.claimed_actions",
+        "OPA's REST API takes no authentication",
+    )
+    for cid in target_ids:
+        row = by_id[cid]
+        assert row["disposition"] != "restate", f"{cid} still marked restate"
+        assert row["description_sha256"] == extracted[cid]["description_sha256"]
+        assert row["paths_missing"] == []
+        oscal_text = extracted[cid]["text"]
+        for phrase in stale_phrases:
+            assert phrase not in oscal_text, f"{cid} retains stale phrase: {phrase}"
+
+    import scripts.check_poam_lula_divergence as divergence_mod
+
+    active_lula, errs = divergence_mod._load_active_lula_set(repo_root)
+    assert errs == []
+    assert "compliance/lula/lula-validation-ac3.yaml" not in active_lula
+    assert "compliance/lula/lula-validation-sc4.yaml" not in active_lula

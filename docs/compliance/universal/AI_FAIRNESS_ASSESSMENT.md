@@ -53,7 +53,7 @@ DPD = max(P(Y=1|G=g)) - min(P(Y=1|G=g))  for all groups g
 
 **Threshold:** DPD ≤ 0.05 (5 percentage points) — consistent with fair lending regulatory guidance.
 
-**Measurement method:** `compute_fairness_metrics()` in `scripts/evaluate_langfuse_traces.py`. Requires Langfuse traces with `demographic_group` metadata tag populated (see §Data Collection).
+**Measurement method:** Planned fairness aggregation alongside [`evaluate_production_traces()`](../../../scripts/evaluate_langfuse_traces.py#evaluate_production_traces) in [`scripts/evaluate_langfuse_traces.py`](../../../scripts/evaluate_langfuse_traces.py) (automated `compute_fairness_metrics` computation is not yet implemented; tracked under `AI600-004` in [`POAM_US_FED.md`](../us_fed/POAM_US_FED.md)). Requires Langfuse traces with `demographic_group` metadata tag populated (see §Data Collection).
 
 **Q2 2026 Baseline (placeholder):**
 
@@ -126,9 +126,9 @@ To measure fairness metrics, Langfuse traces must include `demographic_group` me
 
 ## Related Documents
 
-- `scripts/evaluate_langfuse_traces.py` — Fairness metric computation (`compute_fairness_metrics()`)
+- [`scripts/evaluate_langfuse_traces.py`](../../../scripts/evaluate_langfuse_traces.py) — Langfuse trace evaluation script (`evaluate_production_traces()`; automated fairness aggregation pending `AI600-004`)
 - `docs/governance/HUMAN_OVERSIGHT_SCOPE.md` — HITL controls
-- `compliance/us_fed/POAM_US_FED.md` — AI600-004 POAM item
+- `docs/compliance/us_fed/POAM_US_FED.md` — AI600-004 POAM item
 - `docs/compliance/universal/MODEL_CARD_REVIEW.md` — Bias risk assessment per model
 
 ---
@@ -168,7 +168,7 @@ Under Singapore's **Personal Data Protection Act (PDPA)** and MAS FEAT F2, the r
 Same definition and threshold as §Fairness Metrics above:
 - DPD threshold: ≤ 0.05 (5 percentage points)
 - Grouping variable: Age band (18–35, 36–55, 56+)
-- Measurement: `compute_fairness_metrics()` with `jurisdiction=APAC_MAS` filter
+- Measurement: Planned fairness computation (`compute_fairness_metrics`, pending `AI600-004`) with `jurisdiction=APAC_MAS` filter
 
 **Metric 2: Product Suitability Outcome Rate**
 
@@ -202,7 +202,7 @@ Per MAS TRM Guidelines §6.3, CAGE's AI model governance must document:
 
 ### APAC_MAS FIA Procedure
 
-1. Run `python scripts/evaluate_langfuse_traces.py --fairness-report --window-hours=2160 --jurisdiction=APAC_MAS`
+1. Scheduled fairness evaluation script (planned CLI extension under `AI600-004`; current script [`scripts/evaluate_langfuse_traces.py`](../../../scripts/evaluate_langfuse_traces.py) runs LLM-judge trace scoring)
 2. Review DPD, EOD, and PSOR metrics against APAC_MAS thresholds
 3. Verify: results stratified by age band, not by PDPA-protected characteristics directly
 4. If DPD > 0.05 or PSOR variation > 0.10: escalate to MAS TRM governance committee
@@ -220,6 +220,6 @@ Per MAS TRM Guidelines §6.3, CAGE's AI model governance must document:
 
 ### Additional APAC_MAS Documents
 
-- `compliance/apac_mas/MAS_FEAT_T1_TRANSPARENCY_REPORT.md` — Decision explainability (MAS FEAT T1)
-- `compliance/apac_mas/MAS_NOTICE_655_CERTIFICATION.md` — Audit certification runbook (MAS-002)
-- `compliance/apac_mas/POAM_APAC_MAS.md` — MAS-001 POAM item
+- `docs/compliance/apac_mas/MAS_FEAT_T1_TRANSPARENCY_REPORT.md` — Decision explainability (MAS FEAT T1)
+- `docs/compliance/apac_mas/MAS_NOTICE_655_CERTIFICATION.md` — Audit certification runbook (MAS-002)
+- `docs/compliance/apac_mas/POAM_APAC_MAS.md` — MAS-001 POAM item

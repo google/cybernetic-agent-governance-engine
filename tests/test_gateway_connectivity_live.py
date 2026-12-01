@@ -51,9 +51,9 @@ async def test_mcp_connection():
         logger.info(f"✅ MCP Connected. Found {len(tools)} tools.")
         for tool in tools:
             logger.info(f"   - {tool.name}")
-
-    except (Exception, BaseExceptionGroup, asyncio.CancelledError) as e:
-        logger.info(f"MCP connection refused/unavailable over unmeshed transport: {e}")
+        assert len(tools) > 0, (
+            f"Connected to {MCP_SSE_URL}, but list_tools() returned empty list"
+        )
     finally:
         await client.close()
 
@@ -67,15 +67,14 @@ def test_chat_proxy():
         "stream": False,
     }
 
-    try:
-        res = requests.post(url, json=payload, timeout=10)
-        if res.status_code == 200:
-            logger.info(f"✅ Chat Proxy working. Response: {res.json()}")
-        else:
-            logger.error(f"❌ Chat Proxy Failed: {res.status_code} - {res.text}")
-
-    except Exception as e:
-        logger.error(f"❌ Chat Proxy Connection Error: {e}")
+    res = requests.post(url, json=payload, timeout=10)
+    assert res.status_code == 200, (
+        f"Chat Proxy failed at {url}: {res.status_code} - {res.text}"
+    )
+    body = res.json()
+    assert isinstance(body, dict) and ("choices" in body or "id" in body), (
+        f"Unexpected chat proxy response payload: {body!r}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -198,7 +197,7 @@ def test_tls_minimum_version():
             f"[POAM-011] TLS handshake failed for {host}:{port}: {exc}. "
             "Verify the gateway is configured with a valid TLS certificate."
         )
-    except ConnectionRefusedError:
-        pytest.skip(
-            f"[POAM-011] Gateway not reachable at {host}:{port} — skipping TLS version check."
+    except ConnectionRefusedError as exc:
+        pytest.fail(
+            f"[POAM-011] Gateway TLS endpoint unreachable at {host}:{port}: {exc}"
         )

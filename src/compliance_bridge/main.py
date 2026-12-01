@@ -1914,6 +1914,44 @@ async def verify_evidence_custody(
     return JSONResponse(status_code=200, content=payload)
 
 
+async def _verify_report_custody_if_required(
+    *, verify_custody: bool = False
+) -> Any | None:
+    """Enforce WORM custody verification when requested or in enforcing posture."""
+    from src.gateway.governance.env_posture import is_enforcing
+
+    require_custody = (
+        verify_custody
+        or is_enforcing()
+        or os.environ.get("OSCAL_REQUIRE_VERIFIED_CUSTODY", "false").lower() == "true"
+    )
+    if not require_custody:
+        return None
+
+    verifier = _resolve_evidence_verifier()
+    return await verifier.verify_for_citation()
+
+
+def _map_custody_verification_http_error(exc: Exception) -> HTTPException:
+    from .evidence_verifier import EvidenceVerificationError
+
+    if isinstance(exc, EvidenceVerificationError):
+        return HTTPException(
+            status_code=409,
+            detail={
+                "error": "EVIDENCE_CUSTODY_UNVERIFIED",
+                "message": str(exc),
+            },
+        )
+    return HTTPException(
+        status_code=503,
+        detail={
+            "error": "EVIDENCE_STORE_UNAVAILABLE",
+            "message": str(exc),
+        },
+    )
+
+
 @app.get(
     "/v1/oscal/assessment-results",
     tags=["compliance"],
@@ -1951,35 +1989,31 @@ async def export_oscal_assessment_results(
       - ``props.evidence_age_seconds`` — seconds since last evidence trace
       - ``props.framework`` — cross-reference to EU AI Act / NIST AI RMF / FedRAMP
     """
-    _require_custody = (
-        verify_custody
-        or os.environ.get("OSCAL_REQUIRE_VERIFIED_CUSTODY", "false").lower() == "true"
-    )
+    from src.gateway.governance.evidence.cold_store import ColdStoreError
+
+    from .evidence_verifier import EvidenceVerificationError
+
     custody_report = None
-    if _require_custody:
-        from src.gateway.governance.evidence.cold_store import ColdStoreError
-
-        from .evidence_verifier import EvidenceVerificationError
-
-        verifier = _resolve_evidence_verifier()
-        try:
-            custody_report = await verifier.verify_for_citation()
-        except EvidenceVerificationError as exc:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "error": "EVIDENCE_CUSTODY_UNVERIFIED",
-                    "message": str(exc),
-                },
-            ) from exc
-        except ColdStoreError as exc:
-            raise HTTPException(
-                status_code=503,
-                detail={
-                    "error": "EVIDENCE_STORE_UNAVAILABLE",
-                    "message": str(exc),
-                },
-            ) from exc
+    try:
+        custody_report = await _verify_report_custody_if_required(
+            verify_custody=verify_custody
+        )
+    except EvidenceVerificationError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "EVIDENCE_CUSTODY_UNVERIFIED",
+                "message": str(exc),
+            },
+        ) from exc
+    except ColdStoreError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "EVIDENCE_STORE_UNAVAILABLE",
+                "message": str(exc),
+            },
+        ) from exc
 
     _audit_id = audit_id or f"cage-export-{int(time.time())}"
     controls_data: dict = {}
@@ -1996,6 +2030,8 @@ async def export_oscal_assessment_results(
                 timeout=8.0,
             )
             controls_data[cid] = m.model_dump()
+        except (EvidenceCustodyIntegrityError, NonEvidentiaryAttestationError):
+            raise
         except asyncio.TimeoutError:
             logger.warning(
                 "[oscal-export] Per-fetch timeout for %s — storing error result", cid
@@ -2010,6 +2046,15 @@ async def export_oscal_assessment_results(
             asyncio.gather(*[_fetch(cid) for cid in SUPPORTED_CONTROLS]),
             timeout=25.0,
         )
+    except (EvidenceCustodyIntegrityError, NonEvidentiaryAttestationError) as exc:
+        logger.critical("[oscal-export] 🚨 Custody integrity error: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "custody_integrity_error",
+                "message": str(exc),
+            },
+        ) from exc
     except asyncio.TimeoutError:
         logger.warning(
             "[oscal-export] gather timed out after 25s — returning partial results"
@@ -2516,6 +2561,13 @@ async def get_aarm_conformance_report(
     audit_id: str | None = Query(
         default=None, description="Audit ID (auto-generated if absent)"
     ),
+    verify_custody: bool = Query(
+        default=False,
+        description=(
+            "Verify WORM evidence custody and fail closed (409) unless at least "
+            "one signed batch verifies with zero failures and zero declared gaps"
+        ),
+    ),
 ) -> JSONResponse:
     """Generate an on-demand AARM Conformance Report Card.
 
@@ -2529,11 +2581,19 @@ async def get_aarm_conformance_report(
     diagnostic sidecar generates prose for each vector (asyncio.Semaphore(3)
     concurrency cap to prevent 429 saturation).
     """
+    from src.gateway.governance.evidence.cold_store import ColdStoreError
+
     from .aarm_mapper import build_aarm_conformance_report
     from .aarm_report_generator import enrich_report_with_narratives
+    from .evidence_verifier import EvidenceVerificationError
     from .oscal_exporter import (
         findings_from_metrics_dict,
     )
+
+    try:
+        await _verify_report_custody_if_required(verify_custody=verify_custody)
+    except (EvidenceVerificationError, ColdStoreError) as exc:
+        raise _map_custody_verification_http_error(exc) from exc
 
     _audit_id = audit_id or f"aarm-ondemand-{int(time.time())}"
     controls_data: dict = {}
@@ -2542,6 +2602,8 @@ async def get_aarm_conformance_report(
         try:
             m = await get_compliance_metrics(cid, window_hours)
             controls_data[cid] = m.model_dump()
+        except (EvidenceCustodyIntegrityError, NonEvidentiaryAttestationError):
+            raise
         except Exception as exc:
             logger.warning("[aarm-report] Failed to fetch %s: %s", cid, exc)
             controls_data[cid] = {"error": str(exc)}
@@ -2551,6 +2613,15 @@ async def get_aarm_conformance_report(
             asyncio.gather(*[_fetch(cid) for cid in SUPPORTED_CONTROLS]),
             timeout=25.0,
         )
+    except (EvidenceCustodyIntegrityError, NonEvidentiaryAttestationError) as exc:
+        logger.critical("[aarm-report] 🚨 Custody integrity error: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "custody_integrity_error",
+                "message": str(exc),
+            },
+        ) from exc
     except asyncio.TimeoutError:
         logger.warning(
             "[aarm-report] gather timed out after 25s — returning partial results"

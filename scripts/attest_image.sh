@@ -63,6 +63,9 @@ ARTIFACT_URL="${IMAGE_REPO}@${DIGEST}"
 ATTESTOR="projects/${PROJECT_ID}/attestors/cage-build-attestor-${ENVIRONMENT}"
 
 echo "🔏 Signing Binary Authorization attestation for ${ARTIFACT_URL} via ${ATTESTOR}..."
+sign_err_file="$(mktemp)"
+trap 'rm -f "${sign_err_file}"' EXIT
+sign_rc=0
 gcloud beta container binauthz attestations sign-and-create \
   --project="${PROJECT_ID}" \
   --artifact-url="${ARTIFACT_URL}" \
@@ -71,7 +74,15 @@ gcloud beta container binauthz attestations sign-and-create \
   --keyversion-location="${KMS_LOCATION}" \
   --keyversion-keyring="cage-signing-${ENVIRONMENT}" \
   --keyversion-key="binauthz-attestor" \
-  --keyversion="${KMS_KEY_VERSION}" || true
+  --keyversion="${KMS_KEY_VERSION}" \
+  2>"${sign_err_file}" || sign_rc=$?
+if [[ -s "${sign_err_file}" ]]; then
+  cat "${sign_err_file}" >&2
+fi
+if [[ "${sign_rc}" -ne 0 ]] && ! grep -qiE "ALREADY_EXISTS|already exists" "${sign_err_file}"; then
+  echo "❌ Error: Binary Authorization attestation signing failed (exit ${sign_rc}) for ${ARTIFACT_URL}." >&2
+  exit "${sign_rc}"
+fi
 
 echo "✅ Verifying attestation occurrence exists for ${ARTIFACT_URL}..."
 MAX_ATTEMPTS="${ATTESTATION_LIST_MAX_ATTEMPTS:-6}"

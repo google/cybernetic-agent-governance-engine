@@ -77,11 +77,13 @@ def test_generated_ftra_registry_classifies_it_read_only() -> None:
 
 
 def _opa_decision(action: str) -> Any:
+    opa = shutil.which("opa")
+    assert opa is not None, "opa CLI binary must be installed on PATH (POAM-2026-263)"
     params = {"symbol": "AAPL", "tool_name": "check_market_status", "action": action}
     payload = {**params, "action": action}
     out = subprocess.run(  # noqa: S603 — fixed argv, local opa binary
         [
-            str(shutil.which("opa")),
+            opa,
             "eval",
             "--format=json",
             "--stdin-input",
@@ -97,29 +99,10 @@ def _opa_decision(action: str) -> Any:
     return json.loads(out.stdout)["result"][0]["expressions"][0]["value"]
 
 
-def _opa_runs() -> bool:
-    """True when an ``opa`` binary is on PATH and actually executes."""
-    opa = shutil.which("opa")
-    if opa is None:
-        return False
-    try:
-        subprocess.run(  # noqa: S603 — fixed argv, local opa binary
-            [opa, "version"], capture_output=True, check=True, timeout=10
-        )
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return True
-
-
-_needs_opa = pytest.mark.skipif(not _opa_runs(), reason="no runnable opa binary")
-
-
-@_needs_opa
 def test_opa_allows_the_governed_action() -> None:
     assert _opa_decision(GOVERNED_ACTION) == "ALLOW"
 
 
-@_needs_opa
 def test_opa_denies_the_unregistered_name_it_replaced() -> None:
     # Negative control: the old action name is still denied, so the ALLOW
     # above comes from the registered name and not from a permissive policy.

@@ -1063,7 +1063,7 @@ def test_gate_poam_lula_divergence_catches_planted_uncovered_finding() -> None:
         "| ID | Control | Description | Closed |\n"
         "|---|---|---|---|\n"
         "| POAM-2026-998 | ZZ-99 | Planted uncovered finding with unknown control | 2026-10-30 |\n"
-        "| POAM-2026-999 | SC-4 | Planted closed SC-4 row relying only on control-name match | 2026-10-30 |\n"
+        "| POAM-2026-999 | SC-8 | Planted closed SC-8 row relying only on control-name match | 2026-10-30 |\n"
     )
     rows, parse_errs = check_poam_lula_divergence._parse_primary_poam_text(
         planted_poam, "docs/POAM.md"
@@ -1072,7 +1072,7 @@ def test_gate_poam_lula_divergence_catches_planted_uncovered_finding() -> None:
     assert [r.finding_id for r in rows] == ["POAM-2026-998", "POAM-2026-999"]
     active_lula, lula_errs = check_poam_lula_divergence._load_active_lula_set(REPO_ROOT)
     assert lula_errs == []
-    assert "compliance/lula/lula-validation-sc4.yaml" in active_lula
+    assert "compliance/lula/lula-validation-sc8.yaml" in active_lula
     ci_scripts = check_poam_lula_divergence._ci_referenced_scripts(REPO_ROOT)
     for row in rows:
         errs = check_poam_lula_divergence._audit_check1_read_back_for_row(

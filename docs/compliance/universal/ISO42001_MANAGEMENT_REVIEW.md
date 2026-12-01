@@ -46,7 +46,7 @@ Per ISO 42001 §9.3.2, the following inputs were reviewed:
 | `lula-validation-sc8.yaml` | PASS | Linkerd mTLS enforced |
 | AI 600-1 Lula stubs | IN PROGRESS | Phase 2 graduation in progress (this session) |
 
-> **Note (2026-11-14):** `lula-validation-sc8.yaml` has never checked Linkerd mTLS. In Q2 2026 it checked Service ports, a default-deny NetworkPolicy, Ingress TLS and read-only root filesystems; `#341` added the Memorystore CA pin, and since `#664` (`372daad2`) the CA pin is all it checks (POAM-2026-219). The Evidence entry above overstated it.
+> **Note (2026-11-14):** Per git history (`372daad2` / `#664`), `lula-validation-sc8.yaml` never checked Linkerd mTLS. In Q2 2026 it checked Service ports, a default-deny NetworkPolicy, Ingress TLS and read-only root filesystems; `#341` added the Memorystore CA pin, and since `#664` (`372daad2`) the CA pin is all it checks (`POAM-2026-219`). The Evidence entry above overstated it.
 
 ### 2.3 Langfuse Safety Rate Trends (Q2 2026)
 
@@ -111,7 +111,7 @@ Per ISO 42001 §9.3.3, the following decisions and actions result from this revi
 
 ## 5. Related Documents
 
-- `compliance/us_fed/POAM_US_FED.md` — US_FED POAM items
-- `compliance/universal/POAM_ISO42001.md` — ISO 42001 universal POAM items
-- `compliance/universal/AI_FAIRNESS_ASSESSMENT.md` — Fairness assessment (ISO 42001 §A.6)
+- `docs/compliance/us_fed/POAM_US_FED.md` — US_FED POAM items
+- `docs/compliance/universal/POAM_ISO42001.md` — ISO 42001 universal POAM items
+- `docs/compliance/universal/AI_FAIRNESS_ASSESSMENT.md` — Fairness assessment (ISO 42001 §A.6)
 - `compliance/oscal/component-definition.yaml` — OSCAL component mapping

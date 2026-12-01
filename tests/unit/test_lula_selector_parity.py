@@ -90,8 +90,8 @@ def test_every_active_kubernetes_manifest_selects_by_name(
     [
         # A Helm template under infra/modules/gateway/metrics-monitors/.
         ("lula-validation-metrics.yaml", "podmonitorings", "gateway-metrics"),
-        # The Deployment embedded in module.gateway's locals.
-        ("lula-validation-ac3.yaml", "deployments", "gateway"),
+        # The Deployment embedded in module.gateway's locals (au12 is Active; ac3 is Stub per POAM-2026-260).
+        ("lula-validation-au12.yaml", "deployments", "gateway"),
         # A named set iterated with every.
         ("lula-validation-sc8.yaml", "deployments", "compliance-bridge"),
         # An inline set iterated with every.

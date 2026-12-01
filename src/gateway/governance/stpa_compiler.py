@@ -948,6 +948,7 @@ def generate_opa(cs: ControlStructureModel) -> str:
             lines.append(f"{rule_name} := msg if {{")
             lines.extend(scope_lines)
 
+            fallback_conditions: list[list[str]] = []
             if cond.param and cond.operator:
                 param = cond.param
                 op = cond.operator
@@ -955,9 +956,13 @@ def generate_opa(cs: ControlStructureModel) -> str:
                     lines.append(f"\tnot input.{param}")
                 elif op == "is_false":
                     lines.append(f"\tinput.{param} == false")
+                    fallback_conditions.append(
+                        [f'\tnot is_boolean(object.get(input, "{param}", null))']
+                    )
                 elif op == "is_true":
                     lines.append(f"\tinput.{param} == true")
                 elif op == "greater_than":
+                    lines.append(f"\tis_number(input.{param})")
                     if cond.threshold is not None:
                         lines.append(f"\tinput.{param} > {cond.threshold}")
                     elif cond.threshold_ref:
@@ -965,26 +970,54 @@ def generate_opa(cs: ControlStructureModel) -> str:
                         lines.append(
                             f"\tinput.{param} > input._thresholds.{cond.threshold_ref.replace('.', '_')}{ref_comment}"
                         )
+                    fallback_conditions.append(
+                        [f'\tnot is_number(object.get(input, "{param}", null))']
+                    )
                 elif op == "less_than":
+                    lines.append(f"\tis_number(input.{param})")
                     if cond.threshold is not None:
                         lines.append(f"\tinput.{param} < {cond.threshold}")
                     elif cond.threshold_ref:
                         lines.append(
                             f"\tinput.{param} < input._thresholds.{cond.threshold_ref.replace('.', '_')}"
                         )
+                    fallback_conditions.append(
+                        [f'\tnot is_number(object.get(input, "{param}", null))']
+                    )
                 elif op == "equals":
                     if cond.threshold is not None:
                         if isinstance(cond.threshold, bool):
                             lit = "true" if cond.threshold else "false"
+                            lines.append(f"\tis_boolean(input.{param})")
+                            fallback_conditions.append(
+                                [
+                                    f'\tnot is_boolean(object.get(input, "{param}", null))'
+                                ]
+                            )
                         elif isinstance(cond.threshold, str):
                             lit = f'"{cond.threshold}"'
+                            lines.append(f"\tis_string(input.{param})")
+                            fallback_conditions.append(
+                                [f'\tnot is_string(object.get(input, "{param}", null))']
+                            )
                         else:
                             lit = f"{cond.threshold}"
+                            lines.append(f"\tis_number(input.{param})")
+                            fallback_conditions.append(
+                                [f'\tnot is_number(object.get(input, "{param}", null))']
+                            )
                         lines.append(f"\tinput.{param} == {lit}")
                     elif cond.threshold_ref:
                         ref_comment = f"  # threshold from governance_thresholds.json:{cond.threshold_ref}"
                         lines.append(
                             f"\tinput.{param} == input._thresholds.{cond.threshold_ref.replace('.', '_')}{ref_comment}"
+                        )
+                        fallback_conditions.append(
+                            [
+                                f'\tnot is_number(object.get(input, "{param}", null))',
+                                f'\tnot is_string(object.get(input, "{param}", null))',
+                                f'\tnot is_boolean(object.get(input, "{param}", null))',
+                            ]
                         )
             elif cond.composite:
                 lhs, ref, rhs = _composite_parts(cond.composite)
@@ -996,6 +1029,14 @@ def generate_opa(cs: ControlStructureModel) -> str:
             lines.append(f'\tmsg := "{uca.opa_rule.message}"')
             lines.append("}")
             lines.append("")
+
+            for fb_lines in fallback_conditions:
+                lines.append(f"{rule_name} := msg if {{")
+                lines.extend(scope_lines)
+                lines.extend(fb_lines)
+                lines.append(f'\tmsg := "{uca.opa_rule.message}"')
+                lines.append("}")
+                lines.append("")
 
             if cond.composite and cond.require_params:
                 # Fail closed: a missing or non-numeric operand fires the rule.
@@ -1809,6 +1850,10 @@ def generate_langgraph(cs: ControlStructureModel) -> str:
         "",
         "def _derive_idempotency_key(idempotency_key: str, action: str) -> str:",
         '    """Deterministically derive an idempotency key for a compensating action."""',
+        "    if not isinstance(idempotency_key, str) or not idempotency_key.strip():",
+        '        raise ValueError("idempotency_key must be a non-empty string")',
+        "    if not isinstance(action, str) or not action.strip():",
+        '        raise ValueError("action must be a non-empty string")',
         '    raw = f"{idempotency_key}:{action}"',
         "    return hashlib.sha256(raw.encode()).hexdigest()[:32]",
         "",
@@ -1874,7 +1919,9 @@ def generate_langgraph(cs: ControlStructureModel) -> str:
                 "    arguments: dict[str, Any] = {",
                 f"        k: v for k, v in state.items() if k in {keys_tuple_src}",
                 "    }",
-                '    tx_id: str = str(arguments.get("idempotency_key") or "")',
+                '    tx_id: str = str(arguments.get("idempotency_key") or "").strip()',
+                "    if not tx_id:",
+                f"        raise ValueError(\"{uca_id}: non-empty 'idempotency_key' is required for WAL execution.\")",
             ]
             intent_context_src = "dict(arguments)"
             step2_lines = [
@@ -1903,11 +1950,43 @@ def generate_langgraph(cs: ControlStructureModel) -> str:
                 "        return {}",
                 '    # The gateway answers "<STATUS>: <detail>", e.g. "BLOCKED: <reason>".',
                 '    status, _, detail = outcome.partition(":")',
+                "    outcome_status = status.strip().upper()",
                 "    result: dict[str, Any] = {",
                 "        **arguments,",
                 '        "outcome": status.strip(),',
                 '        "detail": detail.strip(),',
                 "    }",
+            ]
+            step3_lines = [
+                "    # Step 3: Mark COMPLETED only on executed outcome; non-executed",
+                "    # outcomes record a terminal non-compensable WAL status.",
+                '    if outcome_status == "EXECUTED":',
+                '        wal_status = "COMPLETED"',
+                f'        derived_key = _derive_idempotency_key(tx_id, "{saga.compensating_action}")',
+                '    elif outcome_status in ("BLOCKED", "DENIED", "DEFERRED", "ERROR"):',
+                "        wal_status = outcome_status",
+                '        derived_key = ""',
+                "    else:",
+                '        wal_status = "REJECTED"',
+                '        derived_key = ""',
+                "    confirmed: LedgerEntry = {",
+                '        "sequence_id": seq_id,',
+                '        "timestamp": _utcnow(),',
+                f'        "uca_ref": "{uca_id}",',
+                f'        "action": "{saga.forward_action}",',
+                '        "idempotency_key": derived_key,',
+                '        "status": wal_status,',
+                '        "context_data": result,',
+                "    }",
+                '    if wal_status == "COMPLETED":',
+                f'        logger.info("{uca_id}: action COMPLETED tx_id=%s", tx_id)',
+                "    else:",
+                "        logger.warning(",
+                f'            "{uca_id}: action not executed (outcome=%s wal_status=%s) tx_id=%s",',
+                "            outcome_status,",
+                "            wal_status,",
+                "            tx_id,",
+                "        )",
             ]
             unknown_outcome_doc = [
                 "    An unknown outcome (MCPToolOutcomeUnknownError) is never resent: the",
@@ -1925,6 +2004,19 @@ def generate_langgraph(cs: ControlStructureModel) -> str:
                 "    result: dict[str, Any] = {}  # STUB: replace before production",
                 '    tx_id: str = result.get("idempotency_key", "")',
             ]
+            step3_lines = [
+                "    # Step 3: Mark COMPLETED",
+                "    confirmed: LedgerEntry = {",
+                '        "sequence_id": seq_id,',
+                '        "timestamp": _utcnow(),',
+                f'        "uca_ref": "{uca_id}",',
+                f'        "action": "{saga.forward_action}",',
+                f'        "idempotency_key": _derive_idempotency_key(tx_id, "{saga.compensating_action}"),',
+                '        "status": "COMPLETED",',
+                '        "context_data": result,',
+                "    }",
+                f'    logger.info("{uca_id}: action COMPLETED tx_id=%s", tx_id)',
+            ]
             unknown_outcome_doc = []
 
         lines += [
@@ -1937,7 +2029,7 @@ def generate_langgraph(cs: ControlStructureModel) -> str:
             "    ",
             "    Step 1: Write PENDING intent to ledger (yielded to checkpointer).",
             f"    Step 2: Execute via {saga.execution_type} - {saga.mcp_tool_name or 'local stub'}.",
-            "    Step 3: Confirm COMPLETED in the ledger.",
+            "    Step 3: Confirm COMPLETED (or terminal non-compensable status) in the ledger.",
             "    ",
             "    This node MUST be wrapped in a try/except by the caller.",
             "    On exception, the PENDING entry persists so saga_router_node",
@@ -1961,17 +2053,7 @@ def generate_langgraph(cs: ControlStructureModel) -> str:
             "",
             *step2_lines,
             "",
-            "    # Step 3: Mark COMPLETED",
-            "    confirmed: LedgerEntry = {",
-            '        "sequence_id": seq_id,',
-            '        "timestamp": _utcnow(),',
-            f'        "uca_ref": "{uca_id}",',
-            f'        "action": "{saga.forward_action}",',
-            f'        "idempotency_key": _derive_idempotency_key(tx_id, "{saga.compensating_action}"),',
-            '        "status": "COMPLETED",',
-            '        "context_data": result,',
-            "    }",
-            f'    logger.info("{uca_id}: action COMPLETED tx_id=%s", tx_id)',
+            *step3_lines,
             '    return {"completed_transactions": [confirmed]}',
             "",
             "",

@@ -23,8 +23,8 @@ Validates:
   5. ISO 42001 universal Lula manifests (component-definition key present)
 
 Exit codes:
-  0 — all checks pass (warnings are non-fatal)
-  1 — any hard check fails
+  0 — all checks pass
+  1 — any check fails
 """
 
 import pathlib
@@ -41,11 +41,11 @@ def check_mas_feat_manifests() -> list[str]:
         pathlib.Path("compliance/lula").glob("lula-validation-mas-*.yaml")
     )
     if not manifests:
-        print("WARNING: no MAS FEAT Lula manifests found — CA-03 remediation pending")
+        errors.append("no MAS FEAT Lula manifests found")
         return errors
     for m in manifests:
         doc = yaml.safe_load(m.read_text())
-        if "component-definition" not in doc:
+        if not isinstance(doc, dict) or "component-definition" not in doc:
             errors.append(f"{m.name}: missing component-definition key")
         else:
             print(f"  OK {m.name}")
@@ -87,28 +87,26 @@ def check_mas_trm_residency() -> list[str]:
     return errors
 
 
-def check_mas_notice655_logging() -> None:
-    """Check MAS Notice 655 audit logging in apac-dev.tfvars (warning only)."""
+def check_mas_notice655_logging() -> list[str]:
+    """Check MAS Notice 655 audit logging in apac-dev.tfvars."""
+    errors = []
     tfvars_path = pathlib.Path("infra/targets/gcp-gke/apac-dev.tfvars")
     if not tfvars_path.exists():
-        print(
-            "WARNING: infra/targets/gcp-gke/apac-dev.tfvars not found"
-            " — skipping MAS Notice 655 check"
-        )
-        return
+        errors.append("infra/targets/gcp-gke/apac-dev.tfvars not found")
+        return errors
     content = tfvars_path.read_text()
-    if not re.search(r"enforce_in_dev\s*=\s*true", content) or not re.search(
-        r"enable_audit_logging\s*=\s*true", content
-    ):
-        print(
-            "WARNING: enforce_in_dev = true / enable_audit_logging = true not found in apac-dev.tfvars"
-        )
-    else:
+    if not re.search(r"enforce_in_dev\s*=\s*true", content):
+        errors.append("enforce_in_dev = true not found in apac-dev.tfvars")
+    if not re.search(r"enable_audit_logging\s*=\s*true", content):
+        errors.append("enable_audit_logging = true not found in apac-dev.tfvars")
+    if not errors:
         print("MAS Notice 655 audit logging configuration present — OK")
+    return errors
 
 
-def check_sr262_sentinel() -> None:
-    """Check SR 26-2 telemetry suppression sentinel in APAC threshold files (warning only)."""
+def check_sr262_sentinel() -> list[str]:
+    """Check SR 26-2 telemetry suppression sentinel in APAC threshold files."""
+    errors = []
     threshold_files = list(pathlib.Path("config/thresholds").glob("*.yaml")) + list(
         pathlib.Path("config/thresholds").glob("*.json")
     )
@@ -118,14 +116,15 @@ def check_sr262_sentinel() -> None:
         if "apac" in f.name.lower() or "mas" in f.name.lower()
     ]
     if not apac_files:
-        print("WARNING: No APAC threshold files found — SR 26-2 sentinel check skipped")
-        return
+        errors.append("No APAC threshold files found — SR 26-2 sentinel check failed")
+        return errors
     for f in apac_files:
         content = f.read_text()
-        if "no legal force" in content or "SR 26-2" in content:
+        if "no legal force" in content and "SR 26-2" in content:
             print(f"SR 26-2 sentinel present in {f.name} — OK")
         else:
-            print(f"WARNING: SR 26-2 sentinel not found in {f.name}")
+            errors.append(f'SR 26-2 / "no legal force" sentinel not found in {f.name}')
+    return errors
 
 
 def check_iso42001_universal_manifests(region_context: str = "APAC_MAS") -> list[str]:
@@ -147,7 +146,7 @@ def check_iso42001_universal_manifests(region_context: str = "APAC_MAS") -> list
             errors.append(f"{m.name}: file not found")
             continue
         doc = yaml.safe_load(m.read_text())
-        if "component-definition" not in doc:
+        if not isinstance(doc, dict) or "component-definition" not in doc:
             errors.append(f"{m.name}: missing component-definition key")
         else:
             validated.append(m.name)
@@ -172,11 +171,11 @@ def main() -> int:
 
     print()
     print("=== MAS Notice 655 audit logging ===")
-    check_mas_notice655_logging()
+    all_errors.extend(check_mas_notice655_logging())
 
     print()
     print("=== SR 26-2 telemetry suppression sentinel ===")
-    check_sr262_sentinel()
+    all_errors.extend(check_sr262_sentinel())
 
     print()
     print("=== ISO 42001 universal Lula manifests (APAC_MAS context) ===")

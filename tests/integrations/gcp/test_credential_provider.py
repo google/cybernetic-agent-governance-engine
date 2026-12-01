@@ -122,6 +122,33 @@ async def test_token_caching(
 
 
 @pytest.mark.asyncio
+async def test_concurrent_get_token_coalesces_without_deadlock(
+    provider: GcpOidcCredentialProvider, mock_jwt_token: str
+) -> None:
+    """Concurrent get_token() calls suspend cleanly across async mint I/O without deadlocking."""
+    import asyncio
+
+    target_url = "https://downstream.example.com"
+    mint_calls = 0
+
+    async def _slow_handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal mint_calls
+        mint_calls += 1
+        await asyncio.sleep(0.02)
+        return httpx.Response(200, text=mock_jwt_token)
+
+    with respx.mock:
+        respx.get(METADATA_SERVER_ENDPOINT).mock(side_effect=_slow_handler)
+        results = await asyncio.wait_for(
+            asyncio.gather(*(provider.get_token(target_url) for _ in range(10))),
+            timeout=5.0,
+        )
+
+    assert mint_calls == 1
+    assert all(tok.token == mock_jwt_token for tok in results)
+
+
+@pytest.mark.asyncio
 async def test_audience_scoping(
     provider: GcpOidcCredentialProvider, mock_jwt_token: str
 ) -> None:

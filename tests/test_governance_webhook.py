@@ -340,12 +340,12 @@ class TestRegionGuard:
         )
         assert webhook_id is not None
 
-    def test_eu_ecb_allows_europe_west1_endpoint(self):
+    def test_eu_ecb_allows_europe_west1_endpoint(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setenv("CAGE_ENV", "production")
         registry = _make_registry(region="EU_ECB")
-        # europe-west1 endpoints should be allowed
         webhook_id = asyncio.run(
             registry.register(
-                endpoint_url="https://europe-west1.example.com/events",
+                endpoint_url="https://svc.europe-west1.run.app/events",
                 event_types=["CBF_VIOLATION"],
                 secret="test-secret",
             )
@@ -371,26 +371,32 @@ class TestRegionGuard:
         with pytest.raises(ValueError, match="region guard"):
             asyncio.run(
                 registry.register(
-                    endpoint_url="https://europe-west1.example.com/events",
+                    endpoint_url="https://svc.europe-west1.run.app/events",
                     event_types=["CBF_VIOLATION"],
                     secret="test-secret",
                 )
             )
 
-    def test_apac_mas_allows_asia_southeast1_endpoint(self):
+    def test_apac_mas_allows_asia_southeast1_endpoint(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setenv("CAGE_ENV", "production")
         registry = _make_registry(region="APAC_MAS")
         webhook_id = asyncio.run(
             registry.register(
-                endpoint_url="https://asia-southeast1.example.com/events",
+                endpoint_url="https://svc.asia-southeast1.run.app/events",
                 event_types=["CBF_VIOLATION"],
                 secret="test-secret",
             )
         )
         assert webhook_id is not None
 
-    def test_eu_ecb_allows_region_as_subdomain_label(self):
+    def test_eu_ecb_allows_region_as_subdomain_label_under_allowed_domain(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setenv("CAGE_ENV", "production")
+        monkeypatch.setenv("CAGE_WEBHOOK_ALLOWED_DOMAINS", "example.com")
         registry = _make_registry(region="EU_ECB")
-        # region token as an interior DNS label is still in-region
         webhook_id = asyncio.run(
             registry.register(
                 endpoint_url="https://svc.europe-west1.example.com/events",
@@ -430,35 +436,30 @@ class TestRegionGuard:
                 )
             )
 
-    def test_staging_eu_ecb_allows_cross_region_endpoint(
+    def test_staging_enforces_eu_ecb_cross_region_rejection(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        """Staging environments decouple jurisdictional posture from physical location.
-
-        This allows a staging cluster in us-central1 to test EU_ECB and APAC_MAS
-        compliance postures without requiring geographically distributed infrastructure.
-        """
-        monkeypatch.setenv("CAGE_ENV", "staging")  # Non-production posture
+        """Enforcing staging posture rejects cross-region webhook endpoints."""
+        monkeypatch.setenv("CAGE_ENV", "staging")
         registry = _make_registry(region="EU_ECB")
 
-        # Should NOT raise in staging - jurisdictional posture decoupled
-        webhook_id = asyncio.run(
-            registry.register(
-                endpoint_url="https://us-central1.example.com/events",
-                event_types=["CBF_VIOLATION"],
-                secret="test-secret",
+        with pytest.raises(ValueError, match="region guard"):
+            asyncio.run(
+                registry.register(
+                    endpoint_url="https://us-central1.run.app/events",
+                    event_types=["CBF_VIOLATION"],
+                    secret="test-secret",
+                )
             )
-        )
-        assert webhook_id is not None
 
     def test_dev_apac_mas_allows_cross_region_endpoint(
         self, monkeypatch: pytest.MonkeyPatch
     ):
         """Dev environments allow cross-region webhooks for multi-jurisdiction testing."""
-        monkeypatch.setenv("CAGE_ENV", "dev")  # Non-production posture
+        monkeypatch.setenv("CAGE_ENV", "dev")  # Permissive posture
         registry = _make_registry(region="APAC_MAS")
 
-        # Should NOT raise in dev - jurisdictional posture decoupled
+        # Should NOT raise in dev - permissive posture
         webhook_id = asyncio.run(
             registry.register(
                 endpoint_url="https://europe-west1.example.com/events",
@@ -468,33 +469,30 @@ class TestRegionGuard:
         )
         assert webhook_id is not None
 
-    def test_staging_us_fed_allows_asia_endpoint(self, monkeypatch: pytest.MonkeyPatch):
-        """Staging US_FED posture can register APAC endpoints for multi-region testing."""
+    def test_staging_enforces_us_fed_cross_region_rejection(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Enforcing staging posture enforces US_FED residency as well."""
         monkeypatch.setenv("CAGE_ENV", "staging")
         registry = _make_registry(region="US_FED")
 
-        # US_FED in staging can register webhooks in any region
-        webhook_id = asyncio.run(
-            registry.register(
-                endpoint_url="https://asia-southeast1.example.com/events",
-                event_types=["CBF_VIOLATION"],
-                secret="test-secret",
+        with pytest.raises(ValueError, match="region guard"):
+            asyncio.run(
+                registry.register(
+                    endpoint_url="https://svc.asia-southeast1.run.app/events",
+                    event_types=["CBF_VIOLATION"],
+                    secret="test-secret",
+                )
             )
-        )
-        assert webhook_id is not None
 
     def test_test_env_all_jurisdictions_from_single_location(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        """Test environments allow all three jurisdictional postures from single us-central1 cluster.
-
-        This demonstrates the core decoupling principle: a single staging cluster
-        in us-central1 can test EU_ECB, APAC_MAS, and US_FED compliance postures.
-        """
+        """Test environments allow all three jurisdictional postures from single us-central1 cluster."""
         monkeypatch.setenv("CAGE_ENV", "test")
         base_url = "https://us-central1.staging.example.com/events"
 
-        # All three jurisdictions can register us-central1 webhooks in test mode
+        # All three jurisdictions can register us-central1 endpoints in test mode
         for region in ["EU_ECB", "APAC_MAS", "US_FED"]:
             registry = _make_registry(region=region)
             webhook_id = asyncio.run(
@@ -507,6 +505,34 @@ class TestRegionGuard:
             assert webhook_id is not None, (
                 f"{region} failed to register us-central1 endpoint"
             )
+
+    @pytest.mark.parametrize("posture", ["staging", "production", "local", None])
+    def test_enforcing_posture_rejects_http_loopback_and_dns_spoofing(
+        self, monkeypatch: pytest.MonkeyPatch, posture: str | None
+    ) -> None:
+        if posture is None:
+            monkeypatch.delenv("CAGE_ENV", raising=False)
+            monkeypatch.delenv("ENVIRONMENT", raising=False)
+        else:
+            monkeypatch.setenv("CAGE_ENV", posture)
+        monkeypatch.setenv("CAGE_WEBHOOK_ALLOWED_DOMAINS", "example.com")
+        registry = _make_registry(region="EU_ECB")
+
+        for bad_url in (
+            "http://svc.europe-west1.example.com/events",
+            "https://localhost/events",
+            "https://127.0.0.1/events",
+            "https://europe-west1.attacker.com/events",
+            "https://europe-west1.example.com.attacker.com/events",
+        ):
+            with pytest.raises(ValueError):
+                asyncio.run(
+                    registry.register(
+                        endpoint_url=bad_url,
+                        event_types=["CBF_VIOLATION"],
+                        secret="test-secret",
+                    )
+                )
 
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]

@@ -50,11 +50,16 @@ Shared Option-Set & Shape Contract (Lockstep with External Guard)
 from __future__ import annotations
 
 import shlex
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from scripts.check_project_id_hygiene import PROHIBITED_IDENTIFIERS
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.check_project_id_hygiene import PROHIBITED_IDENTIFIERS  # noqa: E402
 
 _SHELL_SEPARATORS = frozenset({";", "&&", "||", "|"})
 
@@ -445,3 +450,73 @@ def audit_command_payloads(
             unpushed_commit_count=unpushed_commit_count,
         ).deny_violations
     )
+
+
+def main() -> int:
+    """Verify standalone command/payload contract invariants without PYTHONPATH."""
+    import tempfile
+
+    if not PROHIBITED_IDENTIFIERS:
+        sys.stderr.write("ERROR: PROHIBITED_IDENTIFIERS must be non-empty.\n")
+        return 1
+    if len(SUPPORTED_FILE_PAYLOAD_OPTIONS) < 10:
+        sys.stderr.write("ERROR: SUPPORTED_FILE_PAYLOAD_OPTIONS incomplete.\n")
+        return 1
+
+    sentinel = "synthetic-cage-guard-sentinel"
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_path = Path(tmpdir)
+        clean_file = tmp_path / "clean.txt"
+        clean_file.write_text("clean payload\n", encoding="utf-8")
+        leak_file = tmp_path / "leak.txt"
+        leak_file.write_text(f"token={sentinel}\n", encoding="utf-8")
+        env_file = tmp_path / ".env"
+        env_file.write_text(f"API_KEY={sentinel}\n", encoding="utf-8")
+
+        clean_denies = audit_command_payloads(
+            f"gh pr create --body-file {clean_file}",
+            cwd=tmp_path,
+            prohibited_identifiers=(sentinel,),
+        )
+        if clean_denies:
+            sys.stderr.write(f"ERROR: clean payload triggered denies: {clean_denies}\n")
+            return 1
+
+        leak_denies = audit_command_payloads(
+            f"gh pr create --body-file {leak_file}",
+            cwd=tmp_path,
+            prohibited_identifiers=(sentinel,),
+        )
+        if not leak_denies:
+            sys.stderr.write("ERROR: leaked payload failed to deny.\n")
+            return 1
+
+        env_outcome = audit_command_payloads_outcome(
+            f"gh secret set -f {env_file}",
+            cwd=tmp_path,
+            prohibited_identifiers=(sentinel,),
+        )
+        if env_outcome.deny_violations or not env_outcome.ask_findings:
+            sys.stderr.write(f"ERROR: secret -f routed improperly: {env_outcome}\n")
+            return 1
+
+        push_denies = audit_command_payloads(
+            "git push origin main",
+            cwd=tmp_path,
+            prohibited_identifiers=(sentinel,),
+            unpushed_commit_count=0,
+        )
+        if not push_denies:
+            sys.stderr.write("ERROR: 0-commit git push failed to fail closed.\n")
+            return 1
+
+    print(
+        f"OK: command/payload hygiene contract verified "
+        f"({len(SUPPORTED_FILE_PAYLOAD_OPTIONS)} options, "
+        f"{len(PROHIBITED_IDENTIFIERS)} prohibited identifier(s))."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

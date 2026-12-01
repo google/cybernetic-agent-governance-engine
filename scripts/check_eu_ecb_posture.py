@@ -22,8 +22,8 @@ Validates:
   4. SR 26-2 telemetry suppression sentinel in EU threshold files
 
 Exit codes:
-  0 — all checks pass (warnings are non-fatal)
-  1 — any hard check fails
+  0 — all checks pass
+  1 — any check fails
 """
 
 import pathlib
@@ -40,11 +40,11 @@ def check_eu_ai_act_manifests() -> list[str]:
         pathlib.Path("compliance/lula").glob("lula-validation-eu-*.yaml")
     )
     if not manifests:
-        print("WARNING: no EU AI Act Lula manifests found — CA-03 remediation pending")
+        errors.append("no EU AI Act Lula manifests found")
         return errors
     for m in manifests:
         doc = yaml.safe_load(m.read_text())
-        if "component-definition" not in doc:
+        if not isinstance(doc, dict) or "component-definition" not in doc:
             errors.append(f"{m.name}: missing component-definition key")
         else:
             print(f"  OK {m.name}")
@@ -86,40 +86,40 @@ def check_gdpr_residency() -> list[str]:
     return errors
 
 
-def check_dora_logging() -> None:
-    """Check DORA Art. 10 audit logging in eu-dev.tfvars (warning only)."""
+def check_dora_logging() -> list[str]:
+    """Check DORA Art. 10 audit logging in eu-dev.tfvars."""
+    errors = []
     tfvars_path = pathlib.Path("infra/targets/gcp-gke/eu-dev.tfvars")
     if not tfvars_path.exists():
-        print(
-            "WARNING: infra/targets/gcp-gke/eu-dev.tfvars not found — skipping DORA check"
-        )
-        return
+        errors.append("infra/targets/gcp-gke/eu-dev.tfvars not found")
+        return errors
     content = tfvars_path.read_text()
-    if not re.search(r"enforce_in_dev\s*=\s*true", content) or not re.search(
-        r"enable_audit_logging\s*=\s*true", content
-    ):
-        print(
-            "WARNING: enforce_in_dev = true / enable_audit_logging = true not found in eu-dev.tfvars"
-        )
-    else:
+    if not re.search(r"enforce_in_dev\s*=\s*true", content):
+        errors.append("enforce_in_dev = true not found in eu-dev.tfvars")
+    if not re.search(r"enable_audit_logging\s*=\s*true", content):
+        errors.append("enable_audit_logging = true not found in eu-dev.tfvars")
+    if not errors:
         print("DORA Art. 10 audit logging configuration present — OK")
+    return errors
 
 
-def check_sr262_sentinel() -> None:
-    """Check SR 26-2 telemetry suppression sentinel in EU threshold files (warning only)."""
+def check_sr262_sentinel() -> list[str]:
+    """Check SR 26-2 telemetry suppression sentinel in EU threshold files."""
+    errors = []
     threshold_files = list(pathlib.Path("config/thresholds").glob("*.yaml")) + list(
         pathlib.Path("config/thresholds").glob("*.json")
     )
     eu_files = [f for f in threshold_files if "eu" in f.name.lower()]
     if not eu_files:
-        print("WARNING: No EU threshold files found — SR 26-2 sentinel check skipped")
-        return
+        errors.append("No EU threshold files found — SR 26-2 sentinel check failed")
+        return errors
     for f in eu_files:
         content = f.read_text()
-        if "no legal force" in content or "SR 26-2" in content:
+        if "no legal force" in content and "SR 26-2" in content:
             print(f"SR 26-2 sentinel present in {f.name} — OK")
         else:
-            print(f"WARNING: SR 26-2 sentinel not found in {f.name}")
+            errors.append(f'SR 26-2 / "no legal force" sentinel not found in {f.name}')
+    return errors
 
 
 def check_iso42001_universal_manifests(region_context: str = "EU_ECB") -> list[str]:
@@ -141,7 +141,7 @@ def check_iso42001_universal_manifests(region_context: str = "EU_ECB") -> list[s
             errors.append(f"{m.name}: file not found")
             continue
         doc = yaml.safe_load(m.read_text())
-        if "component-definition" not in doc:
+        if not isinstance(doc, dict) or "component-definition" not in doc:
             errors.append(f"{m.name}: missing component-definition key")
         else:
             validated.append(m.name)
@@ -166,11 +166,11 @@ def main() -> int:
 
     print()
     print("=== DORA Art. 10 audit logging ===")
-    check_dora_logging()
+    all_errors.extend(check_dora_logging())
 
     print()
     print("=== SR 26-2 telemetry suppression sentinel ===")
-    check_sr262_sentinel()
+    all_errors.extend(check_sr262_sentinel())
 
     print()
     print("=== ISO 42001 universal Lula manifests (EU_ECB context) ===")

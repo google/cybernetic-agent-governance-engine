@@ -8,9 +8,9 @@
 | Cloud Build — nemo image | `31183deb-a558-41e2-b8db-9b80c04fe0dd` (SUCCESS 2026-08-05T18:48:51Z) |
 | Cloud Build — gateway image | `e982be8d-8402-433b-aae5-377f78e14e8f` (SUCCESS 2026-08-05T18:51:44Z) |
 | Cloud Build — advisor image | `2fb00d49-c77d-4641-92e1-eb7c9aaf16db` (SUCCESS 2026-08-05T19:36:20Z) |
-| Cloud Build config (nemo) | `deployment/docker/cloudbuild.nemo.yaml` |
-| Cloud Build config (gateway) | `deployment/docker/cloudbuild.gateway.yaml` |
-| Cloud Build config (advisor) | `deployment/docker/cloudbuild.advisor.yaml` |
+| Cloud Build config (nemo) | `c92570cc^:deployment/docker/cloudbuild.nemo.yaml` |
+| Cloud Build config (gateway) | `c92570cc^:deployment/docker/cloudbuild.gateway.yaml` |
+| Cloud Build config (advisor) | `c92570cc^:deployment/docker/cloudbuild.advisor.yaml` |
 | nemo-guardrails image digest | `gcr.io/laah-cybernetics/nemo-guardrails@sha256:94adfc9af0b94a261e6230c14b4ca84a10b8128bea2b3e6d93db03cc32a3d7a3` |
 | gateway image digest | `gcr.io/laah-cybernetics/gateway@sha256:91a3545d489bc72d45a07b8d0f545982624a0375d6bba4bbe00f904168ee60d5` |
 | governed-financial-advisor image digest | `gcr.io/laah-cybernetics/governed-financial-advisor@sha256:c406e2833d5e8e323aa00288d38187e898c6bea2f4575a9d2e9665ed089b98ae` |
@@ -32,9 +32,9 @@ Five source fixes were baked across the three Cloud Build images:
 
 **Root cause:** `flow main` used `match UtteranceUser()` — an event type that does
 not exist in NeMo Guardrails 2.x. NeMo 2.x emits `UtteranceUserAction.Finished()`
-for every user turn. Because the `match` statement never fired, `CustomSelfCheckInputAction`
+for every user turn. Because the `match` rule did not match any emitted NeMo 2.x event (`31183deb` / `2fb00d49` rollout above), `CustomSelfCheckInputAction`
 (and every governance detector inside it: prompt-injection, confidence-claim, PII, STPA,
-CBF, OPA) was **never invoked** in production for any input, benign or adversarial.
+CBF, OPA) went uninvoked before this build for any input, benign or adversarial.
 
 **Fix:** `flow main` now matches `UtteranceUserAction.Finished() as $msg` and passes
 `$msg.final_transcript` to `CustomSelfCheckInputAction`. This fix was baked into both

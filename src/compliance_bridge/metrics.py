@@ -1606,6 +1606,32 @@ async def _read_cold_store_records_async(
         pending.append((idx, data_key, signed_att_key, has_signed_att))
 
     if pending:
+        sig_verifier: Any | None = None
+        is_foreign_kid_fn: Any | None = None
+        if enforcing and any(has_signed_att for _, _, _, has_signed_att in pending):
+            from .evidence_verifier import (
+                EVIDENCE_KMS_KEY_ENV,
+                TRUST_ANCHORS_FILE_ENV,
+                build_attestation_verifier,
+                is_foreign_signing_kid,
+                load_evidence_trust_anchors,
+            )
+
+            try:
+                anchors = load_evidence_trust_anchors()
+            except Exception as exc:
+                raise EvidenceCustodyIntegrityError(
+                    f"Failed to load evidence trust anchors under enforcing posture: {exc}"
+                ) from exc
+            if not anchors:
+                raise EvidenceCustodyIntegrityError(
+                    "Evidence verification requires at least one trust anchor "
+                    f"({EVIDENCE_KMS_KEY_ENV} or {TRUST_ANCHORS_FILE_ENV}) under an "
+                    "enforcing posture."
+                )
+            sig_verifier = build_attestation_verifier(anchors)
+            is_foreign_kid_fn = is_foreign_signing_kid
+
         sem = asyncio.Semaphore(_resolve_cold_store_read_concurrency())
 
         async def _load_and_verify(
@@ -1637,6 +1663,34 @@ async def _read_cold_store_records_async(
                             f"Custody batch {data_key!r} carries deployment_posture="
                             f"{attestation.get('deployment_posture')!r}, expected {posture_val!r}."
                         )
+                    if enforcing:
+                        att_data_key = attestation.get("data_key")
+                        if att_data_key != data_key:
+                            raise EvidenceCustodyIntegrityError(
+                                f"Custody attestation {signed_att_key!r} data_key "
+                                f"{att_data_key!r} does not match {data_key!r}."
+                            )
+                        if sig_verifier is not None:
+                            signature = attestation["signature"]
+                            kid = signature["key_id"]
+                            if is_foreign_kid_fn is not None and is_foreign_kid_fn(kid):
+                                raise EvidenceCustodyIntegrityError(
+                                    f"Custody attestation {signed_att_key!r} signed by "
+                                    f"non-evidence key (kid={kid!r})."
+                                )
+                            body = {
+                                k: v for k, v in attestation.items() if k != "signature"
+                            }
+                            if not sig_verifier.verify_decision(
+                                body,
+                                signature["value"],
+                                kid=kid,
+                                algorithm=signature["algorithm"],
+                            ):
+                                raise EvidenceCustodyIntegrityError(
+                                    f"Custody attestation signature invalid for "
+                                    f"{signed_att_key!r} (kid={kid!r})."
+                                )
                     actual_sha = hashlib.sha256(ndjson_bytes).hexdigest()
                     if attestation.get("content_sha256") != actual_sha:
                         raise EvidenceCustodyIntegrityError(

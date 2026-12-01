@@ -1931,4 +1931,53 @@ def test_doc_scope_includes_wave2_docs() -> None:
     assert wave2 <= set(g9.DOC_SCOPE)
 
 
-# Regression coverage binding: POAM-2026-224
+def test_doc_scope_includes_wave3a_paper_and_checklist() -> None:
+    """POAM-2026-224 Wave 3a: paper docs and WAVE3 inclusion checklist are in DOC_SCOPE."""
+    wave3a = {
+        "docs/WAVE3_INCLUSION_CHECKLIST.md",
+        "docs/paper",
+    }
+    assert wave3a <= set(g9.DOC_SCOPE)
+
+
+def test_doc_scope_includes_wave3b_compliance() -> None:
+    """POAM-2026-224 Wave 3b: the 14 clean docs/compliance files are in DOC_SCOPE."""
+    wave3b = {
+        "docs/compliance/apac_mas/MAS_FEAT_T1_TRANSPARENCY_REPORT.md",
+        "docs/compliance/apac_mas/MAS_NOTICE_655_CERTIFICATION.md",
+        "docs/compliance/cross-region/ACCOUNT_MANAGEMENT_PROCEDURES.md",
+        "docs/compliance/cross-region/GOVERNANCE_CROSSWALK.md",
+        "docs/compliance/cross-region/POAM.md",
+        "docs/compliance/eu_ecb/DORA_RESILIENCE_TESTING_PROGRAMME.md",
+        "docs/compliance/eu_ecb/EU_AI_OFFICE_REGISTRATION.md",
+        "docs/compliance/eu_ecb/FRIA_ATTESTATION.md",
+        "docs/compliance/eu_ecb/GDPR_DPIA.md",
+        "docs/compliance/universal/AI_FAIRNESS_ASSESSMENT.md",
+        "docs/compliance/universal/AUDIT_LOG_RETENTION_SCHEDULE.md",
+        "docs/compliance/universal/ISO42001_MANAGEMENT_REVIEW.md",
+        "docs/compliance/universal/PII_SCRUBBING_POLICY.md",
+        "docs/compliance/us_fed/NIST_RMF_CHUNK2_PREPARE_CATEGORIZE.md",
+    }
+    assert wave3b <= set(g9.DOC_SCOPE)
+
+
+def test_doc_scope_includes_poam_260_a1_implementation_plan() -> None:
+    """POAM-2026-260 Workstream A1: restated AI 600-1 plan remains in DOC_SCOPE."""
+    assert "docs/compliance/us_fed/AI_600_1_IMPLEMENTATION_PLAN.md" in set(g9.DOC_SCOPE)
+
+
+def test_doc_scope_includes_poam_260_a2_snapshots() -> None:
+    """POAM-2026-260 Workstream A2: the 7 June 2026 compliance snapshots remain in DOC_SCOPE."""
+    snapshots = {
+        "docs/compliance/REGION_GUARD_AUDIT.md",
+        "docs/compliance/cross-region/JURISDICTIONAL_SEPARATION_ANALYSIS.md",
+        "docs/compliance/us_fed/NIST_AI_600_1_US_FED_ANALYSIS.md",
+        "docs/compliance/us_fed/NIST_RMF_CHUNK1_CURRENT_STATE.md",
+        "docs/compliance/us_fed/NIST_RMF_CHUNK3_SELECT_IMPLEMENT.md",
+        "docs/compliance/us_fed/NIST_RMF_CHUNK4_ASSESS_AUTHORIZE.md",
+        "docs/compliance/us_fed/NIST_RMF_CHUNK5_MONITOR_ROADMAP.md",
+    }
+    assert snapshots <= set(g9.DOC_SCOPE)
+
+
+# Regression coverage binding: POAM-2026-224, POAM-2026-260
