@@ -345,109 +345,134 @@ class TestEvalDataset:
 
 
 class TestCmekGuard:
-    def test_disabled_by_env_returns_cmek_disabled(self):
+    @pytest.mark.parametrize("posture", ["dev", "test", "ci"])
+    def test_disabled_by_env_returns_cmek_disabled_in_permissive_posture(
+        self, monkeypatch: pytest.MonkeyPatch, posture: str
+    ) -> None:
         from src.compliance_bridge.cmek_guard import validate_cmek_configuration
 
-        with patch.dict(os.environ, {"CMEK_CHECK_DISABLED": "1"}):
-            result = validate_cmek_configuration()
+        monkeypatch.setenv("CAGE_ENV", posture)
+        monkeypatch.setenv("CMEK_CHECK_DISABLED", "1")
+        result = validate_cmek_configuration()
         assert result["cmek_enabled"] is False
         assert result["key_name"] is None
 
-    def test_dev_env_missing_key_returns_warning_not_exception(self):
+    @pytest.mark.parametrize(
+        "posture", ["staging", "production", "local", "unknown-posture", None]
+    )
+    def test_disabled_by_env_raises_in_enforcing_posture(
+        self, monkeypatch: pytest.MonkeyPatch, posture: str | None
+    ) -> None:
         from src.compliance_bridge.cmek_guard import validate_cmek_configuration
 
-        env = {"ENVIRONMENT": "development", "CMEK_CHECK_DISABLED": "0"}
-        with patch.dict(os.environ, env):
-            os.environ.pop("CMEK_KEY_RESOURCE_NAME", None)
-            result = validate_cmek_configuration()
+        if posture is None:
+            monkeypatch.delenv("CAGE_ENV", raising=False)
+            monkeypatch.delenv("ENVIRONMENT", raising=False)
+        else:
+            monkeypatch.setenv("CAGE_ENV", posture)
+        monkeypatch.setenv("CMEK_CHECK_DISABLED", "1")
+        with pytest.raises(RuntimeError, match="CMEK_CHECK_DISABLED=1 is forbidden"):
+            validate_cmek_configuration()
+
+    @pytest.mark.parametrize("posture", ["dev", "test", "ci"])
+    def test_permissive_missing_key_returns_warning_not_exception(
+        self, monkeypatch: pytest.MonkeyPatch, posture: str
+    ) -> None:
+        from src.compliance_bridge.cmek_guard import validate_cmek_configuration
+
+        monkeypatch.setenv("CAGE_ENV", posture)
+        monkeypatch.setenv("CMEK_CHECK_DISABLED", "0")
+        monkeypatch.delenv("CMEK_KEY_RESOURCE_NAME", raising=False)
+        result = validate_cmek_configuration()
         assert result["cmek_enabled"] is False
         assert any("CMEK_KEY_RESOURCE_NAME" in w for w in result["warnings"])
 
-    def test_production_missing_key_raises(self):
+    @pytest.mark.parametrize(
+        "posture", ["staging", "production", "local", "unknown-posture", None]
+    )
+    def test_enforcing_missing_key_raises(
+        self, monkeypatch: pytest.MonkeyPatch, posture: str | None
+    ) -> None:
         from src.compliance_bridge.cmek_guard import validate_cmek_configuration
 
-        env = {"ENVIRONMENT": "production", "CMEK_CHECK_DISABLED": "0"}
-        with patch.dict(os.environ, env):
-            os.environ.pop("CMEK_KEY_RESOURCE_NAME", None)
-            with pytest.raises(RuntimeError, match="CMEK_KEY_RESOURCE_NAME"):
-                validate_cmek_configuration()
+        if posture is None:
+            monkeypatch.delenv("CAGE_ENV", raising=False)
+            monkeypatch.delenv("ENVIRONMENT", raising=False)
+        else:
+            monkeypatch.setenv("CAGE_ENV", posture)
+        monkeypatch.setenv("CMEK_CHECK_DISABLED", "0")
+        monkeypatch.delenv("CMEK_KEY_RESOURCE_NAME", raising=False)
+        with pytest.raises(RuntimeError, match="CMEK_KEY_RESOURCE_NAME"):
+            validate_cmek_configuration()
 
-    def test_valid_key_format_passes(self):
+    def test_valid_key_format_passes(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from src.compliance_bridge.cmek_guard import validate_cmek_configuration
 
         valid_key = (
             "projects/my-proj/locations/global/keyRings/cage/cryptoKeys/oscal-key"
         )
-        env = {
-            "ENVIRONMENT": "production",
-            "CMEK_KEY_RESOURCE_NAME": valid_key,
-            "CMEK_CHECK_DISABLED": "0",
-        }
-        with patch.dict(os.environ, env):
-            os.environ.pop("OSCAL_BUCKET_NAME", None)
-            result = validate_cmek_configuration()
+        monkeypatch.setenv("CAGE_ENV", "production")
+        monkeypatch.setenv("CMEK_KEY_RESOURCE_NAME", valid_key)
+        monkeypatch.setenv("CMEK_CHECK_DISABLED", "0")
+        monkeypatch.delenv("OSCAL_BUCKET_NAME", raising=False)
+        result = validate_cmek_configuration()
         assert result["cmek_enabled"] is True
         assert result["key_name"] == valid_key
 
-    def test_invalid_key_format_raises_in_production(self):
+    @pytest.mark.parametrize("posture", ["staging", "production", "local", None])
+    def test_invalid_key_format_raises_in_enforcing_posture(
+        self, monkeypatch: pytest.MonkeyPatch, posture: str | None
+    ) -> None:
         from src.compliance_bridge.cmek_guard import validate_cmek_configuration
 
-        env = {
-            "ENVIRONMENT": "production",
-            "CMEK_KEY_RESOURCE_NAME": "not-a-valid-kms-key",
-            "CMEK_CHECK_DISABLED": "0",
-        }
-        with patch.dict(os.environ, env):
-            with pytest.raises(RuntimeError, match="invalid format"):
-                validate_cmek_configuration()
+        if posture is None:
+            monkeypatch.delenv("CAGE_ENV", raising=False)
+            monkeypatch.delenv("ENVIRONMENT", raising=False)
+        else:
+            monkeypatch.setenv("CAGE_ENV", posture)
+        monkeypatch.setenv("CMEK_KEY_RESOURCE_NAME", "not-a-valid-kms-key")
+        monkeypatch.setenv("CMEK_CHECK_DISABLED", "0")
+        with pytest.raises(RuntimeError, match="invalid format"):
+            validate_cmek_configuration()
 
-    def test_invalid_key_format_is_warning_in_dev(self):
+    def test_invalid_key_format_is_warning_in_permissive_posture(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from src.compliance_bridge.cmek_guard import validate_cmek_configuration
 
-        env = {
-            "ENVIRONMENT": "development",
-            "CMEK_KEY_RESOURCE_NAME": "bad-key",
-            "CMEK_CHECK_DISABLED": "0",
-        }
-        with patch.dict(os.environ, env):
-            os.environ.pop("OSCAL_BUCKET_NAME", None)
-            result = validate_cmek_configuration()
+        monkeypatch.setenv("CAGE_ENV", "dev")
+        monkeypatch.setenv("CMEK_KEY_RESOURCE_NAME", "bad-key")
+        monkeypatch.setenv("CMEK_CHECK_DISABLED", "0")
+        monkeypatch.delenv("OSCAL_BUCKET_NAME", raising=False)
+        result = validate_cmek_configuration()
         # Should not raise, but should populate warnings
         assert any("invalid format" in w for w in result["warnings"])
 
-    def test_gcs_check_skipped_when_no_bucket_name(self):
+    def test_gcs_check_skipped_when_no_bucket_name(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from src.compliance_bridge.cmek_guard import validate_cmek_configuration
 
         valid_key = "projects/p/locations/global/keyRings/r/cryptoKeys/k"
-        env = {
-            "ENVIRONMENT": "production",
-            "CMEK_KEY_RESOURCE_NAME": valid_key,
-            "CMEK_CHECK_DISABLED": "0",
-        }
-        with patch.dict(os.environ, env):
-            os.environ.pop("OSCAL_BUCKET_NAME", None)
-            os.environ.pop("OSCAL_S3_BUCKET", None)
-            result = validate_cmek_configuration()
+        monkeypatch.setenv("CAGE_ENV", "production")
+        monkeypatch.setenv("CMEK_KEY_RESOURCE_NAME", valid_key)
+        monkeypatch.setenv("CMEK_CHECK_DISABLED", "0")
+        monkeypatch.delenv("OSCAL_BUCKET_NAME", raising=False)
+        monkeypatch.delenv("EVIDENCE_COLD_STORE_BUCKET", raising=False)
+        result = validate_cmek_configuration()
         assert result["bucket_verified"] is False
         assert any("OSCAL_BUCKET_NAME not set" in w for w in result["warnings"])
 
-    def test_gcs_import_error_is_non_fatal(self):
+    def test_gcs_import_error_is_non_fatal(self) -> None:
+        import sys
 
-        def _raise_import(*a, **kw):
-            raise ImportError("No module named 'google.cloud.storage'")
+        from src.compliance_bridge.cmek_guard import _verify_gcs_bucket_cmek
 
-        with patch(
-            "src.compliance_bridge.cmek_guard._verify_gcs_bucket_cmek"
-        ) as mock_verify:
-            # Directly simulate what _verify_gcs_bucket_cmek returns on ImportError
-            mock_verify.return_value = (
-                False,
-                [
-                    "[cmek_guard] google-cloud-storage not installed — skipping GCS CMEK check. "
-                    "Install it in production to enable bucket verification."
-                ],
-            )
-            verified, warnings = mock_verify(
+        with patch.dict(
+            sys.modules,
+            {"google.cloud": None, "google.cloud.storage": None},
+        ):
+            verified, warnings = _verify_gcs_bucket_cmek(
                 "cage-oscal-bucket",
                 "projects/p/locations/global/keyRings/r/cryptoKeys/k",
             )
