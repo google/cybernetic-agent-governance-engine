@@ -45,7 +45,6 @@ logger = logging.getLogger(__name__)
 
 ALLOWED_OIDC_ALGS: tuple[str, ...] = ("RS256", "ES256", "EdDSA")
 EMBEDDED_KEY_HEADERS: frozenset[str] = frozenset({"jwk", "jku", "x5c", "x5u"})
-DEFAULT_OPERATOR_OIDC_AUDIENCE = "cage-compliance-bridge"
 
 _JWKS_CACHE_TTL_SECONDS = 300.0
 _JWKS_MIN_REFRESH_INTERVAL_SECONDS = 10.0
@@ -220,7 +219,6 @@ class OidcVerifier:
         return (
             os.environ.get("CAGE_OPERATOR_OIDC_AUDIENCE", "").strip()
             or os.environ.get("CAGE_OIDC_AUDIENCE", "").strip()
-            or DEFAULT_OPERATOR_OIDC_AUDIENCE
         )
 
     def _effective_jwks_uri(self) -> str:

@@ -29,7 +29,6 @@ from starlette.requests import Request
 
 from src.compliance_bridge.auth import require_operator_identity
 from src.compliance_bridge.oidc_verifier import (
-    DEFAULT_OPERATOR_OIDC_AUDIENCE,
     OidcVerifier,
     parse_jwks_payload,
     reset_oidc_verifier,
@@ -44,7 +43,7 @@ from src.gateway.governance.seams.credential_broker import (
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 _ISSUER = "https://idp.example.org"
-_AUDIENCE = DEFAULT_OPERATOR_OIDC_AUDIENCE
+_AUDIENCE = "cage-oidc-test-audience"
 
 
 def _ed25519_jwk(
@@ -276,6 +275,57 @@ class TestOidcVerifier:
         principal = await require_operator_identity(Request(scope))
         assert principal.operator_urn == "operator:alice@example.org"
         assert principal.channel_provenance == "OIDC"
+        reset_oidc_verifier()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("raw_aud", [None, "", "   "])
+    async def test_rejects_unset_or_blank_audience_env_without_default_substitution(
+        self, monkeypatch: pytest.MonkeyPatch, raw_aud: str | None
+    ) -> None:
+        """POAM-2026-280: unset audience must report not-configured, not InvalidAudienceError."""
+        from fastapi import HTTPException
+
+        reset_oidc_verifier()
+        ed_priv, ed_jwk = _ed25519_jwk("unset-aud-kid")
+        monkeypatch.setenv("CAGE_OPERATOR_IDENTITY_ALLOW_OIDC", "true")
+        monkeypatch.setenv("CAGE_OPERATOR_OIDC_ISSUER", _ISSUER)
+        monkeypatch.delenv("CAGE_OIDC_AUDIENCE", raising=False)
+        if raw_aud is None:
+            monkeypatch.delenv("CAGE_OPERATOR_OIDC_AUDIENCE", raising=False)
+        else:
+            monkeypatch.setenv("CAGE_OPERATOR_OIDC_AUDIENCE", raw_aud)
+        monkeypatch.setenv("CAGE_OPERATOR_JWKS_JSON", json.dumps({"keys": [ed_jwk]}))
+        monkeypatch.setenv(
+            "CAGE_TRUSTED_OPERATOR_IDENTITIES", "operator:alice@example.org"
+        )
+
+        # Even a token minted with the former hardcoded default must be rejected as unconfigured.
+        for tok_aud in ("cage-compliance-bridge", "other-registered-client"):
+            tok = _mint(ed_priv, alg="EdDSA", kid="unset-aud-kid", aud=tok_aud)
+            ok, claims, reason = await OidcVerifier().verify_token(tok)
+            assert ok is False
+            assert claims == {}
+            assert reason == "CAGE_OPERATOR_OIDC_AUDIENCE is not configured"
+
+        tok = _mint(
+            ed_priv,
+            alg="EdDSA",
+            kid="unset-aud-kid",
+            aud="cage-compliance-bridge",
+        )
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/v1/defer/def-1/escalate",
+            "client": ("10.24.1.7", 50000),
+            "headers": [(b"authorization", f"Bearer {tok}".encode())],
+        }
+        with pytest.raises(HTTPException) as exc_info:
+            await require_operator_identity(Request(scope))
+        assert exc_info.value.status_code == 401
+        assert "CAGE_OPERATOR_OIDC_AUDIENCE is not configured" in str(
+            exc_info.value.detail
+        )
         reset_oidc_verifier()
 
 
