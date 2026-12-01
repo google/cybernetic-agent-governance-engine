@@ -1093,6 +1093,11 @@ class KMSGovernanceSigner:
         Never verifies against a key embedded in the signed payload. Rejects
         ``HMAC_SHA256_FALLBACK`` / ``HS256`` / software providers when posture
         is enforcing (Defect K3).
+
+        A dict passed with a detached ``signature_hex`` is the signed payload
+        exactly as given: no ``payload`` member is unwrapped and no key is
+        dropped. Only a dict that carries its own ``signature`` is read as a
+        signed-record envelope.
         """
         record_kid: str | None
         record_alg: str | None
@@ -1107,18 +1112,28 @@ class KMSGovernanceSigner:
             record_alg = (
                 algorithm if algorithm is not None else decision_or_record.algorithm
             )
+        elif isinstance(decision_or_record, dict) and signature_hex is not None:
+            # Unwrapping ``payload`` or dropping keys here would let a replayed,
+            # genuinely signed body vouch for unsigned fields around it.
+            payload = decision_or_record
+            sig_hex = signature_hex
+            record_kid = kid if kid is not None else decision_or_record.get("kid")
+            record_alg = (
+                algorithm
+                if algorithm is not None
+                else (
+                    decision_or_record.get("algorithm")
+                    or decision_or_record.get("signing_algorithm")
+                )
+            )
         elif isinstance(decision_or_record, dict):
             if (
                 "payload" in decision_or_record
                 and isinstance(decision_or_record["payload"], dict)
-                and ("signature" in decision_or_record or signature_hex is not None)
+                and "signature" in decision_or_record
             ):
                 payload = decision_or_record["payload"]
-                sig_hex = (
-                    signature_hex
-                    if signature_hex is not None
-                    else str(decision_or_record.get("signature", ""))
-                )
+                sig_hex = str(decision_or_record.get("signature", ""))
                 record_kid = kid if kid is not None else decision_or_record.get("kid")
                 record_alg = (
                     algorithm
@@ -1140,14 +1155,10 @@ class KMSGovernanceSigner:
                         "public_key_pem",
                     )
                 }
-                sig_hex = (
-                    signature_hex
-                    if signature_hex is not None
-                    else str(
-                        decision_or_record.get("signature")
-                        or decision_or_record.get("kms_signature")
-                        or ""
-                    )
+                sig_hex = str(
+                    decision_or_record.get("signature")
+                    or decision_or_record.get("kms_signature")
+                    or ""
                 )
                 record_kid = kid if kid is not None else decision_or_record.get("kid")
                 record_alg = (
