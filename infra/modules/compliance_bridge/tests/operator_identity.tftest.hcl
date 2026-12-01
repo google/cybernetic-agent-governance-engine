@@ -149,6 +149,30 @@ run "enforcing_non_https_operator_jwks_uri_is_refused" {
   ]
 }
 
+run "enforcing_empty_operator_oidc_audience_is_refused" {
+  command = plan
+
+  variables {
+    operator_oidc_audience = ""
+  }
+
+  expect_failures = [
+    kubernetes_deployment.compliance_bridge,
+  ]
+}
+
+run "enforcing_whitespace_operator_oidc_audience_is_refused" {
+  command = plan
+
+  variables {
+    operator_oidc_audience = "   "
+  }
+
+  expect_failures = [
+    kubernetes_deployment.compliance_bridge,
+  ]
+}
+
 run "development_posture_allows_empty_operator_identities" {
   command = plan
 
@@ -156,6 +180,7 @@ run "development_posture_allows_empty_operator_identities" {
     cage_env                    = "development"
     trusted_operator_identities = []
     operator_oidc_issuer        = ""
+    operator_oidc_audience      = ""
     operator_jwks_uri           = ""
     webauthn_rp_id              = ""
     webauthn_allowed_origins    = []

@@ -81,6 +81,19 @@ def test_webauthn_variable_defaults_have_no_example_domains() -> None:
         ), f"{path.relative_to(_REPO_ROOT)}:{origins_var} must default to empty list"
 
 
+def test_operator_oidc_audience_defaults_to_empty() -> None:
+    """gcp-gke and compliance_bridge must default operator_oidc_audience to empty (POAM-2026-280)."""
+    for path in (
+        _MODULES_DIR / "compliance_bridge" / "variables.tf",
+        _GKE_DIR / "variables.tf",
+    ):
+        text = path.read_text(encoding="utf-8")
+        match = re.search(r'(?ms)variable "operator_oidc_audience" \{(.*?)^\}', text)
+        assert match is not None and re.search(r'default\s*=\s*""', match.group(1)), (
+            f"{path.relative_to(_REPO_ROOT)}:operator_oidc_audience must default to empty string"
+        )
+
+
 def test_enforcing_cluster_controls_guard_is_wired_to_cluster_targets() -> None:
     """main.tf must declare enforcing_cluster_controls_guard and wire it to module.gke, namespace, service_mesh."""
     main_tf = (_GKE_DIR / "main.tf").read_text(encoding="utf-8")
