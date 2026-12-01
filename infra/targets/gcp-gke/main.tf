@@ -1069,9 +1069,10 @@ module "compliance_bridge" {
   operator_jwks_uri           = var.operator_jwks_uri
   enable_e2e_mode             = var.enable_e2e_advisor
   operator_jwks_json          = var.enable_e2e_advisor ? trimspace(var.e2e_operator_jwks_json) : ""
-  webauthn_rp_id              = var.operator_webauthn_rp_id
-  webauthn_allowed_origins    = var.operator_webauthn_allowed_origins
-  webauthn_credentials_json   = (var.enable_e2e_advisor && !contains(["prod", "production"], lower(var.environment)) && trimspace(var.e2e_webauthn_credentials_json) != "") ? trimspace(var.e2e_webauthn_credentials_json) : trimspace(var.operator_webauthn_credentials_json)
+  webauthn_rp_id                = var.operator_webauthn_rp_id
+  webauthn_allowed_origins      = var.operator_webauthn_allowed_origins
+  webauthn_credentials_json     = (var.enable_e2e_advisor && !contains(["prod", "production"], lower(var.environment)) && trimspace(var.e2e_webauthn_credentials_json) != "") ? trimspace(var.e2e_webauthn_credentials_json) : trimspace(var.operator_webauthn_credentials_json)
+  allow_uncommissioned_webauthn = var.allow_uncommissioned_webauthn
 
   infra_evidence_previous_chain_head_hash          = var.infra_evidence_previous_chain_head_hash
   infra_evidence_previous_batch_attestation_digest = var.infra_evidence_previous_batch_attestation_digest
@@ -1182,9 +1183,10 @@ module "gateway" {
 
   # POAM-2026-210: Out-of-band WebAuthn Relying Party and public-key credentials
   # so DeferToken deserialization at consume_approval() verifies WebAuthn signatures.
-  webauthn_rp_id            = var.operator_webauthn_rp_id
-  webauthn_allowed_origins  = var.operator_webauthn_allowed_origins
-  webauthn_credentials_json = (var.enable_e2e_advisor && !contains(["prod", "production"], lower(var.environment)) && trimspace(var.e2e_webauthn_credentials_json) != "") ? trimspace(var.e2e_webauthn_credentials_json) : trimspace(var.operator_webauthn_credentials_json)
+  webauthn_rp_id                = var.operator_webauthn_rp_id
+  webauthn_allowed_origins      = var.operator_webauthn_allowed_origins
+  webauthn_credentials_json     = (var.enable_e2e_advisor && !contains(["prod", "production"], lower(var.environment)) && trimspace(var.e2e_webauthn_credentials_json) != "") ? trimspace(var.e2e_webauthn_credentials_json) : trimspace(var.operator_webauthn_credentials_json)
+  allow_uncommissioned_webauthn = var.allow_uncommissioned_webauthn
 
   # POAM-2026-079: own identity; signs seals with gateway-seal and trusts
   # ground truth only from reconciler-snapshot (G8).

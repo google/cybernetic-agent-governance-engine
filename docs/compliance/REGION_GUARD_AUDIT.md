@@ -367,7 +367,7 @@ def _get_bucket() -> str:
 
 `upload_artifact()` and `put_oscal_artifact()` both call `_get_bucket()` which reads a single `OSCAL_S3_BUCKET` env var. This contrasts directly with `uca_logger.py`'s `_get_worm_bucket()` which correctly routes to `OSCAL_S3_BUCKET_US_FED`, `OSCAL_S3_BUCKET_EU_ECB`, or `OSCAL_S3_BUCKET_APAC_MAS`.
 
-The compliance-bridge K8s manifest (`infra/modules/compliance_bridge/main.tf` line 361) injects `OSCAL_S3_BUCKET` from `var.oscal_s3_bucket` — a single value with no regional dispatch. OSCAL compliance artifacts (assessment results, SSP patches, AARM reports) written by the compliance-bridge are therefore not guaranteed to land in the correct regional bucket.
+The compliance-bridge K8s manifest (`infra/modules/compliance_bridge/main.tf` line 375) injects `OSCAL_S3_BUCKET` from `var.oscal_s3_bucket` — a single value with no regional dispatch. OSCAL compliance artifacts (assessment results, SSP patches, AARM reports) written by the compliance-bridge are therefore not guaranteed to land in the correct regional bucket.
 
 **Required fix:** Mirror `uca_logger.py`'s pattern — implement `_get_bucket()` to read `CAGE_DEPLOYMENT_REGION` and select from `OSCAL_S3_BUCKET_US_FED`, `OSCAL_S3_BUCKET_EU_ECB`, `OSCAL_S3_BUCKET_APAC_MAS`.
 

@@ -139,3 +139,59 @@ run "development_allows_empty_webauthn_settings" {
     error_message = "development posture should plan cleanly without enforcing WebAuthn settings"
   }
 }
+
+run "staging_allow_uncommissioned_webauthn_plans_when_empty" {
+  command = plan
+
+  variables {
+    allow_uncommissioned_webauthn = true
+    webauthn_rp_id                = ""
+    webauthn_allowed_origins      = []
+  }
+
+  assert {
+    condition     = kubernetes_service.gateway.metadata[0].name == "gateway"
+    error_message = "staging gateway must plan cleanly when allow_uncommissioned_webauthn=true and both WebAuthn inputs are empty"
+  }
+}
+
+run "staging_allow_uncommissioned_webauthn_refuses_example_rp_id" {
+  command = plan
+
+  variables {
+    allow_uncommissioned_webauthn = true
+    webauthn_rp_id                = "hitl.cage.example"
+    webauthn_allowed_origins      = []
+  }
+
+  expect_failures = [
+    helm_release.gateway,
+  ]
+}
+
+run "staging_allow_uncommissioned_webauthn_refuses_non_empty_webauthn_values" {
+  command = plan
+
+  variables {
+    allow_uncommissioned_webauthn = true
+  }
+
+  expect_failures = [
+    helm_release.gateway,
+  ]
+}
+
+run "prod_refuses_allow_uncommissioned_webauthn" {
+  command = plan
+
+  variables {
+    cage_env                      = "prod"
+    allow_uncommissioned_webauthn = true
+    webauthn_rp_id                = ""
+    webauthn_allowed_origins      = []
+  }
+
+  expect_failures = [
+    helm_release.gateway,
+  ]
+}

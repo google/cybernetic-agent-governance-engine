@@ -162,3 +162,18 @@ run "enforcing_posture_refuses_disabled_binauthz" {
   expect_failures = [terraform_data.enforcing_cluster_controls_guard]
 }
 
+run "staging_allow_uncommissioned_webauthn_plans_with_empty_webauthn" {
+  command = plan
+
+  variables {
+    allow_uncommissioned_webauthn     = true
+    operator_webauthn_rp_id           = ""
+    operator_webauthn_allowed_origins = []
+  }
+
+  assert {
+    condition     = length(module.compliance_bridge) == 1 && module.gateway != null
+    error_message = "root staging plan must wire allow_uncommissioned_webauthn=true to both compliance_bridge and gateway when WebAuthn inputs are empty and OIDC inputs are set"
+  }
+}
+
