@@ -109,6 +109,25 @@
         "lula-validation-si2.yaml"
       ],
       "reading": "Under the ratings from 2026-11-14, 12 of the 26 evaluated specs are rated Active and 14 are rated Stub. Eleven of the 12 were satisfied in this run with the validate logic they have today, counting lula-validation-au12.yaml, whose Deployment match has since dropped stera-gateway, a name nothing in infra/ creates, which cannot change its result on a cluster Terraform builds. lula-validation-iso001-token-quota.yaml was satisfied in its #664 form, which required only a non-empty opa-policies ConfigMap; its restored check was evaluated offline with lula dev validate on 2026-11-14, and no Gate W run has evaluated it yet. Of the 12 rated Active in the certified tree, ftra, eu-fria, tqp007 and flowsignal are now rated Stub."
+    },
+    "ratings_from_2026_11_29": {
+      "annotated_utc": "2026-11-30T00:00:00Z",
+      "annotation_scope": "Added after certification to record the current 10 Active / 16 evaluated Stub ratings in compliance/lula/README.md after POAM-2026-260 (2026-11-29) re-rated ac3 and sc4 to Stub. It changes no certified archive result.",
+      "evaluated_rated_active_count": 10,
+      "evaluated_stub_count": 16,
+      "evaluated_rated_active": [
+        "lula-validation-a52.yaml",
+        "lula-validation-a53.yaml",
+        "lula-validation-a92.yaml",
+        "lula-validation-au12.yaml",
+        "lula-validation-cilium-dpv2.yaml",
+        "lula-validation-ia3.yaml",
+        "lula-validation-iso001-token-quota.yaml",
+        "lula-validation-metrics.yaml",
+        "lula-validation-sc8.yaml",
+        "lula-validation-si2.yaml"
+      ],
+      "reading": "Following POAM-2026-260 (2026-11-29), lula-validation-ac3.yaml and lula-validation-sc4.yaml moved from Active to Stub pending live cluster verification under POAM-2026-266 and POAM-2026-265, bringing current Active ratings in compliance/lula/README.md to 10 of 26 evaluated manifests (16 evaluated Stub)."
     }
   },
   "residency_result_breakdown": {
@@ -356,7 +375,7 @@
         "id": "POAM-2026-219",
         "disclosure_field": "lula_result_breakdown.ratings_from_2026_11_14",
         "gap_in_certified_archive": "At 8956f505, lula-validation-iso001-token-quota.yaml ran in its #664 form (non-empty opa-policies ConfigMap only); its restored opa_policy_has_quota_rules check has been evaluated only offline with lula dev validate.",
-        "required_in_next_run": "Archive manifest records lula-validation-iso001-token-quota.yaml satisfied and lula.rating_breakdown.counts.evaluated_rated_active == 12 (the check is evaluated in every region, so the APAC_MAS run satisfies POAM-2026-219 Closure Criterion 2; Closure Criterion 3's historical POAM-2026-079 ac2 strike-through and seven US SSP statement/census restatements remain separate repository edits before POAM-2026-219 closes)."
+        "required_in_next_run": "Archive manifest records lula-validation-iso001-token-quota.yaml satisfied and lula.rating_breakdown.counts.evaluated_rated_active == 10 (matching the post-POAM-2026-260 10 Active / 16 evaluated Stub baseline, or higher once POAM-2026-265/POAM-2026-266 re-promote sc4/ac3)."
       },
       {
         "id": "EP-1",

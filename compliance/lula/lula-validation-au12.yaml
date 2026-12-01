@@ -15,49 +15,51 @@
 # lula-validation-au12.yaml
 # NIST SP 800-53 Rev 5 — AU-12: Audit Record Generation & AU-12(1) Time-Correlated Trail
 #
-# Validates authoritative governance audit record generation and custody:
-#   1. Gateway deployment is running with EVIDENCE_STREAM_ENABLED="true" and
-#      EVIDENCE_CHAIN_BLOCKING="true" so every governance decision commits an
-#      RFC 8785 JCS hash-chained evidence record before action execution.
-#   2. Compliance-bridge deployment is running with durable cold-store archival
-#      configured (EVIDENCE_COLD_STORE in {"gcs", "s3"}) to drain and KMS-sign
-#      hash-chained evidence batches into retention-locked WORM storage.
+# Validates deployment readiness and configuration for governance audit generation:
+#   1. Gateway deployment is ready with EVIDENCE_STREAM_ENABLED="true" and
+#      EVIDENCE_CHAIN_BLOCKING="true".
+#   2. Compliance-bridge deployment is ready with EVIDENCE_COLD_STORE in {"gcs", "s3"},
+#      non-empty EVIDENCE_COLD_STORE_BUCKET, EVIDENCE_STREAM_ENABLED="true", and
+#      OSCAL_REQUIRE_VERIFIED_CUSTODY="true".
+#   (Live /v1/evidence/verify WORM custody read-back proof is tracked in POAM-2026-084.)
 #
-# Langfuse is regional operational LLM trace telemetry and is intentionally NOT
-# treated as an AU-12 compliance sink (R-2, F-84).
+# Operational LLM trace telemetry is intentionally excluded (R-2, F-84).
 #
 # Domain: kubernetes → Gateway Deployment + Compliance Bridge Deployment
 # Provider: opa (inline Rego)
 #
 # References:
 #   - infra/modules/gateway/main.tf — EVIDENCE_STREAM_ENABLED + EVIDENCE_CHAIN_BLOCKING
-#   - infra/modules/compliance_bridge/main.tf — EVIDENCE_COLD_STORE WORM archival
+#   - infra/modules/compliance_bridge/main.tf — EVIDENCE_COLD_STORE + OSCAL_REQUIRE_VERIFIED_CUSTODY
 #   - src/gateway/governance/evidence/stream.py — Redis Stream hash-chain commit
 #   - src/gateway/governance/evidence/cold_store.py — KMS-signed batch WORM export
+#   - docs/POAM.md — POAM-2026-084 (live /v1/evidence/verify WORM custody proof)
 
 component-definition:
   uuid: cf25a83a-cdbb-5eb4-a4dd-8a3812a4a76e
   metadata:
-    title: CAGE Validation — AU12 (Authoritative Hash-Chained Evidence Custody)
-    last-modified: '2026-11-06T00:00:00Z'
-    version: 3.0.0
+    title: CAGE Validation — AU12 (Blocking Evidence & Custody Config Readiness)
+    last-modified: '2026-11-30T00:00:00Z'
+    version: 3.1.0
     oscal-version: 1.1.2
     remarks: |
       Region: US_FED. Posture: nist-sp800-53.
 
       Notes: NIST SP 800-53 Rev 5 AU-12 (Audit Record Generation) and AU-12(1)
-      (System-Wide/Time-Correlated Audit Trail). Verifies that the gateway enforces
-      blocking RFC 8785 JCS hash-chained evidence writes (EVIDENCE_STREAM_ENABLED=true,
-      EVIDENCE_CHAIN_BLOCKING=true) and that compliance-bridge drains signed batches
-      to durable object cold storage (EVIDENCE_COLD_STORE in {"gcs", "s3"}).
-      Langfuse operational trace telemetry is excluded per R-2 / F-84.
+      (System-Wide/Time-Correlated Audit Trail). Validates Deployment readiness and
+      configuration: gateway enforces EVIDENCE_STREAM_ENABLED=true and
+      EVIDENCE_CHAIN_BLOCKING=true, and compliance-bridge enforces
+      EVIDENCE_COLD_STORE in {"gcs", "s3"}, non-empty EVIDENCE_COLD_STORE_BUCKET,
+      EVIDENCE_STREAM_ENABLED=true, and OSCAL_REQUIRE_VERIFIED_CUSTODY=true.
+      Live /v1/evidence/verify WORM custody read-back proof is tracked separately in POAM-2026-084.
+      Operational trace telemetry is excluded per R-2 / F-84.
   components:
   - uuid: ce18ebc3-50f2-550a-9fbc-503d5114c06f
     type: software
     title: CAGE Cybernetic Governance Engine
     description: |
-      The Cybernetic AI Governance Engine (CAGE) — AI governance gateway with
-      blocking hash-chained evidence record generation and KMS-signed WORM archival.
+      The Cybernetic AI Governance Engine (CAGE) — AI governance gateway and
+      compliance bridge deployment configuration for hash-chained evidence generation.
     control-implementations:
     - uuid: 257ab77e-1020-5595-a07b-a8ae59511c0d
       source: https://csrc.nist.gov/publications/detail/sp/800-53/rev-5/final
@@ -69,11 +71,11 @@ component-definition:
         control-id: au-12
         description: |
           Automated lula validation for AU-12. Verifies gateway blocking evidence
-          stream generation and compliance-bridge durable cold-store archival.
+          stream config and compliance-bridge durable cold-store custody config.
         links:
         - href: '#7a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d'
           rel: lula
-          text: Blocking evidence chain and durable cold-store custody validation
+          text: Blocking evidence chain and cold-store config readiness validation
       - uuid: 8b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
         control-id: au-12.1
         description: |
@@ -83,11 +85,11 @@ component-definition:
         links:
         - href: '#7a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d'
           rel: lula
-          text: Hash-linked evidence chain validation
+          text: Hash-linked evidence config readiness validation
   back-matter:
     resources:
     - uuid: 7a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d
-      title: Lula Validation — AU-12 Blocking Hash-Chain & Cold-Store Custody
+      title: Lula Validation — AU-12 Blocking Evidence & Cold-Store Config Readiness
       rlinks:
       - href: lula.dev
       description: |
@@ -119,6 +121,12 @@ component-definition:
                 env.value == expected
               }
 
+              env_non_empty(container, key) if {
+                some env in container.env
+                env.name == key
+                env.value != ""
+              }
+
               gateway_blocking_evidence_ready if {
                 some deploy in input["cage-deployments"]
                 deploy.metadata.name == "gateway"
@@ -137,6 +145,9 @@ component-definition:
                 some env in container.env
                 env.name == "EVIDENCE_COLD_STORE"
                 env.value in {"gcs", "s3"}
+                env_non_empty(container, "EVIDENCE_COLD_STORE_BUCKET")
+                env_equals(container, "EVIDENCE_STREAM_ENABLED", "true")
+                env_equals(container, "OSCAL_REQUIRE_VERIFIED_CUSTODY", "true")
               }
 
               validate if {

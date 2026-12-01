@@ -152,19 +152,23 @@ TF_RESOURCE_LULA_RESOURCES: dict[str, str] = {
 #: The ``kind`` of a manifest embedded in ``locals``, a ``kubernetes_manifest``
 #: or a Helm template, keyed to the same Lula resource names.
 MANIFEST_KIND_LULA_RESOURCES: dict[str, str] = {
+    "AuthorizationPolicy": "authorizationpolicies",
     "ConfigMap": "configmaps",
     "CronJob": "cronjobs",
     "DaemonSet": "daemonsets",
     "Deployment": "deployments",
     "FQDNNetworkPolicy": "fqdnnetworkpolicies",
     "Job": "jobs",
+    "MeshTLSAuthentication": "meshtlsauthentications",
     "NetworkPolicy": "networkpolicies",
     "PodMonitoring": "podmonitorings",
     "Secret": "secrets",
+    "Server": "servers",
     "Service": "services",
     "ServiceAccount": "serviceaccounts",
     "ServiceMonitor": "servicemonitors",
     "StatefulSet": "statefulsets",
+    "ValidatingAdmissionPolicy": "validatingadmissionpolicies",
 }
 
 

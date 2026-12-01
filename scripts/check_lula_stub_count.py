@@ -57,7 +57,7 @@ both OSCAL ``component-definition`` documents with embedded
 4. **Nothing is skipped silently**:
    Every YAML/JSON file and subdirectory in ``compliance/lula/`` is either a
    ``lula-validation-*.yaml`` manifest or a declared non-manifest entry
-   (``assessment-results.yaml``, ``drafts/``, ``schemas/``). Anything else fails
+   (``drafts/``, ``schemas/``). Anything else fails
    the gate, so a manifest saved under another name, suffix, or subdirectory
    cannot drop out of the scan unnoticed. Declared entries are listed in the
    output as not scanned.
@@ -105,9 +105,7 @@ _LIVE_CORPUS_MIN_REGO_BODIES = 30
 #: directory must be a manifest or a declared non-manifest entry.
 _CONTENT_SUFFIXES: frozenset[str] = frozenset({".yaml", ".yml", ".json"})
 #: Entries of compliance/lula/ that are deliberately not scanned as manifests.
-_DECLARED_NON_MANIFESTS: frozenset[str] = frozenset(
-    {"assessment-results.yaml", "drafts", "schemas"}
-)
+_DECLARED_NON_MANIFESTS: frozenset[str] = frozenset({"drafts", "schemas"})
 
 _DEFAULT_RELATIVE_POAM_FILES: tuple[Path, ...] = (
     Path("docs/POAM.md"),

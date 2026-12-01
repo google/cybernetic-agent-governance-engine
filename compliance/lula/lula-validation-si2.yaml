@@ -16,17 +16,17 @@
 # NIST SP 800-53 Rev 5 — SI-2: Flaw Remediation & SI-7: Software Integrity (Digest Pinning)
 #
 # Asserts that:
-#   1. All core Terraform-managed Deployments (gateway, governed-financial-advisor,
-#      vllm-inference, vllm-reasoning, nemo-guardrails, agentsight-ui) are present
-#      and every container image is pinned by an immutable @sha256: digest (no :latest)
-#   2. If the optional compliance-bridge Deployment is present, its container images
-#      are also pinned by @sha256: digest (no :latest)
-#   3. All container images across governance-stack Deployments are digest-pinned and
-#      use imagePullPolicy in {"Always", "IfNotPresent"}
-#   4. A CronJob or Job labeled cage.io/purpose: vulnerability-scan exists
-#      in the governance-stack namespace (CI scanning evidence)
+#   1. Required Deployments (gateway, agentsight-ui) are present and every
+#      container/initContainer image is pinned by an immutable @sha256: digest (no :latest)
+#   2. Any present optional Deployment (governed-financial-advisor, vllm-inference,
+#      vllm-reasoning, inference-stub, compliance-bridge) has every container/initContainer
+#      image pinned by @sha256: digest (no :latest)
+#   3. All container and initContainer images across governance-stack Deployments are
+#      digest-pinned and use imagePullPolicy in {"Always", "IfNotPresent"}
+#   (Scheduled in-cluster vulnerability scanning remains tracked in
+#    lula-validation-ra5.yaml under POAM-2026-010; CI Trivy scans run in security-scan.yml.)
 #
-# Domain: kubernetes → Deployments, CronJobs in governance-stack namespace
+# Domain: kubernetes → Deployments in governance-stack namespace
 # Provider: opa (inline Rego)
 #
 # References:
@@ -34,7 +34,7 @@
 #   - infra/targets/gcp-gke/variables.tf — image_digests map & Binary Authorization validation
 #   - .github/workflows/security-scan.yml — CI Trivy container scanning
 #   - docs/POAM.md — POAM-2026-013, POAM-2026-083 (SI-2 / SI-7: digest pinning & Binary Authorization)
-#   - docs/POAM.md — POAM-2026-010 (RA-5: vulnerability scanning in CI)
+#   - docs/POAM.md — POAM-2026-010 (RA-5: scheduled in-cluster vulnerability scanning)
 #
 # OSCAL Mapping:
 #   component: cage-gateway
@@ -46,25 +46,25 @@ component-definition:
   uuid: a8a8a1df-4abf-52f0-be21-8a88b8af0722
   metadata:
     title: CAGE Validation — SI2
-    last-modified: '2026-09-28T00:00:00Z'
-    version: 1.1.0
+    last-modified: '2026-11-30T00:00:00Z'
+    version: 1.2.0
     oscal-version: 1.1.2
     remarks: |-
       Auto-converted from standalone lula validation format.
       Region: US_FED. Posture: nist-sp800-53.
-      Notes: NIST SP 800-53 Rev 5 SI-2: Flaw Remediation — Image Digest Pinning and Vulnerability Scanning. Namespace: governance-stack. Implements four flaw remediation and supply-chain integrity assertions for the CAGE governance namespace:
-        (1) Required Terraform-managed Deployments (gateway, governed-financial-advisor,
-            vllm-inference, vllm-reasoning, nemo-guardrails, agentsight-ui) must exist
-            and every container image must be pinned by an immutable @sha256: digest
-            (never :latest or tag-only).
-        (2) When compliance-bridge is deployed, its container images must also be pinned
-            by an immutable @sha256: digest (never :latest).
-        (3) All container images across governance-stack Deployments must be pinned by
-            @sha256: digest and use imagePullPolicy in {"Always", "IfNotPresent"}.
-        (4) At least one CronJob labeled cage.io/purpose: vulnerability-scan must exist
-            (provides continuous vulnerability scanning evidence per SI-2 and RA-5;
-            see also lula-validation-ra5.yaml for the dedicated RA-5 validation).
-      See: docs/POAM.md — POAM-2026-013, POAM-2026-083 (SI-2 / SI-7 remediation), POAM-2026-010 (RA-5 remediation).
+      Notes: NIST SP 800-53 Rev 5 SI-2: Flaw Remediation — Image Digest Pinning & Pull Policy Enforcement. Namespace: governance-stack. Implements three supply-chain integrity assertions matching the Rego rules:
+        (1) cage_images_pinned: Required Deployments (gateway, agentsight-ui) must exist
+            and every container/initContainer image must be pinned by an immutable @sha256:
+            digest (never :latest or tag-only).
+        (2) optional_images_pinned: When optional Deployments (governed-financial-advisor,
+            vllm-inference, vllm-reasoning, inference-stub, compliance-bridge) are deployed,
+            their container/initContainer images must also be pinned by @sha256: digest.
+        (3) all_containers_pull_policy_valid: All containers and initContainers across
+            governance-stack Deployments must be pinned by @sha256: digest and use
+            imagePullPolicy in {"Always", "IfNotPresent"}.
+      In-cluster vulnerability scanning (CronJob/security-scanner) remains tracked separately
+      in lula-validation-ra5.yaml (POAM-2026-010); CI Trivy image scanning runs in security-scan.yml.
+      See: docs/POAM.md — POAM-2026-013, POAM-2026-083 (SI-2 / SI-7), POAM-2026-010 (RA-5).
   components:
   - uuid: 8c900df5-a133-56be-a946-99fa2e009bf1
     type: software
