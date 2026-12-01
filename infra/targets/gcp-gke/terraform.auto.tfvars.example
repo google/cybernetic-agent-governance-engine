@@ -79,12 +79,14 @@ pod_security_level = "baseline"
 # ═══════════════════════════════════════════════════════════════════════════════
 
 # Master authorized networks (SC-7: Boundary Protection, POAM-2026-126)
-# Only these CIDR ranges can access the Kubernetes API. Untargeted enforcing
-# plans (staging, prod, or enforce_in_dev = true) refuse an empty list or /0.
-# When updating an existing cluster, include ALL currently configured
-# masterAuthorizedNetworksConfig CIDRs plus your current deployer egress IP —
-# omitting a live CIDR drops it on apply (and -target=module.gke bypasses the
-# empty-list guard per POAM-2026-180), locking out control-plane access.
+# Only these CIDR ranges can access the Kubernetes API. Enforcing plans
+# (staging, prod, or enforce_in_dev = true) refuse an empty list or /0 —
+# including `-target=module.gke`, because module.gke depends on
+# terraform_data.control_plane_access_guard (POAM-2026-180).
+# The residual lockout risk when updating an existing cluster is supplying a
+# PARTIAL non-empty list: include ALL currently configured
+# masterAuthorizedNetworksConfig CIDRs plus your current deployer egress IP,
+# because omitting any live CIDR drops it on apply.
 # authorized_networks = [
 #   {
 #     cidr         = "203.0.113.0/24"
