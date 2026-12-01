@@ -36,6 +36,9 @@ from src.gateway.governance.seams.normative import (
 )
 from src.integrations.provider_08.adapter import (
     FINDING_CODE_ENDPOINT_ERROR,
+    FINDING_CODE_EXTERNAL_HOLD,
+    FINDING_CODE_PARSE_ERROR,
+    FINDING_CODE_REFUSE,
     Provider08NormativeProvider,
 )
 
@@ -113,24 +116,56 @@ async def test_live_fetch_baseline_unknown_region(
 
 
 @pytest.mark.asyncio
-async def test_live_validate_fria_fail_closed_without_key(
-    live_provider: Provider08NormativeProvider,
-) -> None:
-    """Verify keyed validation endpoint fails closed (401 or 503) without valid key."""
-    _, api_key = _get_live_config()
+async def test_live_validate_fria_fail_closed_without_key() -> None:
+    """Verify keyed validation endpoint fails closed (401/503 -> ENDPOINT_ERROR) without an API key."""
+    endpoint, _ = _get_live_config()
+    unkeyed_provider = Provider08NormativeProvider(
+        endpoint=endpoint,
+        api_key="",
+        timeout_seconds=10.0,
+    )
     payload = {
-        "thread_id": "thread-cage-live-test-01",
+        "thread_id": "thread-cage-live-test-unkeyed-01",
         "action": "execute_transfer",
         "action_hash": "a" * 64,
         "agent_id": "agent://test",
         "policy_version": "v1.0",
     }
-    if api_key:
-        result = await live_provider.validate_fria(payload)
-        assert isinstance(result, ValidationResult)
-    else:
-        # Without an API key, the live keyed endpoint must fail closed to ENDPOINT_ERROR
-        result = await live_provider.validate_fria(payload)
-        assert isinstance(result, ValidationResult)
-        assert result.admitted is False
-        assert result.findings[0]["code"] == FINDING_CODE_ENDPOINT_ERROR
+    result = await unkeyed_provider.validate_fria(payload)
+    assert isinstance(result, ValidationResult)
+    assert result.admitted is False
+    assert result.findings, "Expected ENDPOINT_ERROR finding on unkeyed call"
+    assert result.findings[0]["code"] == FINDING_CODE_ENDPOINT_ERROR
+
+
+@pytest.mark.asyncio
+async def test_live_validate_fria_with_key(
+    live_provider: Provider08NormativeProvider,
+) -> None:
+    """Verify keyed FRIA endpoint returns an authentic verdict (not ENDPOINT_ERROR/PARSE_ERROR)."""
+    _, api_key = _get_live_config()
+    assert api_key, (
+        "PROVIDER_08_API_KEY (or CAGE_NORMATIVE_API_KEY_SECRET) must be set "
+        "for keyed Verdict live FRIA verification"
+    )
+    payload = {
+        "thread_id": "thread-cage-live-test-keyed-01",
+        "action": "execute_transfer",
+        "action_hash": "a" * 64,
+        "agent_id": "agent://test",
+        "policy_version": "v1.0",
+    }
+    result = await live_provider.validate_fria(payload)
+    assert isinstance(result, ValidationResult)
+    assert result.findings, "Expected non-empty findings from live keyed FRIA response"
+    codes = [f.get("code") for f in result.findings]
+    assert FINDING_CODE_ENDPOINT_ERROR not in codes, (
+        f"Keyed FRIA request failed over the wire: {result.findings}"
+    )
+    assert FINDING_CODE_PARSE_ERROR not in codes, (
+        f"Keyed FRIA response failed schema validation: {result.findings}"
+    )
+    if not result.admitted:
+        assert any(
+            c in (FINDING_CODE_REFUSE, FINDING_CODE_EXTERNAL_HOLD) for c in codes
+        ), f"Unexpected denial findings without REFUSE/EXTERNAL_HOLD: {result.findings}"

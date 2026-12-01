@@ -25,6 +25,11 @@ from langgraph.graph.message import add_messages
 LedgerEntryStatus = Literal[
     "PENDING",  # Intent written before API call (WAL)
     "COMPLETED",  # API call succeeded and ledger confirmed
+    "BLOCKED",  # Gateway/governance blocked execution (non-compensable)
+    "DENIED",  # Gateway/policy denied execution (non-compensable)
+    "DEFERRED",  # Gateway deferred execution pending HITL (non-compensable)
+    "ERROR",  # Gateway returned terminal error before execution (non-compensable)
+    "REJECTED",  # Unexecuted non-COMPLETED terminal outcome (non-compensable)
     "ROLLED_BACK",  # Compensating action completed successfully
     "PARTIAL_FAILURE",  # Compensating action failed mid-way
 ]
@@ -39,7 +44,7 @@ class LedgerEntry(TypedDict):
         uca_ref:         The STPA UCA ID that governs this action (e.g. 'UCA-4').
         action:          The forward action name (e.g. 'execute_trade').
         idempotency_key: Derived key (hash of tx_id + action) to prevent double-refunds.
-        status:          WAL transition state (PENDING → COMPLETED | ROLLED_BACK | PARTIAL_FAILURE).
+        status:          WAL transition state (PENDING → COMPLETED | BLOCKED | DENIED | DEFERRED | ERROR | REJECTED | ROLLED_BACK | PARTIAL_FAILURE).
         context_data:    Payload the compensating node needs to issue the reversal
                          (e.g. {'idempotency_key': '...', 'amount': 500, 'account': 'A'}).
     """

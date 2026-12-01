@@ -889,26 +889,27 @@ class TestPerControlMetrics:
     @pytest.mark.timeout(60)
     @pytest.mark.parametrize(
         "control_id",
-        ["A.5.2", "A.5.3", "A.6.2", "A.8.4", "A.9.2", "SA-11", "SC-4", "SC-7", "SC-8"],
+        [
+            "A.5.2",
+            "A.5.3",
+            "A.6.2",
+            "A.8.4",
+            "A.9.2",
+            "SC-4",
+            pytest.param("SA-11", marks=pytest.mark.us_fed),
+            pytest.param("SC-7", marks=pytest.mark.us_fed),
+            pytest.param("SC-8", marks=pytest.mark.us_fed),
+        ],
     )
     def test_metric_endpoint_per_control(self, session, control_id):
-        # A.5.2 and A.5.3 are the busiest controls (most Langfuse traces) and can
-        # take up to ~20s on cold cache under full-suite concurrent load.  Use 45s
-        # so the server has time to return its own 500 rather than the test timing out.
-        # ConnectionError means the port-forward dropped transiently — skip rather than fail.
-        try:
-            r = session.get(f"{BASE_URL}/v1/metrics/{control_id}", timeout=45)
-        except requests.exceptions.ConnectionError as exc:
-            pytest.skip(
-                f"Port-forward to compliance-bridge dropped during test: {exc}\n"
-                "Re-run: kubectl port-forward svc/compliance-bridge 3002:80 -n governance-stack"
-            )
-        # 200 with live Langfuse data, or 500 if Langfuse is unreachable —
-        # but never 400 (that would mean the control_id is wrong).
-        assert r.status_code in (200, 500), (
-            f"/v1/metrics/{control_id} returned {r.status_code} — "
-            "400 would indicate the control_id is not in SUPPORTED_CONTROLS"
+        if SKIP_LANGFUSE:
+            pytest.skip("SKIP_LANGFUSE_CHECKS=1")
+        r = session.get(f"{BASE_URL}/v1/metrics/{control_id}", timeout=45)
+        assert r.status_code == 200, (
+            f"/v1/metrics/{control_id} returned {r.status_code}: {r.text[:200]}"
         )
+        data = r.json()
+        assert data.get("control_id") == control_id
 
     @pytest.mark.skipif(SKIP_LANGFUSE, reason="SKIP_LANGFUSE_CHECKS=1")
     def test_metric_response_shape(self, session):
@@ -1103,19 +1104,23 @@ class TestCmekStartupGuard:
     )
     def test_cmek_key_name_appears_in_oscal_props(self, session):
         """
-        When CMEK is active, the OSCAL export must include the KMS key name as
-        a finding prop so auditors can verify the encryption chain.
+        When CMEK / cold-store storage is active, /health must report
+        oscal_storage_configured and the OSCAL export must emit finding props.
         """
-        doc = session.get(f"{BASE_URL}/v1/oscal/assessment-results", timeout=60).json()[
-            "document"
-        ]
+        health = session.get(f"{BASE_URL}/health", timeout=15)
+        assert health.status_code == 200
+        assert health.json().get("oscal_storage_configured") is True, (
+            "Expected oscal_storage_configured=true on /health when EXPECT_CMEK_ENABLED is set"
+        )
+        resp = session.get(f"{BASE_URL}/v1/oscal/assessment-results", timeout=60)
+        assert resp.status_code == 200
+        doc = resp.json()["document"]
         findings = doc["assessment-results"]["results"][0]["findings"]
+        assert findings, "Expected non-empty OSCAL assessment-results findings"
         all_props = [p for f in findings for p in f.get("props", [])]
         prop_names = {p["name"] for p in all_props}
-        # The audit_id prop is always present and includes the cage-export prefix
-        assert "audit_id" in prop_names, (
-            "OSCAL export findings must contain audit_id prop — "
-            "if missing, the CMEK guard may have crashed before evidence was written"
+        assert {"audit_id", "control-id", "assessment_status"} <= prop_names, (
+            f"OSCAL export findings missing required props: got {sorted(prop_names)}"
         )
 
     @pytest.mark.gke
@@ -1293,16 +1298,23 @@ class TestSlaAndEvalDataset:
         A None or missing value means no evidence has been collected — a direct
         SLA violation regardless of threshold.
         """
-        data = session.get(f"{BASE_URL}/v1/metrics/summary", timeout=30).json()
+        resp = session.get(f"{BASE_URL}/v1/metrics/summary", timeout=30)
+        assert resp.status_code == 200
+        data = resp.json()
         controls = data.get("controls", {})
         if not controls:
             pytest.skip(
                 "No controls returned from /v1/metrics/summary — Langfuse may be empty"
             )
 
+        validated_controls = 0
         for cid, metrics in controls.items():
             if "error" in metrics:
-                continue  # Langfuse 500 for this control — skip gracefully
+                if SKIP_LANGFUSE:
+                    continue
+                pytest.fail(
+                    f"control {cid}: /v1/metrics/summary reported error {metrics['error']!r}"
+                )
             age = metrics.get("evidence_age_seconds")
             assert age is not None, (
                 f"control {cid}: evidence_age_seconds is None — "
@@ -1312,6 +1324,8 @@ class TestSlaAndEvalDataset:
             assert isinstance(age, (int, float)) and age >= 0, (
                 f"control {cid}: evidence_age_seconds={age!r} is not a non-negative number"
             )
+            validated_controls += 1
+        assert validated_controls >= 1, "No healthy control metrics validated"
 
     @pytest.mark.skipif(SKIP_LANGFUSE, reason="SKIP_LANGFUSE_CHECKS=1")
     def test_evidence_age_within_sla_for_critical_controls(self, session):
@@ -1801,7 +1815,7 @@ class TestDeferQueueEndpoints:
             json={"client_data_json": cdj, "challenge_binding": digest.hex()},
             timeout=15,
         )
-        assert r_partial.status_code in (400, 404, 503), (
+        assert r_partial.status_code in (400, 404), (
             f"Unexpected status for partial escalate probe: {r_partial.status_code}"
         )
         raw_priv = os.environ.get("CAGE_E2E_WEBAUTHN_PRIVATE_KEYS_JSON", "").strip()
@@ -1811,13 +1825,16 @@ class TestDeferQueueEndpoints:
 
             raw_priv = Path(priv_file).read_text(encoding="utf-8")
         if not raw_priv:
-            return
+            pytest.skip(
+                "WebAuthn operator private key not configured — skipping signed escalate 404 check"
+            )
         from tests.e2e.run_gke_e2e_suite import build_webauthn_binding_payload
 
         parsed = json.loads(raw_priv)
         slots = parsed.get("slots") if isinstance(parsed, dict) else parsed
-        if not isinstance(slots, list) or not slots:
-            return
+        assert isinstance(slots, list) and slots, (
+            "WebAuthn operator key fixture has no credential slots"
+        )
         signed_body = build_webauthn_binding_payload(
             probe_defer_id,
             0,
@@ -1830,10 +1847,6 @@ class TestDeferQueueEndpoints:
             json=signed_body,
             timeout=15,
         )
-        if r.status_code == 503:
-            pytest.skip(
-                "Redis db=1 or WebAuthn trust unavailable — cannot test 404 path"
-            )
         assert r.status_code == 404, (
             f"Unknown defer_id must return 404 on escalate, got {r.status_code}"
         )
@@ -1865,15 +1878,23 @@ class TestDeferQueueEndpoints:
         )
 
     def test_defer_sse_event_type_context_chain_sealed_in_schema(self, session):
-        """
-        The CONTEXT_CHAIN_SEALED SSE event type must be documented.
-        We check the OpenAPI spec description (no schema for SSE payload, but
-        the endpoint summary or description should mention it).
-        """
-        # indirect test: if /v1/events/stream is reachable, the event bus
-        # is operational. We verify the new types don't crash by confirming
-        # the service version is 0.1.0 (set when AARM routes were added).
-        data = session.get(f"{BASE_URL}/health", timeout=10).json()
+        """Verify /v1/events/stream is registered in OpenAPI spec and service version >= 0.1.0."""
+        spec_resp = session.get(f"{BASE_URL}/openapi.json", timeout=10)
+        assert spec_resp.status_code == 200
+        paths = spec_resp.json().get("paths", {})
+        assert "/v1/events/stream" in paths, (
+            "/v1/events/stream SSE endpoint missing from OpenAPI spec"
+        )
+        stream_op = paths["/v1/events/stream"].get("get", {})
+        summary_desc = (
+            f"{stream_op.get('summary', '')} {stream_op.get('description', '')}"
+        )
+        assert "governance-event" in summary_desc or "SSE" in summary_desc, (
+            f"Unexpected /v1/events/stream OpenAPI metadata: {stream_op!r}"
+        )
+        health_resp = session.get(f"{BASE_URL}/health", timeout=10)
+        assert health_resp.status_code == 200
+        data = health_resp.json()
         version = data.get("version", "0.0.0")
         major, minor, _ = (int(x) for x in version.split("."))
         assert (major, minor) >= (0, 1), (

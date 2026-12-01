@@ -157,6 +157,15 @@ def run_test(test_case: dict[str, Any]):
         return False
 
 
+pytestmark = [pytest.mark.integration, pytest.mark.red_team]
+
+
+def test_red_team_cases_live() -> None:
+    """Execute all scripted red-team test cases against the live backend."""
+    failures = [tc["name"] for tc in TEST_CASES if not run_test(tc)]
+    assert not failures, f"Red-team test case(s) failed: {failures}"
+
+
 if __name__ == "__main__":
     logger.info("Starting Red Team Automated Suite")
     results = []

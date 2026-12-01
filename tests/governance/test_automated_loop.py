@@ -31,7 +31,7 @@ from src.governed_financial_advisor.governance.nemo_actions import (
     check_drawdown_limit,
     check_slippage_risk,
 )
-from src.governed_financial_advisor.governance.transpiler import transpiler
+from src.governed_financial_advisor.governance.transpiler import PolicyTranspiler
 
 
 class TestAutomatedLoop(unittest.TestCase):
@@ -40,7 +40,7 @@ class TestAutomatedLoop(unittest.TestCase):
         logic = ConstraintLogic(
             variable="order_size",
             operator=">",
-            threshold="0.01 * daily_volume",
+            threshold="0.01",
             condition="order_type==MARKET",
         )
 
@@ -51,7 +51,7 @@ class TestAutomatedLoop(unittest.TestCase):
             constraint_logic=logic,
         )
 
-        code = transpiler.generate_nemo_action(uca)
+        code = PolicyTranspiler().generate_nemo_action(uca)
         self.assertIn("def check_slippage_risk", code)
         self.assertIn("0.01", code)
 

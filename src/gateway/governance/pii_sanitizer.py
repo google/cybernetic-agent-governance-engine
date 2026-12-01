@@ -247,6 +247,18 @@ _PEM_PRIVATE_KEY_HEADER_PATTERN: re.Pattern[str] = re.compile(
 _PEM_PRIVATE_KEY_END_PATTERN: re.Pattern[str] = re.compile(
     r"-----END [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)?-----"
 )
+_TRUNCATED_PEM_LINE = (
+    r"(?:(?=[^\r\n]*[A-Z0-9+/=])[A-Za-z0-9+/=]{1,}|[A-Za-z0-9+/=]{16,})"
+)
+_TRUNCATED_PEM_BODY_PATTERN: re.Pattern[str] = re.compile(
+    r"(?:"
+    r"(?:[ \t]*\r?\n[A-Za-z0-9][A-Za-z0-9_\-]{0,31}:[^\r\n]{0,256})*"
+    r"(?:(?:[ \t]*\r?\n)+[ \t]*" + _TRUNCATED_PEM_LINE + r")+[ \t]*"
+    r"|"
+    r"[ \t]+(?=[^\s]*[A-Z0-9+/=])[A-Za-z0-9+/=]{16,}"
+    r"(?:[ \t]+(?=[^\s]*[A-Z0-9+/=])[A-Za-z0-9+/=]{16,})*"
+    r")"
+)
 
 
 def _redact_pem_private_keys(text: str) -> str:
@@ -285,7 +297,13 @@ def _redact_pem_private_keys(text: str) -> str:
             best_projection, begin_match.end(), search_limit
         )
         out_parts.append("[REDACTED_PRIVATE_KEY]")
-        cursor = end_match.end() if end_match is not None else begin_match.end()
+        if end_match is not None:
+            cursor = end_match.end()
+        else:
+            body_match = _TRUNCATED_PEM_BODY_PATTERN.match(
+                best_projection, begin_match.end(), search_limit
+            )
+            cursor = body_match.end() if body_match is not None else begin_match.end()
     return "".join(out_parts)
 
 

@@ -23,7 +23,9 @@ set OPENAI_API_BASE / OPENAI_API_KEY in the environment.
 """
 
 import ast
+import keyword
 import logging
+import math
 import os
 import re
 import textwrap
@@ -340,6 +342,43 @@ _HAZARD_TO_FUNC = {
 }
 
 
+_VALID_OPERATORS: frozenset[str] = frozenset({">", ">=", "<", "<=", "==", "!="})
+_FUNC_SUFFIX_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+
+
+def _validate_template_inputs(
+    *,
+    hazard: object,
+    variable: object,
+    operator: object,
+    threshold: object,
+) -> tuple[str, str, str, float]:
+    """Validate and normalize ProposedUCA fields prior to Python template formatting."""
+    if (
+        not isinstance(variable, str)
+        or not variable.isascii()
+        or not variable.isidentifier()
+        or keyword.iskeyword(variable)
+    ):
+        raise ValueError(f"Invalid UCA variable identifier: {variable!r}")
+    if not isinstance(operator, str) or operator not in _VALID_OPERATORS:
+        raise ValueError(f"Unsupported UCA operator: {operator!r}")
+    if isinstance(threshold, bool):
+        raise ValueError("UCA threshold must be numeric, not boolean")
+    try:
+        threshold_val = float(threshold)  # type: ignore[arg-type]
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"UCA threshold must be a finite float: {threshold!r}"
+        ) from exc
+    if not math.isfinite(threshold_val):
+        raise ValueError(f"UCA threshold must be finite: {threshold!r}")
+
+    hazard_clean = " ".join(str(hazard or "check").split())
+    hazard_clean = hazard_clean.replace("\\", "").replace('"', "'")
+    return hazard_clean, variable, operator, threshold_val
+
+
 class PolicyTranspiler:
     """Converts ProposedUCA objects into executable governance artefacts."""
 
@@ -358,14 +397,16 @@ class PolicyTranspiler:
         # OPENAI_API_BASE and OPENAI_API_KEY environment variables.
         if ChatOpenAI is not None:
             try:
-                api_key = os.environ.get("OPENAI_API_KEY", "not-needed-for-local")
+                api_key = os.environ.get("OPENAI_API_KEY", "").strip()
                 api_base = os.environ.get("OPENAI_API_BASE") or os.environ.get(
                     "VLLM_FAST_API_BASE"
                 )
                 model = os.environ.get("TRANSPILER_MODEL") or os.environ.get(
                     "MODEL_FAST"
                 )
-                kwargs: dict = {"model": model, "api_key": api_key}
+                kwargs: dict = {"model": model}
+                if api_key:
+                    kwargs["api_key"] = api_key
                 if api_base:
                     kwargs["base_url"] = api_base
                 self._llm = ChatOpenAI(**kwargs)
@@ -399,11 +440,15 @@ class PolicyTranspiler:
         generic slug for unknown hazards.
         """
         lower = text.lower()
-        for keyword, func_suffix in self._HAZARD_TO_FUNC.items():
-            if keyword in lower:
+        for keyword_str, func_suffix in self._HAZARD_TO_FUNC.items():
+            if keyword_str in lower:
                 return func_suffix
-        # Generic fallback
-        return re.sub(r"[^a-z0-9_]", "_", lower)[:40].strip("_")
+        slug = re.sub(r"[^a-z0-9_]", "_", lower)[:40].strip("_")
+        if not slug:
+            return "check"
+        if not _FUNC_SUFFIX_RE.fullmatch(slug):
+            return f"rule_{slug}"
+        return slug
 
     # ------------------------------------------------------------------
     # Public API
@@ -443,15 +488,26 @@ class PolicyTranspiler:
                     "PolicyTranspiler: LLM call failed (%s), using template", exc
                 )
 
-        # Template fallback
+        # Template fallback — strictly validate inputs and verify via JudgeAgent.
         func_name = self._safe_func_name(uca.hazard or "check")
-        return _NEMO_ACTION_TEMPLATE.format(
-            func_name=func_name,
+        hazard_doc, variable, operator, threshold_val = _validate_template_inputs(
             hazard=uca.hazard,
             variable=logic.variable,
             operator=logic.operator,
             threshold=logic.threshold,
         )
+        code = _NEMO_ACTION_TEMPLATE.format(
+            func_name=func_name,
+            hazard=hazard_doc,
+            variable=variable,
+            operator=operator,
+            threshold=repr(threshold_val),
+        )
+        if not self._judge.verify(code):
+            raise ValueError(
+                "Generated NeMo action template failed JudgeAgent verification"
+            )
+        return code
 
     def generate_rego_policy(self, uca) -> str:  # type: ignore[no-untyped-def]
         """Generate an OPA Rego policy fragment for *uca*.
@@ -487,8 +543,6 @@ class PolicyTranspiler:
                     "PolicyTranspiler: LLM rego call failed (%s), using template", exc
                 )
 
+        if not self._judge.verify(_REGO_POLICY_TEMPLATE):
+            raise ValueError("Rego policy template failed JudgeAgent verification")
         return _REGO_POLICY_TEMPLATE
-
-
-# Module-level singleton (used by legacy tests)
-transpiler = PolicyTranspiler()

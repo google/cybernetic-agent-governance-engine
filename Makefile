@@ -249,8 +249,8 @@ verify-tla:
 # ---------------------------------------------------------------------------
 
 ## Regenerate infra/modules/nemo_guardrails/nemo-rails-configmap.yaml from config/rails/.
-## Run this after any change to config/rails/actions.py, definitions.co,
-## main_logic.co, config.yml, or prompts.yml.
+## Run this after any change to config/rails/actions.py, config.yml,
+## definitions.co, generated_stpa_rails.co, main_logic.co, or prompts.yml.
 ##
 ## Requires: kubectl, python3
 update-nemo-configmap:
@@ -260,6 +260,7 @@ update-nemo-configmap:
 	  --from-file=actions.py=config/rails/actions.py \
 	  --from-file=config.yml=config/rails/config.yml \
 	  --from-file=definitions.co=config/rails/definitions.co \
+	  --from-file=generated_stpa_rails.co=config/rails/generated_stpa_rails.co \
 	  --from-file=main_logic.co=config/rails/main_logic.co \
 	  --from-file=prompts.yml=config/rails/prompts.yml \
 	  --dry-run=client -o yaml \
