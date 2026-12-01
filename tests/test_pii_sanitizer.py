@@ -487,6 +487,30 @@ def test_pem_url_and_cloud_credentials_redacted(sanitizer: PIISanitizer) -> None
     assert (
         sanitizer.sanitize(truncated_pem) == "leaked [REDACTED_PRIVATE_KEY] truncated"
     )
+    truncated_body_pem = (
+        "key:\n-----BEGIN "
+        + "RSA PRIVATE KEY-----\n"
+        + "Proc-Type: 4,ENCRYPTED\n"
+        + "DEK-Info: AES-128-CBC,0123456789ABCDEF\n\n"
+        + "MIIEowIBAAKCAQEA7V5k9abc\n"
+        + "Z2x4Q8rT9vW1"
+    )
+    assert sanitizer.sanitize(truncated_body_pem) == "key:\n[REDACTED_PRIVATE_KEY]"
+    truncated_inline_pem = (
+        "leaked -----BEGIN "
+        + "PRIVATE KEY----- "
+        + "MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKcw"
+    )
+    assert sanitizer.sanitize(truncated_inline_pem) == "leaked [REDACTED_PRIVATE_KEY]"
+    truncated_with_trailing_prose = (
+        "prefix\n-----BEGIN\u200b EC PRIVATE KEY-----\n"
+        + "MHcCAQEEIPq8y1X2Z9K3mN4p\n"
+        + "done"
+    )
+    assert (
+        sanitizer.sanitize(truncated_with_trailing_prose)
+        == "prefix\n[REDACTED_PRIVATE_KEY]\ndone"
+    )
     assert sanitizer.sanitize(pem_public) == pem_public
 
     # CWE-176 normalization: invisible/blank-glyph obfuscated PEM private key headers
