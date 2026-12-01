@@ -50,44 +50,51 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+pytestmark = [pytest.mark.unit, pytest.mark.local]
+
 # ---------------------------------------------------------------------------
 # Stub heavy optional dependencies so ``compliance_bridge.main`` can be
 # imported in a bare Python environment without Redis, Langfuse, etc.
 # ---------------------------------------------------------------------------
 
 
-def _install_stubs() -> None:
-    """Pre-install lightweight stubs for optional heavy imports."""
+_SENTINEL = object()
+_STUB_MOD_KEYS = (
+    "sse_starlette",
+    "sse_starlette.sse",
+    "langfuse",
+    "cachetools",
+    "opentelemetry",
+    "opentelemetry.trace",
+    "opentelemetry.metrics",
+    "opentelemetry.context",
+)
 
-    # sse_starlette — used for the SSE event stream endpoint.
-    # EventSourceResponse must inherit from starlette.responses.Response so
-    # FastAPI treats it as a raw HTTP response class rather than a Pydantic
-    # field type during route registration (which happens at import time).
+
+def _install_temp_stubs() -> dict[str, object]:
+    """Temporarily stub optional imports while importing compliance_bridge.main."""
+    saved: dict[str, object] = {
+        k: sys.modules.get(k, _SENTINEL) for k in _STUB_MOD_KEYS
+    }
     if "sse_starlette" not in sys.modules:
         from starlette.responses import Response as _Response  # noqa: PLC0415
 
         class _FakeEventSourceResponse(_Response):
-            """Minimal stand-in for sse_starlette.sse.EventSourceResponse."""
-
             def __init__(self, *args: object, **kwargs: object) -> None:
                 pass
 
         sse_sse_stub = MagicMock()
         sse_sse_stub.EventSourceResponse = _FakeEventSourceResponse
-
         sse_stub = MagicMock()
         sse_stub.sse = sse_sse_stub
-
         sys.modules["sse_starlette"] = sse_stub
         sys.modules["sse_starlette.sse"] = sse_sse_stub
 
-    # langfuse — lazy-imported inside main.py; stub prevents SDK network calls
     if "langfuse" not in sys.modules:
         lf_stub = MagicMock()
         lf_stub.Langfuse = MagicMock
         sys.modules["langfuse"] = lf_stub
 
-    # cachetools — used in compliance_bridge.metrics
     if "cachetools" not in sys.modules:
         ct_stub = MagicMock()
 
@@ -98,7 +105,6 @@ def _install_stubs() -> None:
         ct_stub.TTLCache = _TTLCache
         sys.modules["cachetools"] = ct_stub
 
-    # opentelemetry stubs — prevent tracer/meter import errors
     for mod in (
         "opentelemetry",
         "opentelemetry.trace",
@@ -107,31 +113,27 @@ def _install_stubs() -> None:
     ):
         if mod not in sys.modules:
             sys.modules[mod] = MagicMock()
+    return saved
 
 
-_install_stubs()
+def _restore_temp_stubs(saved: dict[str, object]) -> None:
+    for mod, orig in saved.items():
+        if orig is _SENTINEL:
+            sys.modules.pop(mod, None)
+        else:
+            sys.modules[mod] = orig  # type: ignore[assignment]
 
-# ---------------------------------------------------------------------------
-# Now import the subjects under test
-# ---------------------------------------------------------------------------
 
-# Patch the lifespan-related background tasks before importing main so the
-# module-level ``app`` object is created without actually starting threads.
-with (
-    patch("src.compliance_bridge.sla_monitor.run_sla_monitor", new=AsyncMock()),
-):
-    # These patches prevent import-time side-effects in submodules that
-    # attempt network connections during module initialisation.
-    pass
+import os  # noqa: E402
 
-import os  # noqa: E402 — after stubs
+from starlette.testclient import TestClient  # noqa: E402
 
-from starlette.testclient import TestClient  # noqa: E402 — after stubs
-
-# We import the app here so the module-scoped fixture can share one client
-# across all tests in the file.  Using ``TestClient(app)`` without the ``with``
-# statement avoids triggering the ``lifespan`` async generator (Redis/Langfuse).
-from src.compliance_bridge.main import app  # noqa: E402
+_saved_sys_modules = _install_temp_stubs()
+try:
+    with patch("src.compliance_bridge.sla_monitor.run_sla_monitor", new=AsyncMock()):
+        from src.compliance_bridge.main import app  # noqa: E402
+finally:
+    _restore_temp_stubs(_saved_sys_modules)
 
 
 @pytest.fixture(scope="module")
@@ -388,150 +390,122 @@ class TestAuditIngestAsyncSchema:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.unit
 @pytest.mark.local
 class TestSafetyFilterProtocol:
-    """A class that implements all ``SafetyFilter`` methods must be accepted as one."""
+    """Real ``ControlBarrierFunction`` must implement and satisfy ``SafetyFilter``."""
 
-    def _make_concrete(self) -> Any:
-        """Return a minimal concrete SafetyFilter implementation."""
-        from src.gateway.governance.contracts import SafetyFilter  # noqa: PLC0415
+    def _make_real(self) -> Any:
+        from src.cage_finance.invariants import CashBarrier, finance_cost_resolver
+        from src.gateway.governance.safety.cbf_engine import ControlBarrierFunction
 
-        class _Concrete:
-            def verify_action(self, action_name: str, payload: dict[str, Any]) -> str:
-                return "SAFE"
+        return ControlBarrierFunction(
+            invariant=CashBarrier(gamma=0.5),
+            cost_resolver=finance_cost_resolver,
+            skip_epoch_seed=True,
+        )
 
-            async def atomic_verify_and_commit(
-                self,
-                action_name: str,
-                payload: dict[str, Any],
-                governance_signature: str = "",
-            ) -> tuple[bool, str, float]:
-                return (True, "COMMITTED", float(payload.get("amount", 0.0)))
+    @pytest.mark.asyncio
+    async def test_verify_action_returns_safe(self) -> None:
+        import fakeredis.aioredis
 
-            def update_state(self, cost: float) -> None:
-                pass
-
-            def rollback_state(self, magnitude: float) -> None:
-                pass
-
-        instance = _Concrete()
-        # Runtime structural check: Python's Protocol uses isinstance only when
-        # runtime_checkable is applied, so we confirm via duck-typed annotation.
-        _typed: SafetyFilter = instance  # type: ignore[assignment]
-        return _typed
-
-    def test_verify_action_returns_safe(self) -> None:
-        sf = self._make_concrete()
-        result = sf.verify_action("trade", {"amount": 100.0})
+        fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+        await fake_redis.set("safety:current_cash", "10000.0")
+        await fake_redis.set("safety:fence_epoch", "1")
+        sf = self._make_real()
+        with patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis):
+            result = await sf.verify_action("execute_trade", {"amount": 100.0})
         assert result == "SAFE"
 
-    def test_verify_action_returns_string(self) -> None:
-        sf = self._make_concrete()
-        result = sf.verify_action("trade", {"amount": 100.0})
+    @pytest.mark.asyncio
+    async def test_verify_action_returns_unsafe_string_when_over_budget(self) -> None:
+        import fakeredis.aioredis
+
+        fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+        await fake_redis.set("safety:current_cash", "50.0")
+        await fake_redis.set("safety:fence_epoch", "1")
+        sf = self._make_real()
+        with patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis):
+            result = await sf.verify_action("execute_trade", {"amount": 5000.0})
         assert isinstance(result, str)
-
-    def test_update_state_accepts_float(self) -> None:
-        sf = self._make_concrete()
-        sf.update_state(50.0)  # must not raise
-
-    def test_rollback_state_accepts_float(self) -> None:
-        sf = self._make_concrete()
-        sf.rollback_state(50.0)  # must not raise
+        assert result != "SAFE"
+        assert "Safety Violation" in result and "h(next)=" in result
 
     @pytest.mark.asyncio
-    async def test_atomic_verify_and_commit_returns_tuple(self) -> None:
-        sf = self._make_concrete()
-        result = await sf.atomic_verify_and_commit("trade", {"amount": 100.0})
-        ok, reason, magnitude = result
-        assert isinstance(ok, bool)
-        assert isinstance(reason, str)
-        assert isinstance(magnitude, float)
+    async def test_atomic_verify_and_commit_and_rollback(self) -> None:
+        import fakeredis.aioredis
 
-    @pytest.mark.asyncio
-    async def test_atomic_verify_and_commit_succeeds(self) -> None:
-        sf = self._make_concrete()
-        ok, reason, _ = await sf.atomic_verify_and_commit("trade", {"amount": 100.0})
-        assert ok is True
-        assert reason == "COMMITTED"
+        fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+        await fake_redis.set("safety:current_cash", "10000.0")
+        await fake_redis.set("safety:fence_epoch", "1")
+        sf = self._make_real()
+        sf._lua_sha = await fake_redis.script_load(sf.LUA_ATOMIC_CBF)
+        with (
+            patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis),
+            patch(
+                "src.gateway.governance.safety.cbf_engine._get_raw_redis",
+                AsyncMock(return_value=fake_redis),
+            ),
+            patch(
+                "src.gateway.governance.reconciliation.daemon.read_verified_snapshot",
+                return_value=None,
+            ),
+            patch("src.gateway.governance.safety.cbf_engine._WAIT_REPLICAS", 0),
+            patch("src.gateway.governance.safety.cbf_engine._CBF_STRICT_MODE", False),
+        ):
+            ok, reason, magnitude = await sf.atomic_verify_and_commit(
+                "execute_trade", {"amount": 100.0}
+            )
+            assert ok is True
+            assert reason == "COMMITTED"
+            assert magnitude == 100.0
+            await sf.rollback_state(100.0)
+            assert float(await fake_redis.get("safety:current_cash")) == 10000.0
 
     def test_required_methods_present(self) -> None:
-        """All four contract methods must exist on a conforming SafetyFilter."""
-        sf = self._make_concrete()
+        sf = self._make_real()
         for method_name in (
             "verify_action",
             "atomic_verify_and_commit",
-            "update_state",
             "rollback_state",
         ):
             assert hasattr(sf, method_name), (
-                f"SafetyFilter missing method: {method_name!r}"
+                f"ControlBarrierFunction missing method: {method_name!r}"
             )
 
 
-# ---------------------------------------------------------------------------
-# 5. ConsensusProvider Protocol conformance
-# ---------------------------------------------------------------------------
-
-
+@pytest.mark.unit
 @pytest.mark.local
 class TestConsensusProviderProtocol:
-    """A class that implements ``check_consensus`` must be accepted as a ConsensusProvider."""
+    """Real ``ConsensusGate`` must implement and satisfy ``ConsensusProvider``."""
 
-    def _make_concrete(self) -> Any:
-        """Return a minimal concrete ConsensusProvider implementation."""
-        from src.gateway.governance.contracts import ConsensusProvider  # noqa: PLC0415
+    def _make_real(self) -> Any:
+        from src.gateway.governance.consensus.engine import ConsensusGate
 
-        class _Concrete:
-            async def check_consensus(
-                self,
-                action: str,
-                context: dict[str, Any],
-                magnitude: float | None = None,
-            ) -> dict[str, Any]:
-                return {"status": "APPROVE", "reason": "within threshold"}
-
-        instance = _Concrete()
-        _typed: ConsensusProvider = instance  # type: ignore[assignment]
-        return _typed
+        return ConsensusGate(threshold=10_000.0, critics_enabled=False)
 
     @pytest.mark.asyncio
-    async def test_check_consensus_returns_dict(self) -> None:
-        cp = self._make_concrete()
-        result = await cp.check_consensus(
-            "buy", context={"amount": 100.0, "symbol": "AAPL"}, magnitude=100.0
+    async def test_check_consensus_contract_shapes(self) -> None:
+        cp = self._make_real()
+        below = await cp.check_consensus(
+            "execute_trade",
+            context={"amount": 100.0, "symbol": "AAPL"},
+            magnitude=100.0,
         )
-        assert isinstance(result, dict)
+        assert isinstance(below, dict)
+        assert below["status"] == "SKIPPED"
+        assert isinstance(below["reason"], str)
 
-    @pytest.mark.asyncio
-    async def test_check_consensus_has_status_key(self) -> None:
-        cp = self._make_concrete()
-        result = await cp.check_consensus(
-            "buy", context={"amount": 100.0, "symbol": "AAPL"}, magnitude=100.0
+        above = await cp.check_consensus(
+            "execute_trade",
+            context={"amount": 25_000.0, "symbol": "AAPL"},
+            magnitude=25_000.0,
         )
-        assert "status" in result, (
-            "ConsensusProvider.check_consensus must return a 'status' key"
-        )
-
-    @pytest.mark.asyncio
-    async def test_check_consensus_has_reason_key(self) -> None:
-        cp = self._make_concrete()
-        result = await cp.check_consensus(
-            "buy", context={"amount": 100.0, "symbol": "AAPL"}, magnitude=100.0
-        )
-        assert "reason" in result, (
-            "ConsensusProvider.check_consensus must return a 'reason' key"
-        )
-
-    @pytest.mark.asyncio
-    async def test_check_consensus_status_is_string(self) -> None:
-        cp = self._make_concrete()
-        result = await cp.check_consensus(
-            "buy", context={"amount": 100.0, "symbol": "AAPL"}, magnitude=100.0
-        )
-        assert isinstance(result["status"], str)
+        assert above["status"] == "ESCALATE"
+        assert isinstance(above["reason"], str)
 
     def test_check_consensus_method_present(self) -> None:
-        cp = self._make_concrete()
+        cp = self._make_real()
         assert hasattr(cp, "check_consensus"), (
-            "ConsensusProvider must expose 'check_consensus'"
+            "ConsensusGate must expose 'check_consensus'"
         )

@@ -23,10 +23,13 @@ These tests verify the module is importable, the protocols are properly structur
 and that concrete implementations satisfying the protocols behave as expected.
 """
 
+from typing import Any
+from unittest.mock import patch
+
+import fakeredis.aioredis
 import pytest
 
-pytestmark = pytest.mark.unit
-from typing import Any
+pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 
 def test_contracts_module_importable():
@@ -41,9 +44,8 @@ def test_governance_contracts_has_expected_structures():
     from src.gateway.governance import contracts
 
     module_attrs = dir(contracts)
-    assert len(module_attrs) > 0  # Non-empty module
+    assert len(module_attrs) > 0
 
-    # Check for common governance contract patterns
     has_contract = any(
         attr
         for attr in module_attrs
@@ -76,16 +78,11 @@ def test_safety_filter_protocol_has_verify_action():
 
 
 def test_safety_filter_protocol_has_update_state():
-    """SafetyFilter protocol must define _update_state_unsafe method.
-
-    v3.0.0 breaking change: The public update_state() method was renamed to
-    _update_state_unsafe() to mark it as internal and encourage use of the
-    atomic_verify_and_commit() method instead.
-    """
+    """ControlBarrierFunction exposes internal _update_state_unsafe and atomic_verify_and_commit."""
     from src.gateway.governance.safety.cbf_engine import ControlBarrierFunction
 
-    # The protocol doesn't define this internal method, but the implementation does
     assert hasattr(ControlBarrierFunction, "_update_state_unsafe")
+    assert hasattr(ControlBarrierFunction, "atomic_verify_and_commit")
 
 
 def test_safety_filter_protocol_has_rollback_state():
@@ -102,71 +99,68 @@ def test_consensus_provider_protocol_has_check_consensus():
     assert hasattr(ConsensusProvider, "check_consensus")
 
 
-def test_concrete_safety_filter_satisfies_protocol():
-    """A concrete class implementing SafetyFilter should satisfy the structural protocol."""
+@pytest.mark.asyncio
+async def test_concrete_safety_filter_satisfies_protocol():
+    """Real ControlBarrierFunction satisfies SafetyFilter behavior against FakeRedis."""
+    from src.cage_finance.invariants import CashBarrier, finance_cost_resolver
+    from src.gateway.governance.safety.cbf_engine import ControlBarrierFunction
 
-    class ConcreteSafetyFilter:
-        """Minimal concrete implementation of SafetyFilter for testing."""
+    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+    await fake_redis.set("safety:current_cash", "10000.0")
+    await fake_redis.set("safety:fence_epoch", "1")
 
-        def verify_action(self, action_name: str, payload: dict[str, Any]) -> str:
-            return "SAFE"
+    cbf = ControlBarrierFunction(
+        invariant=CashBarrier(gamma=0.5),
+        cost_resolver=finance_cost_resolver,
+        skip_epoch_seed=True,
+    )
+    assert callable(cbf.verify_action)
+    assert callable(cbf.atomic_verify_and_commit)
+    assert callable(cbf.rollback_state)
 
-        def update_state(self, cost: float) -> None:
-            pass
-
-        def rollback_state(self, magnitude: float) -> None:
-            pass
-
-    instance = ConcreteSafetyFilter()
-    # Verify it has all required methods
-    assert callable(instance.verify_action)
-    assert callable(instance.update_state)
-    assert callable(instance.rollback_state)
-    # Verify verify_action returns expected format
-    result = instance.verify_action("execute_trade", {"amount": 100.0})
+    with patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis):
+        result = await cbf.verify_action("execute_trade", {"amount": 100.0})
     assert result == "SAFE"
 
 
-def test_concrete_safety_filter_unsafe_response():
-    """A SafetyFilter verify_action returning UNSAFE should start with 'UNSAFE'."""
+@pytest.mark.asyncio
+async def test_concrete_safety_filter_unsafe_response():
+    """Real ControlBarrierFunction verify_action returning UNSAFE starts with 'UNSAFE'."""
+    from src.cage_finance.invariants import CashBarrier, finance_cost_resolver
+    from src.gateway.governance.safety.cbf_engine import ControlBarrierFunction
 
-    class UnsafeSafetyFilter:
-        def verify_action(self, action_name: str, payload: dict[str, Any]) -> str:
-            return "UNSAFE: drawdown limit exceeded"
+    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+    await fake_redis.set("safety:current_cash", "500.0")
+    await fake_redis.set("safety:fence_epoch", "1")
 
-        def update_state(self, cost: float) -> None:
-            pass
-
-        def rollback_state(self, magnitude: float) -> None:
-            pass
-
-    instance = UnsafeSafetyFilter()
-    result = instance.verify_action("execute_trade", {"amount": 99999.0})
-    assert result.startswith("UNSAFE")
+    cbf = ControlBarrierFunction(
+        invariant=CashBarrier(gamma=0.5),
+        cost_resolver=finance_cost_resolver,
+        skip_epoch_seed=True,
+    )
+    with patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis):
+        result = await cbf.verify_action("execute_trade", {"amount": 99_999.0})
+    assert result != "SAFE"
+    assert "Safety Violation" in result and "h(next)=" in result
 
 
 @pytest.mark.asyncio
 async def test_concrete_consensus_provider_satisfies_protocol():
-    """A concrete class implementing ConsensusProvider should satisfy the protocol."""
+    """Real ConsensusGate satisfies ConsensusProvider contract on SKIPPED/ESCALATE paths."""
+    from src.gateway.governance.consensus.engine import ConsensusGate
 
-    class ConcreteConsensusProvider:
-        """Minimal concrete implementation of ConsensusProvider for testing."""
-
-        async def check_consensus(
-            self,
-            action: str,
-            context: dict[str, Any],
-            magnitude: float | None = None,
-        ) -> dict[str, Any]:
-            return {"status": "APPROVE", "reason": "Test", "votes": []}
-
-    instance = ConcreteConsensusProvider()
-    assert callable(instance.check_consensus)
-    result = await instance.check_consensus(
-        "buy", context={"amount": 100.0, "symbol": "AAPL"}, magnitude=100.0
+    gate = ConsensusGate(threshold=10_000.0, critics_enabled=False)
+    assert callable(gate.check_consensus)
+    below = await gate.check_consensus(
+        "execute_trade", context={"amount": 100.0, "symbol": "AAPL"}, magnitude=100.0
     )
-    assert "status" in result
-    assert result["status"] == "APPROVE"
+    assert below["status"] == "SKIPPED"
+    above = await gate.check_consensus(
+        "execute_trade",
+        context={"amount": 25_000.0, "symbol": "AAPL"},
+        magnitude=25_000.0,
+    )
+    assert above["status"] == "ESCALATE"
 
 
 # ── RefusalReceipt hash-binding tests (CAGE-SEC-009) ──

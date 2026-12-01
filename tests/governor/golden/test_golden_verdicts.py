@@ -74,6 +74,10 @@ async def _execute_scenario_entry_point(
             return_value="mock-seal-" + "a" * 32,
         ),
         patch(
+            "src.gateway.governance.governor.governor.issue_narrow_receipt",
+            new_callable=AsyncMock,
+        ),
+        patch(
             "src.gateway.governance.governor.verdicts._park_defer_context",
             new_callable=AsyncMock,
             return_value=("mock-defer-token", True),

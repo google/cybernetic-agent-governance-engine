@@ -46,7 +46,7 @@ class TestInvokeVllmFallbackAction:
             },
         ):
             result = await InvokeVllmFallbackAction(content="")
-        assert "apologize" in result.lower() or result != ""
+        assert result == "I apologize, but I didn't catch that."
 
     @pytest.mark.asyncio
     async def test_exception_in_llm_returns_error_message(self):
@@ -67,24 +67,33 @@ class TestInvokeVllmFallbackAction:
             },
         ):
             result = await InvokeVllmFallbackAction(content="Hello")
-        # Should return an error message, not raise
-        assert isinstance(result, str)
-        assert len(result) > 0
+        assert (
+            result == "I apologize, but I encountered an error generating a response."
+        )
 
     @pytest.mark.asyncio
     async def test_content_from_kwargs_is_used(self):
-        """Content passed as a keyword argument must be picked up."""
+        """Non-empty content passed as keyword argument is forwarded to VLLMLLM."""
+        mock_vllm_llm = MagicMock()
+        mock_vllm_llm.return_value._acall = AsyncMock(return_value="vllm reply")
+        mock_human_msg = MagicMock(side_effect=lambda content: {"content": content})
+
         with patch.dict(
             "sys.modules",
             {
                 "src.gateway.infrastructure.telemetry_client": MagicMock(
                     genai_span=_mock_genai_span_ctx()
                 ),
+                "src.integrations.nemo.vllm_client": MagicMock(VLLMLLM=mock_vllm_llm),
+                "langchain_core.messages": MagicMock(HumanMessage=mock_human_msg),
             },
         ):
-            result = await InvokeVllmFallbackAction(content="")
-        # Empty content → apology string, not an exception
-        assert isinstance(result, str)
+            result = await InvokeVllmFallbackAction(content="Explain portfolio risk.")
+        assert result == "vllm reply"
+        mock_human_msg.assert_called_once_with(content="Explain portfolio risk.")
+        mock_vllm_llm.return_value._acall.assert_awaited_once_with(
+            [{"content": "Explain portfolio risk."}]
+        )
 
 
 # ---------------------------------------------------------------------------

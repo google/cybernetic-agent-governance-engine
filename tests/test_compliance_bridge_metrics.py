@@ -28,24 +28,6 @@ import pytest
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 
-def _ensure_stubs() -> None:
-    """Install minimal cachetools stub when running in bare environments."""
-    if "cachetools" not in sys.modules:
-        cachetools_stub = MagicMock()
-
-        class _TTLCache(dict):  # type: ignore[type-arg]
-            def __init__(self, maxsize: int = 128, ttl: int = 300) -> None:
-                super().__init__()
-                self._maxsize = maxsize
-                self._ttl = ttl
-
-        cachetools_stub.TTLCache = _TTLCache
-        sys.modules["cachetools"] = cachetools_stub
-
-
-_ensure_stubs()
-
-
 class _FakeColdStore:
     """In-memory async `EvidenceColdStore` double for WORM custody tests."""
 

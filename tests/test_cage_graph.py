@@ -12,12 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import asyncio
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 from src.governed_financial_advisor.graph.graph import create_graph
 from src.governed_financial_advisor.graph.nodes.safety_node import (
@@ -107,68 +106,6 @@ def test_cage_flow_structure(mock_run_agent):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skip(reason="CageClient refactor pending; see tests/test_safety_node.py")
-@pytest.mark.asyncio
-async def test_safety_node_approved_routes_to_governed_trader(minimal_trade_state):
-    """APPROVED verdict from OPA must set safety_status=APPROVED and route to governed_trader."""
-    mock_governor = AsyncMock()
-    mock_governor.govern = AsyncMock(return_value=None)  # no exception = ALLOW
-
-    with patch(
-        "src.gateway.governance.langgraph_harness.opa_node_factory.symbolic_governor",
-        mock_governor,
-    ):
-        update = await safety_check_node(minimal_trade_state)
-
-    assert update["safety_status"] == "APPROVED"
-    merged = {**minimal_trade_state, **update}
-    assert _route_after_safety(merged) == "governed_trader"
-
-
-@pytest.mark.skip(reason="CageClient refactor pending; see tests/test_safety_node.py")
-@pytest.mark.asyncio
-async def test_safety_node_blocked_routes_to_explainer(minimal_trade_state):
-    """GovernanceError (DENY) must set safety_status=BLOCKED and route to explainer."""
-    from src.gateway.governance.governor.governor import GovernanceError
-
-    mock_governor = AsyncMock()
-    mock_governor.govern = AsyncMock(
-        side_effect=GovernanceError("ISO 42001 Policy Violation: OPA Denied Action.")
-    )
-
-    with patch(
-        "src.gateway.governance.langgraph_harness.opa_node_factory.symbolic_governor",
-        mock_governor,
-    ):
-        update = await safety_check_node(minimal_trade_state)
-
-    assert update["safety_status"] == "BLOCKED"
-    merged = {**minimal_trade_state, **update}
-    assert _route_after_safety(merged) == "explainer"
-
-
-@pytest.mark.skip(reason="CageClient refactor pending; see tests/test_safety_node.py")
-@pytest.mark.asyncio
-async def test_safety_node_escalated_routes_to_explainer(minimal_trade_state):
-    """GovernanceError with 'Manual Review' must set safety_status=ESCALATED → explainer."""
-    from src.gateway.governance.governor.governor import GovernanceError
-
-    mock_governor = AsyncMock()
-    mock_governor.govern = AsyncMock(
-        side_effect=GovernanceError("ISO 42001 Policy Check: Manual Review Required.")
-    )
-
-    with patch(
-        "src.gateway.governance.langgraph_harness.opa_node_factory.symbolic_governor",
-        mock_governor,
-    ):
-        update = await safety_check_node(minimal_trade_state)
-
-    assert update["safety_status"] == "ESCALATED"
-    merged = {**minimal_trade_state, **update}
-    assert _route_after_safety(merged) == "explainer"
-
-
 @pytest.mark.asyncio
 async def test_safety_node_skipped_on_non_trade_request(minimal_trade_state):
     """Absence of execution_plan_output must short-circuit to safety_status=SKIPPED."""
@@ -179,47 +116,6 @@ async def test_safety_node_skipped_on_non_trade_request(minimal_trade_state):
     assert update["safety_status"] == "SKIPPED"
     merged = {**state_no_plan, **update}
     assert _route_after_safety(merged) == "governed_trader"
-
-
-@pytest.mark.skip(reason="CageClient refactor pending; see tests/test_safety_node.py")
-@pytest.mark.asyncio
-async def test_safety_node_opa_timeout_routes_to_explainer(minimal_trade_state):
-    """OPA timeout must fail-closed: safety_status=BLOCKED, routed to explainer."""
-
-    mock_governor = AsyncMock()
-    mock_governor.govern = AsyncMock(side_effect=asyncio.TimeoutError("OPA timed out"))
-
-    with patch(
-        "src.gateway.governance.langgraph_harness.opa_node_factory.symbolic_governor",
-        mock_governor,
-    ):
-        update = await safety_check_node(minimal_trade_state)
-
-    assert update["safety_status"] == "BLOCKED"
-    merged = {**minimal_trade_state, **update}
-    assert _route_after_safety(merged) == "explainer"
-
-
-@pytest.mark.skip(reason="CageClient refactor pending; see tests/test_safety_node.py")
-@pytest.mark.asyncio
-async def test_safety_node_opa_unreachable_routes_to_explainer(minimal_trade_state):
-    """OPA connection failure must fail-closed: safety_status=BLOCKED, routed to explainer."""
-    import httpx
-
-    mock_governor = AsyncMock()
-    mock_governor.govern = AsyncMock(
-        side_effect=httpx.ConnectError("connection refused")
-    )
-
-    with patch(
-        "src.gateway.governance.langgraph_harness.opa_node_factory.symbolic_governor",
-        mock_governor,
-    ):
-        update = await safety_check_node(minimal_trade_state)
-
-    assert update["safety_status"] == "BLOCKED"
-    merged = {**minimal_trade_state, **update}
-    assert _route_after_safety(merged) == "explainer"
 
 
 # ---------------------------------------------------------------------------

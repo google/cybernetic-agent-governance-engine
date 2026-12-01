@@ -1278,9 +1278,10 @@
     "entry_points": {
       "validate_action": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[INVALID_REQUEST_PARAMS] Invalid parameters for execute_trade_bounded: venue must not be empty",
+        "first_violation_code": "[BOUNDING_B1_HARD_BLOCK] Max notional exceeded",
         "seal_issued": false,
         "collaborators_called": [
+          "bounding_registry.evaluate_all",
           "ftra_stage._ftra_boundary_check",
           "opa_client.evaluate_policy",
           "publish_refusal",
@@ -1289,9 +1290,10 @@
       },
       "govern": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[INVALID_REQUEST_PARAMS] Invalid parameters for execute_trade_bounded: venue must not be empty",
+        "first_violation_code": "[BOUNDING_B1_HARD_BLOCK] Max notional exceeded",
         "seal_issued": false,
         "collaborators_called": [
+          "bounding_registry.evaluate_all",
           "ftra_stage._ftra_boundary_check",
           "opa_client.evaluate_policy",
           "publish_refusal",
@@ -1310,9 +1312,10 @@
       },
       "verify": {
         "outcome": "DENY",
-        "first_violation_code": "INVALID_REQUEST_PARAMS",
+        "first_violation_code": "BOUNDING_B1_HARD_BLOCK",
         "seal_issued": false,
         "collaborators_called": [
+          "bounding_registry.evaluate_all",
           "ftra_stage._ftra_boundary_check",
           "opa_client.evaluate_policy",
           "stpa_validator.validate"
@@ -1325,21 +1328,26 @@
     "action": "execute_trade_bounded",
     "entry_points": {
       "validate_action": {
-        "outcome": "GovernanceError",
-        "first_violation_code": "[INVALID_REQUEST_PARAMS] Invalid parameters for execute_trade_bounded: venue must not be empty",
+        "outcome": "REQUIRE_APPROVAL",
+        "first_violation_code": "BOUNDING_B6_HITL_ESCALATE",
         "seal_issued": false,
         "collaborators_called": [
+          "bounding_registry.evaluate_all",
+          "cbf.verify_action",
+          "fiscal_guard.would_accept",
           "ftra_stage._ftra_boundary_check",
           "opa_client.evaluate_policy",
-          "publish_refusal",
           "stpa_validator.validate"
         ]
       },
       "govern": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[INVALID_REQUEST_PARAMS] Invalid parameters for execute_trade_bounded: venue must not be empty",
+        "first_violation_code": "[BOUNDING_B6_HITL_ESCALATE] High impact trade requires human approval",
         "seal_issued": false,
         "collaborators_called": [
+          "bounding_registry.evaluate_all",
+          "cbf.verify_action",
+          "fiscal_guard.would_accept",
           "ftra_stage._ftra_boundary_check",
           "opa_client.evaluate_policy",
           "publish_refusal",
@@ -1358,9 +1366,12 @@
       },
       "verify": {
         "outcome": "DENY",
-        "first_violation_code": "INVALID_REQUEST_PARAMS",
+        "first_violation_code": "BOUNDING_B6_HITL_ESCALATE",
         "seal_issued": false,
         "collaborators_called": [
+          "bounding_registry.evaluate_all",
+          "cbf.verify_action",
+          "fiscal_guard.would_accept",
           "ftra_stage._ftra_boundary_check",
           "opa_client.evaluate_policy",
           "stpa_validator.validate"
@@ -1605,22 +1616,30 @@
     "action": "execute_trade",
     "entry_points": {
       "validate_action": {
-        "outcome": "GovernanceError",
-        "first_violation_code": "[TEST_VIOLATION] amount exceeds limit",
+        "outcome": "NARROW",
+        "first_violation_code": "TEST_VIOLATION",
         "seal_issued": false,
         "collaborators_called": [
+          "cbf.verify_action",
+          "consensus_engine.check_consensus",
+          "fiscal_guard.would_accept",
           "ftra_stage._ftra_boundary_check",
-          "publish_refusal",
+          "opa_client.evaluate_policy",
           "stpa_validator.validate"
         ]
       },
       "govern": {
-        "outcome": "GovernanceError",
-        "first_violation_code": "[TEST_VIOLATION] amount exceeds limit",
-        "seal_issued": false,
+        "outcome": "ALLOW",
+        "first_violation_code": null,
+        "seal_issued": true,
         "collaborators_called": [
+          "cbf.atomic_verify_and_commit",
+          "cbf.verify_action",
+          "consensus_engine.check_consensus",
+          "fiscal_guard.reserve",
+          "fiscal_guard.would_accept",
           "ftra_stage._ftra_boundary_check",
-          "publish_refusal",
+          "opa_client.evaluate_policy",
           "stpa_validator.validate"
         ]
       },
@@ -1639,7 +1658,11 @@
         "first_violation_code": "TEST_VIOLATION",
         "seal_issued": false,
         "collaborators_called": [
+          "cbf.verify_action",
+          "consensus_engine.check_consensus",
+          "fiscal_guard.would_accept",
           "ftra_stage._ftra_boundary_check",
+          "opa_client.evaluate_policy",
           "stpa_validator.validate"
         ]
       }
@@ -1654,7 +1677,11 @@
         "first_violation_code": "[TEST_VIOLATION] amount exceeds limit",
         "seal_issued": false,
         "collaborators_called": [
+          "cbf.verify_action",
+          "consensus_engine.check_consensus",
+          "fiscal_guard.would_accept",
           "ftra_stage._ftra_boundary_check",
+          "opa_client.evaluate_policy",
           "publish_refusal",
           "stpa_validator.validate"
         ]
@@ -1664,7 +1691,11 @@
         "first_violation_code": "[TEST_VIOLATION] amount exceeds limit",
         "seal_issued": false,
         "collaborators_called": [
+          "cbf.verify_action",
+          "consensus_engine.check_consensus",
+          "fiscal_guard.would_accept",
           "ftra_stage._ftra_boundary_check",
+          "opa_client.evaluate_policy",
           "publish_refusal",
           "stpa_validator.validate"
         ]
@@ -1684,7 +1715,11 @@
         "first_violation_code": "TEST_VIOLATION",
         "seal_issued": false,
         "collaborators_called": [
+          "cbf.verify_action",
+          "consensus_engine.check_consensus",
+          "fiscal_guard.would_accept",
           "ftra_stage._ftra_boundary_check",
+          "opa_client.evaluate_policy",
           "stpa_validator.validate"
         ]
       }
@@ -1699,7 +1734,11 @@
         "first_violation_code": "[TEST_VIOLATION] amount exceeds limit",
         "seal_issued": false,
         "collaborators_called": [
+          "cbf.verify_action",
+          "consensus_engine.check_consensus",
+          "fiscal_guard.would_accept",
           "ftra_stage._ftra_boundary_check",
+          "opa_client.evaluate_policy",
           "publish_refusal",
           "stpa_validator.validate"
         ]
@@ -1709,7 +1748,11 @@
         "first_violation_code": "[TEST_VIOLATION] amount exceeds limit",
         "seal_issued": false,
         "collaborators_called": [
+          "cbf.verify_action",
+          "consensus_engine.check_consensus",
+          "fiscal_guard.would_accept",
           "ftra_stage._ftra_boundary_check",
+          "opa_client.evaluate_policy",
           "publish_refusal",
           "stpa_validator.validate"
         ]
@@ -1729,7 +1772,11 @@
         "first_violation_code": "TEST_VIOLATION",
         "seal_issued": false,
         "collaborators_called": [
+          "cbf.verify_action",
+          "consensus_engine.check_consensus",
+          "fiscal_guard.would_accept",
           "ftra_stage._ftra_boundary_check",
+          "opa_client.evaluate_policy",
           "stpa_validator.validate"
         ]
       }

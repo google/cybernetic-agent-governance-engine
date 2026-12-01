@@ -123,23 +123,22 @@ def _poam_is_open(poam_id: str) -> bool:
 
 @pytest.mark.parametrize("poam_id", ["POAM-2026-146", "POAM-2026-147"])
 def test_pii_component_discloses_its_open_poams(poam_id: str) -> None:
-    """The A.9.2 component is operational, so its open defects ride with the claim.
-
-    An assessor who reads the POA&M and the SSP together must find each open
-    item against this component on the component itself. Closing the POAM is
-    what releases the caveat.
-    """
-    if not _poam_is_open(poam_id):
-        pytest.skip(f"{poam_id} is closed")
+    """The A.9.2 component only carries open-POAM caveats while the POAM is open."""
     ssp = _load("system-security-plan.yaml")["system-security-plan"]
     pii = next(
         c
         for c in ssp["system-implementation"]["components"]
         if c["uuid"] == PII_SSP_COMPONENT
     )
-    assert poam_id in {
-        p["value"] for p in pii["props"] if p["name"].startswith("poam-gap")
+    disclosed_gaps = {
+        p["value"] for p in pii.get("props", []) if p["name"].startswith("poam-gap")
     }
+    if not _poam_is_open(poam_id):
+        assert poam_id not in disclosed_gaps, (
+            f"{poam_id} is closed in docs/POAM.md and should not remain as an open gap prop"
+        )
+        return
+    assert poam_id in disclosed_gaps
     assert poam_id in pii["purpose"]
 
     if poam_id == "POAM-2026-147":

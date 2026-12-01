@@ -182,18 +182,17 @@ class TestInferenceClientRouting:
         client = self._make_client_gateway_mode()
 
         for mode in ("planner", "reasoning", "analysis", "verifier"):
-            _, model = client._get_route(mode)
-            assert model == client.gateway_client or True  # client returned
-            # The second return value is the target model
-            _client, target_model = client._get_route(mode)
-            assert "reasoning" in str(target_model).lower() or target_model is not None
+            returned_client, target_model = client._get_route(mode)
+            assert returned_client is client.gateway_client
+            assert target_model == "reasoning-model"
 
     def test_default_mode_routes_to_fast_model(self):
         """Default/governance/fast modes use MODEL_FAST."""
         client = self._make_client_gateway_mode()
 
-        _client, target_model = client._get_route("chat")
-        assert target_model is not None
+        returned_client, target_model = client._get_route("chat")
+        assert returned_client is client.gateway_client
+        assert target_model == "fast-model"
 
     def test_gateway_mode_always_uses_gateway_client(self):
         """In gateway mode, _get_route always returns gateway_client regardless of task mode."""

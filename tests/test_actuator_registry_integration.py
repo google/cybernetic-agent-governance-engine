@@ -450,10 +450,10 @@ class TestBrokerActuatorV3SecurityGates:
 
     @pytest.mark.asyncio
     async def test_broker_actuator_normalizes_trailing_slash(self):
-        """BrokerActuator normalizes trailing slashes in route validation."""
+        """BrokerActuator normalizes trailing slashes for valid and mismatched routes."""
         actuator = BrokerActuator()
 
-        clearance = ExecutionClearance(
+        valid_clearance = ExecutionClearance(
             thread_id="test-thread",
             decision="ALLOW",
             decision_path="DIRECT",
@@ -468,20 +468,32 @@ class TestBrokerActuatorV3SecurityGates:
             opa_input_digest="b" * 64,
             nonce="c" * 32,
             executor_id="cage_finance_broker",
-            target_route="local://default/",  # Trailing slash (normalized to match)
+            target_route="local://default/",
             required_quorum=0,
         )
+        ok_receipt = await actuator.actuate(valid_clearance)
+        assert not any(
+            f["code"] == "TARGET_ROUTE_MISMATCH" for f in ok_receipt.findings
+        )
 
-        # Should still reject because 'local://default/' is not in the valid set after normalization
-        # Wait, actually after normalization it becomes 'local://default' which is valid
-        # Let me check the implementation - we're checking if normalized_target is in ("local://default", "*")
-        # So "local://default/" -> "local://default" should match
-
-        # Actually, let me create a test that shows rejection after normalization
-        clearance.target_route = "https://external.broker.example.com/"
-
-        receipt = await actuator.actuate(clearance)
-
-        # Should be rejected even with trailing slash
-        assert receipt.accepted is False
-        assert any(f["code"] == "TARGET_ROUTE_MISMATCH" for f in receipt.findings)
+        mismatched = ExecutionClearance(
+            thread_id="test-thread",
+            decision="ALLOW",
+            decision_path="DIRECT",
+            action="execute_trade",
+            target="AAPL",
+            operator_urn="agent_001",
+            issued_at=int(time.time()),
+            issued_at_provenance="CONSTRUCTION_TIME",
+            correlation_id=str(uuid.uuid4()),
+            correlation_id_source="THREAD_DERIVED",
+            governance_decision_digest="a" * 64,
+            opa_input_digest="b" * 64,
+            nonce="c" * 32,
+            executor_id="cage_finance_broker",
+            target_route="https://external.broker.example.com/",
+            required_quorum=0,
+        )
+        bad_receipt = await actuator.actuate(mismatched)
+        assert bad_receipt.accepted is False
+        assert any(f["code"] == "TARGET_ROUTE_MISMATCH" for f in bad_receipt.findings)

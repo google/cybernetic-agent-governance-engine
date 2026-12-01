@@ -76,8 +76,8 @@ def test_resolve_otlp_endpoint_langfuse():
         os.environ,
         {
             "TELEMETRY_HOST": "https://langfuse.example.com",
-            "TELEMETRY_PUBLIC_KEY": "pk-lf-12345",
-            "TELEMETRY_SECRET_KEY": "sk-lf-67890",
+            "TELEMETRY_PUBLIC_KEY": "test-pub-key",
+            "TELEMETRY_SECRET_KEY": "test-sec-key",
         },
         clear=True,
     ):

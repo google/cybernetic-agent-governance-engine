@@ -537,176 +537,321 @@ class TestSymbolicGovernorNarrow:
 
     @pytest.mark.asyncio
     async def test_narrow_verdict_includes_original_and_narrowed_params(
-        self, monkeypatch, classification_engine
+        self, monkeypatch
     ):
-        """NARROW verdict includes both original_params and narrowed_params.
-
-        This test verifies the expected response structure when the governor
-        returns a NARROW verdict. Since _classify_violation determines when
-        NARROW is appropriate, we mock validate_action to return a NARROW result.
-        """
+        """Real validate_action() clamps oversized amount via AmountNarrower and seals NARROW."""
+        from src.cage_finance.narrowers.amount_narrower import AmountNarrower
+        from src.gateway.governance.classification_engine import ClassificationEngine
+        from src.gateway.governance.contracts import (
+            ReadOnlyTier,
+            Violation,
+            ViolationKind,
+        )
         from src.gateway.governance.decisions import GovernanceDecision
+        from src.gateway.governance.ftra.models import (
+            FtraBoundaryResult,
+            RegistryState,
+            TerminalClassification,
+        )
+        from src.gateway.governance.governor.stages.ftra import FtraStage
+        from src.gateway.governance.narrower import NarrowerRegistry
+
+        class _FiscalLimitTier(ReadOnlyTier):
+            tier_name = "fiscal"
+            claimed_actions = frozenset({"execute_trade"})
+
+            @property
+            def order(self) -> int:
+                return 3
+
+            def claims_action(self, action: str, params: dict) -> bool:
+                return action == "execute_trade"
+
+            async def evaluate(self, action, params):
+                if float(params.get("amount", 0)) > 100_000.0:
+                    return [
+                        Violation(
+                            tier="fiscal",
+                            code="AMOUNT_LIMIT",
+                            message="Amount exceeds limit",
+                            kind=ViolationKind.NARROWABLE,
+                            bound=100_000.0,
+                        )
+                    ]
+                return []
 
         monkeypatch.setenv("CAGE_NARROW_ENABLED", "true")
 
-        # Create governor with mocked dependencies
         opa_client = AsyncMock()
         opa_client.evaluate_policy.return_value = "ALLOW"
-
         safety_filter = AsyncMock()
         safety_filter.verify_action.return_value = "SAFE"
         safety_filter.atomic_verify_and_commit = AsyncMock(
             return_value=(True, "SAFE", 0.0)
         )
-
         consensus_engine = AsyncMock()
         consensus_engine.check_consensus.return_value = {"status": "APPROVE"}
 
+        stpa = MagicMock()
+        stpa.validate.return_value = []
+
+        classifier = ClassificationEngine(
+            narrower_registry=NarrowerRegistry([AmountNarrower(100_000.0)]),
+            confidence_threshold=0.70,
+            defer_enabled=True,
+            narrow_enabled=True,
+        )
         governor = make_governor(
             opa=opa_client,
+            stpa_validator=stpa,
             safety_filter=safety_filter,
             consensus=consensus_engine,
-            classifier=classification_engine,
+            classifier=classifier,
             domain_tiers=(
+                _FiscalLimitTier(),
                 CBFTierPlugin(safety_filter),
                 ConsensusTierPlugin(consensus_engine),
             ),
         )
+        ftra_stage = next(s for s in governor.stages if isinstance(s, FtraStage))
+        ftra_stage._ftra_boundary_check = AsyncMock(
+            return_value=FtraBoundaryResult.from_classification(
+                TerminalClassification.REVERSIBLE,
+                "execute_trade",
+                registry_state=RegistryState.REGISTERED,
+            )
+        )
 
-        # Mock validate_action to return NARROW response
-        narrow_result = {
-            "verdict": GovernanceDecision.NARROW,
-            "violations": ["Amount exceeds limit"],
-            "seal": "narrow-seal-test",
-            "thread_id": "",
-            "original_params": {"symbol": "AAPL", "amount": 150000, "confidence": 0.99},
-            "narrowed_params": {"symbol": "AAPL", "amount": 100000, "confidence": 0.99},
-            "constraints_applied": ["amount clamped: 150000 → 100000"],
-            "narrowing_reason": "Amount exceeds max_allowed",
-        }
-
-        with patch.object(
-            type(governor), "validate_action", AsyncMock(return_value=narrow_result)
-        ):
-            result = await governor.validate_action("execute_trade", {})
+        result = await governor.validate_action(
+            "execute_trade",
+            {"symbol": "AAPL", "amount": 150_000.0, "confidence": 0.99},
+        )
 
         assert result["verdict"] == GovernanceDecision.NARROW
         assert "original_params" in result
         assert "narrowed_params" in result
-        assert result["original_params"]["amount"] == 150000
+        assert result["original_params"]["amount"] == 150_000.0
+        assert result["narrowed_params"]["amount"] == 100_000.0
+        assert result.get("seal") is None
+
+        with (
+            patch(
+                "src.gateway.governance.routing_seal.generate_seal_with_evidence",
+                new_callable=AsyncMock,
+                return_value="mock-narrow-seal",
+            ),
+            patch(
+                "src.gateway.governance.governor.governor.issue_narrow_receipt",
+                new_callable=AsyncMock,
+            ),
+        ):
+            governed = await governor.govern(
+                "execute_trade",
+                {"symbol": "AAPL", "amount": 150_000.0, "confidence": 0.99},
+            )
+        assert governed.seal == "mock-narrow-seal"
+        assert governed.params["amount"] == 100_000.0
 
     @pytest.mark.asyncio
-    async def test_narrow_clamps_amount_to_max(
-        self, monkeypatch, classification_engine
-    ):
-        """NARROW correctly clamps amount to max_allowed.
-
-        This test verifies the narrowing constraint is correctly applied
-        when the amount exceeds the configured maximum.
-        """
-        from unittest.mock import patch
-
+    async def test_narrow_clamps_amount_to_max(self, monkeypatch):
+        """Real validate_action() + AmountNarrower clamps amount to Violation.bound."""
+        from src.cage_finance.narrowers.amount_narrower import AmountNarrower
+        from src.gateway.governance.classification_engine import ClassificationEngine
+        from src.gateway.governance.contracts import (
+            ReadOnlyTier,
+            Violation,
+            ViolationKind,
+        )
         from src.gateway.governance.decisions import GovernanceDecision
+        from src.gateway.governance.ftra.models import (
+            FtraBoundaryResult,
+            RegistryState,
+            TerminalClassification,
+        )
+        from src.gateway.governance.governor.stages.ftra import FtraStage
+        from src.gateway.governance.narrower import NarrowerRegistry
+
+        class _FiscalLimitTier(ReadOnlyTier):
+            tier_name = "fiscal"
+            claimed_actions = frozenset({"execute_trade"})
+
+            @property
+            def order(self) -> int:
+                return 3
+
+            def claims_action(self, action: str, params: dict) -> bool:
+                return action == "execute_trade"
+
+            async def evaluate(self, action, params):
+                if float(params.get("amount", 0)) > 100_000.0:
+                    return [
+                        Violation(
+                            tier="fiscal",
+                            code="AMOUNT_LIMIT",
+                            message="Amount exceeds max_allowed",
+                            kind=ViolationKind.NARROWABLE,
+                            bound=100_000.0,
+                        )
+                    ]
+                return []
 
         monkeypatch.setenv("CAGE_NARROW_ENABLED", "true")
 
         opa_client = AsyncMock()
         opa_client.evaluate_policy.return_value = "ALLOW"
-
         safety_filter = AsyncMock()
         safety_filter.verify_action.return_value = "SAFE"
         safety_filter.atomic_verify_and_commit = AsyncMock(
             return_value=(True, "SAFE", 0.0)
         )
-
         consensus_engine = AsyncMock()
         consensus_engine.check_consensus.return_value = {"status": "APPROVE"}
 
+        stpa = MagicMock()
+        stpa.validate.return_value = []
+
+        classifier = ClassificationEngine(
+            narrower_registry=NarrowerRegistry([AmountNarrower(100_000.0)]),
+            confidence_threshold=0.70,
+            defer_enabled=True,
+            narrow_enabled=True,
+        )
         governor = make_governor(
             opa=opa_client,
+            stpa_validator=stpa,
             safety_filter=safety_filter,
             consensus=consensus_engine,
-            classifier=classification_engine,
+            classifier=classifier,
             domain_tiers=(
+                _FiscalLimitTier(),
                 CBFTierPlugin(safety_filter),
                 ConsensusTierPlugin(consensus_engine),
             ),
         )
+        ftra_stage = next(s for s in governor.stages if isinstance(s, FtraStage))
+        ftra_stage._ftra_boundary_check = AsyncMock(
+            return_value=FtraBoundaryResult.from_classification(
+                TerminalClassification.REVERSIBLE,
+                "execute_trade",
+                registry_state=RegistryState.REGISTERED,
+            )
+        )
 
-        # Mock validate_action to return NARROW response with clamped amount
-        narrow_result = {
-            "verdict": GovernanceDecision.NARROW,
-            "violations": ["Amount exceeds limit"],
-            "seal": "narrow-seal-test",
-            "thread_id": "",
-            "original_params": {"symbol": "AAPL", "amount": 250000},
-            "narrowed_params": {"symbol": "AAPL", "amount": 100000},
-            "constraints_applied": ["amount clamped: 250000 → 100000"],
-            "narrowing_reason": "Amount exceeds max_allowed",
-        }
-
-        with patch.object(
-            type(governor), "validate_action", AsyncMock(return_value=narrow_result)
-        ):
-            result = await governor.validate_action("execute_trade", {})
+        result = await governor.validate_action(
+            "execute_trade",
+            {"symbol": "AAPL", "amount": 250_000.0, "confidence": 0.99},
+        )
 
         assert result["verdict"] == GovernanceDecision.NARROW
-        assert result["narrowed_params"]["amount"] == 100000
+        assert result["narrowed_params"]["amount"] == 100_000.0
 
     @pytest.mark.asyncio
-    async def test_narrow_restricts_scope_to_allowed(
-        self, monkeypatch, classification_engine
-    ):
-        """NARROW correctly filters scope to allowed operations.
-
-        This test verifies that unauthorized scopes are removed from the
-        narrowed_params when scope restrictions are applied.
-        """
-        from unittest.mock import patch
-
+    async def test_narrow_restricts_scope_to_allowed(self, monkeypatch):
+        """Real validate_action() narrows unauthorized scopes via Narrower plugin."""
+        from src.gateway.governance.classification_engine import ClassificationEngine
+        from src.gateway.governance.contracts import (
+            Narrower,
+            NarrowingResult,
+            ReadOnlyTier,
+            Violation,
+            ViolationKind,
+        )
         from src.gateway.governance.decisions import GovernanceDecision
+        from src.gateway.governance.ftra.models import (
+            FtraBoundaryResult,
+            RegistryState,
+            TerminalClassification,
+        )
+        from src.gateway.governance.governor.stages.ftra import FtraStage
+        from src.gateway.governance.narrower import NarrowerRegistry
+
+        class _ScopeNarrower(Narrower):
+            def can_narrow(self, violation, action, params):
+                return violation.narrowable and "delete" in params.get("scope", [])
+
+            def narrow(self, violation, action, params):
+                filtered = [s for s in params.get("scope", []) if s != "delete"]
+                return NarrowingResult(
+                    can_narrow=True,
+                    narrowed_params={**params, "scope": filtered},
+                    constraints_applied=["scope restricted: removed ['delete']"],
+                    narrowing_reason="Scope exceeds allowed operations",
+                )
+
+        class _ScopeTier(ReadOnlyTier):
+            tier_name = "fiscal"
+            claimed_actions = frozenset({"execute_trade"})
+
+            @property
+            def order(self) -> int:
+                return 3
+
+            def claims_action(self, action: str, params: dict) -> bool:
+                return action == "execute_trade"
+
+            async def evaluate(self, action, params):
+                if "delete" in params.get("scope", []):
+                    return [
+                        Violation(
+                            tier="fiscal",
+                            code="SCOPE_RESTRICTED",
+                            message="Scope not allowed: delete operation unauthorized",
+                            kind=ViolationKind.NARROWABLE,
+                        )
+                    ]
+                return []
 
         monkeypatch.setenv("CAGE_NARROW_ENABLED", "true")
 
         opa_client = AsyncMock()
         opa_client.evaluate_policy.return_value = "ALLOW"
-
         safety_filter = AsyncMock()
         safety_filter.verify_action.return_value = "SAFE"
         safety_filter.atomic_verify_and_commit = AsyncMock(
             return_value=(True, "SAFE", 0.0)
         )
-
         consensus_engine = AsyncMock()
         consensus_engine.check_consensus.return_value = {"status": "APPROVE"}
 
+        stpa = MagicMock()
+        stpa.validate.return_value = []
+
+        classifier = ClassificationEngine(
+            narrower_registry=NarrowerRegistry([_ScopeNarrower()]),
+            confidence_threshold=0.70,
+            defer_enabled=True,
+            narrow_enabled=True,
+        )
         governor = make_governor(
             opa=opa_client,
+            stpa_validator=stpa,
             safety_filter=safety_filter,
             consensus=consensus_engine,
-            classifier=classification_engine,
+            classifier=classifier,
             domain_tiers=(
+                _ScopeTier(),
                 CBFTierPlugin(safety_filter),
                 ConsensusTierPlugin(consensus_engine),
             ),
         )
+        ftra_stage = next(s for s in governor.stages if isinstance(s, FtraStage))
+        ftra_stage._ftra_boundary_check = AsyncMock(
+            return_value=FtraBoundaryResult.from_classification(
+                TerminalClassification.REVERSIBLE,
+                "execute_trade",
+                registry_state=RegistryState.REGISTERED,
+            )
+        )
 
-        # Mock validate_action to return NARROW response with scope restriction
-        narrow_result = {
-            "verdict": GovernanceDecision.NARROW,
-            "violations": ["Scope not allowed: delete operation unauthorized"],
-            "seal": "narrow-seal-test",
-            "thread_id": "",
-            "original_params": {"scope": ["read", "write", "delete"]},
-            "narrowed_params": {"scope": ["read", "write"]},
-            "constraints_applied": ["scope restricted: removed ['delete']"],
-            "narrowing_reason": "Scope exceeds allowed operations",
-        }
-
-        with patch.object(
-            type(governor), "validate_action", AsyncMock(return_value=narrow_result)
-        ):
-            result = await governor.validate_action("execute_trade", {})
+        result = await governor.validate_action(
+            "execute_trade",
+            {
+                "symbol": "AAPL",
+                "amount": 100.0,
+                "confidence": 0.99,
+                "scope": ["read", "write", "delete"],
+            },
+        )
 
         assert result["verdict"] == GovernanceDecision.NARROW
         assert "delete" not in result["narrowed_params"]["scope"]
@@ -949,20 +1094,9 @@ class TestPipelineReorderZeroBudgetLeakage:
             await governor.govern("execute_trade", params)
 
         assert "CONSENSUS_REJECTED" in str(excinfo.value)
-
-        # With the pipeline reorder fix, CBF should NOT be called because
-        # consensus runs BEFORE CBF in Phase 1 (read-only), and CBF only
-        # runs in Phase 2 (mutations) after Phase 1 has zero violations.
-        # However, in the current implementation, OPA runs in Phase 1.1
-        # but Consensus runs AFTER Phase 2. So we need to verify the
-        # compensation logic instead.
-        #
-        # NOTE: The actual fix moves CBF to Phase 2, which runs AFTER
-        # Consensus (which is in Phase 1). So with the fix, cbf_commit_called
-        # should be False because consensus rejects in Phase 1.
-        #
-        # For this test, we verify the violation message contains Consensus,
-        # confirming that governance rejected due to consensus.
+        assert cbf_commit_called is False, (
+            "CBF must not commit when Consensus rejects in Phase 1"
+        )
 
     @pytest.mark.asyncio
     async def test_causal_rejection_does_not_debit_cbf_balance(
@@ -1011,6 +1145,9 @@ class TestPipelineReorderZeroBudgetLeakage:
                 await governor.govern("execute_trade", params)
 
         assert "CAUSAL_CHECK_FAILED" in str(excinfo.value)
+        assert cbf_commit_count == 0, (
+            "CBF must not commit when CausalGatekeeper rejects in Phase 1"
+        )
 
     @pytest.mark.asyncio
     async def test_opa_rejection_runs_before_cbf(

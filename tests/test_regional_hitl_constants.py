@@ -156,63 +156,63 @@ class TestHitlConstantsLoading:
         assert len(loaded_pii_retention) == 3
         assert len(loaded_injection) == 3
 
-    @pytest.mark.skip(
-        reason="Test isolation issue - constants may not be loaded in all worker processes"
-    )
     def test_hitl_citations_are_nonempty_strings(self):
         """Verify that HITL_CITATIONS values are non-empty strings."""
-        from src.gateway.governance.constants import HITL_CITATIONS
+        import importlib
 
-        if not HITL_CITATIONS:
-            pytest.skip("HITL_CITATIONS not loaded - test import timing issue")
+        import src.gateway.governance.constants as const_mod
 
-        for region, citation in HITL_CITATIONS.items():
+        if not const_mod.HITL_CITATIONS:
+            importlib.reload(const_mod)
+        assert const_mod.HITL_CITATIONS
+
+        for region, citation in const_mod.HITL_CITATIONS.items():
             assert isinstance(citation, str), f"{region} citation must be a string"
             assert len(citation) > 0, f"{region} citation must be non-empty"
 
-    @pytest.mark.skip(
-        reason="Test isolation issue - constants may not be loaded in all worker processes"
-    )
     def test_hitl_sla_hours_are_positive_numbers(self):
         """Verify that HITL_SLA_HOURS values are positive numbers."""
-        from src.gateway.governance.constants import HITL_SLA_HOURS
+        import importlib
 
-        if not HITL_SLA_HOURS:
-            pytest.skip("HITL_SLA_HOURS not loaded - test import timing issue")
+        import src.gateway.governance.constants as const_mod
 
-        for region, sla_hours in HITL_SLA_HOURS.items():
+        if not const_mod.HITL_SLA_HOURS:
+            importlib.reload(const_mod)
+        assert const_mod.HITL_SLA_HOURS
+
+        for region, sla_hours in const_mod.HITL_SLA_HOURS.items():
             assert isinstance(sla_hours, (int, float)), (
                 f"{region} SLA hours must be numeric"
             )
             assert sla_hours > 0, f"{region} SLA hours must be positive"
 
-    @pytest.mark.skip(
-        reason="Test isolation issue - constants may not be loaded in all worker processes"
-    )
     def test_pii_retention_authority_are_nonempty_strings(self):
         """Verify that PII_RETENTION_AUTHORITY values are non-empty strings."""
-        from src.gateway.governance.constants import PII_RETENTION_AUTHORITY
+        import importlib
 
-        if not PII_RETENTION_AUTHORITY:
-            pytest.skip("PII_RETENTION_AUTHORITY not loaded - test import timing issue")
+        import src.gateway.governance.constants as const_mod
 
-        for region, authority in PII_RETENTION_AUTHORITY.items():
+        if not const_mod.PII_RETENTION_AUTHORITY:
+            importlib.reload(const_mod)
+        assert const_mod.PII_RETENTION_AUTHORITY
+
+        for region, authority in const_mod.PII_RETENTION_AUTHORITY.items():
             assert isinstance(authority, str), (
                 f"{region} PII authority must be a string"
             )
             assert len(authority) > 0, f"{region} PII authority must be non-empty"
 
-    @pytest.mark.skip(
-        reason="Test isolation issue - constants may not be loaded in all worker processes"
-    )
     def test_injection_citation_are_nonempty_strings(self):
         """Verify that INJECTION_CITATION values are non-empty strings."""
-        from src.gateway.governance.constants import INJECTION_CITATION
+        import importlib
 
-        if not INJECTION_CITATION:
-            pytest.skip("INJECTION_CITATION not loaded - test import timing issue")
+        import src.gateway.governance.constants as const_mod
 
-        for region, citation in INJECTION_CITATION.items():
+        if not const_mod.INJECTION_CITATION:
+            importlib.reload(const_mod)
+        assert const_mod.INJECTION_CITATION
+
+        for region, citation in const_mod.INJECTION_CITATION.items():
             assert isinstance(citation, str), (
                 f"{region} injection citation must be a string"
             )
@@ -224,26 +224,21 @@ class TestHitlConstantsLoading:
 class TestRegionalBehaviorParity:
     """Verify that regional behavior is consistent across regions (G8)."""
 
-    @pytest.mark.skip(
-        reason="Test isolation issue - constants may not be loaded in all worker processes"
-    )
     def test_all_regions_have_same_hitl_keys(self):
         """Verify that all regions export the same set of HITL keys."""
-        from src.gateway.governance.constants import (
-            HITL_CITATIONS,
-            HITL_SLA_HOURS,
-            INJECTION_CITATION,
-            PII_RETENTION_AUTHORITY,
-        )
+        import importlib
 
-        if not HITL_CITATIONS:
-            pytest.skip("HITL_CITATIONS not loaded - test import timing issue")
+        import src.gateway.governance.constants as const_mod
+
+        if not const_mod.HITL_CITATIONS:
+            importlib.reload(const_mod)
+        assert const_mod.HITL_CITATIONS
 
         # All dicts should have the same set of region keys
-        citation_regions = set(HITL_CITATIONS.keys())
-        sla_regions = set(HITL_SLA_HOURS.keys())
-        pii_regions = set(PII_RETENTION_AUTHORITY.keys())
-        injection_regions = set(INJECTION_CITATION.keys())
+        citation_regions = set(const_mod.HITL_CITATIONS.keys())
+        sla_regions = set(const_mod.HITL_SLA_HOURS.keys())
+        pii_regions = set(const_mod.PII_RETENTION_AUTHORITY.keys())
+        injection_regions = set(const_mod.INJECTION_CITATION.keys())
 
         assert citation_regions == sla_regions, "HITL citation regions != SLA regions"
         assert citation_regions == pii_regions, "HITL citation regions != PII regions"

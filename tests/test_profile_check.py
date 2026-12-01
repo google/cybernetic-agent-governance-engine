@@ -12,96 +12,75 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import os
-import sys
+from __future__ import annotations
+
+from unittest.mock import patch
 
 import pytest
 
-pytestmark = pytest.mark.unit
+import src.governed_financial_advisor.graph.nodes.adapters as adapters
+from src.governed_financial_advisor.graph.nodes.adapters import (
+    _AGENT_REGISTRY,
+    execution_analyst_node,
+    inject_agent,
+)
 
-# Add src to path
-sys.path.append(os.getcwd())
+pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 
-# Mock Agent
-class MockAgent:
+class _MockAgent:
     name = "execution_analyst_agent"
 
 
-# Since we can't easily import from src due to relative importa/packages,
-# we need to make sure the sys path is correct.
-sys.path.insert(0, os.getcwd())
-try:
-    import src.governed_financial_advisor.graph.nodes.adapters as adapters
-    from src.governed_financial_advisor.graph.nodes.adapters import (
-        execution_analyst_node,
-        inject_agent,
-    )
-except ImportError as _import_err:
-    print(f"Failed to import adapters. Check sys.path. Error: {_import_err}")
-    import pytest
-
-    pytest.skip(f"adapters not importable: {_import_err}", allow_module_level=True)
-
-
-def test_missing_profile():
-    print("Testing Missing Profile...")
+def test_missing_profile() -> None:
+    """Missing profile fields trigger clarification instead of invoking the agent."""
     state = {
         "messages": [{"content": "I want a trade strategy", "type": "human"}],
         "risk_attitude": None,
         "investment_period": None,
     }
+    orig = _AGENT_REGISTRY.get("execution_analyst")
+    try:
+        inject_agent("execution_analyst", _MockAgent())
+        result = execution_analyst_node(state)
+    finally:
+        if orig is None:
+            _AGENT_REGISTRY.pop("execution_analyst", None)
+        else:
+            _AGENT_REGISTRY["execution_analyst"] = orig
 
-    # Inject mock to avoid real creation (though it might still try if not careful)
-    # But our logic is before run_adk_agent, so it shouldn't matter if agent is real or not
-    # as long as get_agent works.
-    inject_agent("execution_analyst", MockAgent())
-
-    result = execution_analyst_node(state)
-
-    print(f"Result: {result}")
-
-    if "Risk Attitude" in result["messages"][0][1]:
-        print("✅ SUCCESS: Node asked for profile.")
-    else:
-        print("❌ FAILURE: Node did not ask for profile.")
+    assert "messages" in result and len(result["messages"]) == 1
+    assert "Risk Attitude" in result["messages"][0][1]
+    assert "Investment Period" in result["messages"][0][1]
+    assert "execution_plan_output" not in result
 
 
-def test_present_profile():
-    print("\nTesting Present Profile...")
+def test_present_profile() -> None:
+    """Complete profile invokes run_adk_agent and parses structured execution plan."""
     state = {
         "messages": [{"content": "I want a trade strategy", "type": "human"}],
         "risk_attitude": "aggressive",
         "investment_period": "long-term",
     }
 
-    # This WILL try to run the agent, so we expect it to fail at run_adk_agent
-    # because our mock doesn't support it, OR we mock run_adk_agent.
-    # For this test, we just want to ensure it DOESN'T return the clarification message immediately.
-
-    # We can mock run_adk_agent in the module
-    import src.governed_financial_advisor.graph.nodes.adapters as adapters
-
-    class MockResponse:
-        def __init__(self, answer):
+    class _MockResponse:
+        def __init__(self, answer: str) -> None:
             self.answer = answer
 
-    def mock_run(*args, **kwargs):
-        return MockResponse('{"plan_id": "test"}')
+    orig = _AGENT_REGISTRY.get("execution_analyst")
+    try:
+        inject_agent("execution_analyst", _MockAgent())
+        with patch.object(
+            adapters,
+            "run_adk_agent",
+            return_value=_MockResponse('{"plan_id": "test"}'),
+        ) as mock_run:
+            result = execution_analyst_node(state)
+    finally:
+        if orig is None:
+            _AGENT_REGISTRY.pop("execution_analyst", None)
+        else:
+            _AGENT_REGISTRY["execution_analyst"] = orig
 
-    adapters.run_adk_agent = mock_run
-
-    inject_agent("execution_analyst", MockAgent())
-
-    result = execution_analyst_node(state)
-    print(f"Result: {result}")
-
-    if result.get("execution_plan_output") is not None:
-        print("✅ SUCCESS: Node proceeded to plan generation.")
-    else:
-        print("❌ FAILURE: Node did not proceed.")
-
-
-if __name__ == "__main__":
-    test_missing_profile()
-    test_present_profile()
+    mock_run.assert_called_once()
+    assert result["execution_plan_output"] == {"plan_id": "test"}

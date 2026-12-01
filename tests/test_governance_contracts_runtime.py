@@ -36,404 +36,187 @@ Marks
 
 from __future__ import annotations
 
-import asyncio
-import sys
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, patch
 
+import fakeredis.aioredis
+import httpx
 import pytest
 
-# ---------------------------------------------------------------------------
-# Concrete Protocol implementations for runtime testing
-# (structural duck-typing — no inheritance required per PEP 544)
-# ---------------------------------------------------------------------------
+pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 
-class _ConcreteSafetyFilter:
-    """Minimal concrete implementation of the SafetyFilter Protocol."""
+def _make_real_cbf():
+    from src.cage_finance.invariants import CashBarrier, finance_cost_resolver
+    from src.gateway.governance.safety.cbf_engine import ControlBarrierFunction
 
-    def __init__(self, cash_balance: float = 10_000.0) -> None:
-        self._balance = cash_balance
-
-    def verify_action(self, action_name: str, payload: dict[str, Any]) -> str:
-        amount = float(payload.get("amount", 0))
-        if amount > self._balance:
-            return f"UNSAFE: Insufficient balance. Have {self._balance}, need {amount}."
-        return "SAFE"
-
-    async def atomic_verify_and_commit(
-        self,
-        action_name: str,
-        payload: dict[str, Any],
-        governance_signature: str = "",
-    ) -> tuple[bool, str, float]:
-        amount = float(payload.get("amount", 0))
-        if amount > self._balance:
-            return (False, f"CBF_REJECT: balance {self._balance} < cost {amount}", 0.0)
-        self._balance -= amount
-        return (True, "COMMITTED", amount)
-
-    def update_state(self, cost: float) -> None:
-        self._balance -= cost
-
-    def rollback_state(self, magnitude: float) -> None:
-        self._balance += magnitude
+    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+    cbf = ControlBarrierFunction(
+        invariant=CashBarrier(gamma=0.5),
+        cost_resolver=finance_cost_resolver,
+        skip_epoch_seed=True,
+    )
+    return cbf, fake_redis
 
 
-class _ConcreteConsensusProvider:
-    """Minimal concrete implementation of the ConsensusProvider Protocol."""
-
-    def __init__(self, threshold_usd: float = 10_000.0) -> None:
-        self._threshold = threshold_usd
-
-    async def check_consensus(
-        self, action: str, context: dict[str, Any], magnitude: float | None = None
-    ) -> dict[str, Any]:
-        amount = context.get("amount", magnitude or 0.0)
-        if amount > self._threshold:
-            return {
-                "status": "ESCALATE",
-                "reason": f"Amount {amount} exceeds consensus threshold {self._threshold}.",
-            }
-        return {"status": "APPROVE", "reason": "Within threshold."}
+async def _seed_cbf_redis(fake_redis: Any, cash_balance: float) -> None:
+    await fake_redis.set("safety:current_cash", str(cash_balance))
+    await fake_redis.set("safety:fence_epoch", "1")
 
 
-class _ConcretePolicyClient:
-    """Minimal concrete implementation of the PolicyClient Protocol."""
-
-    def __init__(self, allow_all: bool = True) -> None:
-        self._allow_all = allow_all
-        self.closed = False
-
-    async def evaluate_policy(
-        self, input_data: dict[str, Any], current_latency_ms: float = 0.0
-    ) -> str:
-        return "ALLOW" if self._allow_all else "DENY"
-
-    async def verify_domain_policy(
-        self, package: str, required_rules: tuple[str, ...]
-    ) -> None:
-        return None
-
-    async def close(self) -> None:
-        self.closed = True
-
-
-class _ConcreteCausalGatekeeper:
-    """Minimal concrete implementation of the CausalGatekeeper Protocol."""
-
-    def causal_safety_check(self, params: dict, current_telemetry: Any = None) -> bool:
-        amount = float(params.get("amount", 0))
-        return amount <= 50_000.0
-
-
-class _ConcreteReservationToken:
-    """Minimal ReservationToken for FiscalGuard testing."""
-
-    def __init__(
-        self, agent_id: str, amount_usd: float, rejected: bool = False
-    ) -> None:
-        self.agent_id = agent_id
-        self.amount_usd = amount_usd
-        self.rejected = rejected
-
-
-class _ConcreteFiscalGuard:
-    """Minimal concrete implementation of the FiscalGuard Protocol."""
-
-    def __init__(self, daily_limit: float = 100_000.0) -> None:
-        self._limit = daily_limit
-        self._running_total = 0.0
-
-    async def reserve(
-        self, agent_id: str, amount_usd: float
-    ) -> _ConcreteReservationToken:
-        if self._running_total + amount_usd > self._limit:
-            return _ConcreteReservationToken(agent_id, amount_usd, rejected=True)
-        self._running_total += amount_usd
-        return _ConcreteReservationToken(agent_id, amount_usd, rejected=False)
-
-    async def release(self, token: _ConcreteReservationToken) -> float:
-        if not token.rejected:
-            self._running_total = max(0.0, self._running_total - token.amount_usd)
-        return self._running_total
-
-
-# ---------------------------------------------------------------------------
-# Tests: SafetyFilter Protocol runtime behavior
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.local
 class TestSafetyFilterRuntimeBehavior:
-    """Runtime tests for the SafetyFilter Protocol contract."""
-
-    def test_verify_action_returns_safe_within_balance(self) -> None:
-        """verify_action must return 'SAFE' when amount is within balance."""
-        sf = _ConcreteSafetyFilter(cash_balance=5_000.0)
-        result = sf.verify_action("execute_trade", {"amount": 1_000.0})
-        assert result == "SAFE", f"Expected 'SAFE' for in-budget trade, got {result!r}"
-
-    def test_verify_action_returns_unsafe_over_balance(self) -> None:
-        """verify_action must return a string starting with 'UNSAFE' when over budget."""
-        sf = _ConcreteSafetyFilter(cash_balance=100.0)
-        result = sf.verify_action("execute_trade", {"amount": 5_000.0})
-        assert isinstance(result, str), "verify_action must return a str"
-        assert result.startswith("UNSAFE"), (
-            f"Expected result starting with 'UNSAFE', got {result!r}"
-        )
+    """Runtime tests for real ControlBarrierFunction implementing SafetyFilter."""
 
     @pytest.mark.asyncio
-    async def test_atomic_verify_and_commit_returns_true_within_balance(self) -> None:
-        """atomic_verify_and_commit must return (True, 'COMMITTED', magnitude) within balance."""
-        sf = _ConcreteSafetyFilter(cash_balance=10_000.0)
-        ok, reason, magnitude = await sf.atomic_verify_and_commit(
-            "execute_trade", {"amount": 500.0}
-        )
-        assert ok is True, f"Expected committed, got ok={ok!r} reason={reason!r}"
-        assert reason == "COMMITTED", f"Expected 'COMMITTED', got {reason!r}"
-        assert magnitude == 500.0, (
-            f"Expected applied magnitude 500.0, got {magnitude!r}"
-        )
+    async def test_verify_action_returns_safe_within_balance(self) -> None:
+        cbf, fake_redis = _make_real_cbf()
+        await _seed_cbf_redis(fake_redis, 5_000.0)
+        with patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis):
+            result = await cbf.verify_action("execute_trade", {"amount": 1_000.0})
+        assert result == "SAFE"
 
     @pytest.mark.asyncio
-    async def test_atomic_verify_and_commit_deducts_balance(self) -> None:
-        """atomic_verify_and_commit must reduce the balance on commit."""
-        sf = _ConcreteSafetyFilter(cash_balance=10_000.0)
-        await sf.atomic_verify_and_commit("execute_trade", {"amount": 3_000.0})
-        assert sf._balance == 7_000.0, (
-            f"Expected balance=7000 after commit, got {sf._balance}"
-        )
+    async def test_verify_action_returns_unsafe_over_balance(self) -> None:
+        cbf, fake_redis = _make_real_cbf()
+        await _seed_cbf_redis(fake_redis, 100.0)
+        with patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis):
+            result = await cbf.verify_action("execute_trade", {"amount": 5_000.0})
+        assert isinstance(result, str)
+        assert result != "SAFE"
+        assert "Safety Violation" in result and "h(next)=" in result
 
     @pytest.mark.asyncio
-    async def test_atomic_verify_and_commit_returns_false_over_balance(self) -> None:
-        """atomic_verify_and_commit must return (False, reason) over budget."""
-        sf = _ConcreteSafetyFilter(cash_balance=100.0)
-        ok, reason, _ = await sf.atomic_verify_and_commit(
-            "execute_trade", {"amount": 50_000.0}
-        )
-        assert ok is False, f"Expected rejection, got ok={ok!r}"
-        assert isinstance(reason, str) and reason, "Rejection reason must be non-empty"
+    async def test_atomic_verify_and_commit_updates_and_rollback_restores(
+        self,
+    ) -> None:
+        cbf, fake_redis = _make_real_cbf()
+        await _seed_cbf_redis(fake_redis, 10_000.0)
+        cbf._lua_sha = await fake_redis.script_load(cbf.LUA_ATOMIC_CBF)
 
-    def test_update_state_reduces_balance(self) -> None:
-        """update_state must reduce the internal balance."""
-        sf = _ConcreteSafetyFilter(cash_balance=1_000.0)
-        sf.update_state(200.0)
-        assert sf._balance == 800.0, (
-            f"Expected balance=800 after update_state(200), got {sf._balance}"
-        )
+        with (
+            patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis),
+            patch(
+                "src.gateway.governance.safety.cbf_engine._get_raw_redis",
+                AsyncMock(return_value=fake_redis),
+            ),
+            patch(
+                "src.gateway.governance.reconciliation.daemon.read_verified_snapshot",
+                return_value=None,
+            ),
+            patch("src.gateway.governance.safety.cbf_engine._WAIT_REPLICAS", 0),
+            patch("src.gateway.governance.safety.cbf_engine._CBF_STRICT_MODE", False),
+        ):
+            ok, msg, cost = await cbf.atomic_verify_and_commit(
+                "execute_trade", {"amount": 1_000.0}
+            )
+            assert ok is True
+            assert msg == "COMMITTED"
+            assert cost == 1_000.0
+            assert float(await fake_redis.get("safety:current_cash")) == 9_000.0
 
-    def test_rollback_state_restores_balance(self) -> None:
-        """rollback_state must restore the balance (idempotent refund)."""
-        sf = _ConcreteSafetyFilter(cash_balance=800.0)
-        sf.rollback_state(200.0)
-        assert sf._balance == 1_000.0, (
-            f"Expected balance=1000 after rollback_state(200), got {sf._balance}"
-        )
-
-    def test_safety_filter_protocol_satisfied(self) -> None:
-        """_ConcreteSafetyFilter must satisfy the SafetyFilter Protocol structure."""
-        from src.gateway.governance.contracts import SafetyFilter
-
-        sf = _ConcreteSafetyFilter()
-        # Protocol structural check: all required methods present and callable
-        assert callable(sf.verify_action), "verify_action must be callable"
-        assert callable(sf.atomic_verify_and_commit), (
-            "atomic_verify_and_commit must be callable"
-        )
-        assert callable(sf.update_state), "update_state must be callable"
-        assert callable(sf.rollback_state), "rollback_state must be callable"
+            await cbf.rollback_state(1_000.0)
+            assert float(await fake_redis.get("safety:current_cash")) == 10_000.0
 
 
-# ---------------------------------------------------------------------------
-# Tests: ConsensusProvider Protocol runtime behavior
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.local
 class TestConsensusProviderRuntimeBehavior:
-    """Runtime tests for the ConsensusProvider Protocol contract."""
+    """Runtime tests for real ConsensusGate implementing ConsensusProvider."""
 
     @pytest.mark.asyncio
-    async def test_check_consensus_approve_below_threshold(self) -> None:
-        """check_consensus must return APPROVE for amounts below the threshold."""
-        cp = _ConcreteConsensusProvider(threshold_usd=10_000.0)
-        result = await cp.check_consensus(
-            "execute_trade",
-            context={"amount": 5_000.0, "symbol": "AAPL"},
-            magnitude=5_000.0,
-        )
+    async def test_below_threshold_skips_and_above_escalates(self) -> None:
+        from src.gateway.governance.consensus.engine import ConsensusGate
 
-        assert isinstance(result, dict), "check_consensus must return a dict"
-        assert "status" in result, "Result must contain 'status'"
-        assert result["status"] == "APPROVE", (
-            f"Expected APPROVE below threshold, got {result['status']!r}"
-        )
-
-    @pytest.mark.asyncio
-    async def test_check_consensus_escalate_above_threshold(self) -> None:
-        """check_consensus must return ESCALATE for amounts above threshold."""
-        cp = _ConcreteConsensusProvider(threshold_usd=10_000.0)
-        result = await cp.check_consensus(
-            "execute_trade",
-            context={"amount": 50_000.0, "symbol": "TSLA"},
-            magnitude=50_000.0,
-        )
-
-        assert isinstance(result, dict), "check_consensus must return a dict"
-        assert result["status"] == "ESCALATE", (
-            f"Expected ESCALATE above threshold, got {result['status']!r}"
-        )
-        assert "reason" in result, "Escalation result must include 'reason'"
-
-    @pytest.mark.asyncio
-    async def test_check_consensus_result_has_required_keys(self) -> None:
-        """check_consensus result must contain 'status' and 'reason' keys."""
-        cp = _ConcreteConsensusProvider()
-        result = await cp.check_consensus(
+        gate = ConsensusGate(threshold=10_000.0, critics_enabled=False)
+        below = await gate.check_consensus(
             "execute_trade",
             context={"amount": 100.0, "symbol": "GOOG"},
             magnitude=100.0,
         )
-        assert "status" in result, "Result must have 'status'"
-        assert "reason" in result, "Result must have 'reason'"
-        assert result["status"] in ("APPROVE", "REJECT", "ESCALATE"), (
-            f"status must be one of APPROVE/REJECT/ESCALATE, got {result['status']!r}"
+        assert below["status"] == "SKIPPED"
+        assert "reason" in below
+
+        above = await gate.check_consensus(
+            "execute_trade",
+            context={"amount": 50_000.0, "symbol": "GOOG"},
+            magnitude=50_000.0,
         )
+        assert above["status"] == "ESCALATE"
+        assert above["status"] in ("APPROVE", "REJECT", "ESCALATE", "DENY", "SKIPPED")
 
 
-# ---------------------------------------------------------------------------
-# Tests: PolicyClient Protocol runtime behavior
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.local
 class TestPolicyClientRuntimeBehavior:
-    """Runtime tests for the PolicyClient Protocol contract."""
+    """Runtime tests for real OPAClient implementing PolicyClient."""
 
     def test_opa_client_satisfies_protocol(self) -> None:
-        """The production OPAClient structurally implements PolicyClient."""
         from src.gateway.core.policy import OPAClient
         from src.gateway.governance.contracts import PolicyClient
 
         assert isinstance(OPAClient(package="test.governance"), PolicyClient)
-        assert isinstance(_ConcretePolicyClient(), PolicyClient)
 
     @pytest.mark.asyncio
-    async def test_evaluate_policy_returns_verdict_string(self) -> None:
-        """evaluate_policy() returns one of the OPA verdict strings."""
+    async def test_evaluate_policy_and_close_via_mock_transport(self) -> None:
+        from src.gateway.core.policy import OPAClient
+
         for allow, expected in ((True, "ALLOW"), (False, "DENY")):
-            pc = _ConcretePolicyClient(allow_all=allow)
-            assert await pc.evaluate_policy({"amount": 1000}) == expected
+            client = OPAClient(package="test.governance")
+            client._endpoint = ("http://opa.local/v1/data/test/governance", None)
+            client._endpoint_error = None
+            client._http_client = httpx.AsyncClient(
+                transport=httpx.MockTransport(
+                    lambda _req, a=allow: httpx.Response(
+                        200, json={"result": {"allow": a}}
+                    )
+                )
+            )
+            verdict = await client.evaluate_policy(
+                {"action": "execute_trade", "amount": 1000}
+            )
+            assert verdict == expected
+            await client.close()
 
-    @pytest.mark.asyncio
-    async def test_close_releases_client(self) -> None:
-        """close() is awaitable and idempotent for callers."""
-        pc = _ConcretePolicyClient()
-        await pc.close()
-        assert pc.closed is True
 
-
-# ---------------------------------------------------------------------------
-# Tests: CausalGatekeeper Protocol runtime behavior
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.local
 class TestCausalGatekeeperRuntimeBehavior:
-    """Runtime tests for the CausalGatekeeper Protocol contract."""
+    """Runtime tests for real CausalGatekeeper."""
 
-    def test_causal_safety_check_returns_bool(self) -> None:
-        """causal_safety_check() must return a bool."""
-        cg = _ConcreteCausalGatekeeper()
-        result = cg.causal_safety_check({"amount": 1000.0})
-        assert isinstance(result, bool), (
-            f"causal_safety_check must return bool, got {type(result)}"
-        )
+    def test_causal_safety_check_fails_closed_on_invalid_treatment(self) -> None:
+        from src.cage_finance.tiers.causal_tier import build_finance_causal_spec
+        from src.gateway.governance.causal.gatekeeper import CausalGatekeeper
 
-    def test_causal_safety_check_safe_for_small_amount(self) -> None:
-        """causal_safety_check() must return True for small amounts."""
-        cg = _ConcreteCausalGatekeeper()
-        result = cg.causal_safety_check({"amount": 1_000.0})
-        assert result is True, f"Expected True for safe amount, got {result}"
+        gk = CausalGatekeeper(build_finance_causal_spec())
+        assert gk.causal_safety_check({"amount": 0}) is False
+        assert gk.causal_safety_check({"amount": -100}) is False
+        assert gk.causal_safety_check({}) is False
 
-    def test_causal_safety_check_unsafe_for_large_amount(self) -> None:
-        """causal_safety_check() must return False for amounts exceeding safety boundary."""
-        cg = _ConcreteCausalGatekeeper()
-        result = cg.causal_safety_check({"amount": 100_000.0})
-        assert result is False, f"Expected False for unsafe amount, got {result}"
+    def test_evaluate_fails_closed_without_telemetry_under_enforcing_posture(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.cage_finance.tiers.causal_tier import build_finance_causal_spec
+        from src.gateway.governance.causal.gatekeeper import CausalGatekeeper
 
-    def test_causal_safety_check_accepts_telemetry_arg(self) -> None:
-        """causal_safety_check() must accept an optional current_telemetry argument."""
-        cg = _ConcreteCausalGatekeeper()
-        telemetry = MagicMock()
-        result = cg.causal_safety_check({"amount": 500.0}, current_telemetry=telemetry)
-        assert isinstance(result, bool), (
-            "causal_safety_check must return bool even with telemetry"
-        )
+        monkeypatch.setenv("CAGE_DEPLOYMENT_POSTURE", "production")
+        gk = CausalGatekeeper(build_finance_causal_spec())
+        decision = gk.evaluate({"amount": 1000.0}, current_telemetry=None)
+        assert decision.safe is False
 
 
-# ---------------------------------------------------------------------------
-# Tests: FiscalGuard Protocol runtime behavior
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.local
 class TestFiscalGuardRuntimeBehavior:
-    """Runtime tests for the FiscalGuard Protocol contract."""
+    """Runtime tests for real FiscalLimitGuard against FakeRedis."""
 
     @pytest.mark.asyncio
-    async def test_reserve_within_limit_not_rejected(self) -> None:
-        """reserve() must return a non-rejected token within daily limit."""
-        fg = _ConcreteFiscalGuard(daily_limit=100_000.0)
-        token = await fg.reserve("agent-a", 10_000.0)
+    async def test_reserve_release_and_cap_rejection(self) -> None:
+        from src.cage_finance.safety.fiscal_limit_guard import FiscalLimitGuard
 
-        assert token is not None, "reserve() must return a token"
-        assert token.rejected is False, (
-            f"Token must not be rejected within daily limit, got rejected={token.rejected}"
-        )
+        fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+        fg = FiscalLimitGuard(redis_client=fake_redis, daily_cap_usd=100_000.0)
 
-    @pytest.mark.asyncio
-    async def test_reserve_over_limit_is_rejected(self) -> None:
-        """reserve() must return a rejected token when daily limit is exceeded."""
-        fg = _ConcreteFiscalGuard(daily_limit=5_000.0)
-        token = await fg.reserve("agent-b", 50_000.0)
+        tok1 = await fg.reserve("agent-a", 10_000.0)
+        assert tok1.rejected is False
 
-        assert token.rejected is True, (
-            "Token must be rejected when amount exceeds daily limit"
-        )
+        tok2 = await fg.reserve("agent-b", 200_000.0)
+        assert tok2.rejected is True
 
-    @pytest.mark.asyncio
-    async def test_release_reduces_running_total(self) -> None:
-        """release() must reduce the running total after a successful reserve."""
-        fg = _ConcreteFiscalGuard(daily_limit=100_000.0)
-        token = await fg.reserve("agent-c", 20_000.0)
-        assert token.rejected is False
-
-        new_total = await fg.release(token)
-        assert new_total == 0.0, (
-            f"Expected running_total=0 after releasing only reservation, got {new_total}"
-        )
-
-    @pytest.mark.asyncio
-    async def test_release_returns_float(self) -> None:
-        """release() must return a float (new running total in USD)."""
-        fg = _ConcreteFiscalGuard(daily_limit=100_000.0)
-        token = await fg.reserve("agent-d", 1_000.0)
-        result = await fg.release(token)
-        assert isinstance(result, float), (
-            f"release() must return float, got {type(result)}"
-        )
-
-    @pytest.mark.asyncio
-    async def test_reserve_accumulates_running_total(self) -> None:
-        """Multiple reserve() calls must accumulate the running total."""
-        fg = _ConcreteFiscalGuard(daily_limit=100_000.0)
-        await fg.reserve("agent-e", 10_000.0)
-        await fg.reserve("agent-e", 20_000.0)
-        assert fg._running_total == 30_000.0, (
-            f"Expected running_total=30000 after two reserves, got {fg._running_total}"
-        )
+        new_total = await fg.release(tok1)
+        assert isinstance(new_total, float)
+        assert new_total == 0.0
 
 
 # ---------------------------------------------------------------------------

@@ -345,19 +345,22 @@ class TestPrometheusMetrics:
         symbolic_governor: SymbolicGovernor,
     ) -> None:
         """Verify Prometheus counter increments for hitl_required result."""
-        # Skip if prometheus_client not installed
         pytest.importorskip("prometheus_client")
 
-        # The Counter will be created and incremented during the check
-        # We just verify no exceptions are raised
-        result = await _ftra_stage(symbolic_governor)._ftra_boundary_check(
+        stage = _ftra_stage(symbolic_governor)
+        counter = stage._metrics._ftra_boundary_checks
+        assert counter is not None
+        labeled = counter.labels(result="hitl_required")
+        before = labeled._value.get()
+
+        result = await stage._ftra_boundary_check(
             tool_name="execute_trade",
             tool_input={},
             detect_bypass=True,
         )
 
         assert result.requires_hitl is True
-        # Counter increment happens without exception — test passes
+        assert labeled._value.get() == before + 1.0
 
 
 class TestClassifierStandaloneInstantiation:
