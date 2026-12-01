@@ -540,24 +540,7 @@ class TestOscalAndAarmReportCustodyEnforcement:
         assert resp.json()["detail"]["error"] == "EVIDENCE_CUSTODY_UNVERIFIED"
         fake_verifier.verify_for_citation.assert_awaited_once()
 
-    @pytest.mark.covers(
-        "src.compliance_bridge.main:export_oscal_assessment_results#custody_integrity_error",
-        "src.compliance_bridge.main:get_aarm_conformance_report#custody_integrity_error",
-    )
-    @pytest.mark.parametrize(
-        ("path", "exc_cls"),
-        [
-            (
-                "/v1/oscal/assessment-results?window_hours=24",
-                EvidenceCustodyIntegrityError,
-            ),
-            (
-                "/v1/aarm/conformance-report?window_hours=24",
-                NonEvidentiaryAttestationError,
-            ),
-        ],
-    )
-    def test_custody_integrity_error_propagates_as_503_not_200(
+    def _assert_custody_integrity_503(
         self,
         bridge_client: TestClient,
         monkeypatch: pytest.MonkeyPatch,
@@ -593,3 +576,43 @@ class TestOscalAndAarmReportCustodyEnforcement:
 
         assert resp.status_code == 503
         assert resp.json()["detail"]["error"] == "custody_integrity_error"
+
+    @pytest.mark.covers(
+        "src.compliance_bridge.main:export_oscal_assessment_results#custody_integrity_error",
+    )
+    @pytest.mark.parametrize(
+        "exc_cls",
+        [EvidenceCustodyIntegrityError, NonEvidentiaryAttestationError],
+    )
+    def test_oscal_export_custody_integrity_error_propagates_as_503_not_200(
+        self,
+        bridge_client: TestClient,
+        monkeypatch: pytest.MonkeyPatch,
+        exc_cls: type[Exception],
+    ) -> None:
+        self._assert_custody_integrity_503(
+            bridge_client,
+            monkeypatch,
+            "/v1/oscal/assessment-results?window_hours=24",
+            exc_cls,
+        )
+
+    @pytest.mark.covers(
+        "src.compliance_bridge.main:get_aarm_conformance_report#custody_integrity_error",
+    )
+    @pytest.mark.parametrize(
+        "exc_cls",
+        [EvidenceCustodyIntegrityError, NonEvidentiaryAttestationError],
+    )
+    def test_aarm_report_custody_integrity_error_propagates_as_503_not_200(
+        self,
+        bridge_client: TestClient,
+        monkeypatch: pytest.MonkeyPatch,
+        exc_cls: type[Exception],
+    ) -> None:
+        self._assert_custody_integrity_503(
+            bridge_client,
+            monkeypatch,
+            "/v1/aarm/conformance-report?window_hours=24",
+            exc_cls,
+        )
