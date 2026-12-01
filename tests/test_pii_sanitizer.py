@@ -630,6 +630,156 @@ def test_mod97_space_grouped_iban_redacted_and_invalid_preserved(
 
 @pytest.mark.unit
 @pytest.mark.local
+@pytest.mark.parametrize(
+    "iban",
+    [
+        # IBANs in print form (groups of four separated by single spaces)
+        "GB29 NWBK 6016 1331 9268 19",
+        "GB82 WEST 1234 5698 7654 32",
+        "DE89 3704 0044 0532 0130 00",
+        "NL91 ABNA 0417 1643 00",
+        "BE68 5390 0754 7034",
+        "NO93 8601 1117 947",
+        # FR has a 16-digit run in the BBAN that the card pattern also matches
+        "FR76 3000 6000 0112 3456 7890 189",
+        # Seven full groups plus a last group (33 characters)
+        "RU02 0445 2560 0407 0281 0412 3456 7890 1",
+        # Electronic form, unchanged behaviour
+        "GB29NWBK60161331926819",
+        "DE89370400440532013000",
+    ],
+)
+def test_grouped_iban_redacted(sanitizer, iban):
+    """IBANs written in print form must not reach the ledger, and must not be labelled as cards."""
+    assert (
+        sanitizer.sanitize(f"Transfer to {iban} immediately")
+        == "Transfer to [REDACTED_IBAN] immediately"
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.local
+def test_grouped_iban_followed_by_short_upper_case_word(sanitizer):
+    """A trailing short upper-case word is not taken as the last IBAN group."""
+    assert (
+        sanitizer.sanitize("Pay BE68 5390 0754 7034 VIA SEPA")
+        == "Pay [REDACTED_IBAN] VIA SEPA"
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.local
+@pytest.mark.parametrize(
+    "words",
+    ["SEPA TRANSFER", "TRANSFER", "PAYMENT DUE", "REF2024", "INV0042 today"],
+)
+def test_grouped_iban_followed_by_upper_case_words(sanitizer, words):
+    """Longer upper-case words and references after the IBAN are not read as IBAN groups."""
+    assert (
+        sanitizer.sanitize(f"Pay BE68 5390 0754 7034 {words}")
+        == f"Pay [REDACTED_IBAN] {words}"
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.local
+@pytest.mark.parametrize(
+    "text",
+    [
+        # "IT73 Z93O 6413 A05A" also passes the IBAN check digits, so a match
+        # that stopped before the last group would redact only the start of
+        # the IBAN and leave "D" in the clear.
+        "pay IT73 Z93O 6413 A05A D 8833 EUR",
+        "pay IT73 Z93O 6413 A05A D\n1. next line",
+        "pay IT73 Z93O 6413 A05A D\t8833",
+    ],
+)
+def test_grouped_iban_followed_by_number_never_partly_redacted(sanitizer, text):
+    """An IBAN followed by another number is left whole, never redacted only in part."""
+    assert sanitizer.sanitize(text) == text
+
+
+@pytest.mark.unit
+@pytest.mark.local
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Wrong check digits (last digit changed, non-Luhn): not an IBAN
+        "DE89 3704 0044 0532 0130 02",
+        # Upper-case prose shaped like a grouped IBAN
+        "US10 GOLD BARS ARE HELD",
+        "AB12 CDEF GHIJ KLMN",
+        # Valid check digits, but QQ is not an ISO 3166-1 country code
+        "QQ88 NWBK 6016 1331 9268 19",
+        # Valid check digits, but shorter than 15 or longer than 34 characters
+        "GB88 ABCD EFGH",
+        "GB20 ABCD EFGH IJKL MNOP QRST UVWX YZAB 123",
+    ],
+)
+def test_grouped_iban_shape_without_valid_check_digits_unchanged(sanitizer, text):
+    """Grouped text is redacted as an IBAN only with a valid country code, length and check digits."""
+    assert sanitizer.sanitize(text) == text
+
+
+@pytest.mark.unit
+@pytest.mark.local
+def test_grouped_iban_invalid_check_digits_not_redacted_as_iban(sanitizer):
+    """Invalid IBAN check digits are never redacted as IBAN even if trailing digits pass Luhn."""
+    result = sanitizer.sanitize("DE89 3704 0044 0532 0130 01")
+    assert "[REDACTED_IBAN]" not in result
+    assert result == "DE89 [REDACTED_CC]"
+
+
+@pytest.mark.unit
+@pytest.mark.local
+@pytest.mark.parametrize(
+    ("number", "label"),
+    [
+        # In each case "RO49 AAAA 1B31 0075 9384 0000" plus the first group of
+        # the number also passes the IBAN check digits, so a match that took
+        # that group would leave the rest of the number in the clear.
+        ("4063-1111-1111-1111", "[REDACTED_CC]"),
+        ("3481 222222 33333", "[REDACTED_CC]"),
+        ("142 45 6789", "[REDACTED_SSN]"),
+        ("142-45-6789", "[REDACTED_SSN]"),
+        ("239 867 5309", "[REDACTED_PHONE]"),
+        ("239.867.5309", "[REDACTED_PHONE]"),
+    ],
+)
+def test_number_after_grouped_iban_redacted_in_full(sanitizer, number, label):
+    """A grouped IBAN match never takes the first group of a following card, SSN or phone number."""
+    result = sanitizer.sanitize(f"Pay RO49 AAAA 1B31 0075 9384 0000 {number} now")
+    assert result.endswith(f" {label} now")
+    assert number[-4:] not in result
+
+
+@pytest.mark.unit
+@pytest.mark.local
+@pytest.mark.parametrize(
+    ("prefix", "card"),
+    [
+        # In each case the prefix and the first three card groups pass the
+        # IBAN check digits on their own, so splitting off the last card group
+        # would yield a "valid" 16-character IBAN.
+        ("DE76", "4424 8611 1489 3642"),
+        ("DE66", "4111 1111 1111 1111"),
+        ("DE21", "5500 0000 0000 0004"),
+        ("DE52", "6011 1111 1111 1117"),
+        ("DE45", "3530 1113 3330 0000"),
+    ],
+)
+def test_grouped_card_after_iban_like_prefix_stays_card_redacted(
+    sanitizer, prefix, card
+):
+    """The IBAN pattern must not claim part of a grouped card number and leave its last digits."""
+    assert (
+        sanitizer.sanitize(f"ref {prefix} {card} ok")
+        == f"ref {prefix} [REDACTED_CC] ok"
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.local
 def test_encoded_base64_hex_url_pii_and_secrets_redacted(
     sanitizer: PIISanitizer,
 ) -> None:
