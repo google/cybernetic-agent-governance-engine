@@ -306,6 +306,33 @@ run "prod_refuses_allow_uncommissioned_webauthn" {
   ]
 }
 
+run "staging_allows_shared_gcloud_sdk_audience" {
+  command = plan
+
+  variables {
+    cage_env               = "staging"
+    operator_oidc_audience = "32555940559.apps.googleusercontent.com"
+  }
+
+  assert {
+    condition     = kubernetes_deployment.compliance_bridge.metadata[0].name == "compliance-bridge"
+    error_message = "staging may opt into the shared public gcloud CLI client ID (documented in POAM-2026-275)"
+  }
+}
+
+run "prod_refuses_shared_gcloud_sdk_audience" {
+  command = plan
+
+  variables {
+    cage_env               = "prod"
+    operator_oidc_audience = "32555940559.apps.googleusercontent.com"
+  }
+
+  expect_failures = [
+    kubernetes_deployment.compliance_bridge,
+  ]
+}
+
 run "enforcing_empty_cold_store_location_is_refused" {
   command = plan
 
