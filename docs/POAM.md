@@ -125,6 +125,19 @@ The following findings are tracked as open items with target remediation dates. 
 | POAM-2026-264 | SA-11 / CA-7 / CM-3 | **`[integration]` marker conflation & execution blind spot: three execution-environment classes (`live-GKE cluster`, `non-GKE container/service`, and `local-toolchain`) share one marker globally bound by [`conftest.py`](../tests/conftest.py#L709-L715) to live GKE ConfigMap lookup, while disabled `ci-integration.yml` leaves every suite unexecuted.** Inspecting [`.github/workflows/ci.yml`](../.github/workflows/ci.yml#L722-L762), [`.github/workflows/ci-integration.yml`](../.github/workflows/ci-integration.yml#L25-L84), and [`tests/conftest.py`](../tests/conftest.py#L678-L926) on `main` (`13bf0bd4`) shows `integration-smoke` runs `pytest -m integration` without `--run-integration` (auto-skipping every test, import-only check per `POAM-2026-150`), `ci-integration.yml` has its nightly schedule disabled (`workflow_dispatch`-only after 25 setup failures lacking GKE secrets), and [`conftest.py`](../tests/conftest.py#L709-L715) binds `--run-integration` globally to a live cluster's `cage-deployment` ConfigMap. Because `[integration]` cannot express `"needs a container/service"` or `"needs a toolchain"` separately from `"needs a cluster"`, non-GKE suites such as `provider_06` (`test_provider_06_agent_integrity_conformance_live.py`) become homeless even if the gate were enabled. **Closes on** first splitting the overloaded `[integration]` marker taxonomy across those three execution environments (decoupling container/service and toolchain markers from [`conftest.py`](../tests/conftest.py#L709-L715)'s `cage-deployment` ConfigMap lookup), and then wiring active CI execution per non-cluster marker (including `provider_06` under `POAM-2026-263`) alongside scheduled/disclosed disposition of cluster-gated suites (`POAM-2026-150` / [`partner_harness.py`](../scripts/partner_harness.py) parity) (detail section) | Moderate | 2026-12-31 |
 | POAM-2026-265 | SC-4 / CA-2 / CA-7 | **NIST `SC-4` (*Information in Shared System Resources*) has zero live verification after restating [`lula-validation-sc4.yaml`](../compliance/lula/lula-validation-sc4.yaml) and OSCAL claims under `POAM-2026-260`.** Re-rating [`lula-validation-sc4.yaml`](../compliance/lula/lula-validation-sc4.yaml) (`Stub`, checking OPA UDS sidecar/ConfigMaps only) and restating `system-security-plan.yaml#g7000012-0000-4000-8000-000000000012` / `component-definition.yaml#b8c9d0e1-f2a3-4567-bcde-us-fed-sc4-01` honestly eliminated the false claim that OPA admission rules verify `SC-4`, leaving runtime shared-resource isolation unverified: Terraform separates `memorystore_governance` (port `6379`, non-authoritative hot state alongside DB 1 custody stream) from `memorystore_app` ([`infra/targets/gcp-gke/main.tf`](../infra/targets/gcp-gke/main.tf#L475-L490)) with `/32` `NetworkPolicy` segmentation ([`network_policy.tf`](../infra/targets/gcp-gke/network_policy.tf)), but no active test or in-cluster Lula/probe verifies zero cross-session Valkey residue (keyspace contamination across sessions / deferred nonces) or runtime cross-instance AUTH refusal as the advisor identity. **Closes on** an active US_FED shared-resource isolation probe / Lula spec verifying cross-session Valkey non-residue and blocked `memorystore_governance` access from non-governance workloads, plus syncing OSCAL `g7000012` / `b8c9d0e1-f2a3-4567-bcde-us-fed-sc4-01` and census hashes (detail section) | Moderate | 2026-12-31 |
 | POAM-2026-266 | AC-3 / AC-6 / CA-7 | **Runtime in-pod OPA UDS sidecar `PUT /v1/policies` `401`/`403` refusal and live `/v1/data/trade/governance` RBAC verdicts remain unverified in cluster after restating [`lula-validation-ac3.yaml`](../compliance/lula/lula-validation-ac3.yaml) to `Stub` under `POAM-2026-260`.** Re-rating `lula-validation-ac3.yaml` to `Stub` in [`compliance/lula/README.md`](../compliance/lula/README.md) aligned documentation with reality: `CronJob/lula-audit` runs in a separate pod while OPA runs exclusively on gateway pod-local UDS (`unix:///var/run/opa/opa.sock`, zero TCP ports), so Kubernetes/API Lula rules check only ConfigMap substrings (`opa-policies`, `opa-system-authz` `default allow := false`) and sidecar flags (`--authorization=basic`). Offline `opa 0.70.0` policy logic is verified in CI (`constraints_test.rego`, `tests/test_trade_governance_rego.py`), and `OPAClient.verify_domain_policy()` checks `GET /v1/policies` at startup, but no runtime cluster probe proves `PUT /v1/policies` fails closed (`401`/`403`) or tests live `/v1/data/trade/governance` decisions on the running pod-local UDS socket (and `CAGE_TRADER_ROLE_BINDINGS` remains unset in reference Terraform so every identity defaults `junior`). **Closes on** a verified runtime in-pod probe proving `PUT /v1/policies` `401`/`403` refusal and live RBAC verdicts against the running gateway OPA UDS sidecar (plus cluster `lula-validation-ac3.yaml` re-promotion or dedicated probe wiring), synced with OSCAL/census (detail section) | Moderate | 2026-12-31 |
+| POAM-2026-267 | SC-24 / CM-6 / SI-10 | **Permissive/dev-fallback bypass class when posture env or optional safety dependency is absent (baseline `22465165`).** Six modules either read `ENVIRONMENT` defaulting `"development"` instead of `is_enforcing(resolve_posture())`, honour `*_DISABLED` / `strict=false` overrides in enforcing postures, freeze replication flags at import time, or degrade to permissive no-ops on missing dependencies: [`cmek_guard.py`](../src/compliance_bridge/cmek_guard.py) (`_current_env()` defaults `"development"` and `CMEK_CHECK_DISABLED=1` skips unconditionally), [`manager.py`](../src/integrations/nemo/manager.py) (`verify_and_mask_output()` defines identity `scrub_pii` on `ImportError`, skips `rails is None`/`is_transparent_fallback`, and returns `scrubbed_text` on `Exception`), [`cbf_engine.py`](../src/gateway/governance/safety/cbf_engine.py) (`_is_cbf_strict_mode()` honours `CAGE_CBF_STRICT_MODE=false` when enforcing and `commit_barrier_checked()` reads frozen import-time replication flags), [`policy_loader.py`](../src/governed_financial_advisor/governance/policy_loader.py) (`_REDIS_QUOTA_FAIL_CLOSED="false"` with direct advisor Redis `db=2` access, zero runtime callers on `main`), [`governance_webhook.py`](../src/compliance_bridge/governance_webhook.py) (staging residency bypass + missing `https://` check + DNS-label SSRF), and [`sla_monitor.py`](../src/compliance_bridge/sla_monitor.py) (`EVIDENCE_SLA_DISABLED=1` / `LULA_AUDIT_DEADMAN_DISABLED=1`) (detail section) | High | 2026-12-04 |
+| POAM-2026-268 | IA-3 / AU-9 / AU-10 / SI-7 | **Optional/bypassed cryptographic and actor trust verification class (baseline `22465165`, extends `POAM-2026-084`).** Three enforcement and custody boundaries skip verification when an optional parameter or flag defaults off: [`daemon.py`](../src/gateway/governance/reconciliation/daemon.py) (`read_verified_balance()` skips `verify_snapshot_signature()` whenever `signer=None`, even in enforcing posture), [`model.py`](../src/gateway/governance/warrant/model.py) & [`warrant.py`](../src/gateway/governance/governor/stages/warrant.py) (`WarrantScope._admits_optional()` returns `True` for `actor=None` when `"*"` is absent from `actors`, and `WarrantStage._standing()` falls back to caller-supplied `params.get("actor")`), and [`metrics.py`](../src/compliance_bridge/metrics.py) & [`main.py`](../src/compliance_bridge/main.py) (`_read_cold_store_records_async()` caches WORM `.ndjson` batches on structural `assert_citable()` + SHA-256 without verifying cryptographic signatures via `CustodyVerifier`, while OSCAL/AARM report endpoints default `OSCAL_REQUIRE_VERIFIED_CUSTODY="false"` and mask custody errors as HTTP 200) (detail section) | High | 2026-12-06 |
+| POAM-2026-269 | SI-10 / ISO 42001 A.9.2 | **`nemo_output_rail_node` skips PII/semantic screening on `tool_calls`-only AI turns while setting `output_rail_applied=True`, and drops `tool_calls` on mixed turns (baseline `22465165`).** `_default_ai_message_extractor()` in [`nemo_node_factory.py`](../src/gateway/governance/langgraph_harness/nemo_node_factory.py) inspects `.content` only (ignoring `tool_calls`, `function_call`, and `reasoning` unlike `_extract_single_message_scannable_text()`), causing tool-calling turns with `content=""` to skip `_redact_pii()` / `validate_output_semantics()` while marking `{output_rail_applied_key: True}` and causing mixed turns to drop `tool_calls` on `_LCAIMessage` reconstruction (detail section) | High | 2026-12-05 |
+| POAM-2026-270 | AC-3 / SC-24 | **`stpa_compiler.py` WAL marks `BLOCKED`/`DENIED` MCP tool outcomes as `"COMPLETED"` and single-param `generate_opa()` Rego rules fail open on omitted/non-numeric inputs (baseline `22465165`).** In [`stpa_compiler.py`](../src/gateway/governance/stpa_compiler.py), `generate_langgraph()` (`mcp_tool`) unconditionally records `"status": "COMPLETED"` even on `"BLOCKED: ..."`/`"DENIED: ..."` outcomes (triggering `saga_router_node` compensation on unexecuted actions) and collides `_derive_idempotency_key("", action)` when `idempotency_key` is empty; `generate_opa()` single-param `greater_than`/`less_than`/`equals`/`is_false` rules omit `is_number()`/`is_boolean()` guards, breaking parity with `generate_python()` (detail section) | High | 2026-12-07 |
+| POAM-2026-271 | SI-12 / ISO 42001 A.9.2 | **Truncated PEM private-key bodies left unredacted in `_redact_pem_private_keys()` (baseline `22465165`).** In [`pii_sanitizer.py`](../src/gateway/governance/pii_sanitizer.py), when `_PEM_PRIVATE_KEY_HEADER_PATTERN` matches without a closing `-----END ... PRIVATE KEY-----` inside `search_limit`, `cursor = begin_match.end()` replaces only the header line and leaves the subsequent base64 key body unredacted in logs and `STATE_COMMITMENT` preimages (detail section) | High | 2026-12-05 |
+| POAM-2026-272 | SC-24 / IA-2 | **`OIDCCredentialProvider.get_token()` awaits async HTTP inside synchronous `threading.Lock` (baseline `22465165`).** [`credential_provider.py`](../src/integrations/gcp/credential_provider.py) holds blocking `self._cache_lock` across `await self._mint_token()`, creating a deterministic event-loop deadlock whenever concurrent async callers miss the token cache simultaneously (detail section) | High | 2026-12-06 |
+| POAM-2026-273 | IA-5 / SI-10 | **`transpiler.py` hardcoded `OPENAI_API_KEY` fallback and unescaped `.format(...)` Python codegen bypassing `JudgeAgent` (baseline `22465165`).** Offline [`transpiler.py`](../src/governed_financial_advisor/governance/transpiler.py) embeds `os.environ.get("OPENAI_API_KEY", "not-needed-for-local")`, interpolates unvalidated `ProposedUCA` fields directly into `_NEMO_ACTION_TEMPLATE.format(...)` without invoking `self._judge.verify()`, and constructs an eager module-level singleton (detail section) | High | 2026-12-10 |
+| POAM-2026-274 | CM-2 / SA-11 / SI-7 | **CI gate silent-skip, unwired script, and build/attestation masking class (baseline `22465165`).** Four related CI/build integrity defects: (1) [`Makefile`](../Makefile) (`update-nemo-configmap`) and [`nemo-rails-configmap.yaml`](../infra/modules/nemo_guardrails/nemo-rails-configmap.yaml) omit `generated_stpa_rails.co` while `nemo-freshness-check` ([`ci.yml`](../.github/workflows/ci.yml)) and [`setup_git_hooks.sh`](../scripts/setup_git_hooks.sh) diff only `actions.py`; (2) required `Client SDK Built-Wheel Smoke` (`ci.yml`) path-skips on `pyproject.toml`, `uv.lock`, and advisor changes; (3) [`check_command_payload_hygiene.py`](../scripts/check_command_payload_hygiene.py) crashes without `PYTHONPATH=.`, while [`check_policy_drift.py`](../scripts/check_policy_drift.py), [`check_ftra_registry_staleness.py`](../scripts/check_ftra_registry_staleness.py) (`--strict`), [`check_apac_mas_posture.py`](../scripts/check_apac_mas_posture.py), and [`check_eu_ecb_posture.py`](../scripts/check_eu_ecb_posture.py) (`or` vs `and` `SR 26-2` drift) are unwired from CI; and (4) [`attest_image.sh`](../scripts/attest_image.sh) masks `sign-and-create` errors with `\|\| true` while [`build_images.sh`](../scripts/build_images.sh) and [`render_image_digests.sh`](../scripts/render_image_digests.sh) omit `nemo-guardrails` (detail section) | High | 2026-12-11 |
+| POAM-2026-275 | CM-6 / AC-6 / SC-7 | **IaC enforcing-profile placeholders, disabled PSS/CMEK/BinAuthz, unscoped `lula_cron` `secrets` RBAC, dead Cloud Armor `BackendConfig`, and legacy CLI-secret scripts (baseline `22465165`).** Enforcing `.tfvars` ([`prod.tfvars`](../infra/targets/gcp-gke/prod.tfvars), [`staging.tfvars`](../infra/targets/gcp-gke/staging.tfvars), [`eu-dev.tfvars`](../infra/targets/gcp-gke/eu-dev.tfvars), [`apac-dev.tfvars`](../infra/targets/gcp-gke/apac-dev.tfvars)) commit `.example` HITL OIDC/WebAuthn defaults with no plan guard; `eu-dev`/`apac-dev` set `enforce_in_dev=true` while disabling PSS (silently disabling Linkerd CNI via [`main.tf`](../infra/targets/gcp-gke/main.tf)), CMEK, and BinAuthz with `10.0.0.0/8` master CIDRs; [`lula_cron/main.tf`](../infra/modules/lula_cron/main.tf) grants namespace-wide `secrets` `get`/`list`; [`perimeter.tf`](../infra/targets/gcp-gke/perimeter.tf) defines `gateway_backend_config_manifest` without instantiating or attaching it; and legacy [`deployment/scripts/`](../deployment/scripts/create_secret_manual.py) pass `--from-literal` secrets and reference nonexistent Dockerfiles (detail section) | High | 2026-12-16 |
+| POAM-2026-276 | CA-2 / CA-7 / SI-2 | **Active Lula manifest header/Rego divergence, closed-POA&M stale `ac3` citations, `12` vs `10` active count drift, and stale `assessment-results.yaml` (baseline `22465165`).** Active specs [`lula-validation-cilium-dpv2.yaml`](../compliance/lula/lula-validation-cilium-dpv2.yaml), [`lula-validation-ia3.yaml`](../compliance/lula/lula-validation-ia3.yaml), [`lula-validation-si2.yaml`](../compliance/lula/lula-validation-si2.yaml), and [`lula-validation-au12.yaml`](../compliance/lula/lula-validation-au12.yaml) omit core `NetworkPolicy`, Linkerd CRD, `CronJob` (`vulnerability-scan`), and `/v1/evidence/verify` checks claimed in headers/`Notes:`; closed `POAM-2026-167`, `080`, and `195` still rely on demoted `Stub` [`lula-validation-ac3.yaml`](../compliance/lula/lula-validation-ac3.yaml); [`COMPLIANCE.md`](../COMPLIANCE.md) and [`gate_w_certification.json`](../compliance/gate_w_certification.json) still list `12 Active`; and [`assessment-results.yaml`](../compliance/lula/assessment-results.yaml) remains frozen at `2026-08-29` `100% not-satisfied` (detail section) | High | 2026-12-18 |
+| POAM-2026-277 | CA-2 / CA-7 / PL-2 | **Unreconciled OSCAL `WEAKER`/`NOT_IN_FORCE` remainder (`91/120`), `170` standing POA&M SHA/chronology violations, and public API/tier/KMS/TTM doc contradictions (baseline `22465165`).** Beyond `POAM-2026-260` and `POAM-2026-222`: `91` non-holding OSCAL claims in [`evidence_claim_census.jsonl`](../compliance/oscal/evidence_claim_census.jsonl) (`69 WEAKER`, `22 NOT_IN_FORCE`) still cite nonexistent paths/env vars; [`tests/.poam-sha-citation-baseline`](../tests/.poam-sha-citation-baseline) freezes `170` violations (`45 dead_commit_claim`, `20 chronology_violation`); public API/contract docs advertise removed routes (`/v1/approvals/{thread_id}/resume`, `/governance/ingest-policy`, `/v1/jwks`, `/governance/evaluate`, `/v1/governed-advice`), wrong `proof/model.py` tier counts (`8` vs `7`), false KMS HMAC fallback ([`NEURO_SYMBOLIC_GOVERNANCE.md`](governance/NEURO_SYMBOLIC_GOVERNANCE.md)), retired `agentsight-daemon`/Mastra claims, and wrong code pointers in [`THRESHOLD_TRACEABILITY_MATRIX.md`](../compliance/risk_acceptance/THRESHOLD_TRACEABILITY_MATRIX.md) (detail section) | High | 2027-01-08 |
+| POAM-2026-278 | SA-11 / CA-2 | **Inert, assertion-free, self-mocked, and `sys.modules`-poisoning `[unit, local]` test class (baseline `22465165`).** Hermetic unit suites that pass without exercising or asserting production behavior: [`test_profile_check.py`](../tests/test_profile_check.py) (zero `assert`s), [`test_architectural_invariants.py`](../tests/test_architectural_invariants.py) (`_resolve` tautology), [`test_ecdsa_der_conversion.py`](../tests/test_ecdsa_der_conversion.py) (`except ValueError: pass`), [`test_symbolic_governor.py`](../tests/test_symbolic_governor.py) (self-mocked `validate_action` + unasserted `cbf_commit_called`), [`test_cbf_atomic_cas.py`](../tests/test_cbf_atomic_cas.py) (13/14 mock `evalsha`), [`tests/governor/golden/fixtures.py`](../tests/governor/golden/fixtures.py) (broken #26/#27/#34), [`test_causal_gatekeeper.py`](../tests/test_causal_gatekeeper.py) (unguarded `TestNegativeCausalSlopeGuard`), local-dummy protocol tests (`test_gateway_compliance_bridge_contract.py`, `test_governance_contracts.py`, `test_governance_contracts_runtime.py`, `test_advisor_hot_path.py`, `test_compliance_bridge_tier3.py`, `test_gateway_connectivity.py`, `test_gateway_infrastructure_telemetry.py`), `9` permanent skips (`test_cage_graph.py`, `test_code_audit_remediation.py`), and uncleaned `sys.modules` `MagicMock()` inserts (detail section) | High | 2026-12-12 |
+| POAM-2026-279 | SA-11 / CA-2 | **Broken/non-executing `integration` suites and weak keyed live partner assertions (baseline `22465165`, sequenced with `POAM-2026-263`/`264`).** Beyond marker splitting in `POAM-2026-264`: [`ci.yml`](../.github/workflows/ci.yml) `integration-smoke` runs `pytest -m integration` without `--run-integration` or live services; [`test_provider_08_live.py`](../tests/integrations/provider_08/test_provider_08_live.py) checks only `isinstance(result, ValidationResult)` in keyed runs; [`test_agent_accuracy.py`](../tests/test_agent_accuracy.py) probes HTTP at collection time and passes on `"error"`/`"unavailable"`; [`test_agent_performance.py`](../tests/test_agent_performance.py) and [`tests/red_team/`](../tests/red_team/adversarial_red_team.py) CLI scripts carry `pytest.mark.integration` with 0 tests + import-time `load_dotenv()`; [`test_gateway_connectivity_live.py`](../tests/test_gateway_connectivity_live.py) swallows exceptions with zero assertions; [`test_compliance_bridge_integration.py`](../tests/test_compliance_bridge_integration.py) has vacuous CMEK/SSE-schema checks; and 4/7 partners remain unprovisioned in weekly [`test_partner_harness.py`](../tests/test_partner_harness.py) (detail section) | High | 2026-12-22 |
 
 ### EU ECB Region (EU_ECB)
 
@@ -6585,6 +6598,288 @@ Separated during `POAM-2026-260` Workstream B (`2026-11-29`): [`lula-validation-
 1. Implement an automated live cluster/Lula probe against the running `gateway` pod that tests the OPA UDS admin API (`PUT /v1/policies` / `DELETE` failing closed with HTTP `401`/`403` under `system.authz` `--authorization=basic`) and exercises live `POST /v1/data/trade/governance` role/action RBAC verdicts (including junior-role mutation `DENY`).
 2. Execute the probe on live `US_FED` staging (`cage-staging`) and observe green verification, then promote [`lula-validation-ac3.yaml`](../compliance/lula/lula-validation-ac3.yaml) from `Stub` back to `Active` in [`compliance/lula/README.md`](../compliance/lula/README.md) and update the `AC-3` OSCAL claims + [`evidence_claim_census.jsonl`](../compliance/oscal/evidence_claim_census.jsonl) in the same commit.
 
+---
 
+### POAM-2026-267: Permissive/Dev-Fallback Bypass Class When Posture Env or Optional Safety Dependency Is Absent
 
+**Risk Level:** High
+**Status:** Open
+**Controls:** NIST SP 800-53 `SC-24` (Fail in Known State), `CM-6` (Configuration Settings), `SI-10` (Information Input Validation)
+**Jurisdiction:** Universal
+**Owner:** Maintainer (Kernel & Bridge Posture Enforcement)
+**Date Opened:** 2026-11-30
+**Target Closure:** 2026-12-04
+**Baseline SHA:** `22465165`
 
+**Description & Evidence:**
+Identified in the 11-shard static review at `22465165` across six runtime modules that share the same fail-open shape (mirroring the `POAM-2026-220` staging/env bypass class):
+1. [`src/compliance_bridge/cmek_guard.py`](../src/compliance_bridge/cmek_guard.py) (`L87-92, 125-173`): `_current_env()` inspects `os.environ.get("ENVIRONMENT", "development")` instead of `CAGE_ENV` / `is_enforcing(resolve_posture())`, and `_is_disabled()` honours `CMEK_CHECK_DISABLED=1` unconditionally even in enforcing postures.
+2. [`src/integrations/nemo/manager.py`](../src/integrations/nemo/manager.py) (`L667-672, 780-806`): `verify_and_mask_output()` falls back to an identity no-op `scrub_pii` on `ImportError`, skips `rails is None` and `is_transparent_fallback` checks, and returns unblocked `scrubbed_text` on `except Exception`.
+3. [`src/gateway/governance/safety/cbf_engine.py`](../src/gateway/governance/safety/cbf_engine.py) (`L82-90, 133-158, 2530-2541`): `_is_cbf_strict_mode()` permits `CAGE_CBF_STRICT_MODE=false` even when `_is_enforcing_cbf()` is `True`, and `commit_barrier_checked()` reads import-time `_WAIT_REPLICAS`, `_STRICT_REPLICATION`, and `_FENCE_EPOCH_ENABLED` instead of `_resolve_wait_replicas()` / `_resolve_strict_replication()`.
+4. [`src/governed_financial_advisor/governance/policy_loader.py`](../src/governed_financial_advisor/governance/policy_loader.py) (`L164-166, 222-241, 276-295`): `_REDIS_QUOTA_FAIL_CLOSED` defaults to `"false"` and connects directly to Redis `db=2` (no active callers on `main`).
+5. [`src/compliance_bridge/governance_webhook.py`](../src/compliance_bridge/governance_webhook.py) (`L219-279`): `WebhookRegistry._check_region_guard()` disables residency in `staging`/`uat`/`preprod`, skips `https://` scheme validation, allows loopback in `prod`, and permits DNS-label spoofing (`region_token in labels`).
+6. [`src/compliance_bridge/sla_monitor.py`](../src/compliance_bridge/sla_monitor.py) (`L115-120, 488-523`): `EVIDENCE_SLA_DISABLED=1` and `LULA_AUDIT_DEADMAN_DISABLED=1` skip checks without consulting `is_enforcing()`, and `_check_aged_unknown_actuations()` returns `None` on Redis errors.
+
+**Closure Criteria:**
+1. Route all posture decisions above through `env_posture.is_enforcing(resolve_posture())`, reject `*_DISABLED` / `strict=false` overrides in enforcing postures, eliminate import-time frozen replication flags in `cbf_engine.py`, fail closed on missing `scrub_pii` / `rails` / `is_transparent_fallback` in `verify_and_mask_output()`, and remove or proxy-retire `policy_loader.py` direct Redis quota helpers.
+2. Add fail-closed unit regression tests covering every instance above under `CAGE_ENV=staging` and `CAGE_ENV=production` without env-bypass mocks.
+
+---
+
+### POAM-2026-268: Optional/Bypassed Cryptographic and Actor Trust Verification Class
+
+**Risk Level:** High
+**Status:** Open
+**Controls:** NIST SP 800-53 `IA-3` (Device Identification and Authentication), `AU-9` (Protection of Audit Information), `AU-10` (Non-repudiation), `SI-7` (Software, Firmware, and Information Integrity)
+**Jurisdiction:** Universal
+**Owner:** Maintainer (Kernel Trust & Compliance Custody)
+**Date Opened:** 2026-11-30
+**Target Closure:** 2026-12-06
+**Baseline SHA:** `22465165`
+
+**Description & Evidence:**
+Identified in the 11-shard static review at `22465165` (extends `POAM-2026-084` evidence custody):
+1. [`src/gateway/governance/reconciliation/daemon.py`](../src/gateway/governance/reconciliation/daemon.py) (`L1592-1645`): `read_verified_balance()` defaults `signer=None` and executes `verify_snapshot_signature()` only inside `if signer is not None:`, allowing an enforcing caller that omits `signer=` to trust unauthenticated Redis JSON payloads.
+2. [`src/gateway/governance/warrant/model.py`](../src/gateway/governance/warrant/model.py) (`L128-140`), [`src/gateway/governance/governor/stages/warrant.py`](../src/gateway/governance/governor/stages/warrant.py) (`L248-267`), and [`src/gateway/governance/governor/server_inputs.py`](../src/gateway/governance/governor/server_inputs.py) (`L66-73`): `WarrantScope._admits_optional()` returns `True` when `actor is None` even if `"*"` is absent from `self.actors`, and `WarrantStage._standing()` falls back to untrusted caller `params.get("actor")` when `CAGE_WARRANT_ACTOR_ID` is unset.
+3. [`src/compliance_bridge/metrics.py`](../src/compliance_bridge/metrics.py) (`L1588-1668`) and [`src/compliance_bridge/main.py`](../src/compliance_bridge/main.py) (`L1954-2007, 2538-2561`): `_read_cold_store_records_async()` checks structural `assert_citable()` and `content_sha256` without verifying signatures via `CustodyVerifier` trust anchors before caching in `_verified_batch_cache`; OSCAL/AARM report endpoints default `OSCAL_REQUIRE_VERIFIED_CUSTODY="false"` and catch `EvidenceCustodyIntegrityError` into HTTP 200 payloads.
+
+**Closure Criteria:**
+1. Fail closed in `read_verified_balance()` when `is_enforcing()` and `signer is None`; reject `actor is None` in `WarrantScope._admits_optional()` when `"*" not in values` and derive `actor` from authenticated workload identity; verify WORM batch signatures out-of-band in `metrics.py` and re-raise custody integrity errors as HTTP 503 with `OSCAL_REQUIRE_VERIFIED_CUSTODY` forced `True` in enforcing postures.
+2. Add negative unit tests proving forged snapshots, missing actors, and invalid attestation signatures fail closed.
+
+---
+
+### POAM-2026-269: `nemo_output_rail_node` Skips Screening on `tool_calls`-Only AI Turns and Drops `tool_calls` on Mixed Turns
+
+**Risk Level:** High
+**Status:** Open
+**Controls:** NIST SP 800-53 `SI-10` (Information Input Validation), ISO 42001 `A.9.2` (Processes for Responsible Use of AI Systems)
+**Jurisdiction:** Universal
+**Owner:** Maintainer (LangGraph Harness)
+**Date Opened:** 2026-11-30
+**Target Closure:** 2026-12-05
+**Baseline SHA:** `22465165`
+
+**Description & Evidence:**
+Identified in Shard S1 at `22465165` in [`src/gateway/governance/langgraph_harness/nemo_node_factory.py`](../src/gateway/governance/langgraph_harness/nemo_node_factory.py) (`L357-379, 598-605, 685-704`): `_default_ai_message_extractor()` inspects `.content` only (unlike `_extract_single_message_scannable_text()`, which covers `tool_calls`, `function_call`, `reasoning_content`, `reasoning`, and `refusal`). When an AI turn returns `content=""` with `tool_calls`, `nemo_output_rail_node` skips PII/semantic validation while stamping `{cfg.output_rail_applied_key: True}`; on mixed turns carrying both text and `tool_calls`, `_LCAIMessage` reconstruction drops `tool_calls`.
+
+**Closure Criteria:**
+1. Screen `tool_calls` / `function_call` / `reasoning` payloads via `_extract_single_message_scannable_text()`, never stamp `output_rail_applied=True` when non-empty `tool_calls` were unscreened, and preserve sanitized `tool_calls` (or block on PII/unsafe tool payloads) during `AIMessage` reconstruction.
+2. Add unit tests covering tool-call-only and mixed AI turns.
+
+---
+
+### POAM-2026-270: `stpa_compiler.py` Marks `BLOCKED`/`DENIED` MCP Outcomes as `"COMPLETED"` and Single-Param `generate_opa()` Omits Missing/Type Guards
+
+**Risk Level:** High
+**Status:** Open
+**Controls:** NIST SP 800-53 `AC-3` (Access Enforcement), `SC-24` (Fail in Known State)
+**Jurisdiction:** Universal
+**Owner:** Maintainer (STPA Compiler)
+**Date Opened:** 2026-11-30
+**Target Closure:** 2026-12-07
+**Baseline SHA:** `22465165`
+
+**Description & Evidence:**
+Identified in Shard S2 at `22465165` in [`src/gateway/governance/stpa_compiler.py`](../src/gateway/governance/stpa_compiler.py) (`L951-998, 1877, 1904-1910, 1964-1975`):
+1. `generate_langgraph()` (`execution_type == "mcp_tool"`) records `"status": "COMPLETED"` in the WAL unconditionally even when `call_tool()` returns `"BLOCKED: ..."` or `"DENIED: ..."`, causing `saga_router_node` to trigger compensating reversals for unexecuted actions, and collapses `_derive_idempotency_key("", action)` when `idempotency_key` is omitted.
+2. `generate_opa()` single-parameter `greater_than`, `less_than`, `equals`, and `is_false` Rego rules emit no `is_number()` / `is_boolean()` / presence fallback rules, evaluating undefined (allow) when inputs are omitted or non-numeric—diverging from `generate_python()`.
+
+**Closure Criteria:**
+1. Require non-empty `idempotency_key`, record terminal non-compensable WAL status on `BLOCKED`/`DENIED`/`ERROR` MCP replies, emit fail-closed missing/type Rego clauses in `generate_opa()`, and regenerate compiled outputs.
+2. Add parity tests against `opa 0.70.0` and generated LangGraph WAL saga nodes.
+
+---
+
+### POAM-2026-271: Truncated PEM Private-Key Bodies Left Unredacted in `_redact_pem_private_keys()`
+
+**Risk Level:** High
+**Status:** Open
+**Controls:** NIST SP 800-53 `SI-12` (Information Management and Retention), ISO 42001 `A.9.2` (Processes for Responsible Use of AI Systems)
+**Jurisdiction:** Universal
+**Owner:** Maintainer (Kernel Privacy & Evidence Sanitization)
+**Date Opened:** 2026-11-30
+**Target Closure:** 2026-12-05
+**Baseline SHA:** `22465165`
+
+**Description & Evidence:**
+Identified in Shard S2 at `22465165` in [`src/gateway/governance/pii_sanitizer.py`](../src/gateway/governance/pii_sanitizer.py) (`L252-290`): when `_PEM_PRIVATE_KEY_HEADER_PATTERN` matches without a closing `-----END ... PRIVATE KEY-----` inside `search_limit`, `end_match` is `None` and `cursor = begin_match.end()` (`L288`), redacting only the `BEGIN` banner while leaving the base64 private-key body unredacted in logs, evidence records, and `STATE_COMMITMENT` preimages.
+
+**Closure Criteria:**
+1. Advance `cursor` past contiguous PEM/base64 body characters up to `search_limit` when `end_match is None`.
+2. Add unit tests verifying full body scrubbing of truncated PEM private keys across `scan_projections`.
+
+---
+
+### POAM-2026-272: `OIDCCredentialProvider.get_token()` Awaits Async HTTP Inside Synchronous `threading.Lock`
+
+**Risk Level:** High
+**Status:** Open
+**Controls:** NIST SP 800-53 `SC-24` (Fail in Known State), `IA-2` (Identification and Authentication)
+**Jurisdiction:** Universal
+**Owner:** Maintainer (GCP Integrations)
+**Date Opened:** 2026-11-30
+**Target Closure:** 2026-12-06
+**Baseline SHA:** `22465165`
+
+**Description & Evidence:**
+Identified in Shard S4 at `22465165` in [`src/integrations/gcp/credential_provider.py`](../src/integrations/gcp/credential_provider.py) (`L134-152`): `get_token()` acquires a blocking `threading.Lock` (`with self._cache_lock:`) and runs `await self._mint_token(audience=target_url)` inside the `with` block, causing a deterministic event-loop deadlock under concurrent async cache misses.
+
+**Closure Criteria:**
+1. Replace synchronous `threading.Lock` with a loop-scoped `asyncio.Lock` (or singleflight future) without holding blocking locks across `await`.
+2. Add a concurrent `asyncio.gather()` unit test proving non-deadlocking single-mint behavior.
+
+---
+
+### POAM-2026-273: `transpiler.py` Hardcoded `OPENAI_API_KEY` Fallback and Unescaped `.format(...)` Codegen Bypassing `JudgeAgent`
+
+**Risk Level:** High
+**Status:** Open
+**Controls:** NIST SP 800-53 `IA-5` (Authenticator Management), `SI-10` (Information Input Validation)
+**Jurisdiction:** Universal
+**Owner:** Maintainer (Advisor Offline Tooling)
+**Date Opened:** 2026-11-30
+**Target Closure:** 2026-12-10
+**Baseline SHA:** `22465165`
+
+**Description & Evidence:**
+Identified in Shard S5 at `22465165` in [`src/governed_financial_advisor/governance/transpiler.py`](../src/governed_financial_advisor/governance/transpiler.py) (`L361, 446-454, 494`): embeds `os.environ.get("OPENAI_API_KEY", "not-needed-for-local")`, formats unvalidated `ProposedUCA` fields (`variable`, `operator`, `threshold`, `hazard`) directly into `_NEMO_ACTION_TEMPLATE.format(...)` without invoking `self._judge.verify()`, and creates an eager module-level singleton `transpiler = PolicyTranspiler()`.
+
+**Closure Criteria:**
+1. Remove the hardcoded `"not-needed-for-local"` credential fallback, validate identifier/operator/finite-float bounds and pass generated code through `self._judge.verify()`, and retire the module-level singleton.
+2. Add adversarial code-injection unit tests on `ProposedUCA` template generation.
+
+---
+
+### POAM-2026-274: CI Gate Silent-Skip, Unwired Script, and Build/Attestation Masking Class
+
+**Risk Level:** High
+**Status:** Open
+**Controls:** NIST SP 800-53 `CM-2` (Baseline Configuration), `SA-11` (Developer Testing and Evaluation), `SI-7` (Software, Firmware, and Information Integrity)
+**Jurisdiction:** Universal
+**Owner:** Maintainer (CI & Supply Chain)
+**Date Opened:** 2026-11-30
+**Target Closure:** 2026-12-11
+**Baseline SHA:** `22465165`
+
+**Description & Evidence:**
+Identified in Shard S6 at `22465165`:
+1. [`Makefile`](../Makefile) (`update-nemo-configmap`) and [`nemo-rails-configmap.yaml`](../infra/modules/nemo_guardrails/nemo-rails-configmap.yaml) omit `config/rails/generated_stpa_rails.co`, while `nemo-freshness-check` ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) and [`scripts/setup_git_hooks.sh`](../scripts/setup_git_hooks.sh) diff only `actions.py`, leaving 5/6 NeMo rail files unguarded.
+2. Required ruleset check `Client SDK Built-Wheel Smoke` ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) path-skips with exit 0 when `pyproject.toml`, `uv.lock`, or `src/governed_financial_advisor/` change (and wheel smoke scripts install unpinned PyPI dependencies).
+3. [`scripts/check_command_payload_hygiene.py`](../scripts/check_command_payload_hygiene.py) crashes with `ModuleNotFoundError` when invoked without `PYTHONPATH=.`; [`scripts/check_policy_drift.py`](../scripts/check_policy_drift.py), [`scripts/check_ftra_registry_staleness.py`](../scripts/check_ftra_registry_staleness.py) (`--strict`), [`scripts/check_apac_mas_posture.py`](../scripts/check_apac_mas_posture.py), and [`scripts/check_eu_ecb_posture.py`](../scripts/check_eu_ecb_posture.py) (`or` vs `and` `SR 26-2` boolean drift) are unwired from CI.
+4. [`scripts/attest_image.sh`](../scripts/attest_image.sh) masks `sign-and-create` errors with `|| true`, while [`scripts/build_images.sh`](../scripts/build_images.sh) maps `"|deployment/docker/Dockerfile.nemo"` (empty name) and omits `nemo-guardrails` alongside [`scripts/render_image_digests.sh`](../scripts/render_image_digests.sh).
+
+**Closure Criteria:**
+1. Sync `generated_stpa_rails.co` and diff all 6 `config/rails/` files in CI/hooks; add `pyproject.toml`, `uv.lock`, and `src/governed_financial_advisor/` to wheel-smoke triggers; wire all four check scripts into `ci.yml` (`lint`) with `PYTHONPATH` fixed and `and` sentinel checks; remove `|| true` in `attest_image.sh` and fix `nemo-guardrails` image targets.
+
+---
+
+### POAM-2026-275: IaC Enforcing-Profile Placeholders, Disabled PSS/CMEK/BinAuthz, Unscoped `lula_cron` Secrets RBAC, Dead Cloud Armor, and Legacy CLI-Secret Scripts
+
+**Risk Level:** High
+**Status:** Open
+**Controls:** NIST SP 800-53 `CM-6` (Configuration Settings), `AC-6` (Least Privilege), `SC-7` (Boundary Protection)
+**Jurisdiction:** Universal
+**Owner:** Maintainer (GCP Infrastructure)
+**Date Opened:** 2026-11-30
+**Target Closure:** 2026-12-16
+**Baseline SHA:** `22465165`
+
+**Description & Evidence:**
+Identified in Shard S7 at `22465165`:
+1. Enforcing `.tfvars` ([`prod.tfvars`](../infra/targets/gcp-gke/prod.tfvars), [`staging.tfvars`](../infra/targets/gcp-gke/staging.tfvars), [`eu-dev.tfvars`](../infra/targets/gcp-gke/eu-dev.tfvars), [`apac-dev.tfvars`](../infra/targets/gcp-gke/apac-dev.tfvars)) commit `.example` HITL OIDC/WebAuthn values without a plan-time precondition rejecting `.example` / `@example.com`.
+2. `eu-dev.tfvars` and `apac-dev.tfvars` set `enforce_in_dev = true` while disabling `enable_binary_authorization`, `enable_cmek`, `enable_private_master_endpoint`, and `enable_pod_security_standards` (which silently disables Linkerd CNI via [`infra/targets/gcp-gke/main.tf`](../infra/targets/gcp-gke/main.tf)) and set `10.0.0.0/8` master `authorized_networks`.
+3. [`infra/modules/lula_cron/main.tf`](../infra/modules/lula_cron/main.tf) grants `get`/`list` across all `Secrets` in `var.namespace` despite [`lula-validation-ia5.yaml`](../compliance/lula/lula-validation-ia5.yaml) targeting `gateway-secrets` only.
+4. [`infra/targets/gcp-gke/perimeter.tf`](../infra/targets/gcp-gke/perimeter.tf) defines `google_compute_security_policy.gateway_armor` and `local.gateway_backend_config_manifest` without materializing or attaching them to `kubernetes_service.gateway`.
+5. Legacy [`deployment/scripts/create_secret_manual.py`](../deployment/scripts/create_secret_manual.py), [`fix_langsmith.py`](../deployment/scripts/fix_langsmith.py), [`rebuild_backend.py`](../deployment/scripts/rebuild_backend.py), and [`setup_reconciliation_secret.sh`](../deployment/scripts/setup_reconciliation_secret.sh) pass `--from-literal` CLI secrets, swallow errors, and reference nonexistent Dockerfiles.
+
+**Closure Criteria:**
+1. Add plan-time preconditions rejecting `.example` HITL identities and disabled PSS/CMEK/BinAuthz in enforcing postures; scope `lula_cron` secret RBAC to `resource_names = ["gateway-secrets"]` (`get` only); materialize/attach or explicitly guard `gateway_armor`; and retire or harden legacy `deployment/scripts/`, verified via `terraform test` and `tests/infrastructure/`.
+
+---
+
+### POAM-2026-276: Active Lula Manifest Header/Rego Divergence, Closed-POA&M Stale `ac3` Citations, `12` vs `10` Count Drift, and Stale `assessment-results.yaml`
+
+**Risk Level:** High
+**Status:** Open
+**Controls:** NIST SP 800-53 `CA-2` (Control Assessments), `CA-7` (Continuous Monitoring), `SI-2` (Flaw Remediation)
+**Jurisdiction:** `US_FED` / Universal
+**Owner:** Maintainer (Compliance Automation)
+**Date Opened:** 2026-11-30
+**Target Closure:** 2026-12-18
+**Baseline SHA:** `22465165`
+
+**Description & Evidence:**
+Identified in Shards S8 and S9 at `22465165`:
+1. Active Lula manifests [`lula-validation-cilium-dpv2.yaml`](../compliance/lula/lula-validation-cilium-dpv2.yaml) (`anetd` DaemonSet only, zero `NetworkPolicy` checks), [`lula-validation-ia3.yaml`](../compliance/lula/lula-validation-ia3.yaml) (`CAGE_TRUSTED_CLIENT_IDENTITIES != ""`, zero Linkerd CRD checks), [`lula-validation-si2.yaml`](../compliance/lula/lula-validation-si2.yaml) (header/`Notes:` claim 6 Deployments including retired `nemo-guardrails` and `CronJob` `vulnerability-scan` absent from Rego), and [`lula-validation-au12.yaml`](../compliance/lula/lula-validation-au12.yaml) (env vars only, zero `/v1/evidence/verify` or WORM custody checks) overstate their actual Rego assertions.
+2. Closed `POAM-2026-167`, `POAM-2026-080`, and `POAM-2026-195` still cite [`lula-validation-ac3.yaml`](../compliance/lula/lula-validation-ac3.yaml) after `POAM-2026-260` demoted `ac3` to `Stub`, [`COMPLIANCE.md`](../COMPLIANCE.md) and [`compliance/gate_w_certification.json`](../compliance/gate_w_certification.json) still list `12 Active` (instead of `10 Active`), and [`compliance/lula/assessment-results.yaml`](../compliance/lula/assessment-results.yaml) remains frozen at `2026-08-29` (`100% not-satisfied`).
+
+**Closure Criteria:**
+1. Either implement the missing Rego checks in `cilium-dpv2`, `ia3`, `si2`, and `au12` or demote/restate their claims and `Notes:`; update `POAM-2026-167`/`080`/`195`, `COMPLIANCE.md`, and `gate_w_certification.json` to `10 Active`; and regenerate or archive `assessment-results.yaml` after `POAM-2026-265`/`266`.
+
+---
+
+### POAM-2026-277: Unreconciled OSCAL `WEAKER`/`NOT_IN_FORCE` Remainder (`91/120`), `170` Standing POA&M SHA/Chronology Violations, and Public API/Tier/KMS/TTM Doc Contradictions
+
+**Risk Level:** High
+**Status:** Open
+**Controls:** NIST SP 800-53 `CA-2` (Control Assessments), `CA-7` (Continuous Monitoring), `PL-2` (System Security and Privacy Plans)
+**Jurisdiction:** Universal
+**Owner:** Maintainer (Compliance & Documentation)
+**Date Opened:** 2026-11-30
+**Target Closure:** 2027-01-08
+**Baseline SHA:** `22465165`
+
+**Description & Evidence:**
+Identified in Shards S6, S8, and S9 at `22465165` (beyond `POAM-2026-260` and `POAM-2026-222`):
+1. In [`compliance/oscal/evidence_claim_census.jsonl`](../compliance/oscal/evidence_claim_census.jsonl), `91` of `120` substantively graded claims (`69 WEAKER`, `22 NOT_IN_FORCE`) fail verification in [`compliance/oscal/system-security-plan.yaml`](../compliance/oscal/system-security-plan.yaml) (citing nonexistent `OPA_STRICT_MODE`, `CBF_ALLOW_STALE_STATE`, `nist.control_id`, `Cloud Secret Manager`, retired `agentsight-daemon`, and deleted roles-and-responsibilities documentation).
+2. [`tests/.poam-sha-citation-baseline`](../tests/.poam-sha-citation-baseline) freezes `170` standing violations (`45 dead_commit_claim`, `20 chronology_violation`).
+3. Eleven public API/architecture docs advertise removed routes (`/v1/approvals/{thread_id}/resume`, `/governance/ingest-policy`, `/v1/jwks`, `/governance/evaluate`, `/v1/governed-advice`), wrong `proof/model.py` tier counts (`8` vs `7`), false KMS HMAC fallback ([`NEURO_SYMBOLIC_GOVERNANCE.md`](governance/NEURO_SYMBOLIC_GOVERNANCE.md)), retired `agentsight-daemon`/Mastra references, and wrong code pointers in [`THRESHOLD_TRACEABILITY_MATRIX.md`](../compliance/risk_acceptance/THRESHOLD_TRACEABILITY_MATRIX.md).
+
+**Closure Criteria:**
+1. Restate or remediate the `91` non-holding OSCAL entries and drive [`tests/.poam-sha-citation-baseline`](../tests/.poam-sha-citation-baseline) `dead_commit_claim`/`chronology_violation` counts to `0` (coordinated with `POAM-2026-247`).
+2. Sync public API docs, tier counts, `NEURO_SYMBOLIC_GOVERNANCE.md`, and `THRESHOLD_TRACEABILITY_MATRIX.md` with `src/` and `proof/model.py`.
+
+---
+
+### POAM-2026-278: Inert, Assertion-Free, Self-Mocked, and `sys.modules`-Poisoning `[unit, local]` Test Class
+
+**Risk Level:** High
+**Status:** Open
+**Controls:** NIST SP 800-53 `SA-11` (Developer Testing and Evaluation), `CA-2` (Control Assessments)
+**Jurisdiction:** Universal
+**Owner:** Maintainer (Test Integrity)
+**Date Opened:** 2026-11-30
+**Target Closure:** 2026-12-12
+**Baseline SHA:** `22465165`
+
+**Description & Evidence:**
+Identified in Shards S10a and S10b at `22465165` across `[unit, local]` suites that pass without testing production behavior:
+1. Assertion-free / exception-swallowing tests: [`tests/test_profile_check.py`](../tests/test_profile_check.py) (zero `assert`s; `print()` only), [`tests/test_ecdsa_der_conversion.py`](../tests/test_ecdsa_der_conversion.py) (`except ValueError: pass` with zero assertions), and [`tests/test_gateway_infrastructure_telemetry.py`](../tests/test_gateway_infrastructure_telemetry.py) (`except Exception: pass` + local `telemetry_stub`).
+2. Self-mocked / toy-class tests exercising zero production code: [`tests/test_architectural_invariants.py`](../tests/test_architectural_invariants.py) (`test_defer_queue_resolve_is_internal_only` checks `"_resolve".startswith("_")` instead of scanning `src/`), [`tests/test_symbolic_governor.py`](../tests/test_symbolic_governor.py) (patches `type(governor).validate_action` with `AsyncMock` and omits assertions on `cbf_commit_called` / `cbf_commit_count`), [`tests/test_advisor_hot_path.py`](../tests/test_advisor_hot_path.py), [`tests/test_compliance_bridge_tier3.py`](../tests/test_compliance_bridge_tier3.py), [`tests/test_gateway_connectivity.py`](../tests/test_gateway_connectivity.py), [`tests/test_gateway_compliance_bridge_contract.py`](../tests/test_gateway_compliance_bridge_contract.py), [`tests/test_governance_contracts.py`](../tests/test_governance_contracts.py), [`tests/test_governance_contracts_runtime.py`](../tests/test_governance_contracts_runtime.py), and 13/14 `evalsha`-mocked tests in [`tests/test_cbf_atomic_cas.py`](../tests/test_cbf_atomic_cas.py).
+3. Broken golden/causal guards & worker pollution: [`tests/governor/golden/fixtures.py`](../tests/governor/golden/fixtures.py) scenarios `26`, `27`, `34` fail validation or use `HARD` instead of exercising bounding/NARROW; [`tests/test_causal_gatekeeper.py`](../tests/test_causal_gatekeeper.py) (`TestNegativeCausalSlopeGuard` omits `@_skip_if_no_dowhy`); `9` unconditional `@pytest.mark.skip` tests in [`tests/test_cage_graph.py`](../tests/test_cage_graph.py) and [`tests/test_code_audit_remediation.py`](../tests/test_code_audit_remediation.py); and uncleaned `sys.modules` `MagicMock()` inserts in [`tests/test_generated_artifacts.py`](../tests/test_generated_artifacts.py), [`tests/test_gfa_nodes_coverage.py`](../tests/test_gfa_nodes_coverage.py), and [`tests/test_gateway_compliance_bridge_contract.py`](../tests/test_gateway_compliance_bridge_contract.py).
+
+**Closure Criteria:**
+1. Replace local-dummy/self-mocked/assertion-free tests with real production assertions (using `fakeredis` Lua for `test_cbf_atomic_cas.py`), fix golden scenarios `26`/`27`/`34`, guard `TestNegativeCausalSlopeGuard`, retire the `9` obsolete skipped tests, and scope `sys.modules` patches via `monkeypatch`/`patch.dict`.
+
+---
+
+### POAM-2026-279: Broken/Non-Executing `integration` Suites and Weak Keyed Live Partner Assertions
+
+**Risk Level:** High
+**Status:** Open
+**Controls:** NIST SP 800-53 `SA-11` (Developer Testing and Evaluation), `CA-2` (Control Assessments)
+**Jurisdiction:** Universal
+**Owner:** Maintainer (CI & Partner Integration)
+**Date Opened:** 2026-11-30
+**Target Closure:** 2026-12-22
+**Baseline SHA:** `22465165`
+
+**Description & Evidence:**
+Identified in Shards S6, S10a, and S10b at `22465165` (sequenced with `POAM-2026-263` and `POAM-2026-264`):
+1. [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) `integration-smoke` invokes `pytest -m integration` without `--run-integration` or live services, causing silent skip-passes.
+2. [`tests/integrations/provider_08/test_provider_08_live.py`](../tests/integrations/provider_08/test_provider_08_live.py) asserts only `isinstance(result, ValidationResult)` in keyed CI runs (skipping verdict/header checks and unauthenticated fail-closed verification), while 4/7 partners (`provider_02`, `provider_03`, `provider_07`, `actuator_01`) remain unprovisioned in weekly [`tests/test_partner_harness.py`](../tests/test_partner_harness.py).
+3. [`tests/test_agent_accuracy.py`](../tests/test_agent_accuracy.py) executes synchronous HTTP probes at collection time and counts `"error"`/`"unavailable"` as expected passes; [`tests/test_agent_performance.py`](../tests/test_agent_performance.py), [`tests/red_team/adversarial_red_team.py`](../tests/red_team/adversarial_red_team.py), and [`tests/red_team/run_red_team.py`](../tests/red_team/run_red_team.py) carry `pytest.mark.integration` with zero `test_*` functions and import-time `load_dotenv()`; [`tests/test_gateway_connectivity_live.py`](../tests/test_gateway_connectivity_live.py) swallows exceptions with zero assertions; and [`tests/test_compliance_bridge_integration.py`](../tests/test_compliance_bridge_integration.py) contains vacuous CMEK/SSE-schema checks and missing `@pytest.mark.us_fed` markers.
+
+**Closure Criteria:**
+1. Split keyed vs unkeyed assertions in `test_provider_08_live.py`, remove collection-time HTTP/`load_dotenv()` side effects and non-test CLI runners from `tests/`, fix vacuous assertions in `test_gateway_connectivity_live.py` / `test_compliance_bridge_integration.py` / `test_agent_accuracy.py`, and align `integration-smoke` with `POAM-2026-264`.
