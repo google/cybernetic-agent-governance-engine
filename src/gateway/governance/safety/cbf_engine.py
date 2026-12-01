@@ -82,8 +82,15 @@ def _is_enforcing_cbf() -> bool:
 def _is_cbf_strict_mode() -> bool:
     if _CBF_STRICT_MODE is not None:
         return bool(_CBF_STRICT_MODE)
-    default_strict = "true" if _is_enforcing_cbf() else "false"
-    return os.environ.get("CAGE_CBF_STRICT_MODE", default_strict).lower() in (
+    if _is_enforcing_cbf():
+        raw = os.environ.get("CAGE_CBF_STRICT_MODE", "").strip().lower()
+        if raw in ("false", "0", "no"):
+            logger.warning(
+                "Ignoring CAGE_CBF_STRICT_MODE=%r in enforcing posture; CBF strict mode remains enabled.",
+                raw,
+            )
+        return True
+    return os.environ.get("CAGE_CBF_STRICT_MODE", "false").lower() in (
         "true",
         "1",
         "yes",
@@ -2457,6 +2464,9 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
             retry_needed = False
             try:
                 with span_ctx as span:
+                    wait_replicas = _resolve_wait_replicas()
+                    strict_replication = _resolve_strict_replication()
+                    fence_epoch_enabled = _is_fence_epoch_enabled()
                     if span:
                         try:
                             span.set_attribute("safety.cash.cost", cost)
@@ -2474,7 +2484,7 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
                                 _mrm_meta["legacy_citation"],
                             )
                             span.set_attribute("governance.scope", _mrm_meta["scope"])
-                            span.set_attribute("cage.cbf.wait_replicas", _WAIT_REPLICAS)
+                            span.set_attribute("cage.cbf.wait_replicas", wait_replicas)
                             span.set_attribute("cage.cbf.commit_attempt", attempt)
                         except Exception:
                             pass
@@ -2527,7 +2537,7 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
                                 fence_epoch=new_epoch_val,
                             )
 
-                        if committed and _WAIT_REPLICAS > 0:
+                        if committed and wait_replicas > 0:
                             wait_result = await self._sync_to_replicas(
                                 client=active_client, socket=commit_socket
                             )
@@ -2535,10 +2545,10 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
                                 span.set_attribute("cage.cbf.wait_success", wait_result)
                                 span.set_attribute(
                                     "cage.cbf.strict_replication",
-                                    _STRICT_REPLICATION,
+                                    strict_replication,
                                 )
                             if not wait_result:
-                                if _STRICT_REPLICATION and _FENCE_EPOCH_ENABLED:
+                                if strict_replication and fence_epoch_enabled:
                                     await self.rollback_state(
                                         cost,
                                         governance_signature=governance_signature,
