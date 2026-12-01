@@ -468,7 +468,7 @@ def test_canonical_uuids_preserved_while_cards_and_bearer_uuids_redacted(
 @pytest.mark.unit
 @pytest.mark.local
 def test_pem_url_and_cloud_credentials_redacted(sanitizer: PIISanitizer) -> None:
-    """PEM private keys, URL userinfo passwords, and cloud/VCS API keys are scrubbed."""
+    """POAM-2026-271: PEM private keys (including truncated bodies), URL userinfo, and API keys are scrubbed."""
     pem_block = (
         "-----BEGIN "
         + "RSA PRIVATE KEY-----\n"
