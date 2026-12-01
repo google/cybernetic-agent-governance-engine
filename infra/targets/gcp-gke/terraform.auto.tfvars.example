@@ -187,12 +187,10 @@ enable_compliance_bridge = false
 # on a cluster as a commissioning step verified end-to-end.
 #
 # Defaults in variables.tf:
-#   - trusted_operator_identities, operator_oidc_issuer, operator_jwks_uri,
-#     operator_webauthn_rp_id, operator_webauthn_allowed_origins default to
-#     empty ([] / "") and must be supplied below (or via TF_VAR_*).
-#   - operator_oidc_audience defaults to "cage-compliance-bridge"; override it
-#     with your IdP's registered OAuth 2.0 client ID / API audience or runtime
-#     JWT aud verification will reject tokens even though terraform plan passes.
+#   - All six variables default to empty ([] / "") in both the root stack and
+#     infra/modules/compliance_bridge/variables.tf (operator_oidc_audience and
+#     the runtime fallback in oidc_verifier.py were cleared in #1007 / 5145c5c7,
+#     POAM-2026-280) and must be supplied below (or via TF_VAR_*).
 #
 # IMPORTANT — `sub` claim, NOT email address:
 #   src/compliance_bridge/oidc_verifier.py requires ["exp","iss","aud","sub"]
