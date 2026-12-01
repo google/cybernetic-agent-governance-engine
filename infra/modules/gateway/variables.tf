@@ -499,6 +499,12 @@ variable "webauthn_credentials_json" {
   default     = ""
 }
 
+variable "allow_uncommissioned_webauthn" {
+  description = "Opt-in non-production switch (POAM-2026-281) allowing empty webauthn_rp_id and webauthn_allowed_origins in staging when no browser approval UI / registered HTTPS domain exists. Refused in prod/production; requires both WebAuthn inputs to be empty."
+  type        = bool
+  default     = false
+}
+
 variable "backend_config_name" {
   description = "GKE BackendConfig name binding Cloud Armor WAF to kubernetes_service.gateway (§5.4 / POAM-2026-275). Empty omits the annotation."
   type        = string

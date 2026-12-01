@@ -130,16 +130,26 @@ resource "helm_release" "gateway" {
     }
     precondition {
       condition = !local.is_prod_or_staging || (
-        trimspace(var.webauthn_rp_id) != "" &&
-        !can(regex("(?i)(?:@|\\.)example(?:\\.(?:com|org|net))?(?:$|[:/?#])", trimspace(var.webauthn_rp_id))) &&
-        length([for o in var.webauthn_allowed_origins : trimspace(o) if trimspace(o) != ""]) > 0 &&
-        alltrue([
-          for o in var.webauthn_allowed_origins :
-          startswith(trimspace(o), "https://") &&
-          !can(regex("(?i)(?:@|\\.)example(?:\\.(?:com|org|net))?(?:$|[:/?#])", trimspace(o)))
-        ])
+        var.allow_uncommissioned_webauthn ? (
+          !contains(["prod", "production"], lower(trimspace(var.cage_env))) &&
+          trimspace(var.webauthn_rp_id) == "" &&
+          length([for o in var.webauthn_allowed_origins : trimspace(o) if trimspace(o) != ""]) == 0
+        ) : (
+          trimspace(var.webauthn_rp_id) != "" &&
+          !can(regex("(?i)(?:@|\\.)example(?:\\.(?:com|org|net))?(?:$|[:/?#])", trimspace(var.webauthn_rp_id))) &&
+          length([for o in var.webauthn_allowed_origins : trimspace(o) if trimspace(o) != ""]) > 0 &&
+          alltrue([
+            for o in var.webauthn_allowed_origins :
+            startswith(trimspace(o), "https://") &&
+            !can(regex("(?i)(?:@|\\.)example(?:\\.(?:com|org|net))?(?:$|[:/?#])", trimspace(o)))
+          ])
+        )
       )
-      error_message = "CAGE Invariant (IA-2 / POAM-2026-210 / POAM-2026-275): under an enforcing posture, gateway requires a non-empty non-example webauthn_rp_id and non-empty https:// non-example webauthn_allowed_origins."
+      error_message = "CAGE Invariant (IA-2 / POAM-2026-210 / POAM-2026-275 / POAM-2026-281): under an enforcing posture, gateway requires either a non-empty non-example webauthn_rp_id and non-empty https:// non-example webauthn_allowed_origins, or (non-prod only) allow_uncommissioned_webauthn=true with both WebAuthn inputs empty."
+    }
+    precondition {
+      condition     = !contains(["prod", "production"], lower(trimspace(var.cage_env))) || !var.allow_uncommissioned_webauthn
+      error_message = "CAGE Invariant (IA-2 / POAM-2026-210 / POAM-2026-281): allow_uncommissioned_webauthn is an opt-in non-production switch for deployments without a browser approval UI / registered HTTPS domain and is refused when cage_env is prod or production."
     }
   }
 

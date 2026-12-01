@@ -235,6 +235,77 @@ run "prod_refuses_operator_jwks_json" {
   ]
 }
 
+run "staging_allow_uncommissioned_webauthn_plans_when_empty_and_oidc_valid" {
+  command = plan
+
+  variables {
+    allow_uncommissioned_webauthn = true
+    webauthn_rp_id                = ""
+    webauthn_allowed_origins      = []
+  }
+
+  assert {
+    condition     = kubernetes_deployment.compliance_bridge.metadata[0].name == "compliance-bridge"
+    error_message = "staging must plan cleanly when allow_uncommissioned_webauthn=true, both WebAuthn inputs are empty, and all four OIDC inputs are valid"
+  }
+}
+
+run "staging_allow_uncommissioned_webauthn_still_refuses_empty_oidc_issuer" {
+  command = plan
+
+  variables {
+    allow_uncommissioned_webauthn = true
+    webauthn_rp_id                = ""
+    webauthn_allowed_origins      = []
+    operator_oidc_issuer          = ""
+  }
+
+  expect_failures = [
+    kubernetes_deployment.compliance_bridge,
+  ]
+}
+
+run "staging_allow_uncommissioned_webauthn_refuses_example_webauthn_rp_id" {
+  command = plan
+
+  variables {
+    allow_uncommissioned_webauthn = true
+    webauthn_rp_id                = "console.cage.example"
+    webauthn_allowed_origins      = []
+  }
+
+  expect_failures = [
+    kubernetes_deployment.compliance_bridge,
+  ]
+}
+
+run "staging_allow_uncommissioned_webauthn_refuses_non_empty_webauthn_values" {
+  command = plan
+
+  variables {
+    allow_uncommissioned_webauthn = true
+  }
+
+  expect_failures = [
+    kubernetes_deployment.compliance_bridge,
+  ]
+}
+
+run "prod_refuses_allow_uncommissioned_webauthn" {
+  command = plan
+
+  variables {
+    cage_env                      = "prod"
+    allow_uncommissioned_webauthn = true
+    webauthn_rp_id                = ""
+    webauthn_allowed_origins      = []
+  }
+
+  expect_failures = [
+    kubernetes_deployment.compliance_bridge,
+  ]
+}
+
 run "enforcing_empty_cold_store_location_is_refused" {
   command = plan
 

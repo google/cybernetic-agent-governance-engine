@@ -921,6 +921,12 @@ variable "operator_webauthn_credentials_json" {
   default     = ""
 }
 
+variable "allow_uncommissioned_webauthn" {
+  description = "Opt-in non-production switch (POAM-2026-281) allowing empty operator_webauthn_rp_id and operator_webauthn_allowed_origins in staging when no browser approval UI / registered HTTPS domain exists. Refused in prod/production; requires both WebAuthn inputs to be empty (blocks placeholders and half-configuration); leaves all four OIDC inputs strictly required. Runtime verify_webauthn_assertion() remains fail-closed."
+  type        = bool
+  default     = false
+}
+
 variable "e2e_webauthn_credentials_json" {
   description = "Optional non-production out-of-band public WebAuthn credential registry JSON for ephemeral E2E human HITL verification when enable_e2e_advisor = true (POAM-2026-210). Refused in prod/production."
   type        = string

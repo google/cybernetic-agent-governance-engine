@@ -369,6 +369,12 @@ variable "webauthn_credentials_json" {
   default     = ""
 }
 
+variable "allow_uncommissioned_webauthn" {
+  description = "Opt-in non-production switch (POAM-2026-281) allowing empty webauthn_rp_id and webauthn_allowed_origins in staging when no browser approval UI / registered HTTPS domain exists. Refused in prod/production; requires both WebAuthn inputs to be empty; leaves all OIDC inputs strictly required."
+  type        = bool
+  default     = false
+}
+
 variable "trusted_infra_producers" {
   description = "Optional explicit list of Linkerd/SPIFFE producer identities authorized to POST /v1/infra/events (CAGE_TRUSTED_INFRA_PRODUCERS). When empty, unset so compliance-bridge uses its built-in defaults."
   type        = list(string)
