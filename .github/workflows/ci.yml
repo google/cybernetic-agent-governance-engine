@@ -230,10 +230,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Full history: G9 verifies revision-pinned paths (`<sha>^:<path>`) and
-          # check_poam_sha_citations.py verifies POA&M citations against git
-          # history; both fail closed in a shallow clone.
+          # Full history + tags: G9 verifies revision-pinned paths (`<sha>^:<path>`)
+          # and check_poam_sha_citations.py verifies commit + tagged_commit refs.
           fetch-depth: 0
+          fetch-tags: true
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:

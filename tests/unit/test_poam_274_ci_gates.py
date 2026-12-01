@@ -334,3 +334,17 @@ def test_build_and_render_scripts_register_nemo_guardrails() -> None:
     )
     assert "nemo-guardrails" in build_text
     assert '"nemo-guardrails"' in render_text
+
+
+def test_ci_lint_checkout_fetches_full_history_and_tags() -> None:
+    """ci.yml lint job must fetch full history and tags for tagged_commit resolution."""
+    ci_data = yaml.safe_load(CI_YML_PATH.read_text(encoding="utf-8"))
+    lint_steps = ci_data["jobs"]["lint"]["steps"]
+    checkout = next(
+        step
+        for step in lint_steps
+        if str(step.get("uses", "")).startswith("actions/checkout@")
+    )
+    checkout_with = checkout.get("with", {})
+    assert checkout_with.get("fetch-depth") == 0
+    assert checkout_with.get("fetch-tags") is True
