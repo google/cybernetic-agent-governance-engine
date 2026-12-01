@@ -109,6 +109,32 @@ def _make_evidence_record(
     return rec
 
 
+_TEST_EVIDENCE_KID = (
+    "projects/test-project/locations/us-central1/keyRings/cage/"
+    "cryptoKeys/evidence/cryptoKeyVersions/1"
+)
+_TEST_EVIDENCE_PRIV_KEY: Any = None
+
+
+def _get_test_evidence_key() -> tuple[Any, bytes]:
+    global _TEST_EVIDENCE_PRIV_KEY
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    if _TEST_EVIDENCE_PRIV_KEY is None:
+        _TEST_EVIDENCE_PRIV_KEY = ec.generate_private_key(ec.SECP256R1())
+    pub_pem = _TEST_EVIDENCE_PRIV_KEY.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return _TEST_EVIDENCE_PRIV_KEY, pub_pem
+
+
+def _test_evidence_trust_anchors() -> dict[str, bytes]:
+    _, pub_pem = _get_test_evidence_key()
+    return {_TEST_EVIDENCE_KID: pub_pem}
+
+
 def _make_signed_attestation_bytes(
     data_key: str,
     ndjson_bytes: bytes,
@@ -117,9 +143,12 @@ def _make_signed_attestation_bytes(
     deployment_posture: str | None = "staging",
 ) -> bytes:
     """Build a citable signed custody attestation companion for `data_key`."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+
     from src.compliance_bridge.evidence_custodian import ATTESTATION_SCHEMA, SIGNED
 
-    attestation: dict[str, Any] = {
+    body: dict[str, Any] = {
         "schema": schema or ATTESTATION_SCHEMA,
         "chain_id": "00000000-0000-4000-8000-000000000001",
         "stream_key": "cage:evidence:stream",
@@ -135,14 +164,21 @@ def _make_signed_attestation_bytes(
         "gap": {"detected": False},
         "signature_status": SIGNED,
         "evidentiary": True,
-        "signature": {
-            "algorithm": "ECDSA_P256_SHA256",
-            "key_id": "gcp-kms://projects/<PROJECT_ID>-evidence/locations/us-central1/keyRings/cage/cryptoKeys/evidence/cryptoKeyVersions/1",
-            "value": "base64-sig-placeholder",
-        },
     }
     if deployment_posture is not None:
-        attestation["deployment_posture"] = deployment_posture
+        body["deployment_posture"] = deployment_posture
+
+    priv_key, _ = _get_test_evidence_key()
+    canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    raw_sig = priv_key.sign(canonical, ec.ECDSA(hashes.SHA256()))
+    attestation = {
+        **body,
+        "signature": {
+            "algorithm": "EC_SIGN_P256_SHA256",
+            "key_id": _TEST_EVIDENCE_KID,
+            "value": raw_sig.hex(),
+        },
+    }
     return json.dumps(attestation, sort_keys=True, separators=(",", ":")).encode(
         "utf-8"
     )
@@ -591,6 +627,10 @@ class TestCustodyChainStoreDeduplication:
                 "src.compliance_bridge.metrics._build_evidence_sync_redis",
                 return_value=mock_redis,
             ),
+            patch(
+                "src.compliance_bridge.evidence_verifier.load_evidence_trust_anchors",
+                return_value=_test_evidence_trust_anchors(),
+            ),
         ):
             recs = metrics_mod._query_cage_evidence_records("A.5.2", window_hours=24)
 
@@ -656,6 +696,10 @@ class TestCustodyChainStoreDeduplication:
                 "src.compliance_bridge.metrics.get_cold_store",
                 return_value=staging_in_prod,
             ),
+            patch(
+                "src.compliance_bridge.evidence_verifier.load_evidence_trust_anchors",
+                return_value=_test_evidence_trust_anchors(),
+            ),
             pytest.raises(
                 NonEvidentiaryAttestationError, match="expected 'production'"
             ),
@@ -674,9 +718,15 @@ class TestCustodyChainStoreDeduplication:
                 ),
             }
         )
-        with patch(
-            "src.compliance_bridge.metrics.get_cold_store",
-            return_value=v1_store,
+        with (
+            patch(
+                "src.compliance_bridge.metrics.get_cold_store",
+                return_value=v1_store,
+            ),
+            patch(
+                "src.compliance_bridge.evidence_verifier.load_evidence_trust_anchors",
+                return_value=_test_evidence_trust_anchors(),
+            ),
         ):
             v1_recs = metrics_mod._query_cage_evidence_records("A.5.2", window_hours=24)
         assert len(v1_recs) == 1

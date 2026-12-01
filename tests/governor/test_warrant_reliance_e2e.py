@@ -1239,6 +1239,7 @@ async def test_contract_fields_in_the_chained_post_hitl_deferral(
 @pytest.mark.eu_ecb
 async def test_provider_05_v02_active_warrant_is_verified_and_executes_e2e(
     build: StackFactory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """VEIP v0.2 ACTIVE warrant + verified key manifest -> VERIFIED reliance & ALLOW."""
     from tests.integrations.provider_05.test_provider_05_v01_vectors import (
@@ -1247,6 +1248,7 @@ async def test_provider_05_v02_active_warrant_is_verified_and_executes_e2e(
         PROVIDER_05_V02_WARRANTS,
     )
 
+    monkeypatch.setenv("CAGE_WARRANT_ACTOR_ID", "agent:governed_financial_advisor")
     clock = _Clock(wall=PROVIDER_05_V02_EVAL_TIME)
     stack = await build(seed=_vec(PROVIDER_05_V02_WARRANTS["ACTIVE"]), clock=clock)
     stack.source.seed_key_manifest(PROVIDER_05_V02_KEY_MANIFEST)
