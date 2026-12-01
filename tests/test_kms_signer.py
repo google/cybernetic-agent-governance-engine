@@ -128,6 +128,36 @@ class TestSoftwareEd25519HermeticSigner:
         )
         assert signer.verify_decision(tampered_record) is False
 
+    @pytest.mark.parametrize(
+        "unsigned_fields",
+        [
+            {"amount_usd": 999999.0, "payload": {"action": "transfer"}},
+            {"kid": "hermetic-ed25519-k1"},
+            {"public_key_pem": "-----BEGIN PUBLIC KEY-----"},
+        ],
+        ids=["signed-body-under-payload", "kid", "public_key_pem"],
+    )
+    def test_ed25519_detached_signature_covers_the_dict_as_given(
+        self, monkeypatch: pytest.MonkeyPatch, unsigned_fields: dict
+    ) -> None:
+        monkeypatch.setenv("CAGE_ENV", "development")
+        provider = SoftwareEd25519Provider(key_id="hermetic-ed25519-k1")
+        signer = KMSGovernanceSigner(provider=provider)
+
+        decision = {"action": "transfer", "amount_usd": 500.0}
+        record = signer.sign_decision(decision)
+        if "payload" in unsigned_fields:
+            unsigned_fields = {**unsigned_fields, "payload": dict(decision)}
+
+        assert (
+            signer.verify_decision(
+                {**decision, **unsigned_fields},
+                record.signature,
+                kid="hermetic-ed25519-k1",
+            )
+            is False
+        )
+
 
 class TestEnforcingPostureRejectsSoftwareAndHmac:
     """Tests 2 & 3: Defect K3 fail-closed posture checks at init and verification."""
