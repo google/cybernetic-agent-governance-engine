@@ -1374,6 +1374,10 @@ jobs:
         run: terraform -chdir=infra/modules/inference_stub init -backend=false -input=false
       - name: Run terraform test against the inference_stub module
         run: terraform -chdir=infra/modules/inference_stub test
+      - name: Initialise the gateway module without a backend
+        run: terraform -chdir=infra/modules/gateway init -backend=false -input=false
+      - name: Run terraform test against the gateway module
+        run: terraform -chdir=infra/modules/gateway test
 
   conformance-oidc-smoke:
     name: "Conformance OIDC Attestation Smoke"

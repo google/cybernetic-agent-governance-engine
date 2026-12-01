@@ -78,27 +78,21 @@ cage_deployment_region = "EU_ECB"
 # control-plane allowlist, PITR); cage_deployment_region above selects EU_ECB.
 enforce_in_dev = true
 # POAM-024: HA decoupled from compliance — set explicitly false for dev cost optimization
-enable_high_availability       = false
-enable_deletion_protection     = false
-enable_binary_authorization    = false
-enable_audit_logging           = true # DORA Art. 10 — mandatory for EU
-enable_cmek                    = false
-enable_private_master_endpoint = false
-enable_pod_security_standards  = false # Apply manually via pod-security-admission.yaml
-enable_dataplane_v2            = true
-enable_fqdn_network_policy     = true
+enable_high_availability              = false
+enable_deletion_protection            = false
+enable_binary_authorization           = true
+binary_authorization_enforcement_mode = "DRYRUN_AUDIT_LOG_ONLY"
+enable_audit_logging                  = true # DORA Art. 10 — mandatory for EU
+enable_cmek                           = true
+enable_private_master_endpoint        = true
+enable_private_nodes                  = true
+enable_pod_security_standards         = true
+pod_security_level                    = "restricted"
+enable_dataplane_v2                   = true
+enable_fqdn_network_policy            = true
 
-# SECURITY (C-06): Restrict to RFC 1918 private ranges only.
-# Never use 0.0.0.0/0 — it exposes the GKE API server to the internet.
-# Replace 10.0.0.0/8 with your VPN/office CIDR ranges before deploying.
-# Example: authorized_networks = [{ cidr = "203.0.113.0/24", display_name = "EU VPN" }]
-# GDPR Art. 32 — appropriate technical measures; restrict in prod
-authorized_networks = [
-  {
-    cidr         = "10.0.0.0/8"
-    display_name = "RFC-1918 private range (restrict to VPN CIDR in prod)"
-  }
-]
+# Authorized networks: deliberately not committed here (POAM-2026-275).
+# Supply operator/VPN CIDRs via TF_VAR_authorized_networks or terraform.auto.tfvars.
 
 # ─── Cost Optimization (Dev: Same node types as US dev) ───────────────────────
 primary_node_pool_machine_type  = "e2-standard-4"
@@ -165,15 +159,7 @@ langfuse_s3_secret_key = "" # Empty selects native GCS Workload Identity (no HMA
 # Dev posture only: SOFTWARE protection. Staging/prod keep the HSM default.
 kms_signing_protection_level = "SOFTWARE"
 
-# ─── Human HITL Operator Identity (POAM-2026-196) ─────────────────────────────
-# Non-secret human OIDC allowlist and trust-anchor defaults required when
-# enforce_in_dev = true promotes workload CAGE_ENV to "staging" (INF-02);
-# override in terraform.auto.tfvars with your organization's real IdP issuer,
-# JWKS URI, and human risk-officer sub claims before cutover.
-trusted_operator_identities = [
-  "risk-officer-primary@example.com",
-  "risk-officer-secondary@example.com",
-]
-operator_oidc_issuer   = "https://idp.cage.example"
-operator_oidc_audience = "cage-compliance-bridge"
-operator_jwks_uri      = "https://idp.cage.example/.well-known/jwks.json"
+# ─── Human HITL Operator Identity (POAM-2026-196 / POAM-2026-275) ──────────────
+# Supply real organization human OIDC allowlist and trust-anchor values plus
+# non-example WebAuthn RP ID / origins in gitignored terraform.auto.tfvars or via
+# TF_VAR_* before planning; .example placeholders are refused at plan time.

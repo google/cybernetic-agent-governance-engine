@@ -342,6 +342,18 @@ locals {
   }
 }
 
+resource "kubernetes_manifest" "gateway_backend_config" {
+  count = var.enable_cloud_armor ? 1 : 0
+
+  manifest = local.gateway_backend_config_manifest
+
+  depends_on = [
+    module.gke,
+    module.namespace,
+    google_compute_security_policy.gateway_armor,
+  ]
+}
+
 # ─── 5. Cloud DNS Managed Zone & Ingress A-Record (SC-8, SC-20, §5.4) ─────────
 # Foundational persistent managed zone is looked up via data source (never destroyed
 # on ephemeral teardown to prevent orphaned zone takeover).

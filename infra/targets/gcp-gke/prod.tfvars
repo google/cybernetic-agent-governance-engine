@@ -133,14 +133,7 @@ served_model_reasoning = "deepseek-ai/DeepSeek-R1-Distill-Llama-8B"
 vllm_gpu_count         = 1
 vllm_replicas          = 2
 
-# ─── Human HITL Operator Identity (POAM-2026-196) ─────────────────────────────
-# Non-secret human OIDC allowlist and trust-anchor defaults; override in
-# terraform.auto.tfvars with your organization's real IdP issuer, JWKS URI, and
-# human risk-officer sub claims before production cutover.
-trusted_operator_identities = [
-  "risk-officer-primary@example.com",
-  "risk-officer-secondary@example.com",
-]
-operator_oidc_issuer   = "https://idp.cage.example"
-operator_oidc_audience = "cage-compliance-bridge"
-operator_jwks_uri      = "https://idp.cage.example/.well-known/jwks.json"
+# ─── Human HITL Operator Identity (POAM-2026-196 / POAM-2026-275) ──────────────
+# Supply real organization human OIDC allowlist and trust-anchor values plus
+# non-example WebAuthn RP ID / origins in gitignored terraform.auto.tfvars or via
+# TF_VAR_* before planning; .example placeholders are refused at plan time.

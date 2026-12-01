@@ -154,7 +154,10 @@ module "gke" {
   service_cidr                  = local.gke_service_cidr
   master_ipv4_cidr_block        = var.master_ipv4_cidr_block
 
-  depends_on = [terraform_data.control_plane_access_guard]
+  depends_on = [
+    terraform_data.control_plane_access_guard,
+    terraform_data.enforcing_cluster_controls_guard,
+  ]
 }
 
 # ─── Create Namespace ─────────────────────────────────────────────────────────
@@ -184,7 +187,10 @@ module "namespace" {
     } : {},
   )
 
-  depends_on = [module.gke]
+  depends_on = [
+    module.gke,
+    terraform_data.enforcing_cluster_controls_guard,
+  ]
 }
 
 # ─── Service Mesh (Linkerd, trust anchor in Google CAS) ──────────────────────
@@ -212,7 +218,10 @@ module "service_mesh" {
   # then has no proxy to vouch for its callers (POAM-2026-167).
   proxy_required_namespaces = [var.namespace]
 
-  depends_on = [module.gke]
+  depends_on = [
+    module.gke,
+    terraform_data.enforcing_cluster_controls_guard,
+  ]
 }
 
 # ─── Enforcing Posture & Effective Runtime Environment ────────────────────────
@@ -1190,8 +1199,9 @@ module "gateway" {
   # R-6 / F-91: Keep GMP PodMonitoring/gateway-metrics in Terraform state across W.
   enable_pod_monitoring  = true
   enable_service_monitor = var.enable_service_monitor
+  backend_config_name    = var.enable_cloud_armor ? local.gateway_backend_config_manifest.metadata.name : ""
 
-  depends_on = [module.app_secrets, module.opa, module.vllm, module.inference_stub, module.memorystore_governance, module.service_mesh, terraform_data.memorystore_ca_pinning_guard]
+  depends_on = [module.app_secrets, module.opa, module.vllm, module.inference_stub, module.memorystore_governance, module.service_mesh, terraform_data.memorystore_ca_pinning_guard, kubernetes_manifest.gateway_backend_config]
 }
 
 # ─── Deploy Ground-Truth Reconciliation Worker (POAM-2026-096, F-86, CA-7) ────
@@ -1507,6 +1517,25 @@ resource "terraform_data" "control_plane_access_guard" {
         TF_VAR_authorized_networks or a --var-file after the profile, never in a
         committed profile. Terraform's kubernetes and helm providers use the public
         endpoint, so the machine running terraform must be on the list.
+      EOT
+    }
+  }
+}
+
+resource "terraform_data" "enforcing_cluster_controls_guard" {
+  lifecycle {
+    precondition {
+      condition = !local.enforcing_posture || (
+        var.enable_pod_security_standards &&
+        var.pod_security_level != "privileged" &&
+        var.enable_cmek &&
+        var.enable_binary_authorization
+      )
+      error_message = <<-EOT
+        [POAM-2026-275] Enforcing postures (staging, prod, or dev with enforce_in_dev=true)
+        must enable Pod Security Standards (non-privileged, enabling Linkerd CNI),
+        CMEK encryption (enable_cmek=true), and Binary Authorization
+        (enable_binary_authorization=true).
       EOT
     }
   }

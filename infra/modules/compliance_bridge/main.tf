@@ -60,13 +60,24 @@ resource "kubernetes_deployment" "compliance_bridge" {
           !startswith(trimspace(id), "spiffe://") &&
           !startswith(trimspace(id), "principal://agents.") &&
           !strcontains(trimspace(id), ".serviceaccount.identity.linkerd.") &&
-          !endswith(trimspace(id), ".svc.cluster.local")
+          !endswith(trimspace(id), ".svc.cluster.local") &&
+          !can(regex("(?i)(?:@|\\.)example(?:\\.(?:com|org|net))?(?:$|[:/?#])", trimspace(id)))
         ]) &&
         startswith(trimspace(var.operator_oidc_issuer), "https://") &&
+        !can(regex("(?i)(?:@|\\.)example(?:\\.(?:com|org|net))?(?:$|[:/?#])", trimspace(var.operator_oidc_issuer))) &&
         trimspace(var.operator_oidc_audience) != "" &&
-        startswith(trimspace(var.operator_jwks_uri), "https://")
+        startswith(trimspace(var.operator_jwks_uri), "https://") &&
+        !can(regex("(?i)(?:@|\\.)example(?:\\.(?:com|org|net))?(?:$|[:/?#])", trimspace(var.operator_jwks_uri))) &&
+        trimspace(var.webauthn_rp_id) != "" &&
+        !can(regex("(?i)(?:@|\\.)example(?:\\.(?:com|org|net))?(?:$|[:/?#])", trimspace(var.webauthn_rp_id))) &&
+        length([for o in var.webauthn_allowed_origins : trimspace(o) if trimspace(o) != ""]) > 0 &&
+        alltrue([
+          for o in var.webauthn_allowed_origins :
+          startswith(trimspace(o), "https://") &&
+          !can(regex("(?i)(?:@|\\.)example(?:\\.(?:com|org|net))?(?:$|[:/?#])", trimspace(o)))
+        ])
       )
-      error_message = "CAGE Invariant (AC-6 / IA-2 / POAM-2026-196): under an enforcing posture, compliance-bridge requires non-empty human trusted_operator_identities (no workload SVIDs), https:// operator_oidc_issuer, non-empty operator_oidc_audience, and https:// operator_jwks_uri."
+      error_message = "CAGE Invariant (AC-6 / IA-2 / POAM-2026-196 / POAM-2026-275): under an enforcing posture, compliance-bridge requires non-empty human trusted_operator_identities (no workload SVIDs or .example placeholders), https:// non-example operator_oidc_issuer and operator_jwks_uri, non-empty operator_oidc_audience, and non-example webauthn_rp_id / https:// webauthn_allowed_origins."
     }
 
     precondition {
