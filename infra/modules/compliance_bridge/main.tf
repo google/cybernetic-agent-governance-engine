@@ -94,6 +94,11 @@ resource "kubernetes_deployment" "compliance_bridge" {
     }
 
     precondition {
+      condition     = !contains(["prod", "production"], lower(trimspace(var.cage_env))) || lower(trimspace(var.operator_oidc_audience)) != "32555940559.apps.googleusercontent.com"
+      error_message = "CAGE Invariant (IA-2 / CM-6 / POAM-2026-275): the shared public gcloud CLI client ID (32555940559.apps.googleusercontent.com) provides no audience isolation against cross-service token replay and is refused when cage_env is prod or production; register a dedicated OAuth 2.0 client ID."
+    }
+
+    precondition {
       condition     = !contains(["prod", "production"], lower(var.cage_env)) || (!var.enable_e2e_mode && trimspace(var.operator_jwks_json) == "")
       error_message = "CAGE Invariant (POAM-2026-191 / POAM-2026-196): enable_e2e_mode and operator_jwks_json are non-production verification switches and are refused when cage_env is prod or production."
     }
