@@ -87,52 +87,8 @@ def test_bounding_contract_requires_at_least_one_whitelist():
     assert enforcer.config.allowed_venues == {"NYSE", "NASDAQ"}
 
 
-# Issue #5: Stage migration exports
-@pytest.mark.skip(
-    reason="Stage classes moved to plugin architecture in Phase 1 domain extraction"
-)
-@pytest.mark.local
-def test_cbf_and_fiscal_stages_exported():
-    """Verify CbfSafetyStage and FiscalLimitStage are exported from stages package."""
-    from src.gateway.governance.pipeline.stages import (
-        BoundedAutonomyStage,
-        CbfSafetyStage,
-        FiscalLimitStage,
-        FtraBoundaryStage,
-    )
-
-    # Verify all expected stages are importable
-    assert CbfSafetyStage is not None
-    assert FiscalLimitStage is not None
-    assert BoundedAutonomyStage is not None
-    assert FtraBoundaryStage is not None
-
-    # Verify stage names
-    cbf = CbfSafetyStage()
-    fiscal = FiscalLimitStage()
-    assert cbf.name == "cbf_safety"
-    assert fiscal.name == "fiscal_limit"
-
-
-# Issue #6: adapt_legacy_violations_to_findings documentation
-@pytest.mark.skip(
-    reason="Arbitration module removed in Phase 1 - functionality moved to plugin architecture"
-)
-@pytest.mark.local
-def test_adapt_legacy_violations_has_migration_docs():
-    """Verify adapt_legacy_violations_to_findings has transitional status documented."""
-    from src.gateway.governance.arbitration import adapt_legacy_violations_to_findings
-
-    # Verify function has docstring explaining transitional nature
-    assert adapt_legacy_violations_to_findings.__doc__ is not None
-    docstring = adapt_legacy_violations_to_findings.__doc__
-
-    assert "Issue #6 remediation" in docstring
-    assert "transitional" in docstring.lower() or "migration" in docstring.lower()
-    assert "substring" in docstring.lower()  # Documents substring matching approach
-
-
 # Issue #7: Terminal registry v3.0 schema compliance
+@pytest.mark.unit
 @pytest.mark.local
 def test_terminal_registry_version_3_0():
     """Verify terminal registry uses v3.0 schema format."""
@@ -157,31 +113,8 @@ def test_terminal_registry_version_3_0():
     assert "terminals" in registry
 
 
-@pytest.mark.skip(
-    reason="Schema file not present on main - test documents expected structure for reference"
-)
-@pytest.mark.local
-def test_terminal_registry_schema_validation():
-    """Verify terminal registry validates against v3.0 schema."""
-    import jsonschema
-
-    registry_path = Path("config/ftra/terminal_registry.json")
-    schema_path = Path("config/schemas/terminal_registry_schema.json")
-
-    with open(registry_path) as f:
-        registry = json.load(f)
-
-    with open(schema_path) as f:
-        schema = json.load(f)
-
-    # Should validate without errors
-    try:
-        jsonschema.validate(instance=registry, schema=schema)
-    except jsonschema.ValidationError as e:
-        pytest.fail(f"Registry does not validate against v3.0 schema: {e.message}")
-
-
 # Issue #1: FTRA acronym verification
+@pytest.mark.unit
 @pytest.mark.local
 def test_ftra_acronym_documentation_consistency():
     """Verify FTRA is consistently expanded as 'Forward-Looking Trajectory Reachability Analyzer'."""
@@ -207,25 +140,6 @@ def test_ftra_acronym_documentation_consistency():
         assert (
             "Financial Trading" not in constants_content
         )  # Verify wrong expansion absent
-
-
-# Issue #4: Healthcare plugin entry point verification
-@pytest.mark.skip(
-    reason="Healthcare plugin entry point added in Phase 3 - test premature for Phase 2"
-)
-@pytest.mark.local
-def test_healthcare_plugin_entry_point_registered():
-    """Verify healthcare plugin has proper entry point in pyproject.toml."""
-    pyproject_path = Path("pyproject.toml")
-
-    # Read pyproject.toml manually (toml not in dependencies)
-    with open(pyproject_path) as f:
-        content = f.read()
-
-    # Verify both plugins are present in [project.entry-points."cage.plugins"]
-    assert '[project.entry-points."cage.plugins"]' in content
-    assert 'finance = "cage_finance.plugin:FinanceCagePlugin"' in content
-    assert 'healthcare = "cage_healthcare.plugin:HealthcareCagePlugin"' in content
 
 
 if __name__ == "__main__":

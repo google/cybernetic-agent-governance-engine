@@ -286,15 +286,13 @@ async def test_concurrent_approvals_no_lost_update():
         return_exceptions=True,
     )
 
-    # At least one should succeed
-    successes = [r for r in results if not isinstance(r, Exception)]
-    assert len(successes) >= 1
+    committed = [r for r in results if not isinstance(r, Exception)]
+    assert len(committed) == 2
 
-    # Final token should have 2 approvals
     final_token = await queue.get(defer_id)
     assert final_token is not None
-
-    # May be 1 or 2 depending on transaction timing, but both URNs should eventually be recorded
-    # In practice, WATCH/MULTI/EXEC ensures no lost updates
-    assert len(final_token.approvals) >= 1
-    # No explicit cleanup needed for fakeredis (in-memory)
+    assert len(final_token.approvals) == len(committed)
+    assert {a.approver_urn for a in final_token.approvals} == {
+        "urn:cage:operator:approver-a",
+        "urn:cage:operator:approver-b",
+    }

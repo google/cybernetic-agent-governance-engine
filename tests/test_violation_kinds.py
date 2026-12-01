@@ -174,66 +174,101 @@ def test_narrowable_without_narrower_is_deny():
     )
     result = engine.classify(ctx, "execute_trade")
 
-    # Without a narrower, NARROWABLE violations should fall back to DENY
-    assert result.decision in (GovernanceDecision.DENY, GovernanceDecision.NARROW), (
-        f"NARROWABLE violation without narrower returned {result.decision.value}, "
-        f"expected DENY or NARROW"
+    # Without a narrower, NARROWABLE violations must fall back to DENY
+    assert result.decision == GovernanceDecision.DENY, (
+        f"NARROWABLE violation without narrower returned {result.decision.value}, expected DENY"
     )
-
-    # If NARROW is returned, verify no clamped params were generated
-    if result.decision == GovernanceDecision.NARROW:
-        narrowed = result.metadata.get("narrowed_params", {})
-        assert narrowed == {} or narrowed.get("amount") is None, (
-            "NARROW verdict without narrower should not produce clamped params"
-        )
 
 
 def test_narrow_re_run_failure_is_deny():
-    """NARROW candidate whose re-run fails → DENY.
+    """NARROW candidate whose re-run fails must fail closed with DENY (GovernanceError)."""
+    import asyncio
+    from unittest.mock import AsyncMock, patch
 
-    The NARROW path requires a two-phase check:
-      Phase 1: Narrower proposes clamped parameters (e.g., amount: 15000 → 10000)
-      Phase 2: Re-run the tier with clamped params to verify zero violations
+    from src.cage_finance.narrowers.amount_narrower import AmountNarrower
+    from src.cage_finance.plugin import CBFTierPlugin, ConsensusTierPlugin
+    from src.gateway.governance.contracts import ReadOnlyTier
+    from src.gateway.governance.ftra.models import (
+        FtraBoundaryResult,
+        RegistryState,
+        TerminalClassification,
+    )
+    from src.gateway.governance.governor.errors import GovernanceError
+    from src.gateway.governance.governor.stages.ftra import FtraStage
+    from tests.fixtures.governor import allow_opa, clean_stpa, make_governor
 
-    If Phase 2 produces new violations (e.g., the clamped amount still triggers
-    a different constraint), the action must be denied — we cannot narrow our
-    way out of a fundamental safety violation.
-
-    This test verifies that a NARROW candidate that fails re-validation is
-    converted to DENY, not ALLOW.
-
-    Note: This test is aspirational — the current implementation does not yet
-    perform re-run validation. This test documents the expected behavior for
-    when NARROW re-run logic is implemented.
-    """
-    # Construct a NARROWABLE violation
-    v = Violation(
+    v_narrowable = Violation(
         tier="fiscal",
         code="AMOUNT_ABOVE_SOFT_LIMIT",
         message="Trade amount 15000 exceeds soft limit 10000",
         kind=ViolationKind.NARROWABLE,
+        bound=10_000.0,
+    )
+    v_rerun_hard = Violation(
+        tier="fiscal",
+        code="HARD_RESTRICTION",
+        message="Clamped amount still prohibited by hard rule",
+        kind=ViolationKind.HARD,
     )
 
-    engine = ClassificationEngine(NarrowerRegistry(), narrow_enabled=True)
-    ctx = ClassificationContext(
-        violations=[v],
-        confidence=0.9,
-        opa_decision="ALLOW",
-        policy_ambiguous=False,
-        params={"amount": 15000},
-    )
-    result = engine.classify(ctx, "execute_trade")
+    class _FiscalRerunFailTier(ReadOnlyTier):
+        tier_name = "fiscal"
+        claimed_actions = frozenset({"execute_trade"})
 
-    # Current implementation: NARROWABLE without narrower → DENY
-    assert result.decision in (GovernanceDecision.DENY, GovernanceDecision.NARROW), (
-        f"NARROW candidate with re-run failure returned {result.decision.value}, "
-        f"expected DENY"
+        @property
+        def order(self) -> int:
+            return 3
+
+        def claims_action(self, action: str, params: dict) -> bool:
+            return action == "execute_trade"
+
+        async def evaluate(self, action: str, params: dict):
+            if float(params.get("amount", 0)) > 10_000.0:
+                return [v_narrowable]
+            return [v_rerun_hard]
+
+    safety = AsyncMock()
+    safety.verify_action.return_value = "SAFE"
+    consensus = AsyncMock()
+    consensus.check_consensus.return_value = {"status": "APPROVE"}
+
+    classifier = ClassificationEngine(
+        NarrowerRegistry([AmountNarrower(10_000.0)]),
+        defer_enabled=False,
+        narrow_enabled=True,
+    )
+    governor = make_governor(
+        opa=allow_opa(),
+        stpa_validator=clean_stpa(),
+        safety_filter=safety,
+        consensus=consensus,
+        classifier=classifier,
+        domain_tiers=(
+            _FiscalRerunFailTier(),
+            CBFTierPlugin(safety),
+            ConsensusTierPlugin(consensus),
+        ),
+    )
+    ftra_stage = next(s for s in governor.stages if isinstance(s, FtraStage))
+    ftra_stage._ftra_boundary_check = AsyncMock(
+        return_value=FtraBoundaryResult.from_classification(
+            TerminalClassification.REVERSIBLE,
+            "execute_trade",
+            registry_state=RegistryState.REGISTERED,
+        )
     )
 
-    if result.decision == GovernanceDecision.NARROW:
-        pass
-    else:
-        assert result.decision == GovernanceDecision.DENY
+    with patch(
+        "src.gateway.governance.governor.verdicts.publish_refusal",
+        AsyncMock(),
+    ):
+        with pytest.raises(GovernanceError, match="HARD_RESTRICTION"):
+            asyncio.run(
+                governor.validate_action(
+                    "execute_trade",
+                    {"symbol": "AAPL", "amount": 15_000.0, "confidence": 0.99},
+                )
+            )
 
 
 def test_hard_precedence_over_narrowable():

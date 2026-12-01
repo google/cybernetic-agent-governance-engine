@@ -202,37 +202,57 @@ def test_no_literal_routing_seal_in_src():
 
 
 def test_defer_queue_resolve_is_internal_only():
-    """
-    Verify that DeferQueue._resolve() is called ONLY within defer_queue.py.
-
-    Architectural Invariant:
-        DeferQueue._resolve is an internal method that MUST NOT be called
-        by checking the receiver type. Only calls on queue._resolve where
-        queue is typed as DeferQueue should be allowed.
-
-    Enforcement:
-        Parse AST of defer_queue.py to verify _resolve is private (leading underscore).
-        The Python convention enforces this as a private API contract.
-    """
+    """Verify that DeferQueue._resolve() is called ONLY within defer_queue.py."""
     src_root = Path(__file__).parent.parent / "src"
     defer_queue_file = src_root / "gateway" / "governance" / "defer_queue.py"
 
-    # Verify _resolve method exists and is private (leading underscore)
-    tree = ast.parse(defer_queue_file.read_text())
-
+    # 1. DeferQueue._resolve exists and is private in defer_queue.py
+    tree = ast.parse(defer_queue_file.read_text(encoding="utf-8"))
     has_resolve_method = False
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef) and node.name == "DeferQueue":
             for item in node.body:
-                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    if item.name == "_resolve":
-                        has_resolve_method = True
-                        # Verify it starts with underscore (private convention)
-                        assert item.name.startswith("_"), (
-                            "DeferQueue._resolve must be private (leading underscore)"
-                        )
-
+                if (
+                    isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and item.name == "_resolve"
+                ):
+                    has_resolve_method = True
+                    break
     assert has_resolve_method, "DeferQueue._resolve method not found"
+
+    # 2. No file outside defer_queue.py may reference ._resolve unless it is a
+    # self._resolve(...) call on a class that defines its own _resolve method.
+    external_refs: list[str] = []
+    for py_file in sorted(src_root.rglob("*.py")):
+        if py_file == defer_queue_file:
+            continue
+        source = py_file.read_text(encoding="utf-8")
+        if "_resolve" not in source:
+            continue
+        mod_tree = ast.parse(source, filename=str(py_file))
+        own_resolve_classes = {
+            cls.name
+            for cls in ast.walk(mod_tree)
+            if isinstance(cls, ast.ClassDef)
+            and any(
+                isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and m.name == "_resolve"
+                for m in cls.body
+            )
+        }
+        for node in ast.walk(mod_tree):
+            if isinstance(node, ast.Attribute) and node.attr == "_resolve":
+                is_self_call = (
+                    isinstance(node.value, ast.Name)
+                    and node.value.id == "self"
+                    and bool(own_resolve_classes)
+                )
+                if not is_self_call:
+                    rel = py_file.relative_to(src_root.parent)
+                    external_refs.append(f"{rel}:{node.lineno}")
+    assert external_refs == [], (
+        f"DeferQueue._resolve referenced outside defer_queue.py: {external_refs}"
+    )
 
 
 # ──────────────────────────────────────────────────────────────────────────────

@@ -36,6 +36,7 @@ from src.gateway.core.policy import OPAClient
 from src.gateway.governance.classification_engine import ClassificationEngine
 from src.gateway.governance.contracts import (
     ConsensusProvider,
+    ReadOnlyTier,
     SafetyFilter,
     Violation,
     ViolationKind,
@@ -73,7 +74,8 @@ class Scenario:
     ftra_classification: TerminalClassification = TerminalClassification.READ_ONLY
     ftra_registry_state: RegistryState = RegistryState.REGISTERED
 
-    stpa_violations: list[str] = field(default_factory=list)
+    stpa_violations: list[Any] = field(default_factory=list)
+    domain_violations: list[Violation] = field(default_factory=list)
 
     opa_decision: str = "ALLOW"
     opa_raises: Exception | None = None
@@ -142,7 +144,16 @@ def build_governor_for_scenario(
 
     # 2. STPA Validator (SYNCHRONOUS!)
     mock_stpa = MagicMock(spec=STPAValidator)
-    mock_stpa.validate = MagicMock(return_value=list(scenario.stpa_violations))
+    if scenario.narrow_enabled and scenario.register_narrower:
+        mock_stpa.validate = MagicMock(
+            side_effect=lambda _a, params, **_kw: (
+                []
+                if float(params.get("amount", 0)) <= 1000.0
+                else list(scenario.stpa_violations)
+            )
+        )
+    else:
+        mock_stpa.validate = MagicMock(return_value=list(scenario.stpa_violations))
     collaborators["stpa_validator.validate"] = mock_stpa.validate
 
     # 3. Consensus Provider
@@ -272,20 +283,45 @@ def build_governor_for_scenario(
     # Bounding Tier
     mock_bounding_registry = MagicMock()
     mock_bounding_registry.evaluate_all = MagicMock(
-        return_value=(scenario.bounding_results, None)
+        return_value=list(scenario.bounding_results)
     )
     collaborators["bounding_registry.evaluate_all"] = (
         mock_bounding_registry.evaluate_all
     )
     bounding_tier = BoundingContractTierPlugin(mock_bounding_registry)
 
-    domain_tiers = (
+    domain_tiers_list: list[Any] = [
         bounding_tier,
         cbf_tier,
         fiscal_tier,
         consensus_tier,
         causal_tier,
-    )
+    ]
+    if scenario.domain_violations:
+
+        class _ScenarioDomainTier(ReadOnlyTier):
+            tier_name = "domain_rule"
+            claimed_actions = frozenset({scenario.action})
+
+            @property
+            def order(self) -> int:
+                return 3
+
+            def claims_action(self, action: str, params: dict[str, Any]) -> bool:
+                return action == scenario.action
+
+            async def evaluate(self, action: str, params: dict[str, Any]):
+                if (
+                    scenario.narrow_enabled
+                    and scenario.register_narrower
+                    and float(params.get("amount", 0)) <= 1000.0
+                ):
+                    return []
+                return list(scenario.domain_violations)
+
+        domain_tiers_list.append(_ScenarioDomainTier())
+
+    domain_tiers = tuple(domain_tiers_list)
 
     governor = make_governor(
         opa=mock_opa,
@@ -529,7 +565,13 @@ SCENARIOS: list[Scenario] = [
         id="26_bounding_hard_block",
         description="Bounding tier contracts return HARD_BLOCK",
         action="execute_trade_bounded",
-        params={"symbol": "AAPL", "amount": 100.0, "confidence": 0.99},
+        params={
+            "symbol": "AAPL",
+            "amount": 100.0,
+            "confidence": 0.99,
+            "side": "buy",
+            "venue": "NYSE",
+        },
         bounding_results=[
             ContractResult(
                 contract_id="B1",
@@ -544,7 +586,13 @@ SCENARIOS: list[Scenario] = [
         id="27_bounding_hitl_escalate",
         description="Bounding tier contracts return HITL_ESCALATE",
         action="execute_trade_bounded",
-        params={"symbol": "AAPL", "amount": 100.0, "confidence": 0.99},
+        params={
+            "symbol": "AAPL",
+            "amount": 100.0,
+            "confidence": 0.99,
+            "side": "buy",
+            "venue": "NYSE",
+        },
         bounding_results=[
             ContractResult(
                 contract_id="B6",
@@ -608,12 +656,12 @@ SCENARIOS: list[Scenario] = [
         description="Narrowable violation clamped by narrower plugin",
         action="execute_trade",
         params={"symbol": "AAPL", "amount": 25000.0, "confidence": 0.99},
-        stpa_violations=[
+        domain_violations=[
             Violation(
-                tier="stpa",
+                tier="domain_rule",
                 code="TEST_VIOLATION",
                 message="amount exceeds limit",
-                kind=ViolationKind.HARD,
+                kind=ViolationKind.NARROWABLE,
             )
         ],
         narrow_enabled=True,
@@ -625,12 +673,12 @@ SCENARIOS: list[Scenario] = [
         description="Narrowable violation without registered narrower falls back to DENY",
         action="execute_trade",
         params={"symbol": "AAPL", "amount": 25000.0, "confidence": 0.99},
-        stpa_violations=[
+        domain_violations=[
             Violation(
-                tier="stpa",
+                tier="domain_rule",
                 code="TEST_VIOLATION",
                 message="amount exceeds limit",
-                kind=ViolationKind.HARD,
+                kind=ViolationKind.NARROWABLE,
             )
         ],
         narrow_enabled=True,
@@ -642,12 +690,12 @@ SCENARIOS: list[Scenario] = [
         description="Narrowable violation with narrow disabled falls back to DENY",
         action="execute_trade",
         params={"symbol": "AAPL", "amount": 25000.0, "confidence": 0.99},
-        stpa_violations=[
+        domain_violations=[
             Violation(
-                tier="stpa",
+                tier="domain_rule",
                 code="TEST_VIOLATION",
                 message="amount exceeds limit",
-                kind=ViolationKind.HARD,
+                kind=ViolationKind.NARROWABLE,
             )
         ],
         narrow_enabled=False,

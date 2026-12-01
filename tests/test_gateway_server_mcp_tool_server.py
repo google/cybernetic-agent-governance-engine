@@ -406,16 +406,46 @@ class TestMCPToolServerFunctions:
 
     @pytest.mark.asyncio
     async def test_check_market_status(self):
-        import sys
+        # check_market_status was moved to cage_finance plugin as a tool registration;
+        # this local test validates get_market_data() formatting without live HTTP.
+        import src.governed_financial_advisor.tools.market_data_tool as md_mod
 
-        # check_market_status was moved to cage_finance plugin as a tool registration
-        # This test now validates the market data stub directly
-        from src.governed_financial_advisor.tools.market_data_tool import (
-            get_market_data,
-        )
+        class _FakeTable:
+            def to_markdown(self) -> str:
+                return "| Close | Volume |\n| 185.5 | 1000 |"
 
-        res = get_market_data("AAPL")
-        assert "AAPL" in res
+        class _FakeIloc:
+            def __getitem__(self, idx: int) -> dict[str, float]:
+                assert idx == -1
+                return {"Close": 185.5}
+
+        class _FakeHist:
+            empty = False
+            iloc = _FakeIloc()
+
+            def __getitem__(self, cols: list[str]) -> _FakeTable:
+                assert cols == ["Close", "Volume"]
+                return _FakeTable()
+
+        fake_stock = MagicMock()
+        fake_stock.history.return_value = _FakeHist()
+        fake_stock.news = [
+            {
+                "content": {
+                    "title": "AAPL Earnings Beat",
+                    "provider": {"displayName": "MarketWire"},
+                    "clickThroughUrl": {"url": "https://example.invalid/aapl"},
+                }
+            }
+        ]
+
+        with patch.object(md_mod.yf, "Ticker", return_value=fake_stock) as mock_ticker:
+            res = md_mod.get_market_data("AAPL")
+
+        mock_ticker.assert_called_once_with("AAPL")
+        assert "# Market Data Report for AAPL" in res
+        assert "185.50" in res
+        assert "AAPL Earnings Beat" in res
 
     @pytest.mark.asyncio
     async def test_verify_content_safety(self, monkeypatch):

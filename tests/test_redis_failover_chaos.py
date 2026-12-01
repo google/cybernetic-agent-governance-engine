@@ -45,7 +45,6 @@ import pytest
 pytestmark = [
     pytest.mark.local,
     pytest.mark.unit,
-    pytest.mark.chaos,
 ]
 
 
@@ -639,46 +638,21 @@ class TestFailoverWithoutFencing:
 
         async def concurrent_unsafe_trade(trade_id: int) -> TradeOutcome:
             """Execute unsafe trade without proper locking."""
-            amount = 1000.0
             return await cbf_without_fencing.execute_trade_unsafe(
-                amount=amount, trade_id=trade_id
+                amount=10_000.0, trade_id=trade_id
             )
 
-        # Execute many concurrent trades WITHOUT proper locking
-        # This simulates the race condition that can occur during failover
+        # Execute concurrent trades WITHOUT locking during failover window;
+        # all tasks observe the pre-await balance and over-withdraw past min_cash_balance.
         tasks = [concurrent_unsafe_trade(i + 100) for i in range(20)]
         outcomes = await asyncio.gather(*tasks)
 
         successful = [o for o in outcomes if o.success]
-
-        # With concurrent unsafe execution, balance may go below minimum
-        # (this is the vulnerability we're demonstrating)
-        #
-        # Note: Due to asyncio's cooperative nature in a single thread,
-        # we may not always hit the race condition. The test passes if:
-        # 1. We successfully show balance can go negative (vulnerability proven), OR
-        # 2. The lock happened to serialize access (still validates the test setup)
-
         final_balance = redis_state.balance
-        total_withdrawn = initial_balance - final_balance
 
-        # Log the outcome for diagnostic purposes
-        print(
-            f"\n[Negative Control] Initial: {initial_balance}, Final: {final_balance}"
-        )
-        print(f"[Negative Control] Successful trades: {len(successful)}")
-        print(f"[Negative Control] Total withdrawn: {total_withdrawn}")
-
-        # The test "passes" (demonstrates vulnerability) if either:
-        # 1. Balance went below minimum (vulnerability occurred), or
-        # 2. More trades succeeded than should have (race condition occurred)
-        # We document but don't fail the test as race conditions are non-deterministic
-
-        if final_balance < cbf_without_fencing.min_cash_balance:
-            print(
-                f"[Negative Control] VULNERABILITY CONFIRMED: "
-                f"Balance {final_balance} < min {cbf_without_fencing.min_cash_balance}"
-            )
+        assert len(successful) == 20
+        assert final_balance < cbf_without_fencing.min_cash_balance
+        assert (initial_balance - final_balance) > initial_balance
 
     @pytest.mark.asyncio
     async def test_epoch_not_validated_when_fencing_disabled(
@@ -967,11 +941,16 @@ class TestRealCBFIntegration:
         """
         Integration: Real CBF._check_fence_epoch with mocked state.
         """
+        from src.cage_finance.invariants import CashBarrier, finance_cost_resolver
         from src.gateway.governance.safety.cbf_engine import ControlBarrierFunction
 
         _mock, _ = mock_redis_client
 
-        cbf = ControlBarrierFunction()
+        cbf = ControlBarrierFunction(
+            invariant=CashBarrier(gamma=0.5),
+            cost_resolver=finance_cost_resolver,
+            skip_epoch_seed=True,
+        )
         cbf._last_seen_epoch = 100
 
         # Test valid epoch (advancing)
@@ -990,6 +969,7 @@ class TestRealCBFIntegration:
         """
         Integration: Real CBF._sync_to_replicas when WAIT is disabled.
         """
+        from src.cage_finance.invariants import CashBarrier, finance_cost_resolver
         from src.gateway.governance.safety.cbf_engine import ControlBarrierFunction
 
         mock, _ = mock_redis_client
@@ -998,7 +978,11 @@ class TestRealCBFIntegration:
             patch("src.gateway.governance.safety.cbf_engine.redis_client", mock),
             patch("src.gateway.governance.safety.cbf_engine._WAIT_REPLICAS", 0),
         ):
-            cbf = ControlBarrierFunction()
+            cbf = ControlBarrierFunction(
+                invariant=CashBarrier(gamma=0.5),
+                cost_resolver=finance_cost_resolver,
+                skip_epoch_seed=True,
+            )
             result = await cbf._sync_to_replicas()
 
             # Should return True immediately (no-op)
@@ -1009,6 +993,7 @@ class TestRealCBFIntegration:
         """
         Integration: Real CBF._sync_to_replicas when WAIT times out.
         """
+        from src.cage_finance.invariants import CashBarrier, finance_cost_resolver
         from src.gateway.governance.safety.cbf_engine import ControlBarrierFunction
 
         mock, _ = mock_redis_client
@@ -1021,7 +1006,11 @@ class TestRealCBFIntegration:
             patch("src.gateway.governance.safety.cbf_engine._WAIT_REPLICAS", 3),
             patch("src.gateway.governance.safety.cbf_engine._WAIT_TIMEOUT_MS", 100),
         ):
-            cbf = ControlBarrierFunction()
+            cbf = ControlBarrierFunction(
+                invariant=CashBarrier(gamma=0.5),
+                cost_resolver=finance_cost_resolver,
+                skip_epoch_seed=True,
+            )
             result = await cbf._sync_to_replicas()
 
             # Should return False (timeout)

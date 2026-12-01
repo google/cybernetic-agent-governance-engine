@@ -30,11 +30,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-os.environ.setdefault("CAGE_ENV", "test")
-os.environ.setdefault("ENVIRONMENT", "test")
-os.environ.setdefault("GOVERNANCE_SALT", "CYBERNETIC_GOVERNANCE_TEST_SALT_32C!")
-
 pytestmark = [pytest.mark.unit, pytest.mark.local]
+
+
+@pytest.fixture(autouse=True)
+def _envelope_test_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Provide hermetic environment settings scoped cleanly per test."""
+    monkeypatch.setenv("CAGE_ENV", "test")
+    monkeypatch.setenv("ENVIRONMENT", "test")
+    monkeypatch.setenv("GOVERNANCE_SALT", "CYBERNETIC_GOVERNANCE_TEST_SALT_32C!")
 
 
 def _mock_governor() -> MagicMock:
@@ -227,13 +231,11 @@ class TestEnvelopeTransportApproved:
 
         data = resp.json()
         signature = data.get("signature")
-
-        # Signature may be None if KMS is not active, but should be present
-        if signature is not None:
-            assert "algorithm" in signature
-            assert "kid" in signature
-            assert "value" in signature
-            assert signature["algorithm"] in ["ES256", "RS256", "ES384"]
+        assert signature is not None
+        assert "algorithm" in signature
+        assert "kid" in signature
+        assert "value" in signature
+        assert signature["algorithm"] in ["ES256", "RS256", "ES384"]
 
     def test_approved_envelope_no_legacy_flat_fields(
         self, client, mock_symbolic_governor
@@ -248,7 +250,7 @@ class TestEnvelopeTransportApproved:
 
         # Top-level should NOT contain verdict, seal, violations
         # (those belong in payload)
-        assert "verdict" not in data or data.get("envelope_version") is not None
+        assert "verdict" not in data
         assert "schema_version" not in data
 
 

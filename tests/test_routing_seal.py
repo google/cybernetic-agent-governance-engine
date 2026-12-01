@@ -131,7 +131,12 @@ class TestRoutingSeal:
     async def test_expired_seal(self):
         """A seal generated with ttl=0 should be expired immediately."""
         # Mint and verify in the same frozen second: expiry == now is expired.
-        with freeze_time(datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)):
+        # Ignore langfuse/pydantic so freezegun's sys.modules scan never
+        # triggers PEP-562 lazy imports against FakeDatetime on shared workers.
+        with freeze_time(
+            datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc),
+            ignore=["langfuse", "pydantic"],
+        ):
             seal = await generate_seal(
                 "execute_trade", PARAMS, ttl_s=0, record_hash=TEST_RECORD_HASH
             )
@@ -141,15 +146,21 @@ class TestRoutingSeal:
     async def test_seal_rejected_at_exact_expiry(self):
         """The seal is not accepted on or after its expiry second."""
         minted = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
-        with freeze_time(minted):
+        with freeze_time(minted, ignore=["langfuse", "pydantic"]):
             seal = await generate_seal(
                 "execute_trade", PARAMS, ttl_s=30, record_hash=TEST_RECORD_HASH
             )
 
         # expiry = minted + 30 s; one second earlier is accepted, expiry is not.
-        with freeze_time(minted + datetime.timedelta(seconds=29)):
+        with freeze_time(
+            minted + datetime.timedelta(seconds=29),
+            ignore=["langfuse", "pydantic"],
+        ):
             assert gfa_verify_seal(seal, "execute_trade", PARAMS) is True
-        with freeze_time(minted + datetime.timedelta(seconds=30)):
+        with freeze_time(
+            minted + datetime.timedelta(seconds=30),
+            ignore=["langfuse", "pydantic"],
+        ):
             with pytest.raises(SymbolicGovernorViolation, match="expired"):
                 gfa_verify_seal(seal, "execute_trade", PARAMS)
 

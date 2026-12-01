@@ -234,16 +234,18 @@ def test_truncated_der_signature():
 @pytest.mark.local
 def test_wrong_curve_for_algorithm():
     """Test that using wrong curve for algorithm is detected."""
-    # Generate ES384 signature but try to convert as ES256
+    # P-384 r/s components are 48 bytes; fail-closed if oversized for ES256 (32 bytes)
+    oversized_der = asym_utils.encode_dss_signature((1 << 300) + 7, (1 << 300) + 9)
+    with pytest.raises(ValueError, match="Failed to convert"):
+        der_to_raw_ecdsa_signature(oversized_der, "ES256")
+
     der_sig = _generate_ecdsa_signature(ec.SECP384R1())
-    # This should either raise or produce wrong length
-    try:
+    r, s = asym_utils.decode_dss_signature(der_sig)
+    while r < (1 << 256) and s < (1 << 256):
+        der_sig = _generate_ecdsa_signature(ec.SECP384R1())
+        r, s = asym_utils.decode_dss_signature(der_sig)
+    with pytest.raises(ValueError, match="Failed to convert"):
         der_to_raw_ecdsa_signature(der_sig, "ES256")
-        # If it doesn't raise, it should fail length validation
-        # (though PyJWT might not detect this mismatch)
-    except ValueError:
-        # Expected: conversion or validation fails
-        pass
 
 
 # ---------------------------------------------------------------------------

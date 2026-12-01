@@ -31,15 +31,6 @@ def disable_seal_strict_mode(monkeypatch):
     monkeypatch.setenv("CAGE_SEAL_STRICT_MODE", "false")
 
 
-# Skip the entire module gracefully when dowhy is not installed (e.g. in CI
-# environments that install only the base dependency group without the
-# [compliance] extra).  The TestCausalGatekeeperAuthorizedActionSpace class
-# imports causal_gatekeeper which transitively requires dowhy.
-pytest.importorskip(
-    "dowhy", reason="dowhy not installed — skipping agentic scope causal tests"
-)
-
-
 # ---------------------------------------------------------------------------
 # §4.1 Task 3a — RoutingSeal rejects requests without valid HMAC seal
 # ---------------------------------------------------------------------------
@@ -133,6 +124,9 @@ class TestCausalGatekeeperAuthorizedActionSpace:
 
     def test_causal_safety_check_blocks_zero_amount(self):
         """causal_safety_check fails closed (returns False) for zero-amount actions (Defect A5)."""
+        pytest.importorskip(
+            "dowhy", reason="dowhy not installed — skipping agentic scope causal tests"
+        )
         from src.gateway.governance.causal.gatekeeper import causal_safety_check
 
         # Zero amount is invalid/non-positive treatment value — must fail closed

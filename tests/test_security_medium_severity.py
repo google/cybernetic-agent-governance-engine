@@ -186,23 +186,17 @@ class TestM08EvidenceDurability:
 
         # Subscribe one queue so fan-out actually runs
         q = await bus._new_queue()
+        orig_put_nowait = q.put_nowait
 
-        async def _fanout_spy(event):
+        def _spy_put_nowait(item):
             call_order.append("fanout")
+            return orig_put_nowait(item)
 
-        # Patch the internal fan-out step
-        original_publish = bus.publish
+        q.put_nowait = _spy_put_nowait  # type: ignore[method-assign]
 
-        async def patched_publish(event):
-            # We call the real publish; the order is recorded by the sink
-            await original_publish(event)
+        await bus.publish({"type": "test"})
 
-        await patched_publish({"type": "test"})
-
-        # sink must appear before fanout in call_order
-        assert "sink" in call_order
-        call_order.index("sink")
-        # The queue should have received the event (fan-out happened)
+        assert call_order == ["sink", "fanout"]
         assert not q.empty()
 
 

@@ -477,7 +477,7 @@ class TestCmekGuard:
                 "projects/p/locations/global/keyRings/r/cryptoKeys/k",
             )
         assert verified is False
-        assert any("not installed" in w for w in warnings)
+        assert any("google-cloud-storage not installed" in w for w in warnings)
 
 
 class TestEvalDatasetHelper:

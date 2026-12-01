@@ -268,18 +268,29 @@ class TestWebhookDispatch:
 
     def test_dispatch_no_registrations_does_not_raise(self):
         registry = _make_registry()
-        # Should not raise even with no registrations
-        asyncio.run(registry.dispatch(_make_event("CBF_VIOLATION")))
+        with mock.patch.object(registry, "_deliver") as mock_deliver:
+            asyncio.run(registry.dispatch(_make_event("CBF_VIOLATION")))
+            mock_deliver.assert_not_awaited()
 
     def test_dispatch_unknown_event_type_skipped(self):
         registry = _make_registry()
-        # Should not raise for non-webhook event types
-        asyncio.run(registry.dispatch({"type": "AUDIT_FINDING", "traceId": "x"}))
+        asyncio.run(
+            registry.register(
+                endpoint_url="https://governance.example.com/events",
+                event_types=["CBF_VIOLATION"],
+                secret="test-secret",
+            )
+        )
+        with mock.patch.object(registry, "_deliver") as mock_deliver:
+            asyncio.run(registry.dispatch({"type": "AUDIT_FINDING", "traceId": "x"}))
+            mock_deliver.assert_not_awaited()
 
-    def test_dispatch_missing_type_field_logs_warning(self):
+    def test_dispatch_missing_type_field_logs_warning(self, caplog):
         registry = _make_registry()
-        # Should not raise for events without type field
-        asyncio.run(registry.dispatch({"traceId": "x"}))
+        with mock.patch.object(registry, "_deliver") as mock_deliver:
+            asyncio.run(registry.dispatch({"traceId": "x"}))
+            mock_deliver.assert_not_awaited()
+        assert any("type" in rec.message.lower() for rec in caplog.records)
 
     def test_dispatch_to_multiple_webhooks(self):
         registry = _make_registry()

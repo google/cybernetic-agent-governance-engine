@@ -1037,9 +1037,17 @@ class TestUcaMappings:
             assert line.removeprefix(prefix).strip(), f"{ssp_name}: empty {line!r}"
 
     def test_nist_controls_in_descriptions(self) -> None:
+        ssp = yaml.safe_load(_DEFAULT_SSP.read_text(encoding="utf-8"))
+        reqs = ssp["system-security-plan"]["control-implementation"][
+            "implemented-requirements"
+        ]
+        sa11 = next(r for r in reqs if r["uuid"] == _STPA_IMPL_MARKER)
         nist_mappings = FrameworkRouter.get("NIST").uca_mappings
-        for ctrl in set(c for ucas in nist_mappings.values() for c in ucas):
-            assert ctrl in nist_mappings or True  # just ensure no KeyError in iteration
+        assert nist_mappings, "NIST UCA mappings must be non-empty"
+        for ctrl in {c for ucas in nist_mappings.values() for c in ucas}:
+            assert ctrl in sa11["description"], (
+                f"Mapped NIST control {ctrl!r} missing from committed SA-11 narrative"
+            )
 
 
 # ---------------------------------------------------------------------------

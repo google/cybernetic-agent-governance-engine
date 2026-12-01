@@ -180,15 +180,15 @@ async def test_expire_stale_returns_count(fake_redis):
     """expire_stale() sweeps tokens past TTL deadline."""
     queue = DeferQueue(fake_redis)
 
-    # Park a token with TTL=0 (already expired)
-    token = _token(ttl=0)
+    token = _token(ttl=1)
     await queue.park(token)
+    await fake_redis.zadd("DEFER:expiry_index", {token.defer_id: 1.0})
 
-    # Forcibly move its expiry score to the past in the zset mock
-    # Since ttl=0, expiry_ts ≈ time.time() — treat as stale
     count = await queue.expire_stale()
-    # count may be 0 or 1 depending on timing; just verify it's non-negative
-    assert count >= 0
+    assert count == 1
+    expired = await queue.get(token.defer_id)
+    assert expired is not None
+    assert expired.resolution == "EXPIRED"
 
 
 # ---------------------------------------------------------------------------

@@ -232,54 +232,106 @@ class TestAsyncGraphNodesAndThreadOffload:
     def test_presidio_init_lock_blocks_concurrent_readers_until_initialized(
         self,
     ) -> None:
+        import types
+
         import src.integrations.presidio.redactor as redactor_mod
 
-        barrier = threading.Event()
+        entered_lock = threading.Event()
         proceed = threading.Event()
-        observed_mid_init: list[tuple[bool, Any]] = []
+        reader_started = threading.Event()
+        reader_finished = threading.Event()
+        init_calls = 0
+
+        fake_anonymizer = object()
+
+        class _FakeAnalyzerEngine:
+            def __init__(self, **_kwargs: Any) -> None:
+                nonlocal init_calls
+                init_calls += 1
+
+            def __new__(cls, *args: Any, **kwargs: Any) -> Any:
+                return super().__new__(cls)
+
+            def analyze(self, *_args: Any, **_kwargs: Any) -> list[Any]:
+                return []
+
+        def _fake_configure_offline_tldextract() -> None:
+            entered_lock.set()
+            proceed.wait(timeout=3.0)
+
+        fake_spacy = types.ModuleType("spacy")
+        fake_spacy.util = types.SimpleNamespace(is_package=lambda _name: False)  # type: ignore[attr-defined]
+        fake_pa = types.ModuleType("presidio_analyzer")
+        fake_pa.AnalyzerEngine = _FakeAnalyzerEngine  # type: ignore[attr-defined]
+        fake_pa_nlp = types.ModuleType("presidio_analyzer.nlp_engine")
+        fake_pa_nlp.NlpEngineProvider = lambda **_kw: types.SimpleNamespace(  # type: ignore[attr-defined]
+            create_engine=lambda: "fake-engine"
+        )
+        fake_anon = types.ModuleType("presidio_anonymizer")
+        fake_anon.AnonymizerEngine = lambda: fake_anonymizer  # type: ignore[attr-defined]
 
         orig_done = redactor_mod._presidio_init_done
+        orig_err = redactor_mod._presidio_init_error
         orig_analyzer = redactor_mod._presidio_analyzer
         orig_anonymizer = redactor_mod._presidio_anonymizer
         try:
             redactor_mod._presidio_init_done = False
+            redactor_mod._presidio_init_error = None
             redactor_mod._presidio_analyzer = None
             redactor_mod._presidio_anonymizer = None
 
-            fake_analyzer = object()
-            fake_anonymizer = object()
+            results: list[tuple[Any, Any]] = []
 
-            def _slow_init() -> tuple[Any, Any]:
-                with redactor_mod._presidio_init_lock:
-                    if redactor_mod._presidio_init_done:
-                        return (
-                            redactor_mod._presidio_analyzer,
-                            redactor_mod._presidio_anonymizer,
-                        )
-                    barrier.set()
-                    proceed.wait(timeout=2.0)
-                    redactor_mod._presidio_analyzer = fake_analyzer
-                    redactor_mod._presidio_anonymizer = fake_anonymizer
-                    redactor_mod._presidio_init_done = True
-                    return fake_analyzer, fake_anonymizer
+            def _reader_one() -> None:
+                results.append(redactor_mod.get_presidio_engines())
 
-            with patch.object(
-                redactor_mod, "get_presidio_engines", side_effect=_slow_init
+            def _reader_two() -> None:
+                reader_started.set()
+                results.append(redactor_mod.get_presidio_engines())
+                reader_finished.set()
+
+            with (
+                patch.dict(
+                    "sys.modules",
+                    {
+                        "spacy": fake_spacy,
+                        "presidio_analyzer": fake_pa,
+                        "presidio_analyzer.nlp_engine": fake_pa_nlp,
+                        "presidio_anonymizer": fake_anon,
+                    },
+                ),
+                patch.object(
+                    redactor_mod,
+                    "configure_offline_tldextract",
+                    side_effect=_fake_configure_offline_tldextract,
+                ),
             ):
-                t1 = threading.Thread(target=redactor_mod.get_presidio_engines)
+                t1 = threading.Thread(target=_reader_one)
+                t2 = threading.Thread(target=_reader_two)
                 t1.start()
-                assert barrier.wait(timeout=2.0)
-                # While t1 holds the lock inside initialization, _presidio_init_done is Still False
-                observed_mid_init.append(
-                    (redactor_mod._presidio_init_done, redactor_mod._presidio_analyzer)
-                )
+                assert entered_lock.wait(timeout=2.0)
+
+                t2.start()
+                assert reader_started.wait(timeout=2.0)
+                # t2 must block on _presidio_init_lock while t1 initializes
+                assert not reader_finished.wait(timeout=0.1)
+                assert redactor_mod._presidio_init_done is False
+
                 proceed.set()
                 t1.join(timeout=2.0)
+                t2.join(timeout=2.0)
 
-            assert observed_mid_init == [(False, None)]
+            assert reader_finished.is_set()
+            assert init_calls == 1
             assert redactor_mod._presidio_init_done is True
-            assert redactor_mod._presidio_analyzer is fake_analyzer
+            assert isinstance(redactor_mod._presidio_analyzer, _FakeAnalyzerEngine)
+            assert redactor_mod._presidio_anonymizer is fake_anonymizer
+            assert len(results) == 2
+            assert results[0] == results[1]
+            assert results[0][0] is redactor_mod._presidio_analyzer
+            assert results[0][1] is fake_anonymizer
         finally:
             redactor_mod._presidio_init_done = orig_done
+            redactor_mod._presidio_init_error = orig_err
             redactor_mod._presidio_analyzer = orig_analyzer
             redactor_mod._presidio_anonymizer = orig_anonymizer

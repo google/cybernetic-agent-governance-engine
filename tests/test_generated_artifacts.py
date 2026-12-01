@@ -32,11 +32,11 @@ from __future__ import annotations
 
 import importlib
 import pathlib
-import sys
 import types
-from unittest.mock import MagicMock, patch
 
 import pytest
+
+pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 # ---------------------------------------------------------------------------
 # Paths to generated artifacts
@@ -48,71 +48,13 @@ _REGO_POLICY = pathlib.Path("config/opa/generated_stpa_policy.rego")
 _STPA_RAILS = pathlib.Path("config/rails/generated_stpa_rails.co")
 
 
-# ---------------------------------------------------------------------------
-# Module import helpers — mock heavy dependencies at import time
-# ---------------------------------------------------------------------------
-
-
 def _import_saga_nodes() -> types.ModuleType:
-    """Import generated_saga_nodes with heavy GFA deps mocked."""
-    # Stub all transitive heavy imports so the module loads hermetically
-    stub_modules = {
-        "src": MagicMock(),
-        "src.governed_financial_advisor": MagicMock(),
-        "src.governed_financial_advisor.graph": MagicMock(),
-        "src.governed_financial_advisor.graph.state": MagicMock(),
-        "src.governed_financial_advisor.infrastructure": MagicMock(),
-        "src.gateway.infrastructure.mcp_client": MagicMock(),
-    }
-
-    # Provide typed stubs that match what the module needs
-    agent_state_stub = MagicMock()
-    agent_state_stub.AgentState = dict
-    ledger_entry_stub = MagicMock()
-    ledger_entry_stub.LedgerEntry = dict
-    stub_modules["src.governed_financial_advisor.graph.state"].AgentState = dict
-    stub_modules["src.governed_financial_advisor.graph.state"].LedgerEntry = dict
-
-    MagicMock()
-    stub_modules["src.gateway.infrastructure.mcp_client"].GatewayMCPClient = MagicMock
-
-    for name, stub in stub_modules.items():
-        if name not in sys.modules:
-            sys.modules[name] = stub
-
-    # Remove cached version so we get a fresh import
-    if _SAGA_MODULE in sys.modules:
-        del sys.modules[_SAGA_MODULE]
-
+    """Import real generated saga_nodes module."""
     return importlib.import_module(_SAGA_MODULE)
 
 
 def _import_stpa_validator() -> types.ModuleType:
-    """Import generated_stpa_validator with THRESHOLDS singleton mocked."""
-    # Mock the thresholds singleton
-    thresholds_stub = MagicMock()
-    thresholds_stub.stpa.max_latency_ms = 200.0
-    thresholds_stub.stpa.uca5_drawdown_threshold_pct = 4.5
-
-    schemas_stub = MagicMock()
-    schemas_stub.THRESHOLDS = thresholds_stub
-
-    stub_modules = {
-        "src.gateway.governance.schemas": MagicMock(),
-        "src.gateway.governance.schemas.thresholds": schemas_stub,
-    }
-    for name, stub in stub_modules.items():
-        if name not in sys.modules:
-            sys.modules[name] = stub
-
-    stub_modules["src.gateway.governance.schemas"].thresholds = schemas_stub
-    stub_modules[
-        "src.gateway.governance.schemas"
-    ].thresholds.THRESHOLDS = thresholds_stub
-
-    if _STPA_MODULE in sys.modules:
-        del sys.modules[_STPA_MODULE]
-
+    """Import real generated uca_rules module."""
     return importlib.import_module(_STPA_MODULE)
 
 

@@ -48,8 +48,15 @@ import pytest
 # ---------------------------------------------------------------------------
 
 
-def _install_opentelemetry_stubs() -> None:
-    """Install minimal opentelemetry stubs if not already present."""
+pytestmark = [pytest.mark.unit, pytest.mark.local]
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _scoped_opentelemetry_fallback():
+    """Install temporary opentelemetry stubs only if absent, restoring on teardown."""
+    sentinel = object()
+    keys = ("opentelemetry", "opentelemetry.trace")
+    saved = {k: sys.modules.get(k, sentinel) for k in keys}
     if "opentelemetry" not in sys.modules:
         otel_stub = MagicMock()
         otel_trace_stub = MagicMock()
@@ -61,9 +68,12 @@ def _install_opentelemetry_stubs() -> None:
         otel_trace_stub.get_tracer = MagicMock(return_value=tracer_stub)
         sys.modules["opentelemetry"] = otel_stub
         sys.modules["opentelemetry.trace"] = otel_trace_stub
-
-
-_install_opentelemetry_stubs()
+    yield
+    for k, orig in saved.items():
+        if orig is sentinel:
+            sys.modules.pop(k, None)
+        else:
+            sys.modules[k] = orig  # type: ignore[assignment]
 
 
 # ---------------------------------------------------------------------------
