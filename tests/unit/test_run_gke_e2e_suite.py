@@ -269,6 +269,14 @@ def test_render_e2e_job_manifest_injects_deployment_region_from_configmap(
     }
 
 
+def test_seeded_controls_for_posture_gates_a52_and_a92() -> None:
+    """POAM-2026-288: both proxy-backed controls (A.5.2, A.9.2) require require_proxy=True."""
+    from tests.e2e.run_gke_e2e_suite import _seeded_controls_for_posture
+
+    assert _seeded_controls_for_posture(True) == ["A.5.2", "A.5.3", "A.9.2"]
+    assert _seeded_controls_for_posture(False) == ["A.5.3"]
+
+
 def _load_in_mesh_runner(tmp_path: Path):
     import importlib.util
 

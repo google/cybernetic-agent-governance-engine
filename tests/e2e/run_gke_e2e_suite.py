@@ -989,6 +989,16 @@ def _run_in_mesh_phase(
         )
 
 
+def _seeded_controls_for_posture(require_proxy: bool) -> list[str]:
+    """Return seeded compliance controls exercisable under the inference posture.
+
+    Both ``A.5.2`` (``nemo_output_rail``) and ``A.9.2`` (``nemo_input_scan``)
+    depend on the governed inference proxy, which returns ``503
+    INFERENCE_BACKEND_NONE`` when ``require_proxy`` is ``False``.
+    """
+    return ["A.5.2", "A.5.3", "A.9.2"] if require_proxy else ["A.5.3"]
+
+
 def _wait_for_seeded_metrics(
     bridge_url: str,
     controls: Sequence[str],
@@ -1198,7 +1208,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             model_name=cluster_cfg["model_name"],
             require_inference_proxy=require_proxy,
         )
-        controls = ["A.5.2", "A.5.3", "A.9.2"] if require_proxy else ["A.5.2", "A.5.3"]
+        controls = _seeded_controls_for_posture(require_proxy)
+        if not require_proxy:
+            seed_res["controls_unexercised"] = ["A.5.2", "A.9.2"]
         if args.bridge_url:
             metrics_ready = _wait_for_seeded_metrics(args.bridge_url, controls)
             seed_res["metrics_verified"] = {
