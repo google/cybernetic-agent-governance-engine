@@ -130,7 +130,7 @@ DEFAULT_INTERVAL_S = 300.0
 TRUST_ANCHORS_FILE_ENV = "EVIDENCE_TRUST_ANCHORS_FILE"
 VERIFY_INTERVAL_ENV = "EVIDENCE_VERIFY_INTERVAL_S"
 VERIFY_PREFIX_ENV = "EVIDENCE_VERIFY_PREFIX"
-_DEFAULT_VERIFY_CONCURRENCY = 16
+_DEFAULT_VERIFY_CONCURRENCY = 32
 _MAX_WINDOW_DATE_PREFIX_DAYS = 14
 _WINDOW_CITATION_CACHE_TTL_S = 120.0
 
@@ -153,17 +153,28 @@ def _date_prefixes_for_window(
     normalized = base_prefix.rstrip("/")
     if not normalized:
         return [base_prefix]
+    roots = [normalized]
+    default_root = DEFAULT_PREFIX.rstrip("/")
+    if (
+        not base_prefix.endswith("/")
+        and default_root.startswith(base_prefix)
+        and default_root not in roots
+    ):
+        roots.append(default_root)
+
     start_day = window_start.astimezone(timezone.utc).date()
     end_day = now.astimezone(timezone.utc).date()
     span_days = (end_day - start_day).days
     if span_days < 0:
-        return [f"{normalized}/{end_day.strftime('%Y/%m/%d')}/"]
+        return [f"{r}/{end_day.strftime('%Y/%m/%d')}/" for r in roots]
     if span_days > _MAX_WINDOW_DATE_PREFIX_DAYS:
         return [base_prefix]
     prefixes: list[str] = []
     cursor = start_day
     while cursor <= end_day:
-        prefixes.append(f"{normalized}/{cursor.strftime('%Y/%m/%d')}/")
+        day_seg = cursor.strftime("%Y/%m/%d")
+        for root in roots:
+            prefixes.append(f"{root}/{day_seg}/")
         cursor += timedelta(days=1)
     return prefixes
 
@@ -702,6 +713,7 @@ class CustodyVerifier:
         self._interval_s = interval_s
         self._last_report: CustodyVerificationReport | None = None
         self._verified_batches: dict[str, VerifiedBatch] = {}
+        self._inflight_batches: dict[str, asyncio.Task[VerifiedBatch]] = {}
         self._window_report_cache: dict[
             tuple[str, int, bool, bool], tuple[float, CustodyVerificationReport]
         ] = {}
@@ -1016,21 +1028,40 @@ class CustodyVerifier:
         if pending:
             sem = asyncio.Semaphore(_resolve_verify_concurrency())
 
-            async def _verify_one(slot: int, att_key: str) -> None:
-                async with sem:
-                    try:
-                        batch = await self.verify_batch(att_key)
-                    except (
-                        EvidenceVerificationError,
-                        NonEvidentiaryAttestationError,
-                    ) as exc:
-                        slots[slot] = VerificationFailure(att_key, str(exc))
-                        return
-                    if use_cache:
-                        self._verified_batches[att_key] = batch
-                    slots[slot] = batch
+            async def _fetch_or_join(att_key: str) -> VerifiedBatch:
+                if not use_cache:
+                    async with sem:
+                        return await self.verify_batch(att_key)
+                task = self._inflight_batches.get(att_key)
+                if task is None:
 
-            await asyncio.gather(*(_verify_one(slot, k) for slot, k in pending))
+                    async def _run_guarded() -> VerifiedBatch:
+                        try:
+                            async with sem:
+                                return await self.verify_batch(att_key)
+                        finally:
+                            self._inflight_batches.pop(att_key, None)
+
+                    task = asyncio.create_task(_run_guarded())
+                    self._inflight_batches[att_key] = task
+                return await asyncio.shield(task)
+
+            async def _verify_one(slot: int, att_key: str) -> None:
+                try:
+                    batch = await _fetch_or_join(att_key)
+                except (
+                    EvidenceVerificationError,
+                    NonEvidentiaryAttestationError,
+                ) as exc:
+                    slots[slot] = VerificationFailure(att_key, str(exc))
+                    return
+                if use_cache:
+                    self._verified_batches[att_key] = batch
+                slots[slot] = batch
+
+            await asyncio.gather(
+                *(_verify_one(slot, k) for slot, k in reversed(pending))
+            )
 
         for entry in slots:
             if isinstance(entry, VerifiedBatch):
@@ -1208,6 +1239,15 @@ class CustodyVerifier:
 
     async def run_forever(self) -> None:
         """Run verification cycles on ``interval_s`` until cancelled."""
+        try:
+            await self.verify_for_citation(window_hours=24)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.info(
+                "[EvidenceVerifier] Startup 24h window warmup did not cite yet (%s); proceeding to full scan",
+                exc,
+            )
         while True:
             try:
                 report = await self.verify_all(self._prefix, use_cache=True)
