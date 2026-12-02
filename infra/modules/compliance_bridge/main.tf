@@ -61,6 +61,7 @@ resource "kubernetes_deployment" "compliance_bridge" {
           !startswith(trimspace(id), "principal://agents.") &&
           !strcontains(trimspace(id), ".serviceaccount.identity.linkerd.") &&
           !endswith(trimspace(id), ".svc.cluster.local") &&
+          !endswith(lower(trimspace(id)), ".gserviceaccount.com") &&
           !can(regex("(?i)(?:@|\\.)example(?:\\.(?:com|org|net))?(?:$|[:/?#])", trimspace(id)))
         ]) &&
         startswith(trimspace(var.operator_oidc_issuer), "https://") &&

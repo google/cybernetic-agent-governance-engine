@@ -109,6 +109,7 @@ def _mint_oidc_jwt(
     kid: str = "hitl-kid-1",
     issuer: str = "https://idp.cage.example",
     audience: str = "cage-compliance-bridge",
+    email: str | None = None,
     exp_offset_s: int = 300,
     extra_headers: dict[str, Any] | None = None,
 ) -> str:
@@ -116,15 +117,18 @@ def _mint_oidc_jwt(
     headers: dict[str, Any] = {"kid": kid}
     if extra_headers:
         headers.update(extra_headers)
+    claims: dict[str, Any] = {
+        "sub": sub,
+        "iss": issuer,
+        "aud": audience,
+        "iat": now - 5,
+        "nbf": now - 5,
+        "exp": now + exp_offset_s,
+    }
+    if email is not None:
+        claims["email"] = email
     return pyjwt.encode(
-        {
-            "sub": sub,
-            "iss": issuer,
-            "aud": audience,
-            "iat": now - 5,
-            "nbf": now - 5,
-            "exp": now + exp_offset_s,
-        },
+        claims,
         priv_key,
         algorithm="ES256",
         headers=headers,
@@ -141,6 +145,8 @@ class TestHitlWorkloadRefusalAndPosture:
             "principal://agents.global.org-123.system.id.goog/resources/agents/a1",
             "governed-financial-advisor.governance-stack.serviceaccount.identity.linkerd.cluster.local",
             "compliance-bridge.governance-stack.svc.cluster.local",
+            "cage-deployer@proj-123.iam.gserviceaccount.com",
+            "123456789012-compute@developer.gserviceaccount.com",
         ],
     )
     def test_is_workload_identity_detects_machine_principals(self, urn: str) -> None:
@@ -610,6 +616,69 @@ class TestOidcKidVerificationAndAllowlist:
         )
         principal = await require_human_operator_identity(mock_request)
         assert principal.operator_urn == "alice@example.com"
+        assert principal.channel_provenance == "OIDC"
+
+    @pytest.mark.asyncio
+    async def test_gserviceaccount_email_with_numeric_sub_refused_even_when_allowlisted(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """POAM-2026-282: SA ID tokens carry numeric sub + .gserviceaccount.com email."""
+        priv_key, pub_jwk = _generate_es256_jwk_and_key("kid-2026-12")
+        numeric_sa_sub = "112233445566778899001"
+        numeric_human_sub = "103399887766554433221"
+
+        monkeypatch.setenv("CAGE_OPERATOR_IDENTITY_ALLOW_OIDC", "true")
+        monkeypatch.setenv("CAGE_OPERATOR_OIDC_ISSUER", "https://idp.cage.example")
+        monkeypatch.setenv("CAGE_OPERATOR_OIDC_AUDIENCE", "cage-compliance-bridge")
+        monkeypatch.setenv("CAGE_OPERATOR_JWKS_JSON", json.dumps({"keys": [pub_jwk]}))
+        monkeypatch.setenv(
+            "CAGE_TRUSTED_OPERATOR_IDENTITIES",
+            f"{numeric_sa_sub},{numeric_human_sub}",
+        )
+
+        # 1. Numeric SA sub + .gserviceaccount.com email (case-insensitive) -> HTTP 403
+        for sa_email in (
+            "cage-deployer@proj-123.iam.gserviceaccount.com",
+            "123456789012-compute@Developer.GServiceAccount.COM",
+        ):
+            sa_token = _mint_oidc_jwt(
+                priv_key,
+                sub=numeric_sa_sub,
+                email=sa_email,
+                kid="kid-2026-12",
+            )
+            mock_req = MagicMock()
+            mock_req.headers = {"x-cage-operator-token": sa_token}
+            mock_req.attributes = None
+            with pytest.raises(HTTPException) as exc_info:
+                await require_human_operator_identity(mock_req)
+            assert exc_info.value.status_code == 403
+            assert sa_email in str(exc_info.value.detail)
+            assert "cannot authenticate as a human OIDC operator" in str(
+                exc_info.value.detail
+            )
+
+        # 2. Startup posture also refuses .gserviceaccount.com directly in allowlist
+        monkeypatch.setenv(
+            "CAGE_TRUSTED_OPERATOR_IDENTITIES",
+            "cage-deployer@proj-123.iam.gserviceaccount.com",
+        )
+        with pytest.raises(RuntimeError, match="POAM-2026-196"):
+            validate_operator_identity_posture()
+
+        # 3. Numeric human sub + human email passes through normally
+        monkeypatch.setenv("CAGE_TRUSTED_OPERATOR_IDENTITIES", numeric_human_sub)
+        human_token = _mint_oidc_jwt(
+            priv_key,
+            sub=numeric_human_sub,
+            email="alice@example.com",
+            kid="kid-2026-12",
+        )
+        human_req = MagicMock()
+        human_req.headers = {"x-cage-operator-token": human_token}
+        human_req.attributes = None
+        principal = await require_human_operator_identity(human_req)
+        assert principal.operator_urn == numeric_human_sub
         assert principal.channel_provenance == "OIDC"
 
     @pytest.mark.asyncio
