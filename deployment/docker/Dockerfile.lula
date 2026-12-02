@@ -14,7 +14,7 @@
 
 # Two-stage build on the same digest-pinned Wolfi base as the gateway, advisor,
 # nemo, and compliance-bridge images (zero mutable floating tags).
-ARG WOLFI_BASE=cgr.dev/chainguard/wolfi-base@sha256:f15fea2f49cb14dceaea491fcbde0d35e0c190126a744ac05a9838440d47d994
+ARG WOLFI_BASE=cgr.dev/chainguard/wolfi-base@sha256:37b0731176b66bf79b928f00b7f0c650d18c633a862ac6b131eef58d2072e709
 
 # ─── Stage 1: Build Lula v0.16.0 from SHA-256 verified source on Wolfi Go ────
 # Official Lula Go CLI (OSCAL validator): https://github.com/defenseunicorns-labs/lula1

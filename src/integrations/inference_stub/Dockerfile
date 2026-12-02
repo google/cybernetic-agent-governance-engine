@@ -16,7 +16,7 @@
 # Two-stage Wolfi build matching src/gateway/Dockerfile (non-root UID 1000,
 # zero model SDKs or LLM runtimes).
 
-ARG WOLFI_BASE=cgr.dev/chainguard/wolfi-base@sha256:f15fea2f49cb14dceaea491fcbde0d35e0c190126a744ac05a9838440d47d994
+ARG WOLFI_BASE=cgr.dev/chainguard/wolfi-base@sha256:37b0731176b66bf79b928f00b7f0c650d18c633a862ac6b131eef58d2072e709
 
 FROM ${WOLFI_BASE} AS builder
 
