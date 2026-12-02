@@ -378,3 +378,263 @@ def test_loop_mode_when_single_shot_unset(monkeypatch: pytest.MonkeyPatch) -> No
     with ctx:
         assert daemon.main() == 0
     fake.run_loop.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# POAM-2026-290: Enforcing-posture _read_cbf_state_atomic() commissioning
+# ---------------------------------------------------------------------------
+
+
+class _P256KmsProvider:
+    """In-memory ECDSA P-256 asymmetric KMS provider double for enforcing tests."""
+
+    def __init__(self, key_id: str) -> None:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        self._private_key = ec.generate_private_key(ec.SECP256R1())
+        self._key_id = key_id
+        self._public_key_pem = self._private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+
+    @property
+    def provider_name(self) -> str:
+        return "EC_SIGN_P256_SHA256"
+
+    @property
+    def digest_algorithm(self) -> str:
+        return "sha256"
+
+    @property
+    def expects_raw_message(self) -> bool:
+        return False
+
+    @property
+    def jose_alg(self) -> str:
+        return "ES256"
+
+    @property
+    def is_software_fallback(self) -> bool:
+        return False
+
+    @property
+    def key_id(self) -> str:
+        return self._key_id
+
+    def sign_digest(self, digest: bytes) -> bytes:
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec, utils
+
+        return self._private_key.sign(
+            digest, ec.ECDSA(utils.Prehashed(hashes.SHA256()))
+        )
+
+    def sign_raw(self, message: bytes) -> bytes:
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        return self._private_key.sign(message, ec.ECDSA(hashes.SHA256()))
+
+    def get_public_key_pem(self) -> bytes:
+        return self._public_key_pem
+
+    def get_public_keys_pem(self) -> dict[str, bytes]:
+        return {self._key_id: self._public_key_pem}
+
+
+class _BalanceSource:
+    def __init__(self, balance: float) -> None:
+        self.balance = balance
+
+    def fetch_balance(self, account_id: str) -> ReconciliationResult:
+        return ReconciliationResult(
+            source="simulated:ground_truth",
+            state_scalar=self.balance,
+            invariant_id="finance.cash_balance",
+            sequence=1,
+        )
+
+
+def _wire_real_cbf(server: fakeredis.FakeServer, monkeypatch: pytest.MonkeyPatch):
+    from src.cage_finance.invariants import CashBarrier, finance_cost_resolver
+    from src.gateway.governance.safety import cbf_engine
+
+    sync_redis = fakeredis.FakeRedis(server=server, decode_responses=True)
+    async_redis = fakeredis.aioredis.FakeRedis(server=server, decode_responses=True)
+    sync_redis.set("safety:fence_epoch", "1")
+    sync_redis.set("safety:fence_epoch_hwm", "1")
+
+    redis_mod = MagicMock()
+    redis_mod.get_raw_client = MagicMock(return_value=async_redis)
+    redis_mod.get = async_redis.get
+
+    monkeypatch.setattr(cbf_engine, "redis_client", redis_mod)
+    monkeypatch.setattr(cbf_engine, "sync_redis_client", sync_redis)
+    cbf = cbf_engine.ControlBarrierFunction(
+        invariant=CashBarrier(gamma=0.5, requires_external_ground_truth=True),
+        cost_resolver=finance_cost_resolver,
+        skip_epoch_seed=True,
+    )
+    return cbf, sync_redis, async_redis
+
+
+@pytest.mark.asyncio
+async def test_enforcing_cbf_read_state_atomic_accepts_reconciler_signed_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """POAM-2026-290: enforcing posture passes reconciler verifier into read_verified_snapshot()."""
+    trust.reset_reconciler_trust()
+    monkeypatch.setenv("CAGE_ENV", "staging")
+    monkeypatch.delenv(trust.RECONCILER_KMS_KEY_ENV, raising=False)
+    monkeypatch.delenv(trust.GATEWAY_KMS_KEY_ENV, raising=False)
+
+    reconciler_signer = KMSGovernanceSigner(
+        provider=_P256KmsProvider(key_id=RECONCILER_KID)  # type: ignore[arg-type]
+    )
+    verifier = trust.build_reconciler_verifier(
+        {RECONCILER_KID: reconciler_signer.get_public_key_pem()}
+    )
+    server = fakeredis.FakeServer()
+    cbf, sync_redis, async_redis = _wire_real_cbf(server, monkeypatch)
+    cbf._lua_sha = await async_redis.script_load(cbf.LUA_ATOMIC_CBF)
+
+    import asyncio
+
+    worker = GroundTruthReconciler(
+        provider=_BalanceSource(80_000.0),
+        redis_client=sync_redis,
+        account_id="acct",
+        signer=reconciler_signer,
+    )
+    snap = await asyncio.to_thread(worker.reconcile, "finance.cash_balance")
+    assert snap.is_valid, snap.error
+
+    with patch(_TRUST_VERIFIER, return_value=verifier):
+        state = await cbf._read_cbf_state_atomic()
+        balance, meta = await cbf._resolve_ground_truth_balance()
+        committed, msg, cost = await cbf.atomic_verify_and_commit(
+            "execute_trade", {"amount": 500.0}
+        )
+
+    assert state["source"] == "reconciled"
+    assert state["current_cash"] == pytest.approx(80_000.0)
+    assert balance == pytest.approx(80_000.0)
+    assert meta["source"] == "reconciliation"
+    assert meta["strict_mode"] is True
+    assert committed is True, msg
+    assert cost == pytest.approx(500.0)
+
+
+@pytest.mark.asyncio
+async def test_enforcing_cbf_read_state_atomic_rejects_gateway_signed_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Enforcing posture fails closed when snapshot carries the gateway's own kid."""
+    import asyncio
+
+    from src.gateway.governance.safety.cbf_engine import GroundTruthRejectedError
+
+    trust.reset_reconciler_trust()
+    monkeypatch.setenv("CAGE_ENV", "staging")
+    monkeypatch.setenv(trust.GATEWAY_KMS_KEY_ENV, GATEWAY_KID)
+
+    gateway_signer = KMSGovernanceSigner(
+        provider=_P256KmsProvider(key_id=GATEWAY_KID)  # type: ignore[arg-type]
+    )
+    reconciler_signer = KMSGovernanceSigner(
+        provider=_P256KmsProvider(key_id=RECONCILER_KID)  # type: ignore[arg-type]
+    )
+    verifier = trust.build_reconciler_verifier(
+        {RECONCILER_KID: reconciler_signer.get_public_key_pem()}
+    )
+    server = fakeredis.FakeServer()
+    cbf, sync_redis, _ = _wire_real_cbf(server, monkeypatch)
+
+    worker = GroundTruthReconciler(
+        provider=_BalanceSource(80_000.0),
+        redis_client=sync_redis,
+        account_id="acct",
+        signer=gateway_signer,
+    )
+    snap = await asyncio.to_thread(worker.reconcile, "finance.cash_balance")
+    assert snap.is_valid, snap.error
+
+    with (
+        patch(_TRUST_VERIFIER, return_value=verifier),
+        pytest.raises(GroundTruthRejectedError) as exc_info,
+    ):
+        await cbf._resolve_ground_truth_balance()
+    assert (
+        exc_info.value.payload["audit_code"] == "CBF_STRICT_RECONCILIATION_UNAVAILABLE"
+    )
+
+
+@pytest.mark.asyncio
+async def test_enforcing_cbf_read_state_atomic_rejects_unconfigured_reconciler_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Enforcing posture fails closed when RECONCILER_KMS_KEY is unset (empty trust anchors)."""
+    import asyncio
+
+    from src.gateway.governance.safety.cbf_engine import GroundTruthRejectedError
+
+    trust.reset_reconciler_trust()
+    monkeypatch.setenv("CAGE_ENV", "staging")
+    monkeypatch.delenv(trust.RECONCILER_KMS_KEY_ENV, raising=False)
+
+    reconciler_signer = KMSGovernanceSigner(
+        provider=_P256KmsProvider(key_id=RECONCILER_KID)  # type: ignore[arg-type]
+    )
+    server = fakeredis.FakeServer()
+    cbf, sync_redis, _ = _wire_real_cbf(server, monkeypatch)
+
+    worker = GroundTruthReconciler(
+        provider=_BalanceSource(80_000.0),
+        redis_client=sync_redis,
+        account_id="acct",
+        signer=reconciler_signer,
+    )
+    snap = await asyncio.to_thread(worker.reconcile, "finance.cash_balance")
+    assert snap.is_valid, snap.error
+
+    try:
+        with pytest.raises(GroundTruthRejectedError) as exc_info:
+            await cbf._resolve_ground_truth_balance()
+        assert (
+            exc_info.value.payload["audit_code"]
+            == "CBF_STRICT_RECONCILIATION_UNAVAILABLE"
+        )
+    finally:
+        trust.reset_reconciler_trust()
+
+
+def test_read_verified_balance_rejects_cross_invariant_substitution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A valid snapshot signed for another invariant must not verify under finance.cash_balance."""
+    from src.gateway.governance.reconciliation.daemon import reconciled_state_key
+
+    monkeypatch.setenv("CAGE_ENV", "staging")
+    reconciler_signer = KMSGovernanceSigner(
+        provider=_P256KmsProvider(key_id=RECONCILER_KID)  # type: ignore[arg-type]
+    )
+    verifier = trust.build_reconciler_verifier(
+        {RECONCILER_KID: reconciler_signer.get_public_key_pem()}
+    )
+    r = fakeredis.FakeRedis(decode_responses=True)
+    snap = ReconciliationResult(
+        source="simulated:ground_truth",
+        state_scalar=99_999.0,
+        verified_at=time.time(),
+        sequence=1,
+        invariant_id="other.invariant",
+    )
+    sig = reconciler_signer.sign_decision(trust.snapshot_signing_payload(snap))
+    snap.signature = sig.signature
+    snap.kms_key_id = sig.kid
+    snap.signing_algorithm = sig.algorithm
+    r.setex(reconciled_state_key("finance.cash_balance"), 300, snap.to_redis_payload())
+
+    assert read_verified_balance(r, "finance.cash_balance", signer=verifier) is None
