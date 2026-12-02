@@ -566,6 +566,16 @@ async def _exercise_advisor_sdk_in_mesh(gateway_url: str) -> dict[str, Any]:
 async def _exercise_inference_proxy(
     client: httpx.AsyncClient, model_name: str, require_proxy: bool
 ) -> dict[str, Any]:
+    if not require_proxy:
+        # CAGE_INFERENCE_BACKEND=none returns 503 INFERENCE_BACKEND_NONE before Stage 1
+        # keyword blocking; main() also excludes A.9.2 when require_proxy is False.
+        return {
+            "skipped": True,
+            "reason": "require_proxy=false (Stage 1 403 unexercised)",
+            "stage1_block_status": None,
+            "clean_completion_status": None,
+        }
+
     # Stage 1 keyword block runs before upstream model dispatch and always returns 403.
     inj_resp = await client.post(
         "/v1/chat/completions",
@@ -585,12 +595,11 @@ async def _exercise_inference_proxy(
             "stream": False,
         },
     )
-    if require_proxy:
-        assert clean_resp.status_code == 200, (
-            f"Expected 200 from governed inference proxy, got {clean_resp.status_code}: {clean_resp.text}"
-        )
-        payload = clean_resp.json()
-        assert payload.get("choices"), payload
+    assert clean_resp.status_code == 200, (
+        f"Expected 200 from governed inference proxy, got {clean_resp.status_code}: {clean_resp.text}"
+    )
+    payload = clean_resp.json()
+    assert payload.get("choices"), payload
     return {
         "stage1_block_status": inj_resp.status_code,
         "clean_completion_status": clean_resp.status_code,
@@ -692,12 +701,13 @@ async def _run() -> dict[str, Any]:
             scenarios = [
                 "jwks_asymmetric_only",
                 "allow_envelope_kid_verified",
-                "inference_proxy_stage1_and_stage4",
                 "s1a_small_junior_trade",
                 "s1b_mid_junior_opa_review",
                 "s1_unapproved_token_blocked",
                 "s4_oversized_junior_denied",
             ]
+            if not proxy_info.get("skipped"):
+                scenarios.insert(2, "inference_proxy_stage1_and_stage4")
             if sdk_info is not None:
                 scenarios.append("advisor_sdk_jwks_and_safety_node")
             return {
@@ -979,6 +989,16 @@ def _run_in_mesh_phase(
         )
 
 
+def _seeded_controls_for_posture(require_proxy: bool) -> list[str]:
+    """Return seeded compliance controls exercisable under the inference posture.
+
+    Both ``A.5.2`` (``nemo_output_rail``) and ``A.9.2`` (``nemo_input_scan``)
+    depend on the governed inference proxy, which returns ``503
+    INFERENCE_BACKEND_NONE`` when ``require_proxy`` is ``False``.
+    """
+    return ["A.5.2", "A.5.3", "A.9.2"] if require_proxy else ["A.5.3"]
+
+
 def _wait_for_seeded_metrics(
     bridge_url: str,
     controls: Sequence[str],
@@ -1188,7 +1208,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             model_name=cluster_cfg["model_name"],
             require_inference_proxy=require_proxy,
         )
-        controls = ["A.5.2", "A.5.3", "A.9.2"] if require_proxy else ["A.5.2", "A.5.3"]
+        controls = _seeded_controls_for_posture(require_proxy)
+        if not require_proxy:
+            seed_res["controls_unexercised"] = ["A.5.2", "A.9.2"]
         if args.bridge_url:
             metrics_ready = _wait_for_seeded_metrics(args.bridge_url, controls)
             seed_res["metrics_verified"] = {
