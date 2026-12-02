@@ -1961,7 +1961,7 @@ class TestWindowedCustodyVerificationAndDisclosure:
 
     @pytest.mark.asyncio
     @pytest.mark.covers(
-        "src.compliance_bridge.evidence_verifier:CustodyVerifier.verify_for_citation#if report.failures_outside_window:",
+        "src.compliance_bridge.evidence_verifier:CustodyVerifier.verify_for_citation#if self._last_report is not None and not self._last_report.ok:",
     )
     async def test_verify_window_still_fails_closed_on_in_window_gap_and_out_of_window_tamper(
         self, server, store, signer, provider
@@ -1979,7 +1979,8 @@ class TestWindowedCustodyVerificationAndDisclosure:
         ):
             await verifier.verify_for_citation(window_hours=24)
 
-        # 2. Out-of-window tampering detected by full scan MUST fail closed even on window_hours=24.
+        # 2. Out-of-window tampering detected by full scan MUST invalidate any warm
+        # window cache entry and fail closed even when window_hours=24 is requested.
         store2 = NullColdStore()
         srv2 = fakeredis.FakeServer()
         [b1, _b2] = await _custody_batches(srv2, store2, signer, [2, 2])
@@ -1997,11 +1998,16 @@ class TestWindowedCustodyVerificationAndDisclosure:
         await _resign(store2, signer, old_att_k, att)
 
         ver2 = _verifier(store2, provider)
+        warm_rep = await ver2.verify_for_citation(window_hours=24)
+        assert warm_rep.ok is True
+        assert ver2._window_report_cache
+
         full_bad = await ver2.verify_all(use_cache=True)
         assert full_bad.ok is False
 
-        with pytest.raises(ev.EvidenceVerificationError):
+        with pytest.raises(ev.EvidenceVerificationError, match="SHA-256"):
             await ver2.verify_for_citation(window_hours=24)
+        assert not ver2._window_report_cache
 
     def test_aarm_and_oscal_endpoints_surface_window_custody_disclosure_under_staging(
         self, server, store, signer, provider, monkeypatch

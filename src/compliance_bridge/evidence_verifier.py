@@ -1194,16 +1194,14 @@ class CustodyVerifier:
         else:
             report = await self.verify_all(prefix, use_cache=False)
 
-        report.assert_citable(
-            allow_declared_gaps=allow_declared_gaps,
-            allow_qualifications=allow_qualifications,
-        )
-        if report.failures_outside_window:
-            self._window_report_cache.clear()
-            reasons = "; ".join(
-                f"{f.key}: {f.reason}" for f in report.failures_outside_window
+        try:
+            report.assert_citable(
+                allow_declared_gaps=allow_declared_gaps,
+                allow_qualifications=allow_qualifications,
             )
-            raise EvidenceVerificationError(reasons)
+        except EvidenceVerificationError:
+            self._window_report_cache.clear()
+            raise
         if window_hours is not None:
             self._window_report_cache[cache_key] = (time.monotonic(), report)
         return report
