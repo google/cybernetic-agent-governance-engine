@@ -410,4 +410,32 @@ run "enforcing_pagerduty_without_routing_key_is_refused" {
   ]
 }
 
+run "compliance_bridge_defaults_redis_url_to_evidence_stream_redis_url" {
+  command = plan
+
+  assert {
+    condition = anytrue([
+      for e in kubernetes_deployment.compliance_bridge.spec[0].template[0].spec[0].container[0].env :
+      e.name == "REDIS_URL" && e.value == "rediss://10.10.0.5:6379"
+    ])
+    error_message = "compliance-bridge must fall back REDIS_URL to var.evidence_stream_redis_url when var.redis_url is unset (POAM-2026-286)"
+  }
+}
+
+run "compliance_bridge_honors_explicit_redis_url" {
+  command = plan
+
+  variables {
+    redis_url = "redis://10.20.0.5:6379"
+  }
+
+  assert {
+    condition = anytrue([
+      for e in kubernetes_deployment.compliance_bridge.spec[0].template[0].spec[0].container[0].env :
+      e.name == "REDIS_URL" && e.value == "redis://10.20.0.5:6379"
+    ])
+    error_message = "compliance-bridge must inject explicit var.redis_url into REDIS_URL (POAM-2026-286)"
+  }
+}
+
 

@@ -173,6 +173,70 @@ def test_modules_export_stream_contract_env(module_file: Path) -> None:
         )
 
 
+def test_bridge_exports_redis_url_for_sla_monitor_parity() -> None:
+    """POAM-2026-286: compliance_bridge sets REDIS_URL for Layer 1 redis_client."""
+    bridge_env = _tf_env(_BRIDGE_MOD.read_text())
+    assert bridge_env.get("REDIS_URL") == (
+        'var.redis_url != "" ? var.redis_url : var.evidence_stream_redis_url'
+    )
+    vars_text = _BRIDGE_VARS.read_text()
+    redis_url_var = _block(vars_text, 'variable "redis_url"')
+    assert 'default     = ""' in redis_url_var
+    assert 'regex("^rediss?://", var.redis_url)' in redis_url_var
+
+    bridge_call = _block(_GKE_MAIN.read_text(), 'module "compliance_bridge"')
+    assert _tf_attr(bridge_call, "redis_url") == "local.evidence_stream_redis_url"
+
+    reconciler_call = _block(_GKE_MAIN.read_text(), 'module "reconciliation_worker"')
+    assert _tf_attr(reconciler_call, "redis_url") == "local.evidence_stream_redis_url"
+
+
+def test_gateway_redis_client_requires_redis_url_under_bridge_env() -> None:
+    """Layer 1 redis_client stays generic (reads REDIS_URL, ignores EVIDENCE_STREAM_REDIS_URL)."""
+    import os
+    import subprocess
+    import sys
+
+    script = (
+        "import os, src.gateway.infrastructure.redis_client as rc; "
+        "assert rc._REDIS_HOST == os.environ['EXPECT_HOST'], rc._REDIS_HOST; "
+        "assert rc._REDIS_PORT == int(os.environ['EXPECT_PORT']), rc._REDIS_PORT"
+    )
+    base_env = {
+        k: v
+        for k, v in os.environ.items()
+        if k
+        not in {
+            "REDIS_URL",
+            "REDIS_HOST",
+            "REDIS_PORT",
+            "EVIDENCE_STREAM_REDIS_URL",
+            "REDIS_TLS",
+            "REDIS_TLS_ENABLED",
+        }
+    }
+    base_env["PYTHONPATH"] = str(_REPO)
+    base_env["REDIS_TLS"] = "false"
+
+    # Negative control: EVIDENCE_STREAM_REDIS_URL alone falls back to localhost:6379.
+    without_redis_url = {
+        **base_env,
+        "EVIDENCE_STREAM_REDIS_URL": "redis://10.0.0.5:6379",
+        "EXPECT_HOST": "localhost",
+        "EXPECT_PORT": "6379",
+    }
+    subprocess.run([sys.executable, "-c", script], env=without_redis_url, check=True)
+
+    # With compliance_bridge Terraform's REDIS_URL contract set, redis_client connects to governance Memorystore.
+    with_redis_url = {
+        **without_redis_url,
+        "REDIS_URL": "redis://10.0.0.5:6379",
+        "EXPECT_HOST": "10.0.0.5",
+        "EXPECT_PORT": "6379",
+    }
+    subprocess.run([sys.executable, "-c", script], env=with_redis_url, check=True)
+
+
 @pytest.mark.parametrize("vars_file", [_GATEWAY_VARS, _BRIDGE_VARS])
 def test_modules_declare_redis_ca_pem_and_retire_redis_ca_cert_path(
     vars_file: Path,

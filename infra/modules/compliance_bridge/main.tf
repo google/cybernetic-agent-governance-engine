@@ -407,7 +407,16 @@ resource "kubernetes_deployment" "compliance_bridge" {
             value = var.cmek_key_resource_name
           }
 
-          # ─── Evidence custody (EvidenceCustodian) ─────────────────────────
+          # ─── Evidence custody & SLA Redis (Memorystore governance) ────────
+          # Sets REDIS_URL explicitly in Terraform rather than teaching Layer 1
+          # redis_client about EVIDENCE_STREAM_REDIS_URL, keeping Layer 1
+          # generic while ensuring sla_monitor's fiscal:unverified_unknown
+          # probe reaches governance Memorystore db 0 instead of localhost:6379.
+          env {
+            name  = "REDIS_URL"
+            value = var.redis_url != "" ? var.redis_url : var.evidence_stream_redis_url
+          }
+
           # Reads the gateway's evidence stream on the governance Memorystore
           # instance (same URL/db/key as the gateway, same TLS + IAM auth mode),
           # re-verifies the chain, signs per-batch attestations with
