@@ -851,6 +851,60 @@ class TestColdStoreReadCachingAndPooling:
         script_path = Path("infra/modules/lula_cron/run_lula_audit.sh")
         text = script_path.read_text(encoding="utf-8")
         warm_idx = text.index("/v1/compliance/cm6")
+        aarm_idx = text.index("/v1/aarm/conformance-report")
         loop_idx = text.index('for spec in "${SPEC_DIR}"/lula-validation-*.yaml')
         assert warm_idx < loop_idx
+        assert aarm_idx < loop_idx
         assert "/v1/metrics/A.5.3" in text[:loop_idx]
+
+    def test_cold_store_custody_cache_survives_raw_cache_expiry_and_surfaces_live_redis(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import src.compliance_bridge.metrics as cb_metrics
+
+        invalidate_compliance_metrics_cache(None)
+        monkeypatch.setenv("CAGE_ENV", "test")
+        monkeypatch.setenv("EVIDENCE_STREAM_REDIS_URL", "redis://localhost:6379/1")
+
+        archived = [_gov_pass_record("A.5.3", seq=1, age_s=120.0)]
+        hot_batches = [
+            [],
+            [_gov_pass_record("A.5.2", seq=2, age_s=10.0)],
+        ]
+        cold_store = _FakeWormColdStore({})
+        cold_calls = 0
+
+        async def _fake_cold_read(*_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
+            nonlocal cold_calls
+            cold_calls += 1
+            return list(archived)
+
+        with (
+            patch(
+                "src.compliance_bridge.metrics._resolve_metrics_cold_store",
+                return_value=cold_store,
+            ),
+            patch(
+                "src.compliance_bridge.metrics._read_cold_store_records_async",
+                new=_fake_cold_read,
+            ),
+            patch(
+                "src.compliance_bridge.metrics._read_redis_stream_records",
+                side_effect=hot_batches,
+            ) as mock_redis,
+        ):
+            r_a53 = cb_metrics._query_cage_evidence_records("A.5.3", 24)
+            assert len(r_a53) == 1
+            assert cold_calls == 1
+            assert mock_redis.call_count == 1
+
+            # Simulate 30s _raw_custody_cache expiration while 300s cold-store cache stays warm.
+            cb_metrics._raw_custody_cache.clear()
+            r_a52 = cb_metrics._query_cage_evidence_records("A.5.2", 24)
+            assert len(r_a52) == 1
+            assert cold_calls == 1
+            assert mock_redis.call_count == 2
+
+        invalidate_compliance_metrics_cache(None)
+        assert len(cb_metrics._cold_store_custody_cache) == 0
+        assert cb_metrics._metrics_cache.maxsize >= 128

@@ -1191,8 +1191,8 @@ class TestComplianceBridgeEndpoints:
 
     @pytest.mark.asyncio
     @pytest.mark.covers(
-        "src.compliance_bridge.main:export_oscal_assessment_results#EVIDENCE_CUSTODY_UNVERIFIED",
-        "src.compliance_bridge.main:export_oscal_assessment_results#EVIDENCE_STORE_UNAVAILABLE",
+        "src.compliance_bridge.main:_map_custody_verification_http_error#EVIDENCE_CUSTODY_UNVERIFIED",
+        "src.compliance_bridge.main:_map_custody_verification_http_error#EVIDENCE_STORE_UNAVAILABLE",
     )
     async def test_oscal_endpoint_verify_custody_passes_and_fails_closed(
         self, server, store, signer, provider, monkeypatch
@@ -1869,3 +1869,193 @@ class TestPostureStampingAndV1Qualification:
                     props_by_name["evidence-custody-qualification"]
                     == "unstamped_v1_posture"
                 )
+
+
+class TestWindowedCustodyVerificationAndDisclosure:
+    """POAM-2026-289: Bounded window verification + explicit out-of-window gap disclosure."""
+
+    @pytest.mark.asyncio
+    async def test_verify_window_scopes_prefixes_and_discloses_historical_rotation_gap(
+        self, server, store, signer, provider
+    ):
+        from datetime import datetime, timedelta, timezone
+
+        old = await _sink(server)
+        custodian = _custodian(server, store, signer)
+        await _ingest(old, 2)
+        await custodian.flush_once()
+
+        # Simulate a legacy pre-F94 CHAIN_ROTATION from last month moved into historical prefix.
+        await _redis(server).delete(STREAM_KEY)
+        await asyncio.sleep(0.002)
+        current = await _sink(server)
+        await _ingest(current, 1)
+        await custodian.flush_once()
+        await _ingest(current, 1, start=1)
+        await custodian.flush_once()
+
+        now = datetime.now(tz=timezone.utc)
+        today_seg = now.strftime("%Y/%m/%d")
+        old_day_seg = (now - timedelta(days=20)).strftime("%Y/%m/%d")
+
+        # Relocate the old chain and the rotation genesis batch to 20 days ago so only
+        # the clean continuation batch (first_sequence=1) sits in today's 24h window.
+        relocated: dict[str, bytes] = {}
+        for k, v in list(store._entries.items()):
+            if f"/{old.chain_id}/" in k or "000000000000-000000000000" in k:
+                new_k = k.replace(today_seg, old_day_seg, 1)
+                if new_k.endswith(".attestation.json"):
+                    att = json.loads(v)
+                    att["data_key"] = att["data_key"].replace(today_seg, old_day_seg, 1)
+                    relocated[new_k] = v
+                    # Re-sign relocated attestation so verify_all validates historical custody cleanly.
+                    del relocated[new_k]
+                    store._entries.pop(k)
+                    store._entries[new_k] = json.dumps(att).encode()
+                else:
+                    store._entries.pop(k)
+                    store._entries[new_k] = v
+            else:
+                relocated[k] = v
+        for k in list(store._entries.keys()):
+            if old_day_seg in k and k.endswith(".attestation.json"):
+                att = json.loads(store._entries[k])
+                await _resign(store, signer, k, att)
+
+        verifier = _verifier(store, provider)
+
+        # Before full-archive run_forever() finishes, full_archive_scan_status is honest ("pending").
+        pending_rep = await verifier.verify_for_citation(window_hours=24)
+        pending_disc = pending_rep.custody_disclosure()
+        assert pending_disc["custody_verified_window"] == "24h"
+        assert pending_disc["declared_gaps_outside_window"] is None
+        assert pending_disc["full_archive_scan_status"] == "pending"
+
+        # Full archive has 1 historical CHAIN_ROTATION gap from 20 days ago.
+        full = await verifier.verify_all(use_cache=True)
+        assert full.ok is True
+        assert len(full.declared_gaps) == 1
+
+        list_calls: list[str] = []
+        orig_list = store.list_keys
+
+        async def _tracked_list(prefix: str) -> list[str]:
+            list_calls.append(prefix)
+            return await orig_list(prefix)
+
+        store.list_keys = _tracked_list  # type: ignore[method-assign]
+        cit_rep = await verifier.verify_for_citation(window_hours=24, fresh=True)
+        assert cit_rep.ok is True
+        assert cit_rep.citable is True
+        assert len(cit_rep.verified) == 1
+        assert cit_rep.verified[0].first_sequence == 1
+        assert "evidence-stream/" not in list_calls
+        assert any(today_seg in p for p in list_calls)
+
+        disc = cit_rep.custody_disclosure()
+        assert disc["custody_verified_window"] == "24h"
+        assert disc["declared_gaps_outside_window"] == 1
+        assert disc["full_archive_scan_status"] == "complete"
+        assert "CHAIN_ROTATION" in disc["declared_gaps_outside_window_details"][0]
+        assert "declared_gaps_outside_window: 1" in disc["summary"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.covers(
+        "src.compliance_bridge.evidence_verifier:CustodyVerifier.verify_for_citation#if report.failures_outside_window:",
+    )
+    async def test_verify_window_still_fails_closed_on_in_window_gap_and_out_of_window_tamper(
+        self, server, store, signer, provider
+    ):
+        from datetime import datetime, timedelta, timezone
+
+        # 1. In-window declared stream-trim gap MUST still fail closed even with window_hours=24.
+        sink = await _sink(server, max_len=2)
+        await _ingest(sink, 5)
+        await _custodian(server, store, signer).flush_once()
+
+        verifier = _verifier(store, provider)
+        with pytest.raises(
+            ev.EvidenceVerificationError, match="declared stream-trim gap"
+        ):
+            await verifier.verify_for_citation(window_hours=24)
+
+        # 2. Out-of-window tampering detected by full scan MUST fail closed even on window_hours=24.
+        store2 = NullColdStore()
+        srv2 = fakeredis.FakeServer()
+        [b1, _b2] = await _custody_batches(srv2, store2, signer, [2, 2])
+        now = datetime.now(tz=timezone.utc)
+        today_seg = now.strftime("%Y/%m/%d")
+        old_day_seg = (now - timedelta(days=20)).strftime("%Y/%m/%d")
+
+        old_data_k = b1.data_key.replace(today_seg, old_day_seg, 1)
+        old_att_k = b1.attestation_key.replace(today_seg, old_day_seg, 1)
+        store2._entries[old_data_k] = b'{"tampered": true}\n'
+        att = json.loads(store2._entries.pop(b1.attestation_key))
+        store2._entries.pop(b1.data_key)
+        att["data_key"] = old_data_k
+        store2._entries[old_att_k] = json.dumps(att).encode()
+        await _resign(store2, signer, old_att_k, att)
+
+        ver2 = _verifier(store2, provider)
+        full_bad = await ver2.verify_all(use_cache=True)
+        assert full_bad.ok is False
+
+        with pytest.raises(ev.EvidenceVerificationError):
+            await ver2.verify_for_citation(window_hours=24)
+
+    def test_aarm_and_oscal_endpoints_surface_window_custody_disclosure_under_staging(
+        self, server, store, signer, provider, monkeypatch
+    ):
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_DEPLOYMENT_REGION", "US_FED")
+        asyncio.run(
+            _custody_batches(server, store, signer, [2], deployment_posture="staging")
+        )
+        verifier = _verifier(store, provider)
+        asyncio.run(verifier.verify_all(use_cache=True))
+
+        fake_metric = MagicMock()
+        fake_metric.model_dump.return_value = {
+            "control_id": "A.5.3",
+            "safety_rate": 1.0,
+            "total_traces": 300,
+            "min_sample_size": 150,
+            "evidence_age_seconds": 5.0,
+            "startup_grace_active": False,
+        }
+        with (
+            patch("src.compliance_bridge.main.Langfuse", return_value=MagicMock()),
+            patch(
+                "src.compliance_bridge.main.get_compliance_metrics",
+                new=AsyncMock(return_value=fake_metric),
+            ),
+            patch(
+                "src.compliance_bridge.main._resolve_evidence_verifier",
+                return_value=verifier,
+            ),
+        ):
+            with TestClient(app) as client:
+                monkeypatch.setenv("CAGE_ENV", "staging")
+                r_aarm = client.get("/v1/aarm/conformance-report?window_hours=24")
+                assert r_aarm.status_code == 200
+                disc = r_aarm.json()["report"]["custody_disclosure"]
+                assert disc["custody_verified_window"] == "24h"
+                assert disc["declared_gaps_outside_window"] == 0
+                assert disc["full_archive_scan_status"] == "complete"
+
+                r_oscal = client.get("/v1/oscal/assessment-results?window_hours=24")
+                assert r_oscal.status_code == 200
+                props = {
+                    p["name"]: p["value"]
+                    for p in r_oscal.json()["document"]["assessment-results"][
+                        "results"
+                    ][0]["props"]
+                }
+                assert props["evidence-custody-verified-window"] == "24h"
+                assert props["evidence-custody-declared-gaps-outside-window"] == "0"
+                assert props["evidence-custody-full-archive-scan-status"] == "complete"

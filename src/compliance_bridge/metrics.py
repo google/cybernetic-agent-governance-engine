@@ -207,11 +207,15 @@ def _get_grace_status() -> dict[str, float | bool]:
 #     OAuth metadata contention under concurrent scans.
 # ---------------------------------------------------------------------------
 
-_metrics_cache: TTLCache[str, ComplianceMetrics] = TTLCache(maxsize=32, ttl=300)
+_metrics_cache: TTLCache[str, ComplianceMetrics] = TTLCache(maxsize=128, ttl=300)
 _raw_custody_cache: TTLCache[tuple[Any, ...], list[dict[str, Any]]] = TTLCache(
     maxsize=16, ttl=30
 )
 _raw_custody_lock = threading.Lock()
+_cold_store_custody_cache: TTLCache[tuple[Any, ...], tuple[dict[str, Any], ...]] = (
+    TTLCache(maxsize=16, ttl=300)
+)
+_cold_store_custody_lock = threading.Lock()
 _inflight_fetch_guard = threading.Lock()
 _inflight_fetch_locks: dict[tuple[Any, ...], threading.Lock] = {}
 
@@ -257,6 +261,8 @@ def invalidate_compliance_metrics_cache(control_id: str | None = None) -> None:
         _raw_custody_cache.clear()
     if control_id is None:
         _metrics_cache.clear()
+        with _cold_store_custody_lock:
+            _cold_store_custody_cache.clear()
         with _verified_batch_lock:
             _verified_batch_cache.clear()
         with _cold_store_lock:
@@ -1938,27 +1944,48 @@ def _query_cage_evidence_records(
             if combined_raw is None:
                 fetched_raw: list[dict[str, Any]] = []
                 if cold_store is not None:
-                    try:
-                        archived = _run_coro_sync(
-                            _read_cold_store_records_async(
-                                cold_store, window_start, now
+                    cold_cache_key = _build_snapshot_cache_key(
+                        "cold_store",
+                        window_hours,
+                        enforcing=enforcing,
+                        cold_store=cold_store,
+                        redis_url="",
+                        stream_keys=(
+                            now.astimezone(timezone.utc).strftime("%Y-%m-%d"),
+                        ),
+                    )
+                    archived_tuple: tuple[dict[str, Any], ...] | None = None
+                    with _cold_store_custody_lock:
+                        archived_tuple = _cold_store_custody_cache.get(cold_cache_key)
+                    if archived_tuple is None:
+                        try:
+                            archived = _run_coro_sync(
+                                _read_cold_store_records_async(
+                                    cold_store, window_start, now
+                                )
                             )
-                        )
-                        fetched_raw.extend(archived)
-                    except Exception as exc:
-                        if enforcing or isinstance(
-                            exc,
-                            (
-                                EvidenceCustodyIntegrityError,
-                                NonEvidentiaryAttestationError,
-                            ),
-                        ):
-                            raise
-                        logger.warning(
-                            "[metrics] Failed to read WORM custody archive for control %s: %s",
-                            control_id,
-                            exc,
-                        )
+                            archived_tuple = tuple(archived)
+                            if archived_tuple:
+                                with _cold_store_custody_lock:
+                                    _cold_store_custody_cache[cold_cache_key] = (
+                                        archived_tuple
+                                    )
+                        except Exception as exc:
+                            if enforcing or isinstance(
+                                exc,
+                                (
+                                    EvidenceCustodyIntegrityError,
+                                    NonEvidentiaryAttestationError,
+                                ),
+                            ):
+                                raise
+                            logger.warning(
+                                "[metrics] Failed to read WORM custody archive for control %s: %s",
+                                control_id,
+                                exc,
+                            )
+                    if archived_tuple:
+                        fetched_raw.extend(archived_tuple)
 
                 if redis_url:
                     try:
@@ -1983,26 +2010,27 @@ def _query_cage_evidence_records(
                             exc,
                         )
 
-                combined_raw = fetched_raw
-                if fetched_raw:
+                deduped_raw: list[dict[str, Any]] = []
+                seen_keys_init: set[tuple[str, ...]] = set()
+                for rec in fetched_raw:
+                    if not isinstance(rec, Mapping):
+                        continue
+                    rec_dict = dict(rec)
+                    dedup_key = _record_dedup_key(rec_dict)
+                    if dedup_key in seen_keys_init:
+                        continue
+                    seen_keys_init.add(dedup_key)
+                    if _is_canary_evidence_record(rec_dict):
+                        continue
+                    deduped_raw.append(rec_dict)
+
+                combined_raw = deduped_raw
+                if deduped_raw:
                     with _raw_custody_lock:
-                        _raw_custody_cache[raw_cache_key] = list(fetched_raw)
+                        _raw_custody_cache[raw_cache_key] = list(deduped_raw)
 
-    seen_keys: set[tuple[str, ...]] = set()
     matched: list[tuple[datetime, dict[str, Any]]] = []
-
-    for rec in combined_raw:
-        if not isinstance(rec, Mapping):
-            continue
-        rec_dict = dict(rec)
-        dedup_key = _record_dedup_key(rec_dict)
-        if dedup_key in seen_keys:
-            continue
-        seen_keys.add(dedup_key)
-
-        if _is_canary_evidence_record(rec_dict):
-            continue
-
+    for rec_dict in combined_raw:
         if not _record_matches_control(rec_dict, control_id):
             continue
 

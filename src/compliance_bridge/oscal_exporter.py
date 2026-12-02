@@ -408,6 +408,51 @@ def build_oscal_assessment_results(
                                         if custody_report is not None
                                         else []
                                     ),
+                                    *(
+                                        (
+                                            lambda d: [
+                                                {
+                                                    "name": "evidence-custody-verified-window",
+                                                    "value": str(
+                                                        d["custody_verified_window"]
+                                                    ),
+                                                },
+                                                {
+                                                    "name": "evidence-custody-declared-gaps-outside-window",
+                                                    "value": (
+                                                        "unknown"
+                                                        if d[
+                                                            "declared_gaps_outside_window"
+                                                        ]
+                                                        is None
+                                                        else str(
+                                                            d[
+                                                                "declared_gaps_outside_window"
+                                                            ]
+                                                        )
+                                                    ),
+                                                },
+                                                {
+                                                    "name": "evidence-custody-full-archive-scan-status",
+                                                    "value": str(
+                                                        d["full_archive_scan_status"]
+                                                    ),
+                                                },
+                                                {
+                                                    "name": "evidence-custody-disclosure",
+                                                    "value": str(d["summary"]),
+                                                },
+                                            ]
+                                        )(custody_report.custody_disclosure())
+                                        if custody_report is not None
+                                        and isinstance(
+                                            getattr(
+                                                custody_report, "window_hours", None
+                                            ),
+                                            int,
+                                        )
+                                        else []
+                                    ),
                                 ]
                                 if verified_batches
                                 else []

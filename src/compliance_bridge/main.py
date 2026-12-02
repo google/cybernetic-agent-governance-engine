@@ -1915,7 +1915,7 @@ async def verify_evidence_custody(
 
 
 async def _verify_report_custody_if_required(
-    *, verify_custody: bool = False
+    *, verify_custody: bool = False, window_hours: int | None = None
 ) -> Any | None:
     """Enforce WORM custody verification when requested or in enforcing posture."""
     from src.gateway.governance.env_posture import is_enforcing
@@ -1929,6 +1929,10 @@ async def _verify_report_custody_if_required(
         return None
 
     verifier = _resolve_evidence_verifier()
+    if window_hours is not None:
+        return await verifier.verify_for_citation(
+            window_hours=window_hours, fresh=verify_custody
+        )
     return await verifier.verify_for_citation()
 
 
@@ -1996,24 +2000,11 @@ async def export_oscal_assessment_results(
     custody_report = None
     try:
         custody_report = await _verify_report_custody_if_required(
-            verify_custody=verify_custody
+            verify_custody=verify_custody,
+            window_hours=window_hours,
         )
-    except EvidenceVerificationError as exc:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": "EVIDENCE_CUSTODY_UNVERIFIED",
-                "message": str(exc),
-            },
-        ) from exc
-    except ColdStoreError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error": "EVIDENCE_STORE_UNAVAILABLE",
-                "message": str(exc),
-            },
-        ) from exc
+    except (EvidenceVerificationError, ColdStoreError) as exc:
+        raise _map_custody_verification_http_error(exc) from exc
 
     _audit_id = audit_id or f"cage-export-{int(time.time())}"
     controls_data: dict = {}
@@ -2590,10 +2581,20 @@ async def get_aarm_conformance_report(
         findings_from_metrics_dict,
     )
 
+    custody_report = None
     try:
-        await _verify_report_custody_if_required(verify_custody=verify_custody)
+        custody_report = await _verify_report_custody_if_required(
+            verify_custody=verify_custody,
+            window_hours=window_hours,
+        )
     except (EvidenceVerificationError, ColdStoreError) as exc:
         raise _map_custody_verification_http_error(exc) from exc
+
+    custody_disclosure: dict[str, Any] | None = None
+    if custody_report is not None and isinstance(
+        getattr(custody_report, "window_hours", None), int
+    ):
+        custody_disclosure = custody_report.custody_disclosure()
 
     _audit_id = audit_id or f"aarm-ondemand-{int(time.time())}"
     controls_data: dict = {}
@@ -2628,7 +2629,11 @@ async def get_aarm_conformance_report(
         )
 
     findings = findings_from_metrics_dict(controls_data, _audit_id)
-    report = build_aarm_conformance_report(findings, audit_id=_audit_id)
+    report = build_aarm_conformance_report(
+        findings,
+        audit_id=_audit_id,
+        custody_disclosure=custody_disclosure,
+    )
     report_dict = report.model_dump()
 
     if include_narrative:
