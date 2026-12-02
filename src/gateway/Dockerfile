@@ -26,7 +26,7 @@
 # To bump the base: resolve the new digest of cgr.dev/chainguard/wolfi-base:latest
 # and update WOLFI_BASE in all four Python Dockerfiles together (including
 # deployment/docker/Dockerfile.nemo).
-ARG WOLFI_BASE=cgr.dev/chainguard/wolfi-base@sha256:f15fea2f49cb14dceaea491fcbde0d35e0c190126a744ac05a9838440d47d994
+ARG WOLFI_BASE=cgr.dev/chainguard/wolfi-base@sha256:37b0731176b66bf79b928f00b7f0c650d18c633a862ac6b131eef58d2072e709
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.8@sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85
 
 # ---------------------------------------------------------------------------

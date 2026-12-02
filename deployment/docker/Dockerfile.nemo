@@ -20,7 +20,7 @@
 # receives only the locked venv, the generated protobuf stubs and the source.
 # To bump the base, update WOLFI_BASE here together with the other three
 # Python Dockerfiles.
-ARG WOLFI_BASE=cgr.dev/chainguard/wolfi-base@sha256:f15fea2f49cb14dceaea491fcbde0d35e0c190126a744ac05a9838440d47d994
+ARG WOLFI_BASE=cgr.dev/chainguard/wolfi-base@sha256:37b0731176b66bf79b928f00b7f0c650d18c633a862ac6b131eef58d2072e709
 
 # ---------------------------------------------------------------------------
 # Stage 1 — builder
