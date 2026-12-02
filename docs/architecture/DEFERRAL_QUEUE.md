@@ -65,9 +65,9 @@ A `DeferToken` represents the parked execution context and progresses through a 
 
 Human risk officers inspect and approve parked `DeferToken` records using [`scripts/cage_hitl_review.py`](../../scripts/cage_hitl_review.py) over a local tunnel to port `3001`, authenticated with a human OIDC JWT (`CAGE_OPERATOR_OIDC_TOKEN`; workload `CAGE_INTERNAL_TOKEN` is never required on `approve`):
 
-1. **Open a local port-forward to `compliance-bridge` (`3001`) and export your human OIDC JWT** (whose `kid` resolves in `CAGE_OPERATOR_JWKS_URI` / `CAGE_OPERATOR_JWKS_JSON` / `CAGE_OPERATOR_JWKS_FILE` and whose `sub` claim matches an entry in `CAGE_TRUSTED_OPERATOR_IDENTITIES`, e.g. `risk-officer-primary@example.com`):
+1. **Open a local port-forward to `compliance-bridge` (local `3001` -> Service port `8085`, targeting container port `3001`) and export your human OIDC JWT** (whose `kid` resolves in `CAGE_OPERATOR_JWKS_URI` / `CAGE_OPERATOR_JWKS_JSON` / `CAGE_OPERATOR_JWKS_FILE` and whose `sub` claim matches an entry in `CAGE_TRUSTED_OPERATOR_IDENTITIES`, e.g. `risk-officer-primary@example.com`):
    ```bash
-   kubectl port-forward -n governance-stack svc/compliance-bridge 3001:3001
+   kubectl port-forward -n governance-stack svc/compliance-bridge 3001:8085
    export COMPLIANCE_BRIDGE_URL="http://127.0.0.1:3001"
    export CAGE_OPERATOR_OIDC_TOKEN="<human-oidc-jwt>"
    ```
