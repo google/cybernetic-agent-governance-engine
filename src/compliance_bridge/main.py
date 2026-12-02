@@ -320,6 +320,12 @@ async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
             "✅ INFRA evidence chain ready (stream=%s)", _infra_chain.stream_key
         )
     if _verifier is not None:
+        if getattr(_verifier, "_on_window_warmed", None) is None:
+
+            async def _warm_metrics_after_custody() -> None:
+                await get_compliance_metrics("A.5.3", 24)
+
+            _verifier._on_window_warmed = _warm_metrics_after_custody
         app.state.evidence_verifier = _verifier
         _verify_task = asyncio.create_task(
             _verifier.run_forever(), name="evidence-verifier"
@@ -2032,11 +2038,14 @@ async def export_oscal_assessment_results(
             logger.warning("[oscal-export] Failed to fetch %s: %s", cid, exc)
             controls_data[cid] = {"error": str(exc)}
 
+    async def _gather_all() -> None:
+        if SUPPORTED_CONTROLS:
+            await _fetch(SUPPORTED_CONTROLS[0])
+            if len(SUPPORTED_CONTROLS) > 1:
+                await asyncio.gather(*[_fetch(cid) for cid in SUPPORTED_CONTROLS[1:]])
+
     try:
-        await asyncio.wait_for(
-            asyncio.gather(*[_fetch(cid) for cid in SUPPORTED_CONTROLS]),
-            timeout=25.0,
-        )
+        await asyncio.wait_for(_gather_all(), timeout=25.0)
     except (EvidenceCustodyIntegrityError, NonEvidentiaryAttestationError) as exc:
         logger.critical("[oscal-export] 🚨 Custody integrity error: %s", exc)
         raise HTTPException(
@@ -2609,11 +2618,14 @@ async def get_aarm_conformance_report(
             logger.warning("[aarm-report] Failed to fetch %s: %s", cid, exc)
             controls_data[cid] = {"error": str(exc)}
 
+    async def _gather_all() -> None:
+        if SUPPORTED_CONTROLS:
+            await _fetch(SUPPORTED_CONTROLS[0])
+            if len(SUPPORTED_CONTROLS) > 1:
+                await asyncio.gather(*[_fetch(cid) for cid in SUPPORTED_CONTROLS[1:]])
+
     try:
-        await asyncio.wait_for(
-            asyncio.gather(*[_fetch(cid) for cid in SUPPORTED_CONTROLS]),
-            timeout=25.0,
-        )
+        await asyncio.wait_for(_gather_all(), timeout=25.0)
     except (EvidenceCustodyIntegrityError, NonEvidentiaryAttestationError) as exc:
         logger.critical("[aarm-report] 🚨 Custody integrity error: %s", exc)
         raise HTTPException(

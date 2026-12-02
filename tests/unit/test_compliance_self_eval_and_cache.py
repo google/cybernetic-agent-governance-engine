@@ -908,3 +908,60 @@ class TestColdStoreReadCachingAndPooling:
         invalidate_compliance_metrics_cache(None)
         assert len(cb_metrics._cold_store_custody_cache) == 0
         assert cb_metrics._metrics_cache.maxsize >= 128
+
+    @pytest.mark.asyncio
+    async def test_concurrent_cold_get_compliance_metrics_uses_single_worker_thread(
+        self,
+    ) -> None:
+        import asyncio
+        import threading
+        import time
+
+        import src.compliance_bridge.metrics as cb_metrics
+        from src.compliance_bridge.metrics import get_compliance_metrics
+
+        invalidate_compliance_metrics_cache(None)
+        active = 0
+        peak = 0
+        guard = threading.Lock()
+
+        def _slow_fetch(control_id: str, window_hours: int) -> ComplianceMetrics:
+            nonlocal active, peak
+            with guard:
+                active += 1
+                peak = max(peak, active)
+            try:
+                time.sleep(0.01)
+                return ComplianceMetrics(
+                    control_id=control_id,
+                    window_hours=window_hours,
+                    total_traces=10,
+                    passed_traces=10,
+                    failed_traces=0,
+                    blocked_traces=0,
+                    safety_rate=1.0,
+                    min_sample_size=5,
+                    evidence_age_seconds=1.0,
+                    last_event_utc="2026-12-02T00:00:00Z",
+                    data_source="evidence_stream_worm",
+                    startup_grace_active=False,
+                    startup_grace_remaining_hours=0.0,
+                )
+            finally:
+                with guard:
+                    active -= 1
+
+        with patch(
+            "src.compliance_bridge.metrics._fetch_from_evidence_stream_sync",
+            side_effect=_slow_fetch,
+        ):
+            res = await asyncio.gather(
+                get_compliance_metrics("A.5.2", 24),
+                get_compliance_metrics("A.5.2", 24),
+                get_compliance_metrics("A.5.3", 24),
+                get_compliance_metrics("SC-4", 24),
+            )
+        assert len(res) == 4
+        assert peak == 1
+        assert cb_metrics._DEFAULT_COLD_STORE_READ_CONCURRENCY >= 32
+        assert cb_metrics._cold_store_custody_cache.ttl >= 600
