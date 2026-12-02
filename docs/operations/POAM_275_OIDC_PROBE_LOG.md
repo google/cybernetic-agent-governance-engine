@@ -123,3 +123,41 @@ INFO:     127.0.0.1:44844 - "POST /v1/defer/probe-nonexistent/escalate HTTP/1.1"
 - **Live `POAM-2026-282` (`#1013`) SA `.gserviceaccount.com` check — unconstructable by outer controls (defense in depth working, not a verification gap):** Proving `#1013`'s `email`-claim rejection *independently* of the `sub` allowlist on `cage-staging` would require (a) minting an SA ID token via `--impersonate-service-account` and (b) enrolling that SA's numeric `sub` in `CAGE_TRUSTED_OPERATOR_IDENTITIES`. Both preconditions are blocked by outer controls: least-privilege IAM refuses user accounts `iam.serviceAccountTokenCreator` (`gcloud auth print-identity-token --impersonate-service-account=...` returned `PERMISSION_DENIED` across `sa-cage-deployer`, `cage-alert-verifier`, `cage-partner-harness`, `cage-cloudbuild-staging`, and `cage-gateway`), and the human-only enrollment invariant (`POAM-2026-196` / `POAM-2026-282`, backed by Terraform refusing `.gserviceaccount.com` entries in `trusted_operator_identities`) forbids placing an SA principal into `CAGE_TRUSTED_OPERATOR_IDENTITIES`. In short, the outer controls prevent constructing the misconfigured state that the inner runtime `email`-claim guard covers; that inner invariant (`HTTP 403` when an SA's numeric `sub` *is* in the allowlist) is verified directly by [`test_gserviceaccount_email_with_numeric_sub_refused_even_when_allowlisted`](../../tests/unit/governance/test_hitl_operator_identity.py#L622-L683).
 - **Cleanup verified:** `port-forward` terminated in `trap`; zero running `kubectl port-forward` processes remained.
 
+---
+
+## Run 3 — Live `lula-audit-verify` Post-RBAC Apply (`POAM-2026-283`, `2026-12-02T13:20Z`)
+
+- **Cluster:** `cage-staging` (`us-central1-a`, `<PROJECT_ID>`)
+- **Container images unchanged (`c113148e`):** Targeted Terraform apply updated `module.lula_cron[0]` only (`terraform -chdir=infra/targets/gcp-gke apply -var-file=staging.tfvars -var-file=image_digests.c113148e.tfvars.json -target=module.lula_cron`: `Apply complete! Resources: 0 added, 3 changed, 0 destroyed.` — updated `kubernetes_cluster_role_v1.lula_reader`, `kubernetes_config_map_v1.lula_specs` [`cage.io/lula-specs-sha256`: `0e67ee24...` -> `f6266742...`], and `kubernetes_cron_job_v1.lula_audit`).
+- **Live RBAC Subject Access Reviews (`system:serviceaccount:governance-stack:cage-lula-sa`):**
+  - `kubectl auth can-i list validatingadmissionpolicies.admissionregistration.k8s.io`: `yes` (previously `no`)
+  - `kubectl auth can-i list servers.policy.linkerd.io -n governance-stack`: `yes`
+  - `kubectl auth can-i list authorizationpolicies.policy.linkerd.io -n governance-stack`: `yes`
+  - `kubectl auth can-i get secrets/gateway-secrets -n governance-stack`: `yes`
+  - `kubectl auth can-i list secrets -n governance-stack`: `no` (proves `#1000`'s least-privilege Role narrowing remains intact)
+- **Trigger command:** `kubectl create job -n governance-stack lula-audit-verify --from=cronjob/lula-audit` (pod `lula-audit-verify-zhvjh`, completed audit pass at `2026-12-02T13:20:09Z`; sealed WORM receipt `record_hash=12d5acc46597d21c6c43b55eb48a97953c65f0e8ba616125f76b939f9fc0ef07`).
+
+### Before vs. After (`cage-staging`, Same `c113148e` Runtime Deployments)
+
+| Run | Satisfied | `ia3` | `ia5` | Remaining `not-satisfied` (Separate Open Items) |
+|---|---|---|---|---|
+| **Before:** `job.batch/lula-audit-29936880` (`12:00Z`) | `20/26` | `not-satisfied` (`NOT evaluated` RBAC `403` on CRDs) | `not-satisfied` (`NOT evaluated` `LIST secrets` `403`) | `aarm-vectors` (`failed`: 30s timeout), `a52`/`a53`/`a92` (`insufficient_traffic`, `POAM-2026-284`) |
+| **After:** `job.batch/lula-audit-verify` (`13:20Z`) | `22/26` | **`satisfied`** (`PASS: lula-validation-ia3`) | **`satisfied`** (`PASS: lula-validation-ia5`) | `aarm-vectors` (`1 failed`: 30s timeout), `a52`/`a53`/`a92` (`3 insufficient_traffic`, `POAM-2026-284`) |
+
+### `lula-audit` Receipt & Control Excerpt (`job.batch/lula-audit-verify`)
+
+```text
+Control ID | Status
+ia3        | satisfied
+  •  OSCAL artifact written to: /tmp/lula-validation-ia3.yaml
+PASS: lula-validation-ia3
+
+Control ID | Status
+ia5        | satisfied
+  •  OSCAL artifact written to: /tmp/lula-validation-ia5.yaml
+PASS: lula-validation-ia5
+
+Sealed lula_audit assessment-results via /v1/infra/events: status=INGESTED record_hash=12d5acc46597d21c6c43b55eb48a97953c65f0e8ba616125f76b939f9fc0ef07 (22/26 satisfied, 4 not-satisfied)
+{"cage_lula_audit_receipt_v1":{"status":"INGESTED","record_hash":"12d5acc46597d21c6c43b55eb48a97953c65f0e8ba616125f76b939f9fc0ef07","summary":"lula_audit FAIL: 22/26 satisfied (1 failed: lula-validation-aarm-vectors; 3 insufficient_traffic: lula-validation-a52,lula-validation-a53,lula-validation-a92)","evaluated_count":26,"satisfied_count":22,"failed_count":1,"insufficient_traffic_count":3,"insufficient_sample_count":0,"startup_grace_count":0,"satisfied_controls":[...,"lula-validation-ia3","lula-validation-ia5",...],"startup_grace_controls":[]}}
+```
+

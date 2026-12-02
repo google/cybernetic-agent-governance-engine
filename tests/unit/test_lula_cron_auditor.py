@@ -108,6 +108,43 @@ class TestDockerfileAndModuleHardening:
         assert "run_as_group               = 65532" in main_tf
         assert 'drop = ["ALL"]' in main_tf
 
+    def test_lula_reader_covers_ia3_crds_and_ia5_uses_named_secret_get(self) -> None:
+        """Keep lula_reader RBAC aligned with ia3 CRDs and ia5 aligned with named-secret GET."""
+        import yaml
+
+        main_tf = (LULA_CRON_DIR / "main.tf").read_text(encoding="utf-8")
+        cluster_role_match = re.search(
+            r'resource\s+"kubernetes_cluster_role_v1"\s+"lula_reader"\s*\{(.*?)^\}',
+            main_tf,
+            re.M | re.S,
+        )
+        assert cluster_role_match is not None
+        cr_body = cluster_role_match.group(1)
+        assert 'api_groups = ["policy.linkerd.io"]' in cr_body
+        assert 'resources  = ["servers", "authorizationpolicies"]' in cr_body
+        assert 'api_groups = ["admissionregistration.k8s.io"]' in cr_body
+        assert 'resources  = ["validatingadmissionpolicies"]' in cr_body
+
+        ia5_doc = yaml.safe_load(
+            (REPO_ROOT / "compliance" / "lula" / "lula-validation-ia5.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        payload = yaml.safe_load(
+            ia5_doc["component-definition"]["back-matter"]["resources"][0][
+                "description"
+            ]
+        )
+        secrets_entry = next(
+            r
+            for r in payload["domain"]["kubernetes-spec"]["resources"]
+            if r["name"] == "cage-secrets"
+        )
+        assert secrets_entry["resource-rule"]["name"] == "gateway-secrets"
+        rego = payload["provider"]["opa-spec"]["rego"]
+        assert 'is_object(input["cage-secrets"])' in rego
+        assert 'input["cage-secrets"].metadata.name == "gateway-secrets"' in rego
+
 
 def _write_executable(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")

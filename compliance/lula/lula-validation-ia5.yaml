@@ -87,6 +87,7 @@ component-definition:
             resources:
               - name: cage-secrets
                 resource-rule:
+                  name: gateway-secrets
                   group: ""
                   version: v1
                   resource: secrets
@@ -112,9 +113,9 @@ component-definition:
 
               # IA-5: Authenticator Management — Secret Reference & Governance Salt Custody
               gateway_secret_present if {
-                some s in input["cage-secrets"]
-                s.metadata.name == "gateway-secrets"
-                s.type == "Opaque"
+                is_object(input["cage-secrets"])
+                input["cage-secrets"].metadata.name == "gateway-secrets"
+                input["cage-secrets"].type == "Opaque"
               }
 
               gateway_mounts_secrets if {

@@ -87,6 +87,18 @@ resource "kubernetes_cluster_role_v1" "lula_reader" {
     resources  = ["podmonitorings"]
     verbs      = ["get", "list"]
   }
+
+  rule {
+    api_groups = ["policy.linkerd.io"]
+    resources  = ["servers", "authorizationpolicies"]
+    verbs      = ["get", "list"]
+  }
+
+  rule {
+    api_groups = ["admissionregistration.k8s.io"]
+    resources  = ["validatingadmissionpolicies"]
+    verbs      = ["get", "list"]
+  }
 }
 
 resource "kubernetes_cluster_role_binding_v1" "lula_reader" {

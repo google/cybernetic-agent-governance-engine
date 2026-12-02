@@ -396,6 +396,11 @@ jobs:
         # if any selector in infra/ matches zero Terraform workload pod templates.
         run: |
           uv run python scripts/check_k8s_terraform_parity.py
+      - name: Lula manifest to lula_cron RBAC permission parity gate (POAM-2026-283)
+        # Ensures every in-cluster Lula resource-rule has matching ClusterRole or
+        # namespace Role permissions (API group, resource, namespace, list vs get).
+        run: |
+          uv run python scripts/check_lula_rbac_parity.py
       - name: Published advisory fix-trace ancestry gate
         # Verifies every row in SECURITY.md ## Security Advisories names a commit
         # SHA that exists in git and is an ancestor of main.

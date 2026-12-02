@@ -110,6 +110,7 @@ gate_scripts=(
   scripts/check_poam_sha_citations.py
   scripts/check_fail_closed_coverage.py
   scripts/check_k8s_terraform_parity.py
+  scripts/check_lula_rbac_parity.py
   scripts/check_stpa_freshness.py
   scripts/check_ai600_lula_manifests.py
   scripts/check_command_payload_hygiene.py
