@@ -20,7 +20,7 @@ pending deferred actions, inspect their barrier preview and narrow hints, and
 submit OIDC-authenticated dual-control approvals against the Compliance Bridge
 over a local ``kubectl port-forward`` tunnel:
 
-    kubectl port-forward -n governance-stack svc/compliance-bridge 3001:3001
+    kubectl port-forward -n governance-stack svc/compliance-bridge 3001:8085
 
 Usage examples:
     python scripts/cage_hitl_review.py --bridge-url http://127.0.0.1:3001 list
