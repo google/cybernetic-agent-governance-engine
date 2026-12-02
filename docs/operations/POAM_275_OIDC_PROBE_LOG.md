@@ -74,3 +74,52 @@ INFO:     127.0.0.1:42322 - "POST /v1/defer/probe-nonexistent/escalate HTTP/1.1"
 
 - **Cleanup verified:** `port-forward` terminated in `trap`; zero running `port-forward` processes remained.
 - **Note on `POAM-2026-282`:** Not yet remediated at Run 1 (`5ab233bf` images); once `POAM-2026-282` lands and images are rebuilt via Cloud Build, append **Run 2** below (and optionally add a Service Account `.gserviceaccount.com` rejection check).
+
+---
+
+## Run 2 — Post-Rebuild Regression Run on `c113148e` Images (`2026-12-02T02:08Z`)
+
+- **Cluster:** `cage-staging` (`us-central1-a`, `<PROJECT_ID>`)
+- **Terraform config SHA:** `c113148e`
+- **Container image tag:** `c113148e` (Cloud Build + Binary Authorization attested via `scripts/build_images.sh` for `gateway`, `agentsight-ui`, `compliance-bridge`, `lula`; third-party images unchanged from `staging.tfvars`):
+  - `compliance-bridge` & `reconciliation-worker`: `gcr.io/<PROJECT_ID>/compliance-bridge@sha256:50852009b25419835acd9c0aad5c950e3c4782497de135f9087676158b7a37b7`
+  - `gateway` & `gateway-canary`: `gcr.io/<PROJECT_ID>/gateway@sha256:a3a351e3d61a4b4e74a2b5a5f4aa8add26abfc8a22539ac7c01642d478410e53`
+  - `agentsight-ui`: `gcr.io/<PROJECT_ID>/agentsight-ui@sha256:9c3a444e9be6f96c6b673c06150bab568772a391f4060a2b63559c536f4ce4e1`
+  - `lula`: `gcr.io/<PROJECT_ID>/lula@sha256:9a078696e0774de3780712fcb52adea9a028ac41a25d1df8790fe7b46fa55967`
+- **Apply summary:** `Apply complete! Resources: 0 added, 7 changed, 0 destroyed.` (ships `44`+ commits since `5ab233bf`, including `POAM-2026-267..280`, `#1007` `5145c5c7`, and `#1013` `3ba5b386`; `dataplane_v2_network_logging` Helm release also updated in-place).
+- **Rollout health (`0` restarts across all 5 rolled-out deployments):**
+  - `compliance-bridge-696bb9c46d-mfjm7` — `2/2 Running`
+  - `gateway-568577c79f-zw2rq` — `3/3 Running`
+  - `gateway-canary-5d8b67879d-zgg6h` — `2/2 Running`
+  - `agentsight-ui-595849cf48-p2f9v` — `2/2 Running`
+  - `reconciliation-worker-6598c94d68-5lt8m` — `2/2 Running`
+- **Significance of Probe 3 on `c113148e` (`POAM-2026-280` / `#1007`):** Because `c113148e` is the first running `compliance-bridge` image with the `DEFAULT_OPERATOR_OIDC_AUDIENCE` fallback removed (`#1007` `5145c5c7`), Probe 3 reaching `400 WEBAUTHN_BINDING_REQUIRED` proves `CAGE_OPERATOR_OIDC_AUDIENCE` is genuinely configured and enforced at runtime rather than falling back to a compiled default (which Run 1 on `5ab233bf` could not prove).
+
+### Observed Regression Results (`2026-12-02T02:08Z`)
+
+| Probe | Baseline (Run 1) | Observed HTTP (Run 2) | Observed Response (Masked) | Result |
+|---|---|---|---|---|
+| **1** (no token) | `401` | `401` | `No verified operator identity found. Required: OIDC JWT (if CAGE_OPERATOR_IDENTITY_ALLOW_OIDC=true)...` | **PASS (no regression)** |
+| **2** (flipped JWS sig) | `401` (`InvalidSignatureError`) | `401` | `OIDC JWT validation failed: JWT verification failed (InvalidSignatureError)` | **PASS (no regression)** |
+| **3** (valid OIDC, `{}`) | `400` (`WEBAUTHN_BINDING_REQUIRED`) | `400` | `{"detail":{"error":"WEBAUTHN_BINDING_REQUIRED",...,"defer_id":"probe-nonexistent"}}` | **PASS (proves `#1007` live)** |
+| **3b** (CLI `approve`) | `400` (`WEBAUTHN_BINDING_REQUIRED`) | `400` | `{"detail":{"defer_id":"probe-nonexistent","error":"WEBAUTHN_BINDING_REQUIRED",...}}` | **PASS (no regression)** |
+| **4** (valid OIDC + 5 dummy WebAuthn fields) | `503` (`WEBAUTHN_TRUST_UNCONFIGURED`) | `503` | `{"detail":{"error":"WEBAUTHN_TRUST_UNCONFIGURED","message":"CAGE_WEBAUTHN_RP_ID is not configured; cannot verify WebAuthn assertion","defer_id":"probe-nonexistent"}}` | **PASS (no regression)** |
+| **6** (valid OIDC + extra body keys) | `422` (`extra_forbidden`) | `422` | `extra_forbidden` (`action`, `reason`) | **PASS (no regression)** |
+
+### Pod Log Excerpt (`deploy/compliance-bridge -c compliance-bridge`, Masked)
+
+```text
+INFO:     127.0.0.1:52844 - "POST /v1/defer/probe-nonexistent/escalate HTTP/1.1" 401 Unauthorized
+2026-12-02 02:08:11,751 WARNING [src.compliance_bridge.oidc_verifier] OIDC JWT signature/claim verification failed: InvalidSignatureError
+2026-12-02 02:08:11,751 WARNING [compliance_bridge.auth] OIDC operator assertion rejected: JWT verification failed (InvalidSignatureError)
+INFO:     127.0.0.1:52848 - "POST /v1/defer/probe-nonexistent/escalate HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:52858 - "POST /v1/defer/probe-nonexistent/escalate HTTP/1.1" 400 Bad Request
+2026-12-02 02:08:12,177 ERROR [compliance_bridge] [defer/escalate] Out-of-band WebAuthn trust configuration unavailable: CAGE_WEBAUTHN_RP_ID is not configured; cannot verify WebAuthn assertion
+INFO:     127.0.0.1:52864 - "POST /v1/defer/probe-nonexistent/escalate HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:52866 - "POST /v1/defer/probe-nonexistent/escalate HTTP/1.1" 422 Unprocessable Entity
+INFO:     127.0.0.1:44844 - "POST /v1/defer/probe-nonexistent/escalate HTTP/1.1" 400 Bad Request
+```
+
+- **Live `POAM-2026-282` (`#1013`) SA `.gserviceaccount.com` check — unconstructable by outer controls (defense in depth working, not a verification gap):** Proving `#1013`'s `email`-claim rejection *independently* of the `sub` allowlist on `cage-staging` would require (a) minting an SA ID token via `--impersonate-service-account` and (b) enrolling that SA's numeric `sub` in `CAGE_TRUSTED_OPERATOR_IDENTITIES`. Both preconditions are blocked by outer controls: least-privilege IAM refuses user accounts `iam.serviceAccountTokenCreator` (`gcloud auth print-identity-token --impersonate-service-account=...` returned `PERMISSION_DENIED` across `sa-cage-deployer`, `cage-alert-verifier`, `cage-partner-harness`, `cage-cloudbuild-staging`, and `cage-gateway`), and the human-only enrollment invariant (`POAM-2026-196` / `POAM-2026-282`, backed by Terraform refusing `.gserviceaccount.com` entries in `trusted_operator_identities`) forbids placing an SA principal into `CAGE_TRUSTED_OPERATOR_IDENTITIES`. In short, the outer controls prevent constructing the misconfigured state that the inner runtime `email`-claim guard covers; that inner invariant (`HTTP 403` when an SA's numeric `sub` *is* in the allowlist) is verified directly by [`test_gserviceaccount_email_with_numeric_sub_refused_even_when_allowlisted`](../../tests/unit/governance/test_hitl_operator_identity.py#L622-L683).
+- **Cleanup verified:** `port-forward` terminated in `trap`; zero running `kubectl port-forward` processes remained.
+
