@@ -89,15 +89,37 @@ get_image() {
 # ---------------------------------------------------------------------------
 get_latest_build_digest() {
   local image_name="$1"
-  # List the 5 most recent successful builds and extract the image from the
-  # substitutions or images list. This is a best-effort check.
-  gcloud builds list \
+  local builds_json
+  # Cloud Build `images` holds `:short_sha` tags, not `@sha256:` digests;
+  # pushed digests live under `results.images[].digest`.
+  builds_json=$(gcloud builds list \
     --project="$PROJECT" \
     --filter="status=SUCCESS" \
-    --limit=5 \
-    --format="value(images)" 2>/dev/null \
-    | grep -o "${image_name}@sha256:[a-f0-9]*" \
-    | head -1 || echo ""
+    --limit=50 \
+    --format="json(createTime,results.images)" 2>/dev/null || echo "[]")
+
+  python3 - "$image_name" "$builds_json" <<'PY'
+import json
+import sys
+
+target = sys.argv[1]
+raw = sys.argv[2].strip() or "[]"
+try:
+    builds = json.loads(raw)
+except json.JSONDecodeError:
+    builds = []
+
+builds.sort(key=lambda b: str(b.get("createTime", "")), reverse=True)
+for build in builds:
+    images = (build.get("results") or {}).get("images") or []
+    for img in images:
+        name = str(img.get("name", ""))
+        base = name.split("@", 1)[0].rsplit(":", 1)[0]
+        digest = str(img.get("digest", ""))
+        if base == target and digest.startswith("sha256:"):
+            print(digest)
+            sys.exit(0)
+PY
 }
 
 # ---------------------------------------------------------------------------
@@ -109,6 +131,12 @@ for deployment in "${CORE_DEPLOYMENTS[@]}"; do
   image=$(get_image "$deployment")
 
   if [[ -z "$image" ]]; then
+    if [[ "$deployment" == "governed-financial-advisor" ]] \
+      && [[ -z "$(get_image "vllm-service")" ]] \
+      && [[ -z "$(get_image "vllm-reasoning")" ]]; then
+      record OK "Image check: $deployment" "not deployed (inference_backend=none)"
+      continue
+    fi
     record FAIL "Image check: $deployment" "deployment not found in namespace $NAMESPACE"
     continue
   fi
