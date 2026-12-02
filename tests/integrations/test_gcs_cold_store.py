@@ -190,3 +190,24 @@ def test_gcs_cold_store_health_reporting(monkeypatch):
     assert health2.available is True
     assert health2.backend_id == "gcs"
     assert "bucket=prod-bucket" in health2.detail
+
+
+def test_gcs_cold_store_executor_pool_bounds(monkeypatch):
+    """ThreadPoolExecutor max_workers tracks EVIDENCE_COLD_STORE_POOL_SIZE within [16, 128]."""
+    monkeypatch.setenv("EVIDENCE_COLD_STORE_POOL_SIZE", "64")
+    store = GcsColdStore(bucket_name="prod-bucket")
+    try:
+        pool = store._get_executor()
+        assert pool._max_workers == 64
+        assert store._get_executor() is pool
+    finally:
+        if store._executor is not None:
+            store._executor.shutdown(wait=False)
+
+    monkeypatch.setenv("EVIDENCE_COLD_STORE_POOL_SIZE", "4")
+    clamped_low = GcsColdStore(bucket_name="prod-bucket")
+    try:
+        assert clamped_low._get_executor()._max_workers == 16
+    finally:
+        if clamped_low._executor is not None:
+            clamped_low._executor.shutdown(wait=False)

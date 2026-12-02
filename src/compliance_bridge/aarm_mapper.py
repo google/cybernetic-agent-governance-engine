@@ -432,6 +432,7 @@ class AARMConformanceReport(BaseModel):
     overall_posture: str
     vectors: list[AARMVectorResult]
     chain_root: str | None = None
+    custody_disclosure: dict[str, object] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -443,6 +444,7 @@ def build_aarm_conformance_report(
     findings: list[OscalFinding],
     audit_id: str,
     chain_root: str | None = None,
+    custody_disclosure: dict[str, object] | None = None,
 ) -> AARMConformanceReport:
     """Generate an AARM Conformance Report Card from live OscalFindings.
 
@@ -546,4 +548,5 @@ def build_aarm_conformance_report(
         overall_posture=overall_posture,
         vectors=vector_results,
         chain_root=chain_root,
+        custody_disclosure=custody_disclosure,
     )

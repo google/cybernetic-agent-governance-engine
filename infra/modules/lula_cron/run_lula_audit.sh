@@ -44,6 +44,7 @@ if [ "${LULA_SKIP_CACHE_WARMUP:-false}" != "true" ] && [ -n "${COMPLIANCE_BRIDGE
   warm_timeout="${LULA_CACHE_WARM_TIMEOUT_SECONDS:-180}"
   curl -sf --max-time "$warm_timeout" "${cb_base_url}/v1/metrics/A.5.3" >/dev/null 2>&1 || true
   curl -sf --max-time "$warm_timeout" "${cb_base_url}/v1/compliance/cm6" >/dev/null 2>&1 || true
+  curl -sf --max-time "$warm_timeout" "${cb_base_url}/v1/aarm/conformance-report" >/dev/null 2>&1 || true
 fi
 
 total=0

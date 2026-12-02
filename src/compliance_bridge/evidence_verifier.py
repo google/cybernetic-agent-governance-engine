@@ -94,7 +94,9 @@ import logging
 import os
 import re
 import sys
+import time
 from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime, timedelta, timezone
 from typing import Any, Final, Literal
 
 from src.gateway.governance.env_posture import is_enforcing
@@ -128,6 +130,44 @@ DEFAULT_INTERVAL_S = 300.0
 TRUST_ANCHORS_FILE_ENV = "EVIDENCE_TRUST_ANCHORS_FILE"
 VERIFY_INTERVAL_ENV = "EVIDENCE_VERIFY_INTERVAL_S"
 VERIFY_PREFIX_ENV = "EVIDENCE_VERIFY_PREFIX"
+_DEFAULT_VERIFY_CONCURRENCY = 16
+_MAX_WINDOW_DATE_PREFIX_DAYS = 14
+_WINDOW_CITATION_CACHE_TTL_S = 120.0
+
+
+def _resolve_verify_concurrency() -> int:
+    """Resolve bounded batch verification concurrency from environment."""
+    raw = os.environ.get("EVIDENCE_COLD_STORE_READ_CONCURRENCY", "").strip()
+    if not raw:
+        return _DEFAULT_VERIFY_CONCURRENCY
+    try:
+        return max(1, min(64, int(raw)))
+    except ValueError:
+        return _DEFAULT_VERIFY_CONCURRENCY
+
+
+def _date_prefixes_for_window(
+    base_prefix: str, window_start: datetime, now: datetime
+) -> list[str]:
+    """Return UTC date-scoped object prefixes covering `[window_start, now]`."""
+    normalized = base_prefix.rstrip("/")
+    if not normalized:
+        return [base_prefix]
+    start_day = window_start.astimezone(timezone.utc).date()
+    end_day = now.astimezone(timezone.utc).date()
+    span_days = (end_day - start_day).days
+    if span_days < 0:
+        return [f"{normalized}/{end_day.strftime('%Y/%m/%d')}/"]
+    if span_days > _MAX_WINDOW_DATE_PREFIX_DAYS:
+        return [base_prefix]
+    prefixes: list[str] = []
+    cursor = start_day
+    while cursor <= end_day:
+        prefixes.append(f"{normalized}/{cursor.strftime('%Y/%m/%d')}/")
+        cursor += timedelta(days=1)
+    return prefixes
+
+
 # DeclaredGap.kind for entries trimmed before custody. The custodian's
 # attestation records these with ``expected_sequence`` and no kind.
 GAP_KIND_STREAM_TRIM = "STREAM_TRIM"
@@ -370,9 +410,28 @@ class DeclaredGap:
     kind: str = GAP_KIND_STREAM_TRIM
 
 
+def _format_gap_descriptor(gap: DeclaredGap) -> str:
+    parts = gap.attestation_key.split("/")
+    date_part = ""
+    for i in range(len(parts) - 2):
+        y, m, d = parts[i], parts[i + 1], parts[i + 2]
+        if (
+            len(y) == 4
+            and len(m) == 2
+            and len(d) == 2
+            and y.isdigit()
+            and m.isdigit()
+            and d.isdigit()
+        ):
+            date_part = f"{y}-{m}-{d} "
+            break
+    end_seq = "?" if gap.missing_to is None else str(gap.missing_to)
+    return f"{date_part}{gap.kind} ({gap.chain_id}[{gap.missing_from}..{end_seq}])"
+
+
 @dataclass
 class CustodyVerificationReport:
-    """Outcome of :meth:`CustodyVerifier.verify_all`.
+    """Outcome of :meth:`CustodyVerifier.verify_all` or :meth:`CustodyVerifier.verify_window`.
 
     ``ok`` is true only when there are no failures. Declared gaps and
     non-evidentiary attestations do not fail the report, but neither is
@@ -400,6 +459,10 @@ class CustodyVerificationReport:
     declared_gaps: list[DeclaredGap] = field(default_factory=list)
     bound_rotations: list[BoundChainRotation] = field(default_factory=list)
     non_evidentiary: list[str] = field(default_factory=list)
+    window_hours: int | None = None
+    declared_gaps_outside_window: list[DeclaredGap] = field(default_factory=list)
+    failures_outside_window: list[VerificationFailure] = field(default_factory=list)
+    full_archive_scan_status: str = "not_run"
 
     @property
     def ok(self) -> bool:
@@ -476,8 +539,48 @@ class CustodyVerificationReport:
             )
         return list(self.verified)
 
-    def to_dict(self) -> dict[str, Any]:
+    def custody_disclosure(self) -> dict[str, Any]:
+        """Structured custody scope and out-of-window gap disclosure for reports."""
+        window_label = (
+            f"{self.window_hours}h" if self.window_hours is not None else "full_archive"
+        )
+        gap_details = [
+            _format_gap_descriptor(g) for g in self.declared_gaps_outside_window
+        ]
+        gap_count = (
+            len(self.declared_gaps_outside_window)
+            if self.full_archive_scan_status == "complete"
+            else None
+        )
+        failure_count = (
+            len(self.failures_outside_window)
+            if self.full_archive_scan_status == "complete"
+            else None
+        )
+        summary_parts = [f"custody_verified_window: {window_label}"]
+        if gap_count is not None:
+            gap_suffix = f" ({'; '.join(gap_details)})" if gap_details else ""
+            summary_parts.append(
+                f"declared_gaps_outside_window: {gap_count}{gap_suffix}"
+            )
+        else:
+            summary_parts.append(
+                f"declared_gaps_outside_window: unknown (full_archive_scan={self.full_archive_scan_status})"
+            )
+        if failure_count:
+            summary_parts.append(f"failures_outside_window: {failure_count}")
         return {
+            "custody_verified_window": window_label,
+            "verified_batches_in_window": len(self.verified),
+            "declared_gaps_outside_window": gap_count,
+            "declared_gaps_outside_window_details": gap_details,
+            "failures_outside_window": failure_count,
+            "full_archive_scan_status": self.full_archive_scan_status,
+            "summary": "; ".join(summary_parts),
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
             "prefix": self.prefix,
             "ok": self.ok,
             "citable": self.citable,
@@ -491,6 +594,9 @@ class CustodyVerificationReport:
             "bound_rotations": [asdict(r) for r in self.bound_rotations],
             "non_evidentiary": list(self.non_evidentiary),
         }
+        if self.window_hours is not None:
+            payload["custody_disclosure"] = self.custody_disclosure()
+        return payload
 
 
 # ---------------------------------------------------------------------------
@@ -595,6 +701,10 @@ class CustodyVerifier:
         self._prefix = prefix
         self._interval_s = interval_s
         self._last_report: CustodyVerificationReport | None = None
+        self._verified_batches: dict[str, VerifiedBatch] = {}
+        self._window_report_cache: dict[
+            tuple[str, int, bool, bool], tuple[float, CustodyVerificationReport]
+        ] = {}
 
     @property
     def last_report(self) -> CustodyVerificationReport | None:
@@ -859,7 +969,78 @@ class CustodyVerifier:
             deployment_posture=att_posture,
         )
 
-    async def verify_all(self, prefix: str | None = None) -> CustodyVerificationReport:
+    async def _scan_keys(
+        self,
+        keys: list[str],
+        report: CustodyVerificationReport,
+        *,
+        use_cache: bool,
+    ) -> None:
+        key_set = set(keys)
+        signed_keys: list[str] = []
+        for key in keys:
+            if key.endswith(_DATA_SUFFIX):
+                base = key[: -len(_DATA_SUFFIX)]
+                if (
+                    base + _SIGNED_SUFFIX not in key_set
+                    and base + _UNSIGNED_SUFFIX not in key_set
+                ):
+                    report.failures.append(
+                        VerificationFailure(key, "data object has no attestation")
+                    )
+            elif key.endswith(_UNSIGNED_SUFFIX):
+                report.non_evidentiary.append(key)
+            elif key.endswith(_SIGNED_SUFFIX):
+                signed_keys.append(key)
+            else:
+                report.failures.append(
+                    VerificationFailure(
+                        key, "unexpected object in the evidence archive"
+                    )
+                )
+
+        if not signed_keys:
+            return
+
+        slots: list[VerifiedBatch | VerificationFailure | None] = [None] * len(
+            signed_keys
+        )
+        pending: list[tuple[int, str]] = []
+        for idx, key in enumerate(signed_keys):
+            cached = self._verified_batches.get(key) if use_cache else None
+            if cached is not None:
+                slots[idx] = cached
+            else:
+                pending.append((idx, key))
+
+        if pending:
+            sem = asyncio.Semaphore(_resolve_verify_concurrency())
+
+            async def _verify_one(slot: int, att_key: str) -> None:
+                async with sem:
+                    try:
+                        batch = await self.verify_batch(att_key)
+                    except (
+                        EvidenceVerificationError,
+                        NonEvidentiaryAttestationError,
+                    ) as exc:
+                        slots[slot] = VerificationFailure(att_key, str(exc))
+                        return
+                    if use_cache:
+                        self._verified_batches[att_key] = batch
+                    slots[slot] = batch
+
+            await asyncio.gather(*(_verify_one(slot, k) for slot, k in pending))
+
+        for entry in slots:
+            if isinstance(entry, VerifiedBatch):
+                report.verified.append(entry)
+            elif isinstance(entry, VerificationFailure):
+                report.failures.append(entry)
+
+    async def verify_all(
+        self, prefix: str | None = None, *, use_cache: bool = False
+    ) -> CustodyVerificationReport:
         """Verify every custodied batch under ``prefix`` and chain continuity.
 
         Raises:
@@ -867,37 +1048,12 @@ class CustodyVerifier:
                 outage is not a verdict about the evidence.
         """
         target_prefix = self._prefix if prefix is None else prefix
-        report = CustodyVerificationReport(prefix=target_prefix)
+        report = CustodyVerificationReport(
+            prefix=target_prefix, full_archive_scan_status="complete"
+        )
         try:
             keys = await self._cold_store.list_keys(target_prefix)
-            key_set = set(keys)
-
-            for key in keys:
-                if key.endswith(_DATA_SUFFIX):
-                    base = key[: -len(_DATA_SUFFIX)]
-                    if (
-                        base + _SIGNED_SUFFIX not in key_set
-                        and base + _UNSIGNED_SUFFIX not in key_set
-                    ):
-                        report.failures.append(
-                            VerificationFailure(key, "data object has no attestation")
-                        )
-                elif key.endswith(_UNSIGNED_SUFFIX):
-                    report.non_evidentiary.append(key)
-                elif key.endswith(_SIGNED_SUFFIX):
-                    try:
-                        report.verified.append(await self.verify_batch(key))
-                    except (
-                        EvidenceVerificationError,
-                        NonEvidentiaryAttestationError,
-                    ) as exc:
-                        report.failures.append(VerificationFailure(key, str(exc)))
-                else:
-                    report.failures.append(
-                        VerificationFailure(
-                            key, "unexpected object in the evidence archive"
-                        )
-                    )
+            await self._scan_keys(keys, report, use_cache=use_cache)
         except Exception:
             if _PROM_AVAILABLE:
                 VERIFICATION_RUNS_TOTAL.labels(outcome="error").inc()
@@ -925,35 +1081,136 @@ class CustodyVerifier:
         )
         return report
 
+    async def verify_window(
+        self,
+        window_hours: int,
+        prefix: str | None = None,
+        *,
+        use_cache: bool = True,
+        now: datetime | None = None,
+    ) -> CustodyVerificationReport:
+        """Verify custodied batches spanning `[now - window_hours, now]`.
+
+        Bounds verification work to the active reporting window instead of
+        scanning the entire lifetime archive on every report request, while
+        explicitly disclosing any out-of-window gaps from ``self.last_report``.
+        """
+        target_prefix = self._prefix if prefix is None else prefix
+        current_now = now if now is not None else datetime.now(tz=timezone.utc)
+        window_start = current_now - timedelta(hours=max(1, window_hours))
+        window_prefixes = _date_prefixes_for_window(
+            target_prefix, window_start, current_now
+        )
+        if window_prefixes == [target_prefix]:
+            return await self.verify_all(target_prefix, use_cache=use_cache)
+
+        report = CustodyVerificationReport(
+            prefix=target_prefix,
+            window_hours=window_hours,
+        )
+        prefix_batches = await asyncio.gather(
+            *(self._cold_store.list_keys(p) for p in window_prefixes)
+        )
+        keys = sorted({k for batch in prefix_batches for k in batch})
+        await self._scan_keys(keys, report, use_cache=use_cache)
+
+        external_tails: dict[str, VerifiedBatch] | None = None
+        last = self._last_report
+        if last is not None and last.prefix == target_prefix:
+            report.full_archive_scan_status = "complete"
+            prefix_tuple = tuple(window_prefixes)
+            report.declared_gaps_outside_window = [
+                g
+                for g in last.declared_gaps
+                if not g.attestation_key.startswith(prefix_tuple)
+            ]
+            report.failures_outside_window = [
+                f for f in last.failures if not f.key.startswith(prefix_tuple)
+            ]
+            external_tails = {}
+            for batch in last.verified:
+                if not batch.attestation_key.startswith(prefix_tuple):
+                    prev = external_tails.get(batch.chain_id)
+                    if prev is None or batch.first_sequence > prev.first_sequence:
+                        external_tails[batch.chain_id] = batch
+        else:
+            report.full_archive_scan_status = "pending"
+
+        self._check_continuity(
+            report,
+            anchored_chains=True,
+            external_chain_tails=external_tails,
+        )
+        self._check_posture_consistency(report)
+        return report
+
     async def verify_for_citation(
         self,
         prefix: str | None = None,
         *,
         allow_declared_gaps: bool = False,
         allow_qualifications: bool = True,
+        window_hours: int | None = None,
+        fresh: bool = False,
     ) -> CustodyVerificationReport:
-        """Verify the archive and fail closed unless it is citable as evidence.
+        """Verify custody evidence (full archive or ``window_hours``) and fail closed unless citable.
 
         Raises:
             EvidenceVerificationError: Any batch failed verification, the
-                archive has no signed verified batches, (unless
-                ``allow_declared_gaps`` is true) the chain has declared gaps,
-                or (when ``allow_qualifications`` is false) the archive carries
+                target window/archive has no signed verified batches, (unless
+                ``allow_declared_gaps`` is true) the window/chain has declared
+                gaps, or (when ``allow_qualifications`` is false) it carries
                 ``citable_qualifications``.
             ColdStoreError: The backend could not be listed or read.
         """
-        report = await self.verify_all(prefix)
-        report.assert_citable(
-            allow_declared_gaps=allow_declared_gaps,
-            allow_qualifications=allow_qualifications,
-        )
+        target_prefix = self._prefix if prefix is None else prefix
+        if window_hours is not None:
+            cache_key = (
+                target_prefix,
+                window_hours,
+                allow_declared_gaps,
+                allow_qualifications,
+            )
+            if self._last_report is not None and not self._last_report.ok:
+                self._window_report_cache.clear()
+                reasons = "; ".join(
+                    f"{f.key}: {f.reason}" for f in self._last_report.failures
+                )
+                raise EvidenceVerificationError(reasons)
+            if not fresh:
+                cached_entry = self._window_report_cache.get(cache_key)
+                if cached_entry is not None:
+                    ts, cached_report = cached_entry
+                    if (time.monotonic() - ts) < _WINDOW_CITATION_CACHE_TTL_S:
+                        cached_report.assert_citable(
+                            allow_declared_gaps=allow_declared_gaps,
+                            allow_qualifications=allow_qualifications,
+                        )
+                        return cached_report
+
+            report = await self.verify_window(
+                window_hours, prefix=prefix, use_cache=not fresh
+            )
+        else:
+            report = await self.verify_all(prefix, use_cache=False)
+
+        try:
+            report.assert_citable(
+                allow_declared_gaps=allow_declared_gaps,
+                allow_qualifications=allow_qualifications,
+            )
+        except EvidenceVerificationError:
+            self._window_report_cache.clear()
+            raise
+        if window_hours is not None:
+            self._window_report_cache[cache_key] = (time.monotonic(), report)
         return report
 
     async def run_forever(self) -> None:
         """Run verification cycles on ``interval_s`` until cancelled."""
         while True:
             try:
-                report = await self.verify_all(self._prefix)
+                report = await self.verify_all(self._prefix, use_cache=True)
                 if not report.ok:
                     logger.critical(
                         "[EvidenceVerifier] Archive verification FAILED "
@@ -972,7 +1229,12 @@ class CustodyVerifier:
             await asyncio.sleep(self._interval_s)
 
     @staticmethod
-    def _check_continuity(report: CustodyVerificationReport) -> None:
+    def _check_continuity(
+        report: CustodyVerificationReport,
+        *,
+        anchored_chains: bool = False,
+        external_chain_tails: dict[str, VerifiedBatch] | None = None,
+    ) -> None:
         by_chain: dict[str, list[VerifiedBatch]] = {}
         for batch in report.verified:
             by_chain.setdefault(batch.chain_id, []).append(batch)
@@ -990,8 +1252,16 @@ class CustodyVerifier:
             batches.sort(key=lambda b: b.first_sequence)
             expected_seq, expected_prev = 0, ""
             previous_last_sid: tuple[int, int] | None = None
-            for batch in batches:
+            for batch_idx, batch in enumerate(batches):
                 key = batch.attestation_key
+                if (
+                    anchored_chains
+                    and batch_idx == 0
+                    and batch.first_sequence > 0
+                    and not batch.gap_declared
+                ):
+                    expected_seq = batch.first_sequence
+                    expected_prev = batch.first_prev_hash
                 first_sid = _stream_id_tuple(batch.first_stream_id)
                 last_sid = _stream_id_tuple(batch.last_stream_id)
                 has_rotation_metadata = (
@@ -1008,12 +1278,21 @@ class CustodyVerifier:
                 ):
                     prior_tail: VerifiedBatch | None = None
                     if batch.rotated_from_chain_id is not None:
-                        prior_tail = chain_tail.get(batch.rotated_from_chain_id)
+                        prior_tail = chain_tail.get(batch.rotated_from_chain_id) or (
+                            external_chain_tails.get(batch.rotated_from_chain_id)
+                            if external_chain_tails
+                            else None
+                        )
                     elif batch.previous_chain_head_hash is not None:
+                        candidate_tails = list(chain_tail.items()) + (
+                            list(external_chain_tails.items())
+                            if external_chain_tails
+                            else []
+                        )
                         prior_tail = next(
                             (
                                 tail
-                                for cid, tail in chain_tail.items()
+                                for cid, tail in candidate_tails
                                 if cid != chain_id
                                 and tail.last_record_hash
                                 == batch.previous_chain_head_hash
@@ -1027,10 +1306,11 @@ class CustodyVerifier:
                     # chain's last verified stream ID (prior_tail is already
                     # resolved for both kinds above).
                     if first_sid is not None and prior_tail is not None:
+                        prior_chain_batches = by_chain.get(prior_tail.chain_id, [])
                         replaced_last_sid = max(
                             (
                                 sid
-                                for b in by_chain.get(prior_tail.chain_id, [])
+                                for b in (prior_chain_batches or [prior_tail])
                                 if (sid := _stream_id_tuple(b.last_stream_id))
                                 is not None
                             ),
@@ -1155,11 +1435,25 @@ class CustodyVerifier:
                                 "link to the previous batch",
                             )
                         )
-                elif batch.gap_declared and batch.gap_expected_sequence == expected_seq:
-                    report.declared_gaps.append(
-                        DeclaredGap(
-                            chain_id, expected_seq, batch.first_sequence - 1, key
+                elif batch.gap_declared and (
+                    batch.gap_expected_sequence == expected_seq
+                    or (
+                        anchored_chains
+                        and batch_idx == 0
+                        and batch.gap_expected_sequence is not None
+                    )
+                ):
+                    gap_start = (
+                        batch.gap_expected_sequence
+                        if (
+                            anchored_chains
+                            and batch_idx == 0
+                            and batch.gap_expected_sequence is not None
                         )
+                        else expected_seq
+                    )
+                    report.declared_gaps.append(
+                        DeclaredGap(chain_id, gap_start, batch.first_sequence - 1, key)
                     )
                 else:
                     report.failures.append(

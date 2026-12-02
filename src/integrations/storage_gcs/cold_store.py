@@ -26,6 +26,7 @@ import logging
 import os
 import threading
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any
 
@@ -38,6 +39,15 @@ from src.gateway.governance.evidence.cold_store import (
 )
 
 logger = logging.getLogger("cage.integrations.storage_gcs")
+
+
+def _resolve_pool_size() -> int:
+    """Resolve bounded HTTP/executor pool size from EVIDENCE_COLD_STORE_POOL_SIZE."""
+    raw_pool = os.environ.get("EVIDENCE_COLD_STORE_POOL_SIZE", "32").strip()
+    try:
+        return max(16, min(128, int(raw_pool)))
+    except ValueError:
+        return 32
 
 
 class GcsColdStore(EvidenceColdStore):
@@ -78,6 +88,7 @@ class GcsColdStore(EvidenceColdStore):
         self._cmek_key = cmek_key
 
         self._client: Any = None
+        self._executor: ThreadPoolExecutor | None = None
         self._lock = threading.Lock()
 
     @property
@@ -87,6 +98,18 @@ class GcsColdStore(EvidenceColdStore):
     @property
     def bucket_name(self) -> str | None:
         return self._bucket_name
+
+    def _get_executor(self) -> ThreadPoolExecutor:
+        """Lazy bounded thread pool sized for concurrent GCS cold-store I/O."""
+        if self._executor is not None:
+            return self._executor
+        with self._lock:
+            if self._executor is None:
+                self._executor = ThreadPoolExecutor(
+                    max_workers=_resolve_pool_size(),
+                    thread_name_prefix="gcs-cold-store",
+                )
+            return self._executor
 
     def _get_client(self) -> Any:
         """Lazy thread-safe GCS client resolution."""
@@ -123,11 +146,7 @@ class GcsColdStore(EvidenceColdStore):
     @staticmethod
     def _configure_http_pool(client: Any) -> None:
         """Expand the underlying requests HTTPS connection pool for concurrent reads."""
-        raw_pool = os.environ.get("EVIDENCE_COLD_STORE_POOL_SIZE", "32").strip()
-        try:
-            pool_size = max(16, min(128, int(raw_pool)))
-        except ValueError:
-            pool_size = 32
+        pool_size = _resolve_pool_size()
         session = getattr(client, "_http", None)
         if session is None or not callable(getattr(session, "mount", None)):
             return
@@ -182,13 +201,17 @@ class GcsColdStore(EvidenceColdStore):
             written_at=datetime.now(timezone.utc),
         )
 
+    async def _run_in_pool(self, fn: Any, *args: Any) -> Any:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(self._get_executor(), fn, *args)
+
     async def put_batch(
         self,
         key: str,
         content: bytes,
         metadata: Mapping[str, str] | None = None,
     ) -> ColdStoreReceipt:
-        return await asyncio.to_thread(self._sync_put_batch, key, content, metadata)
+        return await self._run_in_pool(self._sync_put_batch, key, content, metadata)
 
     def _sync_exists(self, key: str) -> bool:
         client = self._get_client()
@@ -205,7 +228,7 @@ class GcsColdStore(EvidenceColdStore):
             ) from exc
 
     async def exists(self, key: str) -> bool:
-        return await asyncio.to_thread(self._sync_exists, key)
+        return await self._run_in_pool(self._sync_exists, key)
 
     def _sync_put_if_absent(
         self,
@@ -255,7 +278,7 @@ class GcsColdStore(EvidenceColdStore):
         content: bytes,
         metadata: Mapping[str, str] | None = None,
     ) -> tuple[ColdStoreReceipt, bool]:
-        return await asyncio.to_thread(self._sync_put_if_absent, key, content, metadata)
+        return await self._run_in_pool(self._sync_put_if_absent, key, content, metadata)
 
     def _sync_get(self, key: str) -> bytes:
         client = self._get_client()
@@ -277,7 +300,7 @@ class GcsColdStore(EvidenceColdStore):
             ) from exc
 
     async def get(self, key: str) -> bytes:
-        return await asyncio.to_thread(self._sync_get, key)
+        return await self._run_in_pool(self._sync_get, key)
 
     def _sync_list_keys(self, prefix: str) -> list[str]:
         client = self._get_client()
@@ -297,7 +320,7 @@ class GcsColdStore(EvidenceColdStore):
             ) from exc
 
     async def list_keys(self, prefix: str) -> list[str]:
-        return await asyncio.to_thread(self._sync_list_keys, prefix)
+        return await self._run_in_pool(self._sync_list_keys, prefix)
 
     def health(self) -> ColdStoreHealth:
         if not self._bucket_name:
