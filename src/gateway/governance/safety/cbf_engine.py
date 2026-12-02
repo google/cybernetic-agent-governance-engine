@@ -97,6 +97,26 @@ def _is_cbf_strict_mode() -> bool:
     )
 
 
+def _read_verified_snapshot_with_trust(
+    sync_redis: Any,
+    invariant_id: str,
+) -> Any:
+    """Read a reconciled snapshot with reconciler trust anchors in enforcing/strict mode."""
+    from src.gateway.governance.reconciliation.daemon import read_verified_snapshot
+
+    if _is_enforcing_cbf() or _is_cbf_strict_mode():
+        from src.gateway.governance.reconciliation.trust import (
+            get_reconciler_verifier,
+        )
+
+        return read_verified_snapshot(
+            sync_redis,
+            invariant_id,
+            signer=get_reconciler_verifier(),
+        )
+    return read_verified_snapshot(sync_redis, invariant_id)
+
+
 _REPLAY_DEFENSE_ENABLED: bool = os.environ.get(
     "CAGE_RECONCILIATION_REPLAY_DEFENSE", "false"
 ).lower() in ("true", "1", "yes")
@@ -1202,10 +1222,6 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
         max_read_attempts = max(4, 2 * max(1, _COMMIT_ATTEMPTS))
 
         try:
-            from src.gateway.governance.reconciliation.daemon import (
-                read_verified_snapshot,
-            )
-
             for read_attempt in range(max_read_attempts):
                 raw_client = await _get_raw_redis(redis_client)
                 seen_before = self._last_seen_epoch
@@ -1225,7 +1241,7 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
                     namespace=self._debit_ledger.namespace,
                 )
                 verified = await asyncio.to_thread(
-                    read_verified_snapshot,
+                    _read_verified_snapshot_with_trust,
                     sync_redis_client,
                     self._invariant.invariant_id,
                 )

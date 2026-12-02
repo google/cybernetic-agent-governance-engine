@@ -1647,7 +1647,11 @@ def read_verified_balance(
                 verify_snapshot_signature,
             )
 
-            if not verify_snapshot_signature(result, signer):
+            if not verify_snapshot_signature(
+                result,
+                signer,
+                expected_invariant_id=invariant_id,
+            ):
                 return None
 
         return result
