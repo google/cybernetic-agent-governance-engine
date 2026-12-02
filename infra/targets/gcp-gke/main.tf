@@ -1038,8 +1038,9 @@ module "compliance_bridge" {
   # expanding runtime IAM with storage.buckets.get (roles/storage.legacyBucketReader).
   evidence_cold_store_location = module.worm_bucket.bucket_location
 
-  # EvidenceCustodian: same governance Memorystore instance, db, key, TLS and
-  # IAM auth mode as the gateway producer (see local.evidence_stream_*).
+  # EvidenceCustodian & sla_monitor: same governance Memorystore instance,
+  # TLS, and IAM auth mode as the gateway producer (POAM-2026-286).
+  redis_url                   = local.evidence_stream_redis_url
   evidence_stream_redis_url   = local.evidence_stream_redis_url
   evidence_stream_redis_db    = local.evidence_stream_redis_db
   evidence_stream_key         = local.evidence_stream_key

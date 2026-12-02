@@ -55,6 +55,15 @@ spec:
           imagePullPolicy: IfNotPresent
           command: ["/app/.venv/bin/python", "/e2e/in_mesh_runner.py"]
           env:
+            # Deployment jurisdiction: single source is the cage-deployment
+            # ConfigMap (modules/deployment_config). optional = false: an E2E/seed
+            # Job never runs without the cluster's declared region (POAM-2026-288).
+            - name: CAGE_DEPLOYMENT_REGION
+              valueFrom:
+                configMapKeyRef:
+                  name: cage-deployment
+                  key: CAGE_DEPLOYMENT_REGION
+                  optional: false
             - name: CAGE_E2E_PHASE
               value: "${E2E_PHASE}"
             - name: CAGE_E2E_GATEWAY_URL

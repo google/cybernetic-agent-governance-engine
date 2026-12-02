@@ -217,7 +217,7 @@ def test_render_e2e_job_manifest_propagates_require_advisor_sdk_and_runner_parse
     assert "${" not in rendered_true
     doc_true = yaml.safe_load(rendered_true)
     env_map = {
-        item["name"]: item["value"]
+        item["name"]: item.get("value")
         for item in doc_true["spec"]["template"]["spec"]["containers"][0]["env"]
     }
     assert env_map["CAGE_E2E_REQUIRE_ADVISOR_SDK"] == "true"
@@ -234,7 +234,36 @@ def test_render_e2e_job_manifest_propagates_require_advisor_sdk_and_runner_parse
     )
     doc_false = yaml.safe_load(rendered_false)
     env_map_false = {
-        item["name"]: item["value"]
+        item["name"]: item.get("value")
         for item in doc_false["spec"]["template"]["spec"]["containers"][0]["env"]
     }
     assert env_map_false["CAGE_E2E_REQUIRE_ADVISOR_SDK"] == "false"
+
+
+@pytest.mark.parametrize("phase", ["seed", "phase_a", "phase_b"])
+def test_render_e2e_job_manifest_injects_deployment_region_from_configmap(
+    phase: str,
+) -> None:
+    """POAM-2026-288: E2E/seed Job inherits CAGE_DEPLOYMENT_REGION from cage-deployment."""
+    rendered = render_e2e_job_manifest(
+        job_name="cage-gate-w-seed",
+        namespace="governance-stack",
+        workload_image="us-central1-docker.pkg.dev/proj/cage-images/gateway@sha256:def",
+        phase=phase,
+        model_name="none",
+        require_inference_proxy=False,
+        deferred_ids={},
+        configmap_name="cage-gate-w-seed-runner",
+    )
+    assert "${" not in rendered
+    doc = yaml.safe_load(rendered)
+    env_entries = {
+        item["name"]: item
+        for item in doc["spec"]["template"]["spec"]["containers"][0]["env"]
+    }
+    region_entry = env_entries["CAGE_DEPLOYMENT_REGION"]
+    assert region_entry["valueFrom"]["configMapKeyRef"] == {
+        "name": "cage-deployment",
+        "key": "CAGE_DEPLOYMENT_REGION",
+        "optional": False,
+    }

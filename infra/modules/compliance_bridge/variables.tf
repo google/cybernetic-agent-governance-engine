@@ -234,6 +234,17 @@ variable "cmek_key_resource_name" {
 # EVIDENCE_KMS_KEY and writes the batch to the WORM bucket. Its durable cursor
 # lives in the Redis hash "<evidence_stream_key>:custody" on the same instance.
 
+variable "redis_url" {
+  description = "Governance Memorystore Valkey db 0 endpoint URL (REDIS_URL) read by generic Layer 1 redis_client callers (such as sla_monitor's fiscal:unverified_unknown check). Defaults to empty, which falls back to var.evidence_stream_redis_url in main.tf so Layer 1 redis_client stays decoupled from compliance-bridge's EVIDENCE_STREAM_REDIS_URL."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.redis_url == "" || can(regex("^rediss?://", var.redis_url))
+    error_message = "redis_url must be empty or a redis:// or rediss:// URL."
+  }
+}
+
 variable "evidence_stream_redis_url" {
   description = "Redis URL of the governance Memorystore instance holding the gateway's evidence stream (EVIDENCE_STREAM_REDIS_URL). Must equal the value passed to the gateway module."
   type        = string
