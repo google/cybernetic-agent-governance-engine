@@ -583,16 +583,38 @@ bash scripts/port_forward_staging.sh --stop
 
 ### Verifying Dataplane V2 + `FQDNNetworkPolicy` Egress Enforcement (POAM-2026-082)
 
-[`infra/targets/gcp-gke/network_policy.tf`](../../infra/targets/gcp-gke/network_policy.tf) enforces default-deny egress (`default-deny-egress`) across `governance-stack`, restricting DNS (`:53`) strictly to `kube-dns`, `node-local-dns`, and `169.254.169.254/32` and allowing external `:443` egress only through per-workload `FQDNNetworkPolicy` resources (`gateway-fqdn-egress`, `reconciler-fqdn-egress`, `compliance-bridge-fqdn-egress`, `vllm-fqdn-egress`, `langfuse-fqdn-egress`). Any change to `network_policy_spec_hash` triggers a pod rollout via the `cage.io/network-policy-hash` pod template annotation so pre-existing sockets are terminated.
+[`infra/targets/gcp-gke/network_policy.tf`](../../infra/targets/gcp-gke/network_policy.tf) enforces default-deny egress (`default-deny-egress`) across `governance-stack`, restricting DNS (`:53`) strictly to `kube-dns`, `node-local-dns`, and `169.254.169.254/32` and allowing external `:443` egress only through per-workload `FQDNNetworkPolicy` resources (`gateway-fqdn-egress`, `reconciler-fqdn-egress`, `compliance-bridge-fqdn-egress`, `vllm-fqdn-egress`, `langfuse-fqdn-egress`). Any change to `network_policy_spec_hash` triggers a pod rollout via the `cage.io/network-policy-hash` pod template annotation so pre-existing sockets are terminated. Recorded live staging probe output (`cilium monitor` drops + TLS handshakes for `SC-7` claim `p7000001-plat-sc7-8000-platform0001`) lives in [`SC7_EGRESS_PROBE_LOG.md`](SC7_EGRESS_PROBE_LOG.md).
 
 To verify live egress enforcement from `gateway`:
 ```bash
 # Confirm FQDNNetworkPolicy resources are active in governance-stack
 kubectl get fqdnnetworkpolicy -n governance-stack
 
-# Allowed FQDN (cloudkms.googleapis.com:443) succeeds; unlisted domain (huggingface.co:443) times out
-kubectl exec -n governance-stack deploy/gateway -c gateway -- \
-  python3 -c "import socket; s = socket.create_connection(('cloudkms.googleapis.com', 443), timeout=5); s.close(); print('KMS egress OK')"
+# Allowed FQDN (cloudkms.googleapis.com:443) completes TLS; unlisted domain (huggingface.co:443)
+# fails with SSLEOFError when Cilium/anetd drops the upstream SYN.
+# Note: bare socket.create_connection() gives a false positive inside Linkerd-meshed pods because
+# linkerd-init iptables REDIRECT completes the local TCP handshake with linkerd-proxy (127.0.0.1:4140)
+# before linkerd-proxy opens the upstream eth0 connection.
+kubectl exec -n governance-stack deploy/gateway -c gateway -- python3 -c "
+import ssl, socket
+for host in ('cloudkms.googleapis.com', 'huggingface.co'):
+    try:
+        with socket.create_connection((host, 443), timeout=5) as s:
+            with ssl.create_default_context().wrap_socket(s, server_hostname=host) as tls:
+                print(f'{host}: ALLOWED ({tls.version()})')
+    except Exception as exc:
+        print(f'{host}: BLOCKED ({type(exc).__name__}: {exc})')
+"
+
+# Confirm direct eBPF enforcement in Cilium/anetd (SSLEOFError alone can have non-policy causes).
+# Resolve the gateway pod's CiliumEndpoint ID and co-located anetd pod, then capture policy verdicts/drops
+# while re-running the TLS probe above; expect `action deny ... identity <id>->world` + `xx drop (Policy denied)`:
+GW_POD=$(kubectl get pod -n governance-stack -l app=gateway -o jsonpath='{.items[0].metadata.name}')
+GW_NODE=$(kubectl get pod -n governance-stack "$GW_POD" -o jsonpath='{.spec.nodeName}')
+GW_EP_ID=$(kubectl get ciliumendpoint -n governance-stack "$GW_POD" -o jsonpath='{.status.id}')
+ANETD_POD=$(kubectl get pod -n kube-system -l k8s-app=cilium --field-selector "spec.nodeName=$GW_NODE" -o jsonpath='{.items[0].metadata.name}')
+kubectl exec -n kube-system "$ANETD_POD" -c cilium-agent -- \
+  timeout 10 cilium monitor --related-to "$GW_EP_ID" -t drop -t policy-verdict
 ```
 
 ---
