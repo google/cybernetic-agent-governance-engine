@@ -137,6 +137,20 @@ run "enforcing_linkerd_workload_operator_identity_is_refused" {
   ]
 }
 
+run "enforcing_gserviceaccount_operator_identity_is_refused" {
+  command = plan
+
+  variables {
+    trusted_operator_identities = [
+      "cage-deployer@proj-123.iam.gserviceaccount.com",
+    ]
+  }
+
+  expect_failures = [
+    kubernetes_deployment.compliance_bridge,
+  ]
+}
+
 run "enforcing_non_https_operator_jwks_uri_is_refused" {
   command = plan
 

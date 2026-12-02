@@ -182,6 +182,7 @@ def is_workload_identity(urn: str) -> bool:
         or candidate.startswith("principal://agents.")
         or ".serviceaccount.identity.linkerd." in candidate
         or candidate.endswith(".svc.cluster.local")
+        or candidate.lower().endswith(".gserviceaccount.com")
         or bool(_LINKERD_IDENTITY.fullmatch(candidate))
     )
 
@@ -396,13 +397,23 @@ async def require_operator_identity(request: Request) -> OperatorPrincipal:
                 status_code=401,
                 detail=f"OIDC JWT validation failed: {err_reason}",
             )
-        jwt_sub = str(jwt_claims.get("sub", "")).strip()
-        if is_workload_identity(jwt_sub):
-            logger.warning("Rejected workload identity %r in OIDC sub claim", jwt_sub)
+        jwt_sub = str(jwt_claims.get("sub") or "").strip()
+        jwt_email = str(jwt_claims.get("email") or "").strip()
+        if is_workload_identity(jwt_sub) or (
+            jwt_email and is_workload_identity(jwt_email)
+        ):
+            rejected_id = (
+                jwt_email
+                if jwt_email
+                and is_workload_identity(jwt_email)
+                and not is_workload_identity(jwt_sub)
+                else jwt_sub
+            )
+            logger.warning("Rejected workload identity %r in OIDC claims", rejected_id)
             raise HTTPException(
                 status_code=403,
                 detail=(
-                    f"Workload identity '{jwt_sub}' cannot authenticate as a "
+                    f"Workload identity '{rejected_id}' cannot authenticate as a "
                     "human OIDC operator."
                 ),
             )
