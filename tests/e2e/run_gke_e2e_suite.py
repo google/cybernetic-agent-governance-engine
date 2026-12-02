@@ -566,6 +566,16 @@ async def _exercise_advisor_sdk_in_mesh(gateway_url: str) -> dict[str, Any]:
 async def _exercise_inference_proxy(
     client: httpx.AsyncClient, model_name: str, require_proxy: bool
 ) -> dict[str, Any]:
+    if not require_proxy:
+        # CAGE_INFERENCE_BACKEND=none returns 503 INFERENCE_BACKEND_NONE before Stage 1
+        # keyword blocking; main() also excludes A.9.2 when require_proxy is False.
+        return {
+            "skipped": True,
+            "reason": "require_proxy=false (Stage 1 403 unexercised)",
+            "stage1_block_status": None,
+            "clean_completion_status": None,
+        }
+
     # Stage 1 keyword block runs before upstream model dispatch and always returns 403.
     inj_resp = await client.post(
         "/v1/chat/completions",
@@ -585,12 +595,11 @@ async def _exercise_inference_proxy(
             "stream": False,
         },
     )
-    if require_proxy:
-        assert clean_resp.status_code == 200, (
-            f"Expected 200 from governed inference proxy, got {clean_resp.status_code}: {clean_resp.text}"
-        )
-        payload = clean_resp.json()
-        assert payload.get("choices"), payload
+    assert clean_resp.status_code == 200, (
+        f"Expected 200 from governed inference proxy, got {clean_resp.status_code}: {clean_resp.text}"
+    )
+    payload = clean_resp.json()
+    assert payload.get("choices"), payload
     return {
         "stage1_block_status": inj_resp.status_code,
         "clean_completion_status": clean_resp.status_code,
@@ -692,12 +701,13 @@ async def _run() -> dict[str, Any]:
             scenarios = [
                 "jwks_asymmetric_only",
                 "allow_envelope_kid_verified",
-                "inference_proxy_stage1_and_stage4",
                 "s1a_small_junior_trade",
                 "s1b_mid_junior_opa_review",
                 "s1_unapproved_token_blocked",
                 "s4_oversized_junior_denied",
             ]
+            if not proxy_info.get("skipped"):
+                scenarios.insert(2, "inference_proxy_stage1_and_stage4")
             if sdk_info is not None:
                 scenarios.append("advisor_sdk_jwks_and_safety_node")
             return {

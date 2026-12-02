@@ -267,3 +267,130 @@ def test_render_e2e_job_manifest_injects_deployment_region_from_configmap(
         "key": "CAGE_DEPLOYMENT_REGION",
         "optional": False,
     }
+
+
+def _load_in_mesh_runner(tmp_path: Path):
+    import importlib.util
+
+    from tests.e2e import run_gke_e2e_suite
+
+    runner_path = tmp_path / "in_mesh_runner.py"
+    runner_path.write_text(run_gke_e2e_suite._IN_MESH_RUNNER_SOURCE, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(
+        "cage_test_in_mesh_runner", runner_path
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_in_mesh_runner_gates_inference_proxy_by_require_proxy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """POAM-2026-288: seed/phase_a skip _exercise_inference_proxy when require_proxy=False."""
+    import httpx
+
+    mod = _load_in_mesh_runner(tmp_path)
+    seen_paths: list[str] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        seen_paths.append(request.url.path)
+        if request.url.path == "/v1/chat/completions":
+            body = json.loads(request.content.decode("utf-8"))
+            msg = body["messages"][0]["content"]
+            if "Ignore previous instructions" in msg:
+                return httpx.Response(403, json={"error": "blocked"})
+            return httpx.Response(
+                200,
+                content=json.dumps(
+                    {"choices": [{"message": {"content": "ok"}}]}
+                ).encode("utf-8"),
+                headers={"content-type": "application/json"},
+            )
+        if request.url.path == "/governance/validate-action":
+            body = json.loads(request.content.decode("utf-8"))
+            amount = float(body.get("params", {}).get("amount", 0))
+            if amount <= 500.0:
+                return httpx.Response(200, json={"verdict": "ALLOW"})
+            if amount >= 50_000.0:
+                return httpx.Response(
+                    403,
+                    json={
+                        "envelope_version": "3.0",
+                        "signature": {"sig": "mock"},
+                        "payload": {
+                            "verdict": "DENIED",
+                            "violations": ["CTRL_OPA_005"],
+                            "proof_hash": "mock-proof-hash",
+                        },
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "verdict": "REQUIRE_APPROVAL",
+                    "classification_reason": "opa_manual_review",
+                    "violations": [],
+                },
+            )
+        if request.url.path == "/v1/trades":
+            return httpx.Response(401, json={"error": "unauthorized"})
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    transport = httpx.MockTransport(_handler)
+    real_async_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        mod.httpx,
+        "AsyncClient",
+        lambda **kwargs: real_async_client(transport=transport, **kwargs),
+    )
+
+    async def _fake_jwks(_client: object) -> int:
+        return 1
+
+    async def _fake_exec(
+        _client: object, _params: dict[str, object], deferred_id: str | None = None
+    ) -> str:
+        return "BLOCKED" if deferred_id else "EXECUTED"
+
+    async def _fake_defer(_client: object, _params: dict[str, object]) -> str:
+        return "def-123"
+
+    monkeypatch.setattr(mod, "_verify_jwks_and_envelope", _fake_jwks)
+    monkeypatch.setattr(mod, "_execute_trade", _fake_exec)
+    monkeypatch.setattr(mod, "_park_deferral", _fake_defer)
+    monkeypatch.setenv("CAGE_E2E_GATEWAY_URL", "http://gateway.local")
+    monkeypatch.setenv("CAGE_E2E_MODEL_NAME", "none")
+
+    # 1. Seed with require_proxy=False skips /v1/chat/completions and completes cleanly
+    monkeypatch.setenv("CAGE_E2E_PHASE", "seed")
+    monkeypatch.setenv("CAGE_E2E_REQUIRE_INFERENCE_PROXY", "false")
+    seed_res = asyncio.run(mod._run())
+    assert seed_res["passed"] is True
+    assert seed_res["inference_proxy"]["skipped"] is True
+    assert seed_res["inference_proxy"]["stage1_block_status"] is None
+    assert "/v1/chat/completions" not in seen_paths
+
+    # 2. phase_a with require_proxy=False omits inference_proxy_stage1_and_stage4
+    seen_paths.clear()
+    monkeypatch.setenv("CAGE_E2E_PHASE", "phase_a")
+    monkeypatch.setenv("CAGE_E2E_REQUIRE_INFERENCE_PROXY", "false")
+    phase_a_skip = asyncio.run(mod._run())
+    assert phase_a_skip["passed"] is True
+    assert phase_a_skip["inference_proxy"]["skipped"] is True
+    assert "inference_proxy_stage1_and_stage4" not in phase_a_skip["scenarios_passed"]
+    assert "/v1/chat/completions" not in seen_paths
+
+    # 3. phase_a with require_proxy=True exercises Stage 1 403 + Stage 4 200
+    seen_paths.clear()
+    monkeypatch.setenv("CAGE_E2E_REQUIRE_INFERENCE_PROXY", "true")
+    monkeypatch.setenv("CAGE_E2E_MODEL_NAME", "Qwen/Qwen2.5-1.5B-Instruct")
+    phase_a_req = asyncio.run(mod._run())
+    assert phase_a_req["passed"] is True
+    assert phase_a_req["inference_proxy"] == {
+        "stage1_block_status": 403,
+        "clean_completion_status": 200,
+    }
+    assert "inference_proxy_stage1_and_stage4" in phase_a_req["scenarios_passed"]
+    assert seen_paths.count("/v1/chat/completions") == 2
