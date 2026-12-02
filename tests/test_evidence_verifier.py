@@ -2065,3 +2065,52 @@ class TestWindowedCustodyVerificationAndDisclosure:
                 assert props["evidence-custody-verified-window"] == "24h"
                 assert props["evidence-custody-declared-gaps-outside-window"] == "0"
                 assert props["evidence-custody-full-archive-scan-status"] == "complete"
+
+    @pytest.mark.asyncio
+    async def test_verify_window_with_untrailed_evidence_prefix_matches_evidence_stream_keys(
+        self, server, store, signer, provider
+    ):
+        """Terraform sets EVIDENCE_VERIFY_PREFIX='evidence' while custodian writes 'evidence-stream/YYYY/MM/DD/'."""
+        await _custody_batches(server, store, signer, [2, 2])
+        verifier = CustodyVerifier(
+            store,
+            build_attestation_verifier({KID: provider.get_public_key_pem()}),
+            prefix="evidence",
+        )
+
+        # Full archive and 24h window share exact same prefix="evidence" contract.
+        await verifier.verify_all(use_cache=True)
+        rep = await verifier.verify_for_citation(window_hours=24, fresh=True)
+        assert rep.ok is True
+        assert rep.citable is True
+        assert len(rep.verified) == 2
+        disc = rep.custody_disclosure()
+        assert disc["full_archive_scan_status"] == "complete"
+        assert disc["declared_gaps_outside_window"] == 0
+
+    @pytest.mark.asyncio
+    async def test_inflight_batch_deduplication_shares_concurrent_reads(
+        self, server, store, signer, provider
+    ):
+        await _custody_batches(server, store, signer, [2])
+        verifier = _verifier(store, provider)
+
+        get_calls = 0
+        orig_get = store.get
+
+        async def _slow_tracked_get(key: str) -> bytes:
+            nonlocal get_calls
+            get_calls += 1
+            await asyncio.sleep(0.02)
+            return await orig_get(key)
+
+        store.get = _slow_tracked_get  # type: ignore[method-assign]
+        rep1, rep2 = await asyncio.gather(
+            verifier.verify_window(24, use_cache=True),
+            verifier.verify_window(24, use_cache=True),
+        )
+        assert rep1.ok and rep2.ok
+        assert (
+            get_calls == 2
+        )  # 1 attestation + 1 data object shared across both callers
+        assert not verifier._inflight_batches
