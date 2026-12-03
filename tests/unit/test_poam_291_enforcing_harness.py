@@ -277,7 +277,7 @@ def test_triage_classifier_separates_buckets_and_preserves_gap_precedence(
     junit_xml = tmp_path / "sample.xml"
     junit_xml.write_text(
         """<?xml version="1.0" encoding="utf-8"?>
-<testsuite name="pytest" tests="5" failures="4" errors="1" skipped="0">
+<testsuite name="pytest" tests="4" failures="2" errors="2" skipped="0">
   <testcase classname="tests.test_cold_store_conformance" name="test_a[null_store]">
     <error message="failed on setup with &quot;RuntimeError: [NullColdStore] CAGE_ENV=prod&quot;">/tmp/run-abc/tests/conftest.py:10: in fix
     NullColdStore()
