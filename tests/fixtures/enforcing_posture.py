@@ -86,7 +86,15 @@ def manage_signer_posture(
     environ: MutableMapping[str, str],
     reset_signer: Callable[[], None],
 ) -> Iterator[None]:
-    """Unconditionally reset the signer singleton before/after; conditionally force test posture."""
+    """Unconditionally reset the signer singleton before/after; conditionally force test posture.
+
+    Order-independence invariant: ``reset_signer()`` MUST execute before and
+    after every test regardless of ``preserve_enforcing``. Any test that mutates
+    env vars or installs a custom/KMS signer leaves a module singleton behind on
+    reused xdist workers; resetting unconditionally isolates every subsequent
+    test across the fast suite while gating only the ``CAGE_ENV="test"``
+    downgrade preserves enforcing posture when requested.
+    """
     orig_cage_env = environ.get("CAGE_ENV")
     orig_kms_key = environ.get("KMS_GOVERNANCE_KEY")
     orig_kms_pem = environ.get("KMS_GOVERNANCE_PUBLIC_PEM")
@@ -96,6 +104,8 @@ def manage_signer_posture(
         environ.pop("KMS_GOVERNANCE_KEY", None)
         environ.pop("KMS_GOVERNANCE_PUBLIC_PEM", None)
 
+    # Always purge any prior signer singleton even when enforcing posture is
+    # preserved so tests cannot inherit HMAC/KMS singletons from earlier tests.
     reset_signer()
     try:
         yield

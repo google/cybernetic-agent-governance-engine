@@ -7,7 +7,27 @@
     "failures": 931,
     "errors": 151,
     "skipped": 11,
+    "raw_failures_and_errors": 1082,
+    "duplicate_worker_reports_collapsed": 6,
     "failure_and_error_records": 1076,
+    "reconciliation": {
+      "formula": "failures + errors == failure_and_error_records + duplicate_worker_reports_collapsed",
+      "reconciled": true,
+      "collapsed_duplicates": [
+        {
+          "nodeid": "tests.unit.governance.test_dormant_feature_activation_guards",
+          "kind": "error",
+          "phase": "collection",
+          "extra_worker_reports": 3
+        },
+        {
+          "nodeid": "tests.unit.test_typed_redemption_refusal",
+          "kind": "error",
+          "phase": "collection",
+          "extra_worker_reports": 3
+        }
+      ]
+    },
     "buckets": {
       "non_enforcing_dev_fallback": 229,
       "harness_setup_and_fixture_env": 528,

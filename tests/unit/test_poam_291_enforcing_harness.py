@@ -323,16 +323,54 @@ src/gateway/governance/governor/posture.py:55: in assert_production_posture
 def test_committed_enforcing_baseline_artifact_and_diff_contract(
     tmp_path: Path,
 ) -> None:
-    """Baseline artifact parses cleanly with internal consistency and diff gating."""
+    """Baseline artifact parses cleanly with full arithmetic reconciliation and diff gating."""
     baseline_path = REPO_ROOT / "tests/fixtures/poam_291_enforcing_baseline.json"
     data = json.loads(baseline_path.read_text(encoding="utf-8"))
     assert data["poam_id"] == "POAM-2026-291"
     summary = data["summary"]
+    assert (
+        summary["failures"] + summary["errors"]
+        == summary["raw_failures_and_errors"]
+        == summary["failure_and_error_records"]
+        + summary["duplicate_worker_reports_collapsed"]
+    )
+    assert summary["reconciliation"]["reconciled"] is True
+    assert (
+        sum(
+            entry["extra_worker_reports"]
+            for entry in summary["reconciliation"]["collapsed_duplicates"]
+        )
+        == summary["duplicate_worker_reports_collapsed"]
+    )
     bucket_sum = sum(summary["buckets"][b] for b in ALL_BUCKETS)
     assert bucket_sum == summary["failure_and_error_records"]
     assert len(data["items"]) == summary["failure_and_error_records"]
     assert all("/Users/" not in item["origin_file"] for item in data["items"])
     assert all("/home/" not in item["origin_file"] for item in data["items"])
+
+    dup_xml = tmp_path / "xdist_dups.xml"
+    dup_xml.write_text(
+        """<?xml version="1.0" encoding="utf-8"?>
+<testsuite name="pytest" tests="2" failures="0" errors="4" skipped="0">
+  <testcase classname="" name="tests.unit.test_dup_mod">
+    <error message="collection failure">tests/unit/test_dup_mod.py:1: in &lt;module&gt;
+    raise RuntimeError("boom")</error>
+    <error message="collection failure">tests/unit/test_dup_mod.py:1: in &lt;module&gt;
+    raise RuntimeError("boom")</error>
+    <error message="collection failure">tests/unit/test_dup_mod.py:1: in &lt;module&gt;
+    raise RuntimeError("boom")</error>
+    <error message="collection failure">tests/unit/test_dup_mod.py:1: in &lt;module&gt;
+    raise RuntimeError("boom")</error>
+  </testcase>
+</testsuite>
+""",
+        encoding="utf-8",
+    )
+    dup_totals, dup_records = parse_junit_xml(dup_xml)
+    assert dup_totals["raw_failures_and_errors"] == 4
+    assert dup_totals["duplicate_worker_reports_collapsed"] == 3
+    assert dup_totals["failure_and_error_records"] == 1
+    assert len(dup_records) == 1
 
     regression_xml = tmp_path / "regression.xml"
     regression_xml.write_text(

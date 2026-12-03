@@ -504,6 +504,11 @@ def reset_kms_signer_for_tests(request: pytest.FixtureRequest):
     Only the target posture is conditional: by default, force ``CAGE_ENV="test"``
     and strip KMS keys for HMAC fallback; when ``--run-enforcing-posture`` is
     active, preserve the caller's enforcing posture and KMS config.
+
+    Never skip ``reset_governance_signer()`` when preserving enforcing posture:
+    unconditional pre/post singleton resets are what keep the full suite
+    order-independent on reused xdist workers even when prior tests toggle
+    ``CAGE_ENV`` or install custom KMS/HMAC signers.
     """
     from src.gateway.governance.kms_signer import reset_governance_signer
 

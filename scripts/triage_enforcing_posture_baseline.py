@@ -242,7 +242,7 @@ def classify_failure(record: FailureRecord, raw_text: str = "") -> FailureRecord
     )
 
 
-def parse_junit_xml(xml_path: Path) -> tuple[dict[str, int], list[FailureRecord]]:
+def parse_junit_xml(xml_path: Path) -> tuple[dict[str, Any], list[FailureRecord]]:
     """Parse pytest JUnit XML into session counts and categorized FailureRecords."""
     tree = ET.parse(xml_path)
     root = tree.getroot()
@@ -250,62 +250,101 @@ def parse_junit_xml(xml_path: Path) -> tuple[dict[str, int], list[FailureRecord]
     suite_attrs = suite.attrib if suite is not None else {}
 
     records: list[FailureRecord] = []
+    seen_records: dict[tuple[str, str, str, str, str], int] = {}
+    raw_failures_and_errors = 0
+    duplicate_collapsed_counts: Counter[tuple[str, str, str]] = Counter()
+
     for tc in root.findall(".//testcase"):
         classname = tc.attrib.get("classname", "").strip()
         name = tc.attrib.get("name", "").strip()
         nodeid = f"{classname}::{name}" if classname else name
         for kind in ("failure", "error"):
-            el = tc.find(kind)
-            if el is None:
-                continue
-            msg = el.attrib.get("message", "")
-            text = el.text or ""
-            if "collection failure" in msg:
-                phase = "collection"
-            elif "failed on setup with" in msg:
-                phase = "setup"
-            elif "failed on teardown with" in msg:
-                phase = "teardown"
-            else:
-                phase = "call"
+            for el in tc.findall(kind):
+                raw_failures_and_errors += 1
+                msg = el.attrib.get("message", "")
+                text = el.text or ""
+                if "collection failure" in msg:
+                    phase = "collection"
+                elif "failed on setup with" in msg:
+                    phase = "setup"
+                elif "failed on teardown with" in msg:
+                    phase = "teardown"
+                else:
+                    phase = "call"
 
-            exc = _extract_exception_type(msg, text)
-            origin_file, origin_line, origin_func = _extract_origin_frame(text)
-            raw_first = (
-                msg.splitlines()[0].strip()
-                if msg
-                else (text.splitlines()[-1].strip() if text else "")
-            )
-            first_msg = _sanitize_message(raw_first)[:200]
-            rec = classify_failure(
-                FailureRecord(
-                    nodeid=nodeid,
-                    kind=kind,
-                    phase=phase,
-                    exception_type=exc,
-                    origin_file=origin_file,
-                    origin_line=origin_line,
-                    origin_func=origin_func,
-                    message=first_msg,
-                ),
-                raw_text=text,
-            )
-            records.append(rec)
+                exc = _extract_exception_type(msg, text)
+                origin_file, origin_line, origin_func = _extract_origin_frame(text)
+                raw_first = (
+                    msg.splitlines()[0].strip()
+                    if msg
+                    else (text.splitlines()[-1].strip() if text else "")
+                )
+                first_msg = _sanitize_message(raw_first)[:200]
+                dedupe_key = (nodeid, kind, phase, exc, first_msg)
+                if dedupe_key in seen_records:
+                    duplicate_collapsed_counts[(nodeid, kind, phase)] += 1
+                    continue
+                seen_records[dedupe_key] = 1
+                rec = classify_failure(
+                    FailureRecord(
+                        nodeid=nodeid,
+                        kind=kind,
+                        phase=phase,
+                        exception_type=exc,
+                        origin_file=origin_file,
+                        origin_line=origin_line,
+                        origin_func=origin_func,
+                        message=first_msg,
+                    ),
+                    raw_text=text,
+                )
+                records.append(rec)
 
-    records.sort(key=lambda r: (r.bucket, r.rule, r.nodeid, r.kind))
-    totals = {
+    suite_failures = int(suite_attrs.get("failures", 0))
+    suite_errors = int(suite_attrs.get("errors", 0))
+    collapsed_total = sum(duplicate_collapsed_counts.values())
+    if suite is not None and raw_failures_and_errors != suite_failures + suite_errors:
+        raise ValueError(
+            "JUnit XML arithmetic mismatch: "
+            f"raw elements={raw_failures_and_errors} != failures ({suite_failures}) + errors ({suite_errors})"
+        )
+    if raw_failures_and_errors != len(records) + collapsed_total:
+        raise ValueError(
+            "Baseline reconciliation mismatch: "
+            f"raw={raw_failures_and_errors} != records ({len(records)}) + collapsed ({collapsed_total})"
+        )
+
+    records.sort(key=lambda r: (r.bucket, r.rule, r.nodeid, r.kind, r.phase))
+    totals: dict[str, Any] = {
         "tests": int(suite_attrs.get("tests", 0)),
-        "failures": int(suite_attrs.get("failures", 0)),
-        "errors": int(suite_attrs.get("errors", 0)),
+        "failures": suite_failures,
+        "errors": suite_errors,
         "skipped": int(suite_attrs.get("skipped", 0)),
+        "raw_failures_and_errors": raw_failures_and_errors,
+        "duplicate_worker_reports_collapsed": collapsed_total,
         "failure_and_error_records": len(records),
+        "reconciliation": {
+            "formula": "failures + errors == failure_and_error_records + duplicate_worker_reports_collapsed",
+            "reconciled": True,
+            "collapsed_duplicates": [
+                {
+                    "nodeid": nodeid,
+                    "kind": kind,
+                    "phase": phase,
+                    "extra_worker_reports": cnt,
+                }
+                for (nodeid, kind, phase), cnt in sorted(
+                    duplicate_collapsed_counts.items()
+                )
+            ],
+        },
     }
     return totals, records
 
 
 def build_baseline_artifact(
     *,
-    totals: dict[str, int],
+    totals: dict[str, Any],
     records: Iterable[FailureRecord],
     command: str,
 ) -> dict[str, Any]:
@@ -316,6 +355,11 @@ def build_baseline_artifact(
     cluster_counts = Counter(
         (r.bucket, r.rule, r.phase, r.origin_file, r.origin_func) for r in items
     )
+
+    if sum(bucket_counts.values()) != totals["failure_and_error_records"]:
+        raise ValueError(
+            f"Bucket sum {sum(bucket_counts.values())} != failure_and_error_records {totals['failure_and_error_records']}"
+        )
 
     clusters = []
     for (
@@ -367,16 +411,21 @@ def diff_against_baseline(
 ) -> dict[str, Any]:
     """Compare current run records against a committed baseline artifact."""
     prev_gaps = {
-        (it["nodeid"], it["kind"]): it
+        (it["nodeid"], it["kind"], it.get("phase", "call")): it
         for it in baseline.get("items", [])
         if it.get("bucket") == BUCKET_GAP
     }
     curr_gaps = {
-        (r.nodeid, r.kind): r for r in current_records if r.bucket == BUCKET_GAP
+        (r.nodeid, r.kind, r.phase): r
+        for r in current_records
+        if r.bucket == BUCKET_GAP
     }
 
-    prev_all = {(it["nodeid"], it["kind"]): it for it in baseline.get("items", [])}
-    curr_all = {(r.nodeid, r.kind): r for r in current_records}
+    prev_all = {
+        (it["nodeid"], it["kind"], it.get("phase", "call")): it
+        for it in baseline.get("items", [])
+    }
+    curr_all = {(r.nodeid, r.kind, r.phase): r for r in current_records}
 
     return {
         "previous_total": len(prev_all),
