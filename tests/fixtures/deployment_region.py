@@ -16,12 +16,13 @@
 
 Two run modes, one rule each:
 
-* **Hermetic runs** (no ``--run-integration`` / ``--run-e2e``): the session
-  region is pinned to :data:`HERMETIC_DEFAULT_REGION`, whatever the shell or
-  ``.env`` says. A test marked ``us_fed`` / ``eu_ecb`` / ``apac_mas`` is
+* **Hermetic & non-cluster runs** (no ``--run-integration`` / ``--run-e2e``,
+  including ``--run-service-integration`` and ``--run-toolchain-integration``):
+  the session region is pinned to :data:`HERMETIC_DEFAULT_REGION`, whatever the
+  shell or ``.env`` says. A test marked ``us_fed`` / ``eu_ecb`` / ``apac_mas`` is
   executed *under* that region (see :func:`region_pin`), so every region's
-  tests run in a single job.
-* **Live runs** (``--run-integration`` or ``--run-e2e``): the session region is
+  tests run in a single job with zero ``kubectl`` cluster dependency.
+* **Live cluster runs** (``--run-integration`` or ``--run-e2e``): the session region is
   the one the CAGE deployment is configured with, read from the
   ``cage-deployment`` ConfigMap (the single source of
   ``CAGE_DEPLOYMENT_REGION`` for every workload). A conflicting

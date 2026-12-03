@@ -12,20 +12,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Node.js / ``npm ci`` integration conformance tests for ``provider_06``.
+"""Node.js / ``npm ci`` toolchain conformance tests for ``provider_06``.
 
 Split out of ``test_provider_06_agent_integrity_conformance.py`` under
-POAM-2026-263 because ``ensure_agent_integrity_cli()`` invokes ``npm ci
+POAM-2026-263 and moved onto ``@pytest.mark.toolchain_integration`` under
+``POAM-2026-264`` because ``ensure_agent_integrity_cli()`` invokes ``npm ci
 --ignore-scripts`` (networked install + build into ``third_party/agent-integrity``)
-and Node 22+, violating the ``[unit, local]`` no-network/no-live-service
-selection contract.
+and Node 22+, without any GKE cluster or ``cage-deployment`` ConfigMap
+dependency.
 """
 
 from __future__ import annotations
 
 import json
 import re
-import shutil
 from pathlib import Path
 
 import pytest
@@ -38,12 +38,7 @@ from tests.integrations.provider_06.support.provider_06_agent_integrity_cli impo
     run_agent_integrity_verify,
 )
 
-pytestmark = [pytest.mark.integration]
-
-requires_node = pytest.mark.skipif(
-    shutil.which("node") is None,
-    reason="Node.js 22+ is required to execute Agent Integrity CLI conformance",
-)
+pytestmark = [pytest.mark.toolchain_integration]
 
 
 def _request(project: Path, name: str) -> dict[str, object]:
@@ -56,7 +51,6 @@ def _finding_codes(result: object) -> list[str]:
     return [finding["code"] for finding in findings if isinstance(finding, dict)]
 
 
-@requires_node
 def test_valid_fixture_returns_pass(tmp_path: Path) -> None:
     fixture = copy_fixture_project(tmp_path)
     result = run_agent_integrity_verify(
@@ -69,7 +63,6 @@ def test_valid_fixture_returns_pass(tmp_path: Path) -> None:
     )
 
 
-@requires_node
 def test_ambiguous_support_returns_review(tmp_path: Path) -> None:
     fixture = copy_fixture_project(tmp_path)
     result = run_agent_integrity_verify(
@@ -79,7 +72,6 @@ def test_ambiguous_support_returns_review(tmp_path: Path) -> None:
     assert _finding_codes(result) == ["claim.support_ambiguous"]
 
 
-@requires_node
 def test_blocked_fixture_returns_blocked(tmp_path: Path) -> None:
     fixture = copy_fixture_project(tmp_path)
     result = run_agent_integrity_verify(
@@ -89,7 +81,6 @@ def test_blocked_fixture_returns_blocked(tmp_path: Path) -> None:
     assert _finding_codes(result) == ["decision.rejected"]
 
 
-@requires_node
 def test_response_mutation_never_passes(tmp_path: Path) -> None:
     fixture = copy_fixture_project(tmp_path)
     request = _request(fixture.project_root, "request-pass.json")
@@ -103,7 +94,6 @@ def test_response_mutation_never_passes(tmp_path: Path) -> None:
     assert result.stdout.get("status") != "PASS"
 
 
-@requires_node
 def test_source_mutation_never_passes(tmp_path: Path) -> None:
     fixture = copy_fixture_project(tmp_path)
     (fixture.project_root / "docs/source.md").write_text(
@@ -117,7 +107,6 @@ def test_source_mutation_never_passes(tmp_path: Path) -> None:
     assert "source.digest_mismatch" in _finding_codes(result)
 
 
-@requires_node
 def test_missing_source_never_passes(tmp_path: Path) -> None:
     fixture = copy_fixture_project(tmp_path)
     (fixture.project_root / "docs/source.md").unlink()
@@ -129,7 +118,6 @@ def test_missing_source_never_passes(tmp_path: Path) -> None:
     assert "source.collection_failed" in _finding_codes(result)
 
 
-@requires_node
 def test_invalid_trusted_config_never_passes(tmp_path: Path) -> None:
     fixture = copy_fixture_project(tmp_path)
     config = json.loads(fixture.trusted_config_path.read_text(encoding="utf-8"))
@@ -142,7 +130,6 @@ def test_invalid_trusted_config_never_passes(tmp_path: Path) -> None:
     assert result.stdout.get("status") != "PASS"
 
 
-@requires_node
 def test_result_artifact_matches_live_required_scenarios(tmp_path: Path) -> None:
     artifact_path = ARTIFACT_PATH
     artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
@@ -195,7 +182,6 @@ def test_result_artifact_matches_live_required_scenarios(tmp_path: Path) -> None
     assert artifact["verdict"] == "PASS"
 
 
-@requires_node
 def test_generated_artifact_matches_committed_artifact(tmp_path: Path) -> None:
     generated = generate_conformance_artifact(tmp_path / "generated.json")
     committed_path = ARTIFACT_PATH
@@ -203,7 +189,6 @@ def test_generated_artifact_matches_committed_artifact(tmp_path: Path) -> None:
     assert generated == committed
 
 
-@requires_node
 def test_artifact_provenance_is_complete_and_self_consistent(tmp_path: Path) -> None:
     artifact = generate_conformance_artifact(tmp_path / "generated.json")
     provenance = artifact["provenance"]

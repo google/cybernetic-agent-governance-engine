@@ -52,14 +52,14 @@ import redis
 # Local Compose / hermetic Redis (--maxmemory-policy noeviction):
 #   - Supports all CONFIG GET assertions and command renames.
 
-pytestmark = pytest.mark.integration
+pytestmark = pytest.mark.service_integration
 
 # ---------------------------------------------------------------------------
 # Test 1: noeviction policy invariant
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.integration
+@pytest.mark.service_integration
 def test_redis_noeviction_invariant():
     """Redis MUST be configured with noeviction in every environment.
 
@@ -91,7 +91,7 @@ def test_redis_noeviction_invariant():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.integration
+@pytest.mark.service_integration
 def test_redis_maxmemory_configured():
     """Redis MUST have a maxmemory ceiling to prevent unbounded growth.
 
@@ -128,7 +128,7 @@ def test_redis_maxmemory_configured():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.integration
+@pytest.mark.service_integration
 def test_redis_db1_deferral_payload_roundtrip():
     """Deferred gating tokens can be written and read from db=1.
 
@@ -165,7 +165,7 @@ def test_redis_db1_deferral_payload_roundtrip():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.integration
+@pytest.mark.service_integration
 @pytest.mark.gke
 def test_redis_dangerous_commands_disabled():
     """FLUSHDB and FLUSHALL MUST be disabled to prevent accidental data loss.
@@ -195,7 +195,7 @@ def test_redis_dangerous_commands_disabled():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.integration
+@pytest.mark.service_integration
 def test_redis_aof_persistence_enabled():
     """AOF persistence MUST be enabled for write durability.
 
@@ -229,7 +229,7 @@ def test_redis_aof_persistence_enabled():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.integration
+@pytest.mark.service_integration
 def test_redis_db_namespace_isolation():
     """Keys written to db=1 are NOT visible in db=0.
 

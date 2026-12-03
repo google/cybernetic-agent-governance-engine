@@ -39,7 +39,7 @@ from tests.integrations.provider_06.support.provider_06_agent_integrity_cli impo
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 # Node.js / ``npm ci`` conformance tests live in
-# ``test_provider_06_agent_integrity_conformance_live.py`` (``@pytest.mark.integration``).
+# ``test_provider_06_agent_integrity_conformance_live.py`` (``@pytest.mark.toolchain_integration``).
 
 
 def test_fixture_envelopes_exclude_cage_action_keys() -> None:

@@ -66,7 +66,6 @@ async def test_wait_smoke_test_with_mocked_client() -> None:
     mock_client.delete.assert_awaited_once()
 
 
-@pytest.mark.integration
 @pytest.mark.live_external
 @pytest.mark.asyncio
 async def test_wait_smoke_test_live_cluster() -> None:

@@ -116,9 +116,11 @@ marker** — this is enforced at collection time by a fail-closed guard in
 | `local` | Runs with **no network and no live service**. All I/O is faked (`fakeredis`, `respx`, `TestClient`, `monkeypatch`). | Default |
 | `partner_integration` | Runs against **live external partner sandboxes** (the partners in [`partner_harness.py`](../scripts/partner_harness.py)). Requires partner credentials. | `--run-partner-integration` or `make test-partner` |
 | `unit` | Scope is a single module/class in isolation. Additive to `local`. | Default |
-| `integration` | Requires a live service (GKE, OPA, Langfuse, Redis, vLLM). | `--run-integration` |
+| `integration` | Requires a live GKE cluster / `cage-deployment` ConfigMap (GKE, OPA, Langfuse, vLLM). | `--run-integration` |
+| `service_integration` | Non-GKE container/local-service suites (standalone OPA, Redis `--maxmemory-policy noeviction`, local LangGraph compose). | `--run-service-integration` |
+| `toolchain_integration` | Non-GKE local toolchain/CLI conformance suites (`provider_06` Node 22+ / `npm ci`). | `--run-toolchain-integration` |
 | `partner_integration` | Hits external partner APIs. Isolated from default integration tests. | `--run-partner-integration` / `--run-live-external` |
-| `live_external` | Hits a third-party partner API. Never combined with `integration`. | `--run-live-external` |
+| `live_external` | Hits a third-party partner or GCP API. Never combined with `integration`. | `--run-live-external` |
 | `chaos` | Fault injection / failover (e.g. Redis primary loss). | `--run-chaos` |
 | `load` | Locust load tests on dedicated infrastructure. | Dedicated CI job |
 | `e2e` | Live trade flow against a deployed gateway over the mesh (`tests/e2e/`). | `--run-e2e` / `make test-gke-e2e` |
@@ -307,7 +309,7 @@ Port-forward logs are written to `/tmp/pf-*.log`.
 | `test_ontology.py`                    | `unit`                     | STPA UCA ontology validation                                       |
 | `test_compliance_bridge.py`           | `unit`                     | OSCAL YAML parsing, Pydantic models, FastAPI endpoints             |
 | `test_trade_governance_rego.py`       | `unit` / `local`           | `trade_governance.rego` mocked payload and DA-03 OPA CLI checks    |
-| `test_trade_governance_rego_live.py`  | `integration`              | `trade_governance.rego` live OPA REST API RBAC and fail-closed checks |
+| `test_trade_governance_rego_live.py`  | `service_integration`      | `trade_governance.rego` live OPA REST API RBAC and fail-closed checks |
 | `test_config_manager.py`              | `unit`                     | `ConfigManager` env var resolution                                 |
 | `test_redis_config.py`                | `unit`                     | `AsyncRedisClient` configuration and failover behavior             |
 | `test_pipeline_compilation.py`        | `unit`                     | KFP v2 Green-Stack pipeline compilation                            |

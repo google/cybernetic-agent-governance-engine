@@ -1563,3 +1563,125 @@ jobs:
             --runner-org "Google LLC" \
             --runner-identity "ci-container-smoke@github-actions"
           docker rmi -f "${SMOKE_IMAGE}"
+
+  toolchain-integration:
+    name: "Toolchain Integration (Node / provider_06)"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "third_party/agent-integrity/package-lock.json"
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: "pyproject.toml"
+      - name: Install dependencies
+        run: uv sync --locked --all-groups --all-extras
+      - name: Run Agent Integrity toolchain conformance tests
+        run: |
+          node --version
+          uv run --no-sync pytest \
+            -p no:langsmith -p no:langsmith_plugin \
+            tests/integrations/provider_06/test_provider_06_agent_integrity_conformance_live.py \
+            -m toolchain_integration \
+            --run-toolchain-integration \
+            -n0 --no-cov --tb=short -v
+
+  service-integration:
+    name: "Service Integration (OPA + Redis)"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start local noeviction Redis container
+        run: |
+          docker run -d --rm --name cage-redis-service -p 127.0.0.1:6379:6379 \
+            redis:7.2-alpine@sha256:29e8589c3f9ba699b5f7aa4b3c7733c58852a3626439e619aa0ee78de08c6ca0 \
+            redis-server \
+            --maxmemory 268435456 \
+            --maxmemory-policy noeviction \
+            --appendonly yes \
+            --rename-command FLUSHDB "" \
+            --rename-command FLUSHALL ""
+          redis_ready=0
+          for _ in $(seq 1 20); do
+            if docker exec cage-redis-service redis-cli ping | grep -qx PONG; then
+              redis_ready=1
+              break
+            fi
+            sleep 0.5
+          done
+          if [ "$redis_ready" -ne 1 ]; then
+            echo "Redis failed to become healthy" >&2
+            exit 1
+          fi
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: "pyproject.toml"
+      - name: Install dependencies
+        run: uv sync --locked --all-groups --all-extras
+      - name: Install SHA-pinned OPA & start local policy server
+        run: |
+          OPA_VERSION="0.70.0"
+          OPA_SHA256="00d114b94fdb1606a48cccdfc73c9ccdc62c38721150131ae578d5ff3df5c084"
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 5 --retry-connrefused \
+            -o "${RUNNER_TEMP}/opa" \
+            "https://openpolicyagent.org/downloads/v${OPA_VERSION}/opa_linux_amd64_static"
+          echo "${OPA_SHA256}  ${RUNNER_TEMP}/opa" | sha256sum -c -
+          chmod 0755 "${RUNNER_TEMP}/opa"
+          "${RUNNER_TEMP}/opa" run --server --addr 127.0.0.1:8181 src/cage_finance/opa/trade_governance.rego &
+          OPA_PID=$!
+          echo "OPA_PID=${OPA_PID}" >> "$GITHUB_ENV"
+          opa_ready=0
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8181/health >/dev/null; then
+              opa_ready=1
+              break
+            fi
+            sleep 0.5
+          done
+          if [ "$opa_ready" -ne 1 ]; then
+            echo "OPA failed to become healthy" >&2
+            exit 1
+          fi
+      - name: Run containerized service integration tests
+        env:
+          OPA_URL: "http://127.0.0.1:8181"
+          REDIS_HOST: "127.0.0.1"
+          REDIS_PORT: "6379"
+        run: |
+          uv run --no-sync pytest \
+            -p no:langsmith -p no:langsmith_plugin \
+            tests/test_trade_governance_rego_live.py \
+            tests/test_redis_eviction_envelope.py \
+            -m service_integration \
+            --run-service-integration \
+            -n0 --no-cov --tb=short -v
+      - name: Stop local OPA and Redis services
+        if: always()
+        run: |
+          if [ -n "${OPA_PID:-}" ] && kill -0 "${OPA_PID}" 2>/dev/null; then
+            kill "${OPA_PID}"
+          fi
+          if [ -n "$(docker ps -q --filter name=^cage-redis-service$)" ]; then
+            docker rm -f cage-redis-service
+          fi
