@@ -738,6 +738,9 @@ _LULA_INSUFFICIENT_PREFIX_RE = re.compile(
 _LULA_INSUFFICIENT_SAMPLE_PREFIX_RE = re.compile(
     r"\blula_audit\s+insufficient_sample\s*:", re.IGNORECASE
 )
+_LULA_STARTUP_GRACE_PREFIX_RE = re.compile(
+    r"\blula_audit\s+startup_grace\s*:", re.IGNORECASE
+)
 _LULA_FAIL_PREFIX_RE = re.compile(r"\blula_audit\s+fail\b", re.IGNORECASE)
 _LULA_RATIO_RE = re.compile(
     r"\blula_audit\s+(?:pass|fail)\s*:\s*(\d+)\s*/\s*(\d+)\b",
@@ -971,13 +974,29 @@ def _is_insufficient_evidence_only_lula_audit(
         if not ok_sample_list:
             return False
 
-    if not insuff_controls and not sample_controls:
+    raw_grace_controls = payload.get("startup_grace_controls")
+    if raw_grace_controls is None:
+        raw_grace_controls = _get_record_field(record, "startup_grace_controls")
+    if raw_grace_controls is None:
+        grace_controls: list[str] = []
+    else:
+        ok_grace_list, grace_controls = _parse_control_list(raw_grace_controls)
+        if not ok_grace_list:
+            return False
+
+    if not insuff_controls and not sample_controls and not grace_controls:
         return False
     if any(c not in STATISTICAL_TRACE_LULA_SPECS for c in insuff_controls):
         return False
     if any(c not in STATISTICAL_TRACE_LULA_SPECS for c in sample_controls):
         return False
-    if set(insuff_controls) & set(sample_controls):
+    if any(c not in STATISTICAL_TRACE_LULA_SPECS for c in grace_controls):
+        return False
+    if (
+        (set(insuff_controls) & set(sample_controls))
+        or (set(insuff_controls) & set(grace_controls))
+        or (set(sample_controls) & set(grace_controls))
+    ):
         return False
 
     raw_insuff_count = payload.get("insufficient_traffic_count")
@@ -998,6 +1017,15 @@ def _is_insufficient_evidence_only_lula_audit(
     ):
         return False
 
+    raw_grace_count = payload.get("startup_grace_count")
+    if raw_grace_count is None:
+        raw_grace_count = _get_record_field(record, "startup_grace_count")
+    ok_grace_cnt, grace_count = _coerce_optional_int(raw_grace_count)
+    if not ok_grace_cnt or (
+        grace_count is not None and grace_count != len(grace_controls)
+    ):
+        return False
+
     raw_eval = payload.get("evaluated_count")
     if raw_eval is None:
         raw_eval = _get_record_field(record, "evaluated_count")
@@ -1014,7 +1042,10 @@ def _is_insufficient_evidence_only_lula_audit(
         not ok_sat
         or satisfied_count is None
         or satisfied_count < 0
-        or satisfied_count + len(insuff_controls) + len(sample_controls)
+        or satisfied_count
+        + len(insuff_controls)
+        + len(sample_controls)
+        + len(grace_controls)
         != evaluated_count
     ):
         return False
@@ -1031,11 +1062,12 @@ def _is_insufficient_evidence_only_lula_audit(
     if not summaries:
         return False
 
-    expected_prefix_re = (
-        _LULA_INSUFFICIENT_SAMPLE_PREFIX_RE
-        if sample_controls
-        else _LULA_INSUFFICIENT_PREFIX_RE
-    )
+    if sample_controls:
+        expected_prefix_re = _LULA_INSUFFICIENT_SAMPLE_PREFIX_RE
+    elif insuff_controls:
+        expected_prefix_re = _LULA_INSUFFICIENT_PREFIX_RE
+    else:
+        expected_prefix_re = _LULA_STARTUP_GRACE_PREFIX_RE
     saw_expected_prefix = False
     for text in summaries:
         if _LULA_FAIL_PREFIX_RE.search(text):
@@ -1085,6 +1117,19 @@ def _is_passing_lula_audit(
     if raw_sample_controls is None:
         raw_sample_controls = _get_record_field(record, "insufficient_sample_controls")
     if _has_nonempty_failed_controls(raw_sample_controls):
+        return False
+
+    raw_grace_count = payload.get("startup_grace_count")
+    if raw_grace_count is None:
+        raw_grace_count = _get_record_field(record, "startup_grace_count")
+    ok_grace, grace_count = _coerce_optional_int(raw_grace_count)
+    if not ok_grace or (grace_count is not None and grace_count != 0):
+        return False
+
+    raw_grace_controls = payload.get("startup_grace_controls")
+    if raw_grace_controls is None:
+        raw_grace_controls = _get_record_field(record, "startup_grace_controls")
+    if _has_nonempty_failed_controls(raw_grace_controls):
         return False
 
     raw_not_sat = payload.get("not_satisfied_count")

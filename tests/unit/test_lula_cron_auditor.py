@@ -367,6 +367,116 @@ exit 0
         assert proc.returncode == 1
         assert "failed to POST lula_audit event" in proc.stderr
 
+    def test_startup_grace_not_satisfied_never_enters_satisfied_controls(
+        self, tmp_path: Path
+    ) -> None:
+        bin_dir, specs_dir, log_file = self._setup_mock_tools(
+            tmp_path, lula_output="unused\n"
+        )
+        _write_executable(
+            bin_dir / "lula",
+            """#!/bin/sh
+out=""
+spec=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -f) spec="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+case "$spec" in
+  *lula-validation-a52*)
+    cat > "$out" <<'YAML'
+assessment-results:
+  results:
+    - findings:
+        - target:
+            status:
+              state: not-satisfied
+      observations:
+        - description: check
+          relevant-evidence:
+            - description: "Result: not-satisfied"
+              remarks: "lula.assessment_remark: assessment_status=startup_grace; control_id=A.5.2; total_traces=0; min_sample_size=300; safety_rate=null; threshold=0.99; evidence_age_seconds=0; startup_grace_active=true"
+YAML
+    ;;
+  *)
+    cat > "$out" <<'YAML'
+assessment-results:
+  results:
+    - findings:
+        - target:
+            status:
+              state: satisfied
+      observations:
+        - description: check
+          relevant-evidence:
+            - description: "Result: satisfied"
+YAML
+    ;;
+esac
+""",
+        )
+        (specs_dir / "lula-validation-ac2.yaml").write_text(
+            "metadata: {}\n", encoding="utf-8"
+        )
+        (specs_dir / "lula-validation-a52.yaml").write_text(
+            "metadata: {}\n", encoding="utf-8"
+        )
+
+        proc = self._run(bin_dir, specs_dir, tmp_path)
+        assert proc.returncode == 0, proc.stderr
+        assert "STARTUP_GRACE: lula-validation-a52" in proc.stdout
+
+        post_line = next(
+            line
+            for line in log_file.read_text(encoding="utf-8").splitlines()
+            if "/v1/infra/events" in line
+        )
+        _, _, raw_json = post_line.split("|", 2)
+        payload = json.loads(raw_json)
+        assert payload["evaluated_count"] == 2
+        assert payload["satisfied_count"] == 1
+        assert payload["failed_count"] == 0
+        assert payload["startup_grace_count"] == 1
+        assert payload["startup_grace_controls"] == ["lula-validation-a52"]
+        assert payload["summary"].startswith("lula_audit STARTUP_GRACE: 1/2 satisfied")
+
+        receipt_line = next(
+            line
+            for line in proc.stdout.splitlines()
+            if "cage_lula_audit_receipt_v1" in line
+        )
+        receipt = json.loads(receipt_line)["cage_lula_audit_receipt_v1"]
+        assert receipt["satisfied_controls"] == ["lula-validation-ac2"]
+        assert receipt["startup_grace_controls"] == ["lula-validation-a52"]
+        assert receipt["startup_grace_count"] == 1
+
+    def test_startup_grace_with_satisfied_state_fails_closed(
+        self, tmp_path: Path
+    ) -> None:
+        bin_dir, specs_dir, _ = self._setup_mock_tools(
+            tmp_path,
+            lula_output=(
+                "assessment-results:\n"
+                "  results:\n"
+                "    - findings:\n"
+                "        - target:\n"
+                "            status:\n"
+                "              state: satisfied\n"
+                "      observations:\n"
+                "        - relevant-evidence:\n"
+                "            - remarks: 'lula.assessment_remark: assessment_status=startup_grace; control_id=A.5.2'\n"
+            ),
+        )
+        (specs_dir / "lula-validation-a52.yaml").write_text(
+            "metadata: {}\n", encoding="utf-8"
+        )
+        proc = self._run(bin_dir, specs_dir, tmp_path)
+        assert proc.returncode == 1
+        assert "FAIL: lula-validation-a52" in proc.stderr
+
 
 class TestComplianceBridgeLulaAuditIntegration:
     """Verify compliance-bridge authorizes `cage-lula-sa` and seals `lula_audit` events."""

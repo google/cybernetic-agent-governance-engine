@@ -246,11 +246,10 @@ def test_trade_confidence_traffic_does_not_fabricate_a52_or_satisfy_lula(
     lula_bin = _find_lula_binary()
     assert lula_bin is not None, "lula binary must be available (POAM-2026-263)"
 
-    # Non-grace evaluation of real lula-validation-a52.yaml must report not-satisfied
-    # on A.5.2 zero traces (startup_grace=True false-satisfied is closed in POAM-2026-284).
-    payload = a52.model_dump(mode="json")
-    payload["startup_grace_active"] = False
-    payload["startup_grace_remaining_hours"] = 0.0
+    # Both non-grace (insufficient_traffic) and startup_grace (total_traces=0)
+    # evaluations of real lula-validation-a52.yaml must report not-satisfied
+    # (POAM-2026-292 + POAM-2026-284).
+    payload: dict[str, object] = {}
 
     class _Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
@@ -276,7 +275,6 @@ def test_trade_confidence_traffic_does_not_fabricate_a52_or_satisfy_lula(
             _REPO_ROOT / "compliance" / "lula" / "lula-validation-a52.yaml"
         ).read_text(encoding="utf-8")
         spec_file = tmp_path / "lula-validation-a52.yaml"
-        out_file = tmp_path / "out-a52.yaml"
         spec_file.write_text(
             spec_text.replace(
                 "http://compliance-bridge.governance-stack.svc.cluster.local/v1/metrics/A.5.2",
@@ -284,18 +282,27 @@ def test_trade_confidence_traffic_does_not_fabricate_a52_or_satisfy_lula(
             ),
             encoding="utf-8",
         )
-        proc = subprocess.run(  # noqa: S603
-            [lula_bin, "validate", "-f", str(spec_file), "-o", str(out_file)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert proc.returncode == 0, proc.stderr
-        ar_doc = yaml.safe_load(out_file.read_text(encoding="utf-8"))
-        res0 = ar_doc["assessment-results"]["results"][0]
-        assert res0["findings"][0]["target"]["status"]["state"] == "not-satisfied"
-        remarks = res0["observations"][0]["relevant-evidence"][0]["remarks"]
-        assert "assessment_status=insufficient_traffic;" in remarks
+        for grace_active, expected_status in (
+            (False, "insufficient_traffic"),
+            (True, "startup_grace"),
+        ):
+            payload.clear()
+            payload.update(a52.model_dump(mode="json"))
+            payload["startup_grace_active"] = grace_active
+            payload["startup_grace_remaining_hours"] = 6.0 if grace_active else 0.0
+            out_file = tmp_path / f"out-a52-{expected_status}.yaml"
+            proc = subprocess.run(  # noqa: S603
+                [lula_bin, "validate", "-f", str(spec_file), "-o", str(out_file)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert proc.returncode == 0, proc.stderr
+            ar_doc = yaml.safe_load(out_file.read_text(encoding="utf-8"))
+            res0 = ar_doc["assessment-results"]["results"][0]
+            assert res0["findings"][0]["target"]["status"]["state"] == "not-satisfied"
+            remarks = res0["observations"][0]["relevant-evidence"][0]["remarks"]
+            assert f"assessment_status={expected_status};" in remarks
     finally:
         server.shutdown()
         server.server_close()

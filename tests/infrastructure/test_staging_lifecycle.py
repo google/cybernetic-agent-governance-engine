@@ -2577,7 +2577,7 @@ def test_staging_lifecycle_phase3_rejects_startup_grace_remarks_on_host_and_job_
         check=False,
     )
     assert proc_job.returncode != 0
-    assert "satisfied one or more controls via startup_grace" in proc_job.stderr
+    assert "one or more controls in startup_grace" in proc_job.stderr
     manifest_job = json.loads(
         (archive_job / "manifest.json").read_text(encoding="utf-8")
     )
