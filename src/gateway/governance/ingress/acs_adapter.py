@@ -112,7 +112,8 @@ def _map_constraint(constraint: dict[str, Any]) -> dict[str, Any]:
     if param:
         condition["param"] = param
     if value is not None:
-        # bool is a subclass of int; keep True/False as-is rather than 1.0/0.0.
+        # bool is an int subclass: keep it a bool so the compiler emits a
+        # type-strict `== false` / `is True` check instead of `== 0.0`.
         condition["threshold"] = (
             float(value)
             if isinstance(value, (int, float)) and not isinstance(value, bool)
