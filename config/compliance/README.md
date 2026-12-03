@@ -50,7 +50,7 @@ env:
 
 | Control | Primary Framework |
 |---|---|
-| `CTRL_AGT_001` | ISO 42001 §A.5.2 (SR 26-2 agentic exclusion applies) |
+| `CTRL_AGT_001` | ISO 42001 §A.8.4 (SR 26-2 agentic exclusion applies) |
 | `CTRL_WAL_002` | ISO 42001 §A.8.4 |
 | `CTRL_TEL_003` | ISO 42001 §A.9.4 |
 | `CTRL_MRM_004` | **SR 26-2 §IV** — Model Risk Management |

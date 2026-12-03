@@ -524,7 +524,7 @@
       },
       "govern": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: score 0.60 < threshold 0.95. Violation: agent confidence below required minimum.",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: score 0.60 < threshold 0.95. Violation: agent confidence below required minimum.",
         "seal_issued": false,
         "collaborators_called": [
           "cbf.verify_action",
@@ -580,7 +580,7 @@
       },
       "govern": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: score 0.85 < threshold 0.95. Violation: agent confidence below required minimum.",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: score 0.85 < threshold 0.95. Violation: agent confidence below required minimum.",
         "seal_issued": false,
         "collaborators_called": [
           "cbf.verify_action",
@@ -623,7 +623,7 @@
     "entry_points": {
       "validate_action": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: Confidence score is NaN (invalid)",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score is NaN (invalid)",
         "seal_issued": false,
         "collaborators_called": [
           "ftra_stage._ftra_boundary_check",
@@ -634,7 +634,7 @@
       },
       "govern": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: Confidence score is NaN (invalid)",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score is NaN (invalid)",
         "seal_issued": false,
         "collaborators_called": [
           "ftra_stage._ftra_boundary_check",
@@ -671,7 +671,7 @@
     "entry_points": {
       "validate_action": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: Confidence score is infinite (invalid)",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score is infinite (invalid)",
         "seal_issued": false,
         "collaborators_called": [
           "ftra_stage._ftra_boundary_check",
@@ -682,7 +682,7 @@
       },
       "govern": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: Confidence score is infinite (invalid)",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score is infinite (invalid)",
         "seal_issued": false,
         "collaborators_called": [
           "ftra_stage._ftra_boundary_check",
@@ -719,7 +719,7 @@
     "entry_points": {
       "validate_action": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: Confidence score 1.5 exceeds maximum 1.0",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score 1.5 exceeds maximum 1.0",
         "seal_issued": false,
         "collaborators_called": [
           "ftra_stage._ftra_boundary_check",
@@ -730,7 +730,7 @@
       },
       "govern": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: Confidence score 1.5 exceeds maximum 1.0",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score 1.5 exceeds maximum 1.0",
         "seal_issued": false,
         "collaborators_called": [
           "ftra_stage._ftra_boundary_check",
@@ -767,7 +767,7 @@
     "entry_points": {
       "validate_action": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: Confidence score -0.1 is negative (invalid)",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score -0.1 is negative (invalid)",
         "seal_issued": false,
         "collaborators_called": [
           "ftra_stage._ftra_boundary_check",
@@ -778,7 +778,7 @@
       },
       "govern": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: Confidence score -0.1 is negative (invalid)",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score -0.1 is negative (invalid)",
         "seal_issued": false,
         "collaborators_called": [
           "ftra_stage._ftra_boundary_check",
@@ -815,7 +815,7 @@
     "entry_points": {
       "validate_action": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: Confidence score invalid type: str",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score invalid type: str",
         "seal_issued": false,
         "collaborators_called": [
           "ftra_stage._ftra_boundary_check",
@@ -826,7 +826,7 @@
       },
       "govern": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: Confidence score invalid type: str",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score invalid type: str",
         "seal_issued": false,
         "collaborators_called": [
           "ftra_stage._ftra_boundary_check",
@@ -863,7 +863,7 @@
     "entry_points": {
       "validate_action": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: Confidence score missing (required for all actions)",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score missing (required for all actions)",
         "seal_issued": false,
         "collaborators_called": [
           "ftra_stage._ftra_boundary_check",
@@ -874,7 +874,7 @@
       },
       "govern": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: Confidence score missing (required for all actions)",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score missing (required for all actions)",
         "seal_issued": false,
         "collaborators_called": [
           "ftra_stage._ftra_boundary_check",
@@ -1472,7 +1472,7 @@
       },
       "govern": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: score 0.50 < threshold 0.95. Violation: agent confidence below required minimum.",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: score 0.50 < threshold 0.95. Violation: agent confidence below required minimum.",
         "seal_issued": false,
         "collaborators_called": [
           "cbf.verify_action",
@@ -1515,7 +1515,7 @@
     "entry_points": {
       "validate_action": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: score 0.50 < threshold 0.95. Violation: agent confidence below required minimum.",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: score 0.50 < threshold 0.95. Violation: agent confidence below required minimum.",
         "seal_issued": false,
         "collaborators_called": [
           "cbf.verify_action",
@@ -1529,7 +1529,7 @@
       },
       "govern": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.5.2 Confidence Violation: score 0.50 < threshold 0.95. Violation: agent confidence below required minimum.",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: score 0.50 < threshold 0.95. Violation: agent confidence below required minimum.",
         "seal_issued": false,
         "collaborators_called": [
           "cbf.verify_action",

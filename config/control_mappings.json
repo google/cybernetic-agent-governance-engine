@@ -4,14 +4,14 @@
 
   "CTRL_AGT_001": {
     "internal_id": "THR-CONF-001",
-    "primary_framework": "ISO 42001 \u00a7A.5.2",
+    "primary_framework": "ISO 42001 §A.8.4",
     "co_frameworks": [
-      "DORA Art. 11 \u2013 ICT Risk Management",
+      "DORA Art. 11 – ICT Risk Management",
       "NIST AI RMF GOVERN-5"
     ],
-    "legacy_citation": "SR 26-2 \u00a7IV.B",
+    "legacy_citation": "SR 26-2 §IV.B",
     "scope": "agentic",
-    "description": "Minimum agentic model confidence required to execute a trade. Agentic AI is explicitly excluded from SR 26-2 MRM scope (Footnote 3); governed here under ISO 42001 Operational Risk."
+    "description": "Minimum agentic model confidence required to execute a trade. Agentic AI is explicitly excluded from SR 26-2 MRM scope (Footnote 3); mapped here to ISO 42001 §A.8.4 rather than §A.5.2 (Social Impact / prompt-safety; POAM-2026-292)."
   },
 
   "CTRL_WAL_002": {

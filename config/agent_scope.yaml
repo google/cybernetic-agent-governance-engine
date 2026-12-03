@@ -158,7 +158,7 @@ compliance_mapping:
     - id: "ISO-42001-A.6.2.8"
       description: "NeMoOTelCallback — every guardrail intervention emits OTel span"
     - id: "CTRL_AGT_001"
-      description: "Stable internal ID for agentic confidence threshold — maps to ISO 42001 §A.5.2. See config/control_mappings.json."
+      description: "Stable internal ID for agentic confidence threshold — maps to ISO 42001 §A.8.4. See config/control_mappings.json."
     - id: "CTRL_OPA_005"
       description: "Stable internal ID for OPA policy enforcement — maps to ISO 42001 §A.6.1. See config/control_mappings.json."
     - id: "NIST-AI-RMF-GOVERN-5"
