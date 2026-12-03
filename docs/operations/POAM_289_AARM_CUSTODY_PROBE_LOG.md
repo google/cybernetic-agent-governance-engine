@@ -81,12 +81,27 @@
   ```
   (`lula-validation-a53` `insufficient_sample` under `total_traces=8` and `startup_grace_count=2` remain tracked separately under `POAM-2026-284` and `POAM-2026-292`.)
 
-### 4. Live Out-of-Window Tamper & Warm Cache Invalidation Fail-Closed Probe (`2026-12-03T00:31:57Z`)
+### 4. Live Out-of-Window Tamper & Warm Cache Invalidation Probe — Cold-Boot Scope (`2026-12-03T00:31:57Z`)
 
-Executed inside `compliance-bridge-b8f96f6fd-d2ghw` with `CustodyVerifier.from_env()` connected to live `gs://<PROJECT_ID>-evidence-worm-staging` and Cloud KMS trust anchors (`projects/<PROJECT_ID>/locations/us-central1/keyRings/cage-signing-staging/cryptoKeys/compliance-evidence/cryptoKeyVersions/1`), using a non-destructive in-memory read overlay for one historical object so the staging WORM bucket was not mutated:
+Executed inside `compliance-bridge-b8f96f6fd-d2ghw` with a fresh `CustodyVerifier.from_env()` instance connected to live `gs://<PROJECT_ID>-evidence-worm-staging` and Cloud KMS trust anchors (`projects/<PROJECT_ID>/locations/us-central1/keyRings/cage-signing-staging/cryptoKeys/compliance-evidence/cryptoKeyVersions/1`), using a non-destructive in-memory read overlay for one historical object so the staging WORM bucket was not mutated:
 
-1. Warm `await v.verify_for_citation(window_hours=24)`: `ok=True`, `verified=1438`, `elapsed=32.16s`.
+1. Warm `await v.verify_for_citation(window_hours=24)`: `ok=True`, `verified=1438` (populating `v._verified_batches` only for `2026-12-02..12/03`), `elapsed=32.16s`.
 2. Repeat cached `await v.verify_for_citation(window_hours=24)`: `ok=True`, `cache_len=1`, `elapsed=0.02ms`.
-3. Overlay `evidence-stream/2026/10/02/81e05d86-195b-4788-8673-157295ab13a8/000000000000-000000000000.ndjson` with tampered bytes -> `await v.verify_all(use_cache=True)` returned `ok=False`, `failures=2` (`content SHA-256 does not match the attestation` + chain sequence break), alongside `verified=21993`, `gaps=1`.
-4. Subsequent non-fresh `await v.verify_for_citation(window_hours=24)` wiped the warm cache (`cache_len=0`) and raised `EvidenceVerificationError`, mapped by `_map_custody_verification_http_error()` to `HTTP 409 {"error": "EVIDENCE_CUSTODY_UNVERIFIED", ...}` — proving out-of-window tampering fails closed cleanly and never falls under out-of-window rotation exclusion.
+3. Overlay `evidence-stream/2026/10/02/81e05d86-195b-4788-8673-157295ab13a8/000000000000-000000000000.ndjson` (not yet in `v._verified_batches`) with tampered bytes -> `await v.verify_all(use_cache=True)` returned `ok=False`, `failures=2` (`content SHA-256 does not match the attestation` + chain sequence break), alongside `verified=21993`, `gaps=1`.
+4. Subsequent non-fresh `await v.verify_for_citation(window_hours=24)` wiped the warm cache (`cache_len=0`) and raised `EvidenceVerificationError`, mapped by `_map_custody_verification_http_error()` to `HTTP 409 {"error": "EVIDENCE_CUSTODY_UNVERIFIED", ...}` — proving out-of-window tampering fails closed cleanly rather than falling under out-of-window rotation exclusion. Because `v` was freshly instantiated and had not cached `2026-10-02` prior to overlay injection, this probe exercised **Regime 1 (cold-boot / first-scan) detection**, not steady-state Cycle 2+ detection of an already-cached historical object.
 5. Job `lula-audit-verify` deleted after verification (`zero` leftover test jobs in `governance-stack`).
+
+---
+
+### 5. Background Full-Archive Detection Regimes & Staging vs. Prod WORM Retention Verification
+
+1. **Two detection regimes in `CustodyVerifier.run_forever()` ([`src/compliance_bridge/evidence_verifier.py`](../../src/compliance_bridge/evidence_verifier.py)):**
+   - **Regime 1 — Cold-boot Cycle 1 (`O(chain_length)`):** On pod startup, `_verified_batches` contains only the warmed `24h` window, so the initial background `verify_all(use_cache=True)` downloads and KMS/hash-verifies every remaining historical batch (`~8m37s` measured across `21,991` batches at `1000m` CPU and `concurrency=32`). Cold-boot out-of-window time-to-detect is linear in total archive length (`detection latency ≈ Cycle 1 duration ≈ O(chain_length)`).
+   - **Regime 2 — Steady-state Cycle 2+ (`O(keys)` listing + `O(new_batches)` reads every `_interval_s`):** Subsequent cycles call `verify_all(use_cache=True)`, and `_scan_keys()` (`evidence_verifier.py`, lines `1024–1026`) skips re-downloading `(attestation_key)` entries already in `_verified_batches`. Key listings and `_check_continuity()` still detect deletions or sequence breaks in `O(keys)`, whereas in-place content mutation of an already-cached batch between pod restarts is only prevented if bucket WORM retention forbids overwrite for that object's age (otherwise detection waits until a pod restart clears `_verified_batches`).
+2. **Verified live staging WORM bucket lock (`gs://<PROJECT_ID>-evidence-worm-staging`, `2026-12-02`):**
+   - `gcloud storage buckets describe gs://<PROJECT_ID>-evidence-worm-staging` and `gsutil retention get` verified:
+     - `retention_policy.isLocked: true`, **`retention_policy.retentionPeriod: "86400"` (`1 Day` / `24h`)**, `effectiveTime: "2026-09-29T02:43:30.729000+00:00"`
+     - `versioning_enabled: true`, `soft_delete_policy.retentionDurationSeconds: "604800"`, `public_access_prevention: "enforced"`, `uniform_bucket_level_access: true`
+     - `default_kms_key: projects/<PROJECT_ID>/locations/us-central1/keyRings/cage-evidence-custody-keyring-staging/cryptoKeys/cage-evidence-cmek-key`
+   - Per [`infra/targets/gcp-gke/main.tf`](../../infra/targets/gcp-gke/main.tf#L274) (`local.evidence_retention_period_seconds`) and [`infra/modules/worm_bucket/main.tf`](../../infra/modules/worm_bucket/main.tf#L62-L67), `prod` enforces `retentionPeriod = 220752000` (`7 years`, `isLocked = true`) so Regime 2 holds across the entire 7-year horizon, whereas `staging` uses the intentional short `86400s` (`24h`) locked retention window — objects older than `24h` in `staging` have aged out of bucket retention lock (`versioning_enabled = true`) and rely on Cycle 1 re-verification at pod restart rather than intra-pod Regime 2 re-reads.
+

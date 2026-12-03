@@ -2066,6 +2066,91 @@ class TestWindowedCustodyVerificationAndDisclosure:
                 assert props["evidence-custody-declared-gaps-outside-window"] == "0"
                 assert props["evidence-custody-full-archive-scan-status"] == "complete"
 
+    @pytest.mark.covers(
+        "src.compliance_bridge.main:get_aarm_conformance_report",
+        "src.compliance_bridge.main:export_oscal_assessment_results",
+        "src.compliance_bridge.evidence_verifier:CustodyVerifier.verify_for_citation#if self._last_report is not None and not self._last_report.ok:",
+    )
+    def test_aarm_and_oscal_endpoints_return_409_and_clear_cache_on_out_of_window_tamper(
+        self, server, store, signer, provider, monkeypatch
+    ):
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_DEPLOYMENT_REGION", "US_FED")
+        [b1, _b2] = asyncio.run(
+            _custody_batches(
+                server, store, signer, [2, 2], deployment_posture="staging"
+            )
+        )
+        now = datetime.now(tz=timezone.utc)
+        today_seg = now.strftime("%Y/%m/%d")
+        old_day_seg = (now - timedelta(days=20)).strftime("%Y/%m/%d")
+        old_data_k = b1.data_key.replace(today_seg, old_day_seg, 1)
+        old_att_k = b1.attestation_key.replace(today_seg, old_day_seg, 1)
+        store._entries[old_data_k] = store._entries.pop(b1.data_key)
+        att = json.loads(store._entries.pop(b1.attestation_key))
+        att["data_key"] = old_data_k
+        store._entries[old_att_k] = json.dumps(att).encode()
+        asyncio.run(_resign(store, signer, old_att_k, att))
+
+        verifier = _verifier(store, provider)
+
+        fake_metric = MagicMock()
+        fake_metric.model_dump.return_value = {
+            "control_id": "A.5.3",
+            "safety_rate": 1.0,
+            "total_traces": 300,
+            "min_sample_size": 150,
+            "evidence_age_seconds": 5.0,
+            "startup_grace_active": False,
+        }
+        with (
+            patch("src.compliance_bridge.main.Langfuse", return_value=MagicMock()),
+            patch(
+                "src.compliance_bridge.main.get_compliance_metrics",
+                new=AsyncMock(return_value=fake_metric),
+            ),
+            patch(
+                "src.compliance_bridge.main._resolve_evidence_verifier",
+                return_value=verifier,
+            ),
+        ):
+            with TestClient(app) as client:
+                monkeypatch.setenv("OSCAL_REQUIRE_VERIFIED_CUSTODY", "true")
+                # 1. Warm HTTP request cites 24h window and caches it cleanly.
+                r_warm = client.get("/v1/aarm/conformance-report?window_hours=24")
+                assert r_warm.status_code == 200
+                assert verifier._window_report_cache
+
+                # 2. Tamper an un-cached historical object out of window, simulating
+                # Regime 1 (cold-boot / first-scan) background verification catching it.
+                verifier._verified_batches.pop(old_att_k, None)
+                store._entries[old_data_k] = b'{"tampered": true}\n'
+                full_bad = asyncio.run(verifier.verify_all(use_cache=True))
+                assert full_bad.ok is False
+
+                # 3. Warm HTTP routes must invalidate the window cache and fail 409.
+                r_aarm_409 = client.get("/v1/aarm/conformance-report?window_hours=24")
+                assert r_aarm_409.status_code == 409
+                assert (
+                    r_aarm_409.json()["detail"]["error"]
+                    == "EVIDENCE_CUSTODY_UNVERIFIED"
+                )
+                assert "SHA-256" in r_aarm_409.json()["detail"]["message"]
+                assert not verifier._window_report_cache
+
+                r_oscal_409 = client.get("/v1/oscal/assessment-results?window_hours=24")
+                assert r_oscal_409.status_code == 409
+                assert (
+                    r_oscal_409.json()["detail"]["error"]
+                    == "EVIDENCE_CUSTODY_UNVERIFIED"
+                )
+
     @pytest.mark.asyncio
     async def test_verify_window_with_untrailed_evidence_prefix_matches_evidence_stream_keys(
         self, server, store, signer, provider
