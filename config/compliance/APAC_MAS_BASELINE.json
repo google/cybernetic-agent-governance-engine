@@ -21,9 +21,9 @@
     "co_frameworks": [
       "MAS FEAT – Ethics Principle E2: Well-reasoned AI Decisions",
       "MAS TRM Guidelines §6.3 – AI and Machine Learning Controls",
-      "ISO 42001 §A.5.2"
+      "ISO 42001 §A.8.4"
     ],
-    "legacy_citation": "ISO 42001 §A.5.2 (framework-agnostic baseline)",
+    "legacy_citation": "ISO 42001 §A.8.4 (framework-agnostic baseline)",
     "scope": "agentic",
     "description": "Minimum agentic model confidence required to execute a decision. Under MAS FEAT Principle F1, AI decisions affecting customers must be regularly tested for bias. The confidence threshold is a necessary but not sufficient control: MAS expects ongoing Fairness Impact Assessments (FIA) with quantitative bias metrics across demographic groups. MAS TRM Guidelines §6.3 require documented model risk management for AI/ML systems, including drift detection and performance monitoring, which the DoWhy causal gatekeeper directly satisfies."
   },

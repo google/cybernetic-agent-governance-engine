@@ -22,9 +22,9 @@
       "EU AI Act Art. 9 – Risk Management System for High-Risk AI",
       "EU AI Act Art. 17 – Quality Management System",
       "DORA Art. 11 – ICT Risk Management",
-      "ISO 42001 §A.5.2"
+      "ISO 42001 §A.8.4"
     ],
-    "legacy_citation": "ISO 42001 §A.5.2 (pre-EU AI Act baseline)",
+    "legacy_citation": "ISO 42001 §A.8.4 (pre-EU AI Act baseline)",
     "scope": "agentic",
     "description": "Minimum agentic model confidence required to execute a decision affecting credit access. Under EU AI Act Art. 6 and Annex III Point 5(b), any AI system used by a financial institution to evaluate creditworthiness or gate access to financial resources is a High-Risk AI System. The novelty exclusion present in US SR 26-2 (Footnote 3) does not exist in EU law. Art. 9 mandates a documented risk management system covering this threshold. EU AI Act Art. 17 requires this control be part of a Quality Management System with documented procedures."
   },

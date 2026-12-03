@@ -467,12 +467,14 @@ def _normalize_control_id(raw: Any) -> str:
 
 
 _INTERNAL_CONTROL_TO_FRAMEWORKS: dict[str, frozenset[str]] = {
-    "agentic_scope_statement": frozenset({"A.5.3", "A.8.4", "SC-4"}),
-    "CTRL_OPA_005": frozenset({"A.5.3", "A.8.4", "SC-4", "AC-3"}),
+    "agentic_scope_statement": frozenset({"A.2.2", "A.5.3", "A.8.4", "SC-4"}),
+    "CTRL_OPA_005": frozenset({"A.5.3", "A.6.1", "A.8.4", "SC-4", "AC-3"}),
     "CTRL_AGT_001": frozenset({"A.5.3", "A.8.4"}),
     "CTRL_WAL_002": frozenset({"A.5.3", "A.8.4"}),
-    "CTRL_TQP_007": frozenset({"A.5.3", "TQP-007"}),
-    "TQP-007": frozenset({"A.5.3", "TQP-007"}),
+    "CTRL_TEL_003": frozenset({"A.5.3", "A.9.4"}),
+    "CTRL_MRM_004": frozenset({"A.5.3", "A.6.2"}),
+    "CTRL_TQP_007": frozenset({"A.4", "A.5.3", "A.6", "TQP-007"}),
+    "TQP-007": frozenset({"A.4", "A.5.3", "A.6", "TQP-007"}),
     "CTRL_FTRA_001": frozenset({"A.5.3", "A.8.4"}),
     "CTRL_FRIA_006": frozenset({"A.5.2", "A.5.3"}),
 }
