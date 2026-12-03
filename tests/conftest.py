@@ -679,7 +679,19 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--run-integration",
         action="store_true",
         default=False,
-        help="Run tests marked with @pytest.mark.integration (require live services).",
+        help="Run tests marked with @pytest.mark.integration (require a live GKE cluster / cage-deployment ConfigMap).",
+    )
+    parser.addoption(
+        "--run-service-integration",
+        action="store_true",
+        default=False,
+        help="Run non-GKE container/service tests marked with @pytest.mark.service_integration (OPA, Redis, LangGraph compose).",
+    )
+    parser.addoption(
+        "--run-toolchain-integration",
+        action="store_true",
+        default=False,
+        help="Run local toolchain tests marked with @pytest.mark.toolchain_integration (e.g. Node 22+ / npm CLI).",
     )
     parser.addoption(
         "--run-live-external",
@@ -739,6 +751,8 @@ SELECTION_MARKERS: frozenset[str] = frozenset(
         "unit",
         "local",
         "integration",
+        "service_integration",
+        "toolchain_integration",
         "load",
         "chaos",
         "live_external",
@@ -799,6 +813,8 @@ def _assert_selection_markers(items: list[pytest.Item]) -> None:
 
 _LIVE_SUITE_MARKER_FLAGS: tuple[tuple[str, str], ...] = (
     ("integration", "--run-integration"),
+    ("service_integration", "--run-service-integration"),
+    ("toolchain_integration", "--run-toolchain-integration"),
     ("live_external", "--run-live-external"),
     ("partner_integration", "--run-partner-integration"),
     ("e2e", "--run-e2e"),
@@ -878,6 +894,8 @@ def pytest_collection_modifyitems(
     _assert_selection_markers(items)
 
     run_integration = config.getoption("--run-integration")
+    run_service_integration = config.getoption("--run-service-integration")
+    run_toolchain_integration = config.getoption("--run-toolchain-integration")
     run_live_external = config.getoption("--run-live-external")
     run_partner_integration = config.getoption("--run-partner-integration")
     run_chaos = config.getoption("--run-chaos")
@@ -885,8 +903,20 @@ def pytest_collection_modifyitems(
 
     skip_integration = pytest.mark.skip(
         reason=(
-            "Integration test — requires live external services. "
+            "Live GKE cluster integration test — requires deployed GKE services. "
             "Pass --run-integration to enable (or run 'make test-mesh' for Linkerd mesh conformance)."
+        )
+    )
+    skip_service_integration = pytest.mark.skip(
+        reason=(
+            "Non-GKE service/container integration test (OPA, Redis, LangGraph compose). "
+            "Pass --run-service-integration to enable."
+        )
+    )
+    skip_toolchain_integration = pytest.mark.skip(
+        reason=(
+            "Local toolchain integration test (Node 22+ / npm CLI). "
+            "Pass --run-toolchain-integration to enable."
         )
     )
     skip_live_external = pytest.mark.skip(
@@ -924,6 +954,16 @@ def pytest_collection_modifyitems(
         if "integration" in marks and not run_integration:
             item.add_marker(skip_integration)
             autoskipped["integration"] = autoskipped.get("integration", 0) + 1
+        if "service_integration" in marks and not run_service_integration:
+            item.add_marker(skip_service_integration)
+            autoskipped["service_integration"] = (
+                autoskipped.get("service_integration", 0) + 1
+            )
+        if "toolchain_integration" in marks and not run_toolchain_integration:
+            item.add_marker(skip_toolchain_integration)
+            autoskipped["toolchain_integration"] = (
+                autoskipped.get("toolchain_integration", 0) + 1
+            )
         if "live_external" in marks and not live_external_enabled(
             marks,
             run_live_external=run_live_external,
@@ -950,31 +990,35 @@ def pytest_collection_modifyitems(
 
 
 @pytest.fixture(scope="session")
-def require_opa_trade_policy():
-    """Skip the requesting test if OPA is unreachable or the trade.governance policy is not loaded.
+def require_opa_trade_policy(request: pytest.FixtureRequest):
+    """Ensure OPA is reachable and trade.governance policy is loaded.
 
-    Use via ``@pytest.mark.usefixtures("require_opa_trade_policy")`` on any
-    class or test that needs a live OPA instance with the trade.governance
-    policy loaded.  This fixture runs at test-setup time (not collection time),
-    so it never causes collection-time side effects.
+    When ``--run-service-integration`` is explicitly passed, missing ``OPA_URL``
+    or an unhealthy OPA server fails closed via ``pytest.fail`` instead of
+    silently skipping the service-integration lane.
     """
+    fail_closed = bool(
+        request.config.getoption("--run-service-integration", default=False)
+    )
+    skip_or_fail = pytest.fail if fail_closed else pytest.skip
+
     opa_url = os.environ.get("OPA_URL")
     if not opa_url:
-        pytest.skip("OPA_URL not set — skipping OPA integration test")
+        skip_or_fail("OPA_URL not set — OPA trade.governance policy required")
 
     import urllib.parse
 
     import httpx
 
-    raw = opa_url.rstrip("/")
+    raw = str(opa_url).rstrip("/")
     parsed = urllib.parse.urlparse(raw)
     base = f"{parsed.scheme}://{parsed.netloc}"
 
     try:
         resp = httpx.get(f"{base}/health", timeout=2)
         if not resp.is_success:
-            pytest.skip(
-                f"OPA health check failed ({resp.status_code}) — skipping OPA integration test"
+            skip_or_fail(
+                f"OPA health check failed ({resp.status_code}) at {base}/health"
             )
         resp2 = httpx.post(
             f"{base}/v1/data/trade/governance",
@@ -982,16 +1026,18 @@ def require_opa_trade_policy():
             timeout=2,
         )
         if not resp2.is_success:
-            pytest.skip(
-                "OPA trade.governance policy not loaded — skipping OPA integration test"
+            skip_or_fail(
+                f"OPA trade.governance policy not loaded ({resp2.status_code})"
             )
         result = resp2.json().get("result", {})
         if "allow" not in result:
-            pytest.skip(
-                "OPA trade.governance policy missing 'allow' key — skipping OPA integration test"
-            )
+            skip_or_fail("OPA trade.governance policy missing 'allow' key")
+    except pytest.fail.Exception:
+        raise
+    except pytest.skip.Exception:
+        raise
     except Exception as exc:
-        pytest.skip(f"OPA not reachable ({exc}) — skipping OPA integration test")
+        skip_or_fail(f"OPA not reachable ({exc})")
 
 
 @pytest.fixture(scope="session")

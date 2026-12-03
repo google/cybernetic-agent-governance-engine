@@ -284,6 +284,8 @@ selection_markers = {
     "unit",
     "local",
     "integration",
+    "service_integration",
+    "toolchain_integration",
     "load",
     "chaos",
     "live_external",

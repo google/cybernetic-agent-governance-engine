@@ -68,7 +68,7 @@ _skip_unless_langgraph_dev = pytest.mark.skipif(
 )
 
 
-@pytest.mark.integration
+@pytest.mark.service_integration
 @_skip_unless_langgraph_dev
 def test_langgraph_server_connectivity() -> None:
     """Validate LangGraph SDK server is listening at localhost:2024.
@@ -113,7 +113,7 @@ def test_langgraph_server_connectivity() -> None:
         )
 
 
-@pytest.mark.integration
+@pytest.mark.service_integration
 @_skip_unless_langgraph_dev
 async def test_anti_mock_model_guard() -> None:
     """Execute a run and verify active model is NOT MockChatModel.
@@ -200,7 +200,7 @@ async def test_anti_mock_model_guard() -> None:
         )
 
 
-@pytest.mark.integration
+@pytest.mark.service_integration
 @_skip_unless_langgraph_dev
 async def test_in_process_and_gateway_gates() -> None:
     """Send payload and verify traversal through NeMo, FTRA, safety_check, and interruption.
@@ -311,7 +311,7 @@ async def test_in_process_and_gateway_gates() -> None:
     assert len(state["values"]["messages"]) > 0, "Run state has no messages"
 
 
-@pytest.mark.integration
+@pytest.mark.service_integration
 def test_langgraph_sdk_client_initialization() -> None:
     """Validate LangGraph SDK client can connect to local dev server.
 

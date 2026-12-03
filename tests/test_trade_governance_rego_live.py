@@ -12,11 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Live-OPA integration tests for ``trade_governance.rego`` (``trade.governance``).
+"""Live-OPA service integration tests for ``trade_governance.rego`` (``trade.governance``).
 
-Split out of ``tests/test_trade_governance_rego.py`` under POAM-2026-263 so
-live ``OPA_URL`` tests do not mix ``local`` and ``integration`` selection markers
-in the same module.
+Split out of ``tests/test_trade_governance_rego.py`` under POAM-2026-263 and
+re-classified under ``@pytest.mark.service_integration`` (``POAM-2026-264``) so
+standalone OPA container/server runs do not require a GKE cluster or
+``cage-deployment`` ConfigMap lookup.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ import pytest
 
 from tests.test_trade_governance_rego import _query_opa
 
-pytestmark = [pytest.mark.integration]
+pytestmark = [pytest.mark.service_integration]
 
 
 @pytest.mark.usefixtures("require_opa_trade_policy")

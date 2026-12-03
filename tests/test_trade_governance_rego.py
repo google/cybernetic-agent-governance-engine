@@ -106,7 +106,7 @@ async def _query_opa(input_data: dict[str, Any]) -> dict[str, Any]:
 
 
 # Live-OPA integration tests live in tests/test_trade_governance_rego_live.py
-# (@pytest.mark.integration) so local/unit and integration selection markers are
+# (@pytest.mark.service_integration) so local/unit and service_integration selection markers are
 # never mixed in a single module (POAM-2026-263).
 
 # ---------------------------------------------------------------------------
