@@ -98,6 +98,15 @@ from tests.fixtures.dotenv_guard import (
     refusal,
     search_starts,
 )
+from tests.fixtures.enforcing_posture import (
+    ENFORCING_POSTURE_FLAG,
+    ENFORCING_POSTURE_MARKER,
+    EnforcingPostureContractError,
+    assert_enforcing_posture_active,
+    is_enforcing_posture_cli_enabled,
+    manage_signer_posture,
+    validate_enforcing_posture_configure,
+)
 from tests.fixtures.gateway_url_guard import (
     GATEWAY_URL_ENV_VAR,
     is_live_session,
@@ -310,16 +319,11 @@ def pytest_configure(config: pytest.Config) -> None:
         "cage-advisor-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local",
     )
 
-    # For integration tests against staging/production with real KMS, preserve KMS credentials
-    # Only remove KMS credentials for unit tests (when CAGE_ENV=test and not running integration tests)
+    # Preserve KMS credentials only when explicitly opted into live integration
+    # (--run-integration) or enforcing posture (--run-enforcing-posture) under an
+    # enforcing CAGE_ENV; otherwise strip KMS keys for HMAC unit fallback.
     _is_integration_run = config.getoption("--run-integration", default=False)
-    _cage_env = os.environ.get("CAGE_ENV", "test").lower()
-    _needs_real_kms = _is_integration_run and _cage_env not in (
-        "test",
-        "dev",
-        "development",
-        "ci",
-    )
+    _needs_real_kms = validate_enforcing_posture_configure(config)
 
     if not _needs_real_kms:
         # Remove KMS credentials to force HMAC fallback mode for unit tests
@@ -490,45 +494,63 @@ def _setdefault(key: str, value: str) -> None:
         os.environ[key] = value
 
 
-# ── KMS signer reset for HMAC fallback in tests ────────────────────────────────
+# ── Signer reset & conditional enforcing posture contract ──────────────────────
 
 
 @pytest.fixture(autouse=True)
-def reset_kms_signer_for_tests():
-    """Reset the KMS signer singleton before each test to ensure HMAC fallback mode.
+def reset_kms_signer_for_tests(request: pytest.FixtureRequest):
+    """Unconditionally reset the KMS signer singleton before/after every test.
 
-    This fixture runs automatically for every test to ensure the signer is
-    properly initialized in test environment (HMAC fallback when KMS unavailable).
+    Only the target posture is conditional: by default, force ``CAGE_ENV="test"``
+    and strip KMS keys for HMAC fallback; when ``--run-enforcing-posture`` is
+    active, preserve the caller's enforcing posture and KMS config.
+
+    Never skip ``reset_governance_signer()`` when preserving enforcing posture:
+    unconditional pre/post singleton resets are what keep the full suite
+    order-independent on reused xdist workers even when prior tests toggle
+    ``CAGE_ENV`` or install custom KMS/HMAC signers.
     """
-    # Save original values
-    orig_cage_env = os.environ.get("CAGE_ENV")
-    orig_kms_key = os.environ.get("KMS_GOVERNANCE_KEY")
-    orig_kms_pem = os.environ.get("KMS_GOVERNANCE_PUBLIC_PEM")
-
-    # Set test environment and remove KMS credentials to force HMAC fallback
-    os.environ["CAGE_ENV"] = "test"
-    os.environ.pop("KMS_GOVERNANCE_KEY", None)
-    os.environ.pop("KMS_GOVERNANCE_PUBLIC_PEM", None)
-
-    # Reset the signer singleton
     from src.gateway.governance.kms_signer import reset_governance_signer
 
-    reset_governance_signer()
+    preserve_enforcing = is_enforcing_posture_cli_enabled(request.config)
+    with manage_signer_posture(
+        preserve_enforcing=preserve_enforcing,
+        environ=os.environ,
+        reset_signer=reset_governance_signer,
+    ):
+        yield
 
-    yield
 
-    # Restore original values
-    if orig_cage_env is not None:
-        os.environ["CAGE_ENV"] = orig_cage_env
-    else:
-        os.environ.pop("CAGE_ENV", None)
-    if orig_kms_key is not None:
-        os.environ["KMS_GOVERNANCE_KEY"] = orig_kms_key
-    if orig_kms_pem is not None:
-        os.environ["KMS_GOVERNANCE_PUBLIC_PEM"] = orig_kms_pem
+def _fail_unless_enforcing_posture(node: pytest.Item, *, require_always: bool) -> None:
+    try:
+        assert_enforcing_posture_active(
+            nodeid=node.nodeid,
+            markers=applied_marker_names(node),
+            environ=os.environ,
+            require_always=require_always,
+        )
+    except EnforcingPostureContractError as exc:
+        pytest.fail(str(exc), pytrace=False)
 
-    # Reset again after test to ensure clean state
-    reset_governance_signer()
+
+@pytest.fixture
+def require_enforcing_posture(
+    request: pytest.FixtureRequest,
+    reset_kms_signer_for_tests: None,
+) -> None:
+    """Explicit fixture asserting ``is_enforcing()`` is True at test start."""
+    del reset_kms_signer_for_tests
+    _fail_unless_enforcing_posture(request.node, require_always=True)
+
+
+@pytest.fixture(autouse=True)
+def verify_enforcing_posture_contract(
+    request: pytest.FixtureRequest,
+    reset_kms_signer_for_tests: None,
+) -> None:
+    """Companion guard: fail loudly if an @enforcing_posture item starts non-enforcing."""
+    del reset_kms_signer_for_tests
+    _fail_unless_enforcing_posture(request.node, require_always=False)
 
 
 # ── ControlRegistry region isolation ───────────────────────────────────────────
@@ -770,6 +792,15 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="Run live end-to-end tests marked with @pytest.mark.e2e (require a deployed gateway).",
     )
     parser.addoption(
+        ENFORCING_POSTURE_FLAG,
+        action="store_true",
+        default=False,
+        help=(
+            "Preserve enforcing CAGE_ENV and KMS credentials instead of forcing CAGE_ENV=test / "
+            "HMAC fallback, enabling @pytest.mark.enforcing_posture tests."
+        ),
+    )
+    parser.addoption(
         "--cage-namespace",
         default=os.environ.get("K8S_NAMESPACE", "governance-stack"),
         help=(
@@ -796,8 +827,9 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 # aborts collection rather than disappearing from the gate.
 #
 # Additive facet markers (`slow`, `regression`, `red_team`, `layer_isolation`,
-# `financial`, `healthcare`, `us_fed`, `eu_ecb`, `apac_mas`) deliberately do NOT
-# appear here: they qualify a test, they do not make it selectable by a CI gate.
+# `financial`, `healthcare`, `us_fed`, `eu_ecb`, `apac_mas`, `enforcing_posture`)
+# deliberately do NOT appear here: they qualify a test, they do not make it
+# selectable by a CI gate.
 SELECTION_MARKERS: frozenset[str] = frozenset(
     {
         "unit",
@@ -871,6 +903,7 @@ _LIVE_SUITE_MARKER_FLAGS: tuple[tuple[str, str], ...] = (
     ("partner_integration", "--run-partner-integration"),
     ("e2e", "--run-e2e"),
     ("chaos", "--run-chaos"),
+    (ENFORCING_POSTURE_MARKER, ENFORCING_POSTURE_FLAG),
 )
 _AUTOSKIPPED_LIVE_COUNTS = pytest.StashKey[dict[str, int]]()
 _DESELECTED_LIVE_COUNTS = pytest.StashKey[dict[str, int]]()
@@ -880,7 +913,7 @@ def format_unexecuted_live_suites_notice(
     autoskipped: dict[str, int],
     deselected: dict[str, int],
 ) -> list[str]:
-    """Build terminal notice lines for opt-in live suites omitted from the session."""
+    """Build terminal notice lines for opt-in live/enforcing suites omitted from the session."""
     lines: list[str] = []
     for marker_name, cli_flag in _LIVE_SUITE_MARKER_FLAGS:
         skipped_n = int(autoskipped.get(marker_name, 0))
@@ -893,8 +926,13 @@ def format_unexecuted_live_suites_notice(
         if deselected_n > 0:
             parts.append(f"{deselected_n} deselected")
         detail = ", ".join(parts)
+        target_hint = (
+            "with enforcing CAGE_ENV and KMS_GOVERNANCE_KEY"
+            if marker_name == ENFORCING_POSTURE_MARKER
+            else "against a live target"
+        )
         lines.append(
-            f"  [NOT EXECUTED] @{marker_name}: {detail} — pass {cli_flag} against a live target to execute"
+            f"  [NOT EXECUTED] @{marker_name}: {detail} — pass {cli_flag} {target_hint} to execute"
         )
     return lines
 
@@ -972,6 +1010,7 @@ def pytest_collection_modifyitems(
     run_partner_integration = config.getoption("--run-partner-integration")
     run_chaos = config.getoption("--run-chaos")
     run_e2e = config.getoption("--run-e2e")
+    run_enforcing_posture = is_enforcing_posture_cli_enabled(config)
 
     skip_integration = pytest.mark.skip(
         reason=(
@@ -1008,6 +1047,12 @@ def pytest_collection_modifyitems(
     )
     skip_e2e = pytest.mark.skip(
         reason="Live e2e test — requires a deployed gateway. Pass --run-e2e to enable."
+    )
+    skip_enforcing_posture = pytest.mark.skip(
+        reason=(
+            "Enforcing-posture test — pass --run-enforcing-posture with enforcing "
+            "CAGE_ENV and KMS_GOVERNANCE_KEY to execute."
+        )
     )
 
     from tests.fixtures.deployment_region import live_region_mismatch, marked_region
@@ -1056,6 +1101,11 @@ def pytest_collection_modifyitems(
         if "e2e" in marks and not run_e2e:
             item.add_marker(skip_e2e)
             autoskipped["e2e"] = autoskipped.get("e2e", 0) + 1
+        if ENFORCING_POSTURE_MARKER in marks and not run_enforcing_posture:
+            item.add_marker(skip_enforcing_posture)
+            autoskipped[ENFORCING_POSTURE_MARKER] = (
+                autoskipped.get(ENFORCING_POSTURE_MARKER, 0) + 1
+            )
 
 
 # ── OPA reachability fixtures ────────────────────────────────────────────────
