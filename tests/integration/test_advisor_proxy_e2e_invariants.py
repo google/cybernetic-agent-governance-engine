@@ -122,6 +122,12 @@ from src.gateway.governance.governance_envelope import (
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
 from src.gateway.governance.kms_signer import BaseKMSProvider, KMSGovernanceSigner
 from src.gateway.governance.narrower import NarrowerRegistry
+from src.gateway.governance.reconciliation import daemon as recon_mod
+from src.gateway.governance.reconciliation import trust as recon_trust
+from src.gateway.governance.reconciliation.daemon import (
+    GroundTruthReconciler,
+    ReconciliationResult,
+)
 from src.gateway.governance.safety import cbf_engine as cbf_mod
 from src.gateway.governance.safety.cbf_engine import ControlBarrierFunction
 from src.gateway.governance.schemas.thresholds import (
@@ -196,6 +202,10 @@ REGO_POLICY_PATH = _REPO_ROOT / "src" / "cage_finance" / "opa" / "trade_governan
 SEAL_KID = (
     "projects/<PROJECT_ID>/locations/us-central1/keyRings/cage-ring/"
     "cryptoKeys/gateway-seal/cryptoKeyVersions/1"
+)
+RECONCILER_KID = (
+    "projects/<PROJECT_ID>/locations/us-central1/keyRings/cage-ring/"
+    "cryptoKeys/reconciler-snapshot/cryptoKeyVersions/1"
 )
 BATCH_KID = (
     "projects/<PROJECT_ID>/locations/us-central1/keyRings/cage-ring/"
@@ -408,6 +418,27 @@ class _ECDSAP256KMSProvider(BaseKMSProvider):
 
     def get_public_key_pem(self) -> bytes:
         return self._public_pem
+
+    def get_public_keys_pem(self) -> dict[str, bytes]:
+        return {self._key_id: self._public_pem}
+
+
+class _VerifiedCashProvider:
+    """Deterministic ground-truth balance source for hermetic reconciler cycles."""
+
+    invariant_id = "finance.cash_balance"
+
+    def __init__(self, balance: float) -> None:
+        self._balance = float(balance)
+
+    def fetch_balance(self, account_id: str) -> ReconciliationResult:
+        return ReconciliationResult(
+            source="simulated:ground_truth",
+            state_scalar=self._balance,
+            verified_at=time.time(),
+            invariant_id=self.invariant_id,
+            source_verified=True,
+        )
 
 
 class _StaticEd25519KeyResolver(Ed25519KeyResolver):
@@ -702,15 +733,12 @@ async def e2e_stack(
     monkeypatch.setenv("EVIDENCE_CHAIN_BLOCKING", "true")
     monkeypatch.setenv("CAGE_REDIS_WAIT_REPLICAS", "0")
     monkeypatch.setenv("CAGE_STRICT_REPLICATION", "false")
-    # Hermetic FakeRedis harness seeds cbf.redis_key directly without a reconciler daemon.
-    import src.gateway.governance.safety.cbf_engine as cbf_engine_mod
-
-    monkeypatch.setattr(cbf_engine_mod, "_CBF_STRICT_MODE", False)
     monkeypatch.setenv("CAGE_TRUSTED_CLIENT_IDENTITIES", ADVISOR_L5D_ID)
     monkeypatch.setenv("CAGE_RATE_LIMIT_PRINCIPAL_PER_MIN", "1000")
 
-    # KMS key separation: gateway seal key vs. compliance-bridge custody key.
+    # KMS key separation: gateway seal key vs. reconciler snapshot key vs. custody key.
     monkeypatch.setenv("KMS_GOVERNANCE_KEY", SEAL_KID)
+    monkeypatch.setenv(recon_trust.RECONCILER_KMS_KEY_ENV, RECONCILER_KID)
     monkeypatch.delenv("EVIDENCE_KMS_KEY", raising=False)
 
     seal_provider = _ECDSAP256KMSProvider(SEAL_KID)
@@ -721,6 +749,17 @@ async def e2e_stack(
     )
     monkeypatch.setattr(kms_mod, "_signer", seal_signer)
     monkeypatch.setattr(kms_mod, "get_governance_signer", lambda: seal_signer)
+
+    reconciler_provider = _ECDSAP256KMSProvider(RECONCILER_KID)
+    reconciler_signer = KMSGovernanceSigner(
+        provider=reconciler_provider,
+        key_version_name=RECONCILER_KID,
+        public_key_pem=reconciler_provider.get_public_key_pem(),
+    )
+    recon_trust.reset_reconciler_trust()
+    monkeypatch.setattr(
+        recon_trust, "_build_reconciler_provider", lambda: reconciler_provider
+    )
 
     # Out-of-band gateway JWKS: the seal key under its RFC 7638 thumbprint kid,
     # which both routing seals and GovernanceEnvelope signatures carry.
@@ -821,7 +860,9 @@ async def e2e_stack(
     defer_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     fiscal_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     quota_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
-    sync_verified_redis = fakeredis.FakeRedis(decode_responses=True)
+    sync_verified_redis = fakeredis.FakeRedis(server=server, decode_responses=True)
+    sync_verified_redis.set("safety:fence_epoch", "1")
+    sync_verified_redis.set("safety:fence_epoch_hwm", "1")
 
     redis_shim = _AsyncRedisClientShim(stream_redis)
 
@@ -903,15 +944,25 @@ async def e2e_stack(
         opa_client = OPAClient(package="trade.governance")
         await opa_client.verify_domain_policy("trade.governance", ("allow",))
 
+        reconciler_worker = GroundTruthReconciler(
+            provider=_VerifiedCashProvider(OPENING_CASH_USD),
+            redis_client=sync_verified_redis,
+            account_id="advisor-e2e-desk",
+            signer=reconciler_signer,
+        )
+        initial_snap = await asyncio.to_thread(
+            reconciler_worker.reconcile, "finance.cash_balance"
+        )
+        assert initial_snap.is_valid, initial_snap.error
+        assert initial_snap.kms_key_id == RECONCILER_KID
+
         cbf = ControlBarrierFunction(
-            invariant=CashBarrier(gamma=0.5, requires_external_ground_truth=False),
+            invariant=CashBarrier(gamma=0.5),
             cost_resolver=finance_cost_resolver,
-            skip_epoch_seed=True,
         )
         await cbf.setup()
         cbf.threshold_value = 0.0
         cbf.gamma = 0.5
-        await stream_redis.set(cbf.redis_key, str(OPENING_CASH_USD))
         cbf._sync_to_replicas = AsyncMock(return_value=(True, 1))  # type: ignore[method-assign]
 
         fiscal = FiscalLimitGuard(fiscal_redis, daily_cap_usd=DAILY_CAP_USD)
@@ -1109,6 +1160,7 @@ async def e2e_stack(
                 webauthn_keys=webauthn_keys,
             )
         finally:
+            recon_trust.reset_reconciler_trust()
             reset_oidc_verifier()
             await bridge_http.aclose()
             await gateway_http.aclose()
@@ -1242,9 +1294,16 @@ async def test_advisor_proxy_e2e_all_five_invariants_and_negative_controls(
     allow_env = unwrap_governance_envelope(raw_allow_envelope)
     assert allow_env["verdict"] == "ALLOW"
     assert "seal" not in allow_env
+    # cbf.setup() sets the self-reported key to CashBarrier.initial_state (100_000),
+    # whereas enforcing posture resolves OPENING_CASH_USD (250_000) from the signed reconciler snapshot.
     assert float(
         await e2e_stack.stream_redis.get(e2e_stack.cbf.redis_key)
-    ) == pytest.approx(OPENING_CASH_USD)
+    ) != pytest.approx(OPENING_CASH_USD)
+    pre_balance, pre_meta = await e2e_stack.cbf._resolve_ground_truth_balance()
+    assert pre_balance == pytest.approx(OPENING_CASH_USD)
+    assert pre_meta["source"] == "reconciliation"
+    assert pre_meta["mode"] == "reconciled"
+    assert pre_meta["strict_mode"] is True
 
     # Committing execution through real CageClient.execute_tool -> gateway /tools/execute
     # mints & burns ES256 seal, actuates, and settles.
@@ -1965,6 +2024,49 @@ async def test_advisor_proxy_e2e_all_five_invariants_and_negative_controls(
     assert unknown_kid_check.verification is ReceiptVerification.INVALID
     assert unknown_kid_check.finding is not None
     assert unknown_kid_check.finding["code"] == "RECEIPT_UNKNOWN_KID"
+
+    # --- Negative Control #3d: CBF enforcing posture rejects gateway-signed or missing reconciler snapshot ---
+    snap_key = recon_mod.reconciled_state_key("finance.cash_balance")
+    raw_snap = await e2e_stack.stream_redis.get(snap_key)
+    assert raw_snap is not None
+    forged_snap = ReconciliationResult(
+        source="simulated:ground_truth",
+        state_scalar=OPENING_CASH_USD,
+        verified_at=time.time(),
+        sequence=99,
+        invariant_id="finance.cash_balance",
+        source_verified=True,
+    )
+    forged_rec = await e2e_stack.seal_signer.sign_decision_async(
+        recon_trust.snapshot_signing_payload(forged_snap)
+    )
+    forged_snap.signature = forged_rec.signature
+    forged_snap.kms_key_id = forged_rec.kid
+    forged_snap.signing_algorithm = forged_rec.algorithm
+    assert (
+        recon_trust.verify_snapshot_signature(
+            forged_snap,
+            expected_invariant_id="finance.cash_balance",
+        )
+        is False
+    )
+    await e2e_stack.stream_redis.set(snap_key, forged_snap.to_redis_payload())
+    forged_check = await e2e_stack.cbf.check_barrier("execute_trade", {"amount": 100.0})
+    assert forged_check.safe is False
+    assert (
+        forged_check.failure_kind
+        is cbf_mod.BarrierFailureKind.RECONCILIATION_UNAVAILABLE
+    )
+
+    await e2e_stack.stream_redis.delete(snap_key, recon_mod._REDIS_KEY_VERIFIED_BALANCE)
+    missing_check = await e2e_stack.cbf.check_barrier(
+        "execute_trade", {"amount": 100.0}
+    )
+    assert missing_check.safe is False
+    assert (
+        missing_check.failure_kind
+        is cbf_mod.BarrierFailureKind.RECONCILIATION_UNAVAILABLE
+    )
 
 
 def test_resolve_opa_bin_uses_native_opa_without_docker_probe(
