@@ -61,8 +61,8 @@ def _find_lula_binary() -> str | None:
     return str(home_bin) if home_bin.is_file() else None
 
 
-def _iter_baseline_controls():
-    for path in _BASELINE_PATHS:
+def _iter_baseline_controls(baseline_paths: tuple[Path, ...]):
+    for path in baseline_paths:
         data = json.loads(path.read_text(encoding="utf-8"))
         for key, meta in data.items():
             if key.startswith("_") or not isinstance(meta, dict):
@@ -70,14 +70,15 @@ def _iter_baseline_controls():
             yield path.name, key, meta
 
 
-def test_every_baseline_and_enum_control_maps_in_compliance_aggregator() -> None:
-    """Every CTRL_* / baseline key and ISO 42001 clause must map in metrics.py."""
-    agg = metrics_mod._INTERNAL_CONTROL_TO_FRAMEWORKS
-
+def _assert_baseline_aggregator_parity(
+    baseline_paths: tuple[Path, ...],
+    agg: dict[str, frozenset[str]],
+    enum_cls: type[GovernanceControl],
+) -> None:
     missing_keys: list[str] = []
     missing_clauses: list[str] = []
 
-    for filename, ctrl_id, meta in _iter_baseline_controls():
+    for filename, ctrl_id, meta in _iter_baseline_controls(baseline_paths):
         mapped = agg.get(ctrl_id)
         if not mapped:
             missing_keys.append(f"{filename}:{ctrl_id}")
@@ -94,7 +95,7 @@ def test_every_baseline_and_enum_control_maps_in_compliance_aggregator() -> None
                 f"{filename}:{ctrl_id} claims {absent} not in agg={sorted(mapped)}"
             )
 
-    for member in GovernanceControl:
+    for member in enum_cls:
         if member.value not in agg:
             missing_keys.append(f"GovernanceControl.{member.name}={member.value}")
 
@@ -105,6 +106,47 @@ def test_every_baseline_and_enum_control_maps_in_compliance_aggregator() -> None
         "Baseline ISO 42001 claims missing from _INTERNAL_CONTROL_TO_FRAMEWORKS: "
         f"{missing_clauses}"
     )
+
+
+def test_every_baseline_and_enum_control_maps_in_compliance_aggregator() -> None:
+    """Every CTRL_* / baseline key and ISO 42001 clause must map in metrics.py."""
+    _assert_baseline_aggregator_parity(
+        _BASELINE_PATHS,
+        metrics_mod._INTERNAL_CONTROL_TO_FRAMEWORKS,
+        GovernanceControl,
+    )
+
+
+def test_parity_gate_fails_on_unmapped_baseline_control(tmp_path: Path) -> None:
+    """Planted baseline key without _INTERNAL_CONTROL_TO_FRAMEWORKS entry must fail."""
+    bad = tmp_path / "BAD_BASELINE.json"
+    bad.write_text(
+        json.dumps(
+            {"CTRL_PLANTED_UNMAPPED": {"primary_framework": "ISO 42001 §A.8.4"}}
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(AssertionError, match="CTRL_PLANTED_UNMAPPED"):
+        _assert_baseline_aggregator_parity(
+            (bad,),
+            metrics_mod._INTERNAL_CONTROL_TO_FRAMEWORKS,
+            GovernanceControl,
+        )
+
+
+def test_parity_gate_fails_on_unmapped_claimed_iso_clause(tmp_path: Path) -> None:
+    """Planted baseline primary_framework clause missing from metrics map must fail."""
+    bad = tmp_path / "BAD_CLAUSE_BASELINE.json"
+    bad.write_text(
+        json.dumps({"CTRL_AGT_001": {"primary_framework": "ISO 42001 §A.99.9"}}),
+        encoding="utf-8",
+    )
+    with pytest.raises(AssertionError, match="A.99.9"):
+        _assert_baseline_aggregator_parity(
+            (bad,),
+            metrics_mod._INTERNAL_CONTROL_TO_FRAMEWORKS,
+            GovernanceControl,
+        )
 
 
 def test_internal_controls_attribute_to_claimed_framework_targets() -> None:
