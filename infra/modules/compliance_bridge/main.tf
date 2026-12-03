@@ -74,7 +74,7 @@ resource "kubernetes_deployment" "compliance_bridge" {
             !contains(["prod", "production"], lower(trimspace(var.cage_env))) &&
             trimspace(var.webauthn_rp_id) == "" &&
             length([for o in var.webauthn_allowed_origins : trimspace(o) if trimspace(o) != ""]) == 0
-          ) : (
+            ) : (
             trimspace(var.webauthn_rp_id) != "" &&
             !can(regex("(?i)(?:@|\\.)example(?:\\.(?:com|org|net))?(?:$|[:/?#])", trimspace(var.webauthn_rp_id))) &&
             length([for o in var.webauthn_allowed_origins : trimspace(o) if trimspace(o) != ""]) > 0 &&
@@ -627,11 +627,11 @@ resource "kubernetes_deployment" "compliance_bridge" {
 
           resources {
             requests = {
-              cpu    = "50m"
+              cpu    = "100m"
               memory = "512Mi"
             }
             limits = {
-              cpu    = "200m"
+              cpu    = "1000m"
               memory = "1Gi"
             }
           }

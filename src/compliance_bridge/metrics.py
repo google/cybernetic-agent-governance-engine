@@ -82,7 +82,7 @@ _LANGFUSE_CONCURRENCY = _EVIDENCE_CONCURRENCY
 
 _EVIDENCE_ARCHIVE_PREFIX = "evidence-stream"
 _MAX_DATE_PREFIX_SCAN_DAYS = 14
-_DEFAULT_COLD_STORE_READ_CONCURRENCY = 16
+_DEFAULT_COLD_STORE_READ_CONCURRENCY = 32
 _DEFAULT_BATCH_CACHE_MAX_ENTRIES = 32768
 _DEFAULT_BATCH_CACHE_TTL_SECONDS = 604800
 
@@ -213,9 +213,28 @@ _raw_custody_cache: TTLCache[tuple[Any, ...], list[dict[str, Any]]] = TTLCache(
 )
 _raw_custody_lock = threading.Lock()
 _cold_store_custody_cache: TTLCache[tuple[Any, ...], tuple[dict[str, Any], ...]] = (
-    TTLCache(maxsize=16, ttl=300)
+    TTLCache(maxsize=16, ttl=600)
 )
 _cold_store_custody_lock = threading.Lock()
+_async_metrics_guard = threading.Lock()
+_async_metrics_locks: dict[tuple[int, int], asyncio.Lock] = {}
+
+
+def _get_async_metrics_lock(window_hours: int) -> asyncio.Lock:
+    """Serialize cold `get_compliance_metrics` threads per (event_loop, window_hours)."""
+    loop = asyncio.get_running_loop()
+    key = (id(loop), window_hours)
+    with _async_metrics_guard:
+        if len(_async_metrics_locks) > 64:
+            for k in [k for k, lk in _async_metrics_locks.items() if not lk.locked()]:
+                _async_metrics_locks.pop(k, None)
+        lock = _async_metrics_locks.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            _async_metrics_locks[key] = lock
+        return lock
+
+
 _inflight_fetch_guard = threading.Lock()
 _inflight_fetch_locks: dict[tuple[Any, ...], threading.Lock] = {}
 
@@ -2165,6 +2184,15 @@ _fetch_from_langfuse_sync = _fetch_from_evidence_stream_sync
 # ---------------------------------------------------------------------------
 
 
+def _with_updated_evidence_age(cached: ComplianceMetrics) -> ComplianceMetrics:
+    last_event = datetime.fromisoformat(cached.last_event_utc.replace("Z", "+00:00"))
+    now_age = max(
+        0.0,
+        (datetime.now(tz=timezone.utc) - last_event).total_seconds(),
+    )
+    return cached.model_copy(update={"evidence_age_seconds": now_age})
+
+
 async def get_compliance_metrics(
     control_id: str,
     window_hours: int = 24,
@@ -2183,24 +2211,20 @@ async def get_compliance_metrics(
     """
     cache_key = f"{control_id}:{window_hours}"
     cached = _metrics_cache.get(cache_key)
-
     if cached is not None:
-        last_event = datetime.fromisoformat(
-            cached.last_event_utc.replace("Z", "+00:00")
-        )
-        now_age = max(
-            0.0,
-            (datetime.now(tz=timezone.utc) - last_event).total_seconds(),
-        )
-        return cached.model_copy(update={"evidence_age_seconds": now_age})
+        return _with_updated_evidence_age(cached)
 
-    async with _EVIDENCE_CONCURRENCY:
-        result = await asyncio.to_thread(
-            _fetch_from_evidence_stream_sync, control_id, window_hours
-        )
-    if result.total_traces > 0:
-        _metrics_cache[cache_key] = result
-    return result
+    async with _get_async_metrics_lock(window_hours):
+        cached = _metrics_cache.get(cache_key)
+        if cached is not None:
+            return _with_updated_evidence_age(cached)
+        async with _EVIDENCE_CONCURRENCY:
+            result = await asyncio.to_thread(
+                _fetch_from_evidence_stream_sync, control_id, window_hours
+            )
+        if result.total_traces > 0:
+            _metrics_cache[cache_key] = result
+        return result
 
 
 def get_last_passing_lula_audit_age_seconds(

@@ -704,6 +704,7 @@ class CustodyVerifier:
         *,
         prefix: str = DEFAULT_PREFIX,
         interval_s: float = DEFAULT_INTERVAL_S,
+        on_window_warmed: Any | None = None,
     ) -> None:
         if interval_s <= 0:
             raise ValueError("interval_s must be > 0")
@@ -711,6 +712,7 @@ class CustodyVerifier:
         self._verifier = verifier
         self._prefix = prefix
         self._interval_s = interval_s
+        self._on_window_warmed = on_window_warmed
         self._last_report: CustodyVerificationReport | None = None
         self._verified_batches: dict[str, VerifiedBatch] = {}
         self._inflight_batches: dict[str, asyncio.Task[VerifiedBatch]] = {}
@@ -1241,6 +1243,8 @@ class CustodyVerifier:
         """Run verification cycles on ``interval_s`` until cancelled."""
         try:
             await self.verify_for_citation(window_hours=24)
+            if self._on_window_warmed is not None:
+                await self._on_window_warmed()
         except asyncio.CancelledError:
             raise
         except Exception as exc:

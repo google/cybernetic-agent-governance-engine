@@ -42,9 +42,9 @@ LULA_BIN="${LULA_BIN:-/usr/local/bin/lula}"
 if [ "${LULA_SKIP_CACHE_WARMUP:-false}" != "true" ] && [ -n "${COMPLIANCE_BRIDGE_EVENTS_URL:-}" ]; then
   cb_base_url="${COMPLIANCE_BRIDGE_EVENTS_URL%/v1/infra/events}"
   warm_timeout="${LULA_CACHE_WARM_TIMEOUT_SECONDS:-360}"
-  curl -sf --max-time "$warm_timeout" "${cb_base_url}/v1/aarm/conformance-report" >/dev/null 2>&1 || true
   curl -sf --max-time "$warm_timeout" "${cb_base_url}/v1/metrics/A.5.3" >/dev/null 2>&1 || true
   curl -sf --max-time "$warm_timeout" "${cb_base_url}/v1/compliance/cm6" >/dev/null 2>&1 || true
+  curl -sf --max-time "$warm_timeout" "${cb_base_url}/v1/aarm/conformance-report" >/dev/null 2>&1 || true
 fi
 
 total=0
