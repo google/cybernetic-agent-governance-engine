@@ -1196,6 +1196,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stdout.write(pub_json + "\n")
         return 0
 
+    from scripts.live_execution_provenance import (
+        assert_live_cli_identity_and_provenance,
+    )
+
+    provenance = assert_live_cli_identity_and_provenance(
+        live_flags=("--seed-only",) if args.seed_only else ("--full-e2e",),
+        require_adc=False,
+        require_gcloud=(sys.platform == "darwin"),
+    )
+
     cluster_cfg = _resolve_cluster_config(args.namespace)
     require_proxy = bool(cluster_cfg["inference_stub_deployed"])
 
@@ -1221,6 +1231,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 }
                 for cid, doc in metrics_ready.items()
             }
+        seed_res["execution_provenance"] = provenance
         sys.stdout.write(json.dumps(seed_res, indent=2, sort_keys=True) + "\n")
         return 0
 
@@ -1350,6 +1361,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "hitl_quorum_approvals": list(deferred_ids.keys()),
         "phase_b": phase_b,
         "advisor_proxy_conformance": "passed",
+        "execution_provenance": provenance,
     }
     if args.json_out:
         out_path = Path(args.json_out)

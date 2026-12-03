@@ -50,21 +50,24 @@ import subprocess  # nosec B404  # invokes resolved gcloud CLI binary without sh
 import sys
 import urllib.parse
 import urllib.request
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFORMANCE_SRC = REPO_ROOT / "packages" / "cage-conformance" / "src"
-if str(CONFORMANCE_SRC) not in sys.path:
-    sys.path.insert(0, str(CONFORMANCE_SRC))
+for _path in (str(REPO_ROOT), str(CONFORMANCE_SRC)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
 
 from cage_conformance.audit_corroboration import (  # noqa: E402
     COMPLIANCE_EVIDENCE_KEY,
     DEFAULT_MAX_CLOCK_SKEW_SECONDS,
+    ControlPlaneMutationEvent,
     expected_key_callers_for_project,
     extract_signed_artifacts,
+    parse_cloud_audit_log_entry,
     verify_audit_corroboration,
 )
 
@@ -202,6 +205,95 @@ def trusted_deployers(
     if operator:
         principals.add(operator)
     return sorted(principals)
+
+
+_GOVERNANCE_NAMESPACE = "governance-stack"
+_LIVE_VERIFIER_E2E_JOBS: frozenset[str] = frozenset(
+    {
+        "cage-gate-w-seed",
+        "cage-verify-trade-e2e-a",
+        "cage-verify-trade-e2e-b",
+    }
+)
+_LIVE_VERIFIER_E2E_CONFIGMAPS: frozenset[str] = frozenset(
+    f"{job_name}-runner" for job_name in _LIVE_VERIFIER_E2E_JOBS
+)
+
+
+def _normalize_principal(principal: str) -> str:
+    lowered = principal.strip().lower()
+    if lowered.startswith("serviceaccount:"):
+        return lowered.removeprefix("serviceaccount:")
+    return lowered
+
+
+def _is_scoped_live_verifier_probe(
+    mutation: ControlPlaneMutationEvent,
+    scoped_verifiers: Collection[str],
+) -> bool:
+    """True only for narrow non-prod E2E probe actions by ``cage-live-verifier``.
+
+    Excludes ``pods/portforward`` creation and ephemeral E2E seed/trade ``Job``
+    and runner ``ConfigMap`` lifecycle ops in ``governance-stack``. Persistent
+    workloads, secrets, CronJobs, RBAC, admission, KMS, or WORM writes by a
+    live verifier stay unexcluded and fail closed inside
+    ``verify_audit_corroboration`` as ``UNAUTHORIZED_CONTROL_PLANE_MUTATION``.
+    """
+    if (
+        not scoped_verifiers
+        or _normalize_principal(mutation.principal_email) not in scoped_verifiers
+    ):
+        return False
+    service = mutation.service_name.lower()
+    method_lower = mutation.method_name.lower()
+    if service != "k8s.io" and not (
+        service == "container.googleapis.com" and method_lower.startswith("io.k8s.")
+    ):
+        return False
+    segments = [
+        segment for segment in mutation.resource_name.lower().split("/") if segment
+    ]
+    if "namespaces" not in segments:
+        return False
+    ns_idx = segments.index("namespaces")
+    namespace = segments[ns_idx + 1] if ns_idx + 1 < len(segments) else None
+    if namespace != _GOVERNANCE_NAMESPACE:
+        return False
+    rest = segments[ns_idx + 2 :]
+    if not rest:
+        return False
+    resource = rest[0]
+    object_name = rest[1] if len(rest) > 1 else ""
+    subresource = rest[2] if len(rest) > 2 else None
+    verb = method_lower.rsplit(".", 1)[-1]
+    if resource == "pods" and subresource == "portforward":
+        return verb == "create"
+    if subresource is not None:
+        return False
+    if resource == "jobs" and object_name in _LIVE_VERIFIER_E2E_JOBS:
+        return verb in {"create", "delete"}
+    if resource == "configmaps" and object_name in _LIVE_VERIFIER_E2E_CONFIGMAPS:
+        return verb in {"create", "update", "patch", "delete"}
+    return False
+
+
+def filter_scoped_live_verifier_probe_entries(
+    entries: Iterable[Mapping[str, Any]],
+    scoped_verifiers: Collection[str],
+) -> list[Mapping[str, Any]]:
+    """Filter narrow non-prod E2E probe AdminActivity entries before corroboration."""
+    normalized = {_normalize_principal(p) for p in scoped_verifiers if p.strip()}
+    if not normalized:
+        return list(entries)
+    kept: list[Mapping[str, Any]] = []
+    for entry in entries:
+        parsed = parse_cloud_audit_log_entry(entry)
+        if isinstance(
+            parsed, ControlPlaneMutationEvent
+        ) and _is_scoped_live_verifier_probe(parsed, normalized):
+            continue
+        kept.append(entry)
+    return kept
 
 
 def fetch_audit_log_entries(
@@ -389,11 +481,30 @@ def main(argv: list[str] | None = None) -> int:
             or f"{evidence_project}-evidence-worm-{environment}"
         )
 
+        from scripts.live_execution_provenance import (
+            assert_live_cli_identity_and_provenance,
+        )
+
+        has_pre_minted_token = bool(os.environ.get("CAGE_GCP_ACCESS_TOKEN", "").strip())
+        provenance = assert_live_cli_identity_and_provenance(
+            live_flags=("--audit-corroboration",),
+            require_adc=(not has_pre_minted_token and sys.platform == "darwin"),
+            require_gcloud=(not has_pre_minted_token and sys.platform == "darwin"),
+        )
+
         token = resolve_access_token()
         entries = fetch_audit_log_entries(project_id, environment, token, fetch_from)
         attestations = fetch_signed_attestations(bucket, token, fetch_from)
+        scoped_verifiers = (
+            ()
+            if environment in {"prod", "production"}
+            else (f"cage-live-verifier@{project_id}.iam.gserviceaccount.com",)
+        )
+        filtered_entries = filter_scoped_live_verifier_probe_entries(
+            entries, scoped_verifiers
+        )
         report = verify_audit_corroboration(
-            entries,
+            filtered_entries,
             signed_artifacts=extract_signed_artifacts(
                 attestations, COMPLIANCE_EVIDENCE_KEY
             ),
@@ -405,15 +516,23 @@ def main(argv: list[str] | None = None) -> int:
             max_skew_seconds=args.max_skew_seconds,
             verification_window=(window_start.timestamp(), window_end.timestamp()),
         )
+        payload = report.to_dict()
+        payload["execution_provenance"] = provenance
         if args.output is not None:
             args.output.write_text(
-                json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8"
+                json.dumps(payload, indent=2) + "\n", encoding="utf-8"
             )
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
     print("\n".join(report.summary_lines("verify-audit-corroboration")))
+    print(
+        f"[DISCLOSURE] host_posture={provenance['host_posture']} "
+        f"os={provenance['host_os']} "
+        f"adc_principal={provenance['gcp_adc_principal']} "
+        f"gcloud_principal={provenance['gcloud_effective_principal']}"
+    )
     if report.checked_artifacts == 0 and not args.allow_empty_evidence:
         print(
             "error: no signed evidence attestation in the verification window "

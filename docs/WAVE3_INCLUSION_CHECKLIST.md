@@ -286,11 +286,7 @@ flowchart TD
    "verify no production evidence chains exist" prerequisite check. Landing
    it last means any surprise found there does not block the other two,
    lower-risk items from shipping in `v3.0.1`.
-4. **Gate:** after all three land, run the full
-   `uv run pytest tests/ --run-integration -v --tb=short` suite once more
-   (per [`AGENTS.md`](../AGENTS.md) Test Execution) before this becomes part
-   of a release-branch commit, and complete every box in the [Approval
-   Checklist](#approval-checklist) above.
+4. **Gate:** after all three land, run `make test-fast` plus the matching split execution lanes (`--run-service-integration` for containerized OPA/Redis, `--run-toolchain-integration` for Node/provider CLI conformance, `--run-integration -m "integration and not local and not unit"` against live GKE, and `--run-partner-integration` for live third-party sandboxes, confirming which active CI/live lane verifies each partner rather than fixture-only mocks) per [`AGENTS.md`](../AGENTS.md) before this becomes part of a release-branch commit, and complete every box in the [Approval Checklist](#approval-checklist) above.
 5. Proceed to Wave 4 (Flag Graduation & Env Consolidation) per
    ``MAJOR_VERSION_CLEANUP_PLAN.md`` §3, which
    is otherwise unaffected by this checklist's scope.

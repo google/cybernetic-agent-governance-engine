@@ -85,6 +85,19 @@ def _bucket_or_skip() -> str:
     bucket = os.environ.get(_BUCKET_ENV, "").strip()
     if not bucket:
         pytest.skip(f"{_BUCKET_ENV} not set; live WORM verification skipped")
+    from scripts.live_execution_provenance import (
+        GcpIdentityGuardError,
+        assert_scoped_service_account,
+    )
+
+    try:
+        assert_scoped_service_account(
+            require_adc=True,
+            require_gcloud=False,
+            allowed_sa_prefixes=("cage-compliance-bridge@", "cage-live-verifier@"),
+        )
+    except GcpIdentityGuardError as exc:
+        pytest.fail(str(exc))
     try:
         import google.auth  # type: ignore[import-untyped]
         from google.cloud import storage  # noqa: F401  # type: ignore[attr-defined]

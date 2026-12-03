@@ -240,6 +240,7 @@ override_keys = {
     "GATEWAY_URL",
     "COMPLIANCE_BRIDGE_URL",
     "BACKEND_URL", "KMS_GOVERNANCE_KEY", "COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "CAGE_API_KEY",
+    "GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT", "CLOUDSDK_CORE_ACCOUNT",
 }
 lines: list[str] = []
 if src_env.is_file():
@@ -395,11 +396,14 @@ write_gate_w_archive_manifest() {
   MANIFEST_POST_BOUND_VERIFIED="$POST_REBUILD_BOUND_ROTATION_VERIFIED" \
   MANIFEST_PRE_INVENTORY_JSON="$PRE_RUN_INVENTORY_JSON" \
   MANIFEST_SUITES_JSONL="$PYTEST_SUITES_JSONL" \
+  MANIFEST_IMPERSONATE_SA="${EFFECTIVE_LIVE_VERIFIER_SA:-${CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT:-${CAGE_LIVE_TEST_SA:-}}}" \
   MANIFEST_OUT="$ARCHIVE_DIR/manifest.json" \
   python3 - <<'PY' || true
 from datetime import datetime, timezone
 import json
 import os
+import platform
+import sys
 from pathlib import Path
 
 
@@ -474,6 +478,28 @@ planned_specs = [
 api_specs = [
     s for s in os.environ.get("MANIFEST_LULA_API", "").splitlines() if s.strip()
 ]
+is_macos = sys.platform == "darwin"
+scoped_sa = os.environ.get("MANIFEST_IMPERSONATE_SA", "").strip()
+execution_provenance = {
+    "host_os": platform.system(),
+    "host_platform": sys.platform,
+    "host_posture": "unlocked_workstation" if is_macos else ("ci_runner" if os.environ.get("GITHUB_ACTIONS", "").lower() == "true" else "linux_host"),
+    "macos_live_exception_active": is_macos,
+    "exception_scope": "cluster_or_cloud_live_only" if is_macos else "none",
+    "poam_reference": "POAM-2026-285",
+    "scoped_service_account": scoped_sa or None,
+    "worm_write_boundary": "live-tests/ prefix only (evidence-stream/ custody write and delete denied)",
+}
+disclosures = {
+    "advisor_sdk_coverage_history": "Prior to PR #736 (5bbc8540), tests/e2e/run_gke_e2e_suite.py exercised no client SDK at all — raw httpx requests verified via server-side GovernanceEnvelopeBuilder — so the GatewayClient / cage-client==0.3.0 in-mesh Cloud KMS ES256 path is newly covered starting in #736 rather than re-verified from fa772122.",
+    "us_fed_defer_verdict_boundary": "Verdict.DEFER -> defer_node cannot be reached in US_FED where execute_trade is IRREVERSIBLE_TERMINAL (execute_trade_bounded is EXTERNALLY_REVERSIBLE, requires_warrant=False) and ClassificationEngine ranks HITL (REQUIRE_APPROVAL) ahead of DEFERRABLE (DEFER); DEFER was therefore validated out-of-band in the live TCP rehearsal rather than in the certified US_FED GKE run.",
+}
+if is_macos:
+    disclosures["unlocked_workstation_live_exception"] = (
+        "Live GKE/GCP suites ran from an unlocked macOS workstation under POAM-2026-285 Option B "
+        "(hermetic [unit, local], service_integration, and toolchain_integration suites excluded; "
+        "scoped service-account impersonation enforced for live suites and probes)."
+    )
 
 manifest = {
     "schema_version": "1.0",
@@ -520,7 +546,11 @@ manifest = {
                 "unorchestrated_empty_redis_stream_cold_start_on_operated_clusters",
             ],
         },
-    }, "kubelet_image_pull_summary": _opt_json(Path(os.environ["MANIFEST_OUT"]).parent / "kubelet-image-pull-summary.json"), "binauthz_negative_probe": _opt_json(Path(os.environ["MANIFEST_OUT"]).parent / "binauthz-negative-probe.json"), "verification_boundary_disclosures": {"advisor_sdk_coverage_history": "Prior to PR #736 (5bbc8540), tests/e2e/run_gke_e2e_suite.py exercised no client SDK at all — raw httpx requests verified via server-side GovernanceEnvelopeBuilder — so the GatewayClient / cage-client==0.3.0 in-mesh Cloud KMS ES256 path is newly covered starting in #736 rather than re-verified from fa772122.", "us_fed_defer_verdict_boundary": "Verdict.DEFER -> defer_node cannot be reached in US_FED where execute_trade is IRREVERSIBLE_TERMINAL (execute_trade_bounded is EXTERNALLY_REVERSIBLE, requires_warrant=False) and ClassificationEngine ranks HITL (REQUIRE_APPROVAL) ahead of DEFERRABLE (DEFER); DEFER was therefore validated out-of-band in the live TCP rehearsal rather than in the certified US_FED GKE run."},
+    },
+    "execution_provenance": execution_provenance,
+    "kubelet_image_pull_summary": _opt_json(Path(os.environ["MANIFEST_OUT"]).parent / "kubelet-image-pull-summary.json"),
+    "binauthz_negative_probe": _opt_json(Path(os.environ["MANIFEST_OUT"]).parent / "binauthz-negative-probe.json"),
+    "verification_boundary_disclosures": disclosures,
 }
 
 out_path = Path(os.environ["MANIFEST_OUT"])
@@ -529,11 +559,124 @@ out_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 PY
 }
 
+LIVE_VERIFIER_SA="${CAGE_LIVE_VERIFIER_SA:-cage-live-verifier@${PROJECT_ID}.iam.gserviceaccount.com}"
+LIVE_VERIFIER_ADC_FILE=""
+EFFECTIVE_LIVE_VERIFIER_SA="${CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT:-}"
+LIVE_VERIFIER_READY=false
+
+ensure_live_verifier_impersonation() {
+  if [[ "$LIVE_VERIFIER_READY" == "true" ]]; then
+    return 0
+  fi
+  if [[ -z "${CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT:-}" ]]; then
+    if gcloud iam service-accounts describe "$LIVE_VERIFIER_SA" --project="$PROJECT_ID" >/dev/null 2>&1; then
+      EFFECTIVE_LIVE_VERIFIER_SA="$LIVE_VERIFIER_SA"
+    elif [[ "$(uname -s)" == "Darwin" || "${CAGE_REQUIRE_LIVE_VERIFIER:-false}" == "true" ]]; then
+      error "Scoped live-verifier service account ${LIVE_VERIFIER_SA} not found in ${PROJECT_ID}; provision live_verifier.tf with live_test_operator_principals before running live suites (POAM-2026-285)."
+      return 1
+    else
+      LIVE_VERIFIER_READY=true
+      return 0
+    fi
+  else
+    EFFECTIVE_LIVE_VERIFIER_SA="$CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT"
+  fi
+
+  if [[ -z "$LIVE_VERIFIER_ADC_FILE" && -n "$EFFECTIVE_LIVE_VERIFIER_SA" ]]; then
+    local _adc_tmp
+    _adc_tmp="$(mktemp "${TMPDIR:-/tmp}/cage-live-verifier-adc-XXXXXX")"
+    chmod 600 "$_adc_tmp"
+    if python3 - "$EFFECTIVE_LIVE_VERIFIER_SA" "$PROJECT_ID" "$_adc_tmp" <<'PY'
+import json
+import os
+from pathlib import Path
+import sys
+
+sa_email, project_id, out_path = sys.argv[1], sys.argv[2], Path(sys.argv[3])
+candidates = []
+gac = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+if gac:
+    candidates.append(Path(gac))
+candidates.append(Path.home() / ".config" / "gcloud" / "application_default_credentials.json")
+
+src_info = None
+for cand in candidates:
+    if cand.is_file():
+        try:
+            doc = json.loads(cand.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if isinstance(doc, dict):
+            src_info = doc
+            break
+
+if src_info is None:
+    out_path.write_text("", encoding="utf-8")
+    sys.exit(0)
+
+if src_info.get("type") == "impersonated_service_account":
+    url = str(src_info.get("service_account_impersonation_url", ""))
+    if f"/serviceAccounts/{sa_email}:generateAccessToken" in url:
+        out_path.write_text(json.dumps(src_info, indent=2) + "\n", encoding="utf-8")
+        sys.exit(0)
+    base_creds = src_info.get("source_credentials")
+else:
+    base_creds = src_info
+
+if not isinstance(base_creds, dict) or base_creds.get("type") not in (
+    "authorized_user",
+    "service_account",
+    "external_account_authorized_user",
+):
+    out_path.write_text("", encoding="utf-8")
+    sys.exit(0)
+
+wrapped = {
+    "type": "impersonated_service_account",
+    "service_account_impersonation_url": f"https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/{sa_email}:generateAccessToken",
+    "source_credentials": base_creds,
+    "quota_project_id": project_id,
+}
+out_path.write_text(json.dumps(wrapped, indent=2) + "\n", encoding="utf-8")
+PY
+    then
+      if [[ -s "$_adc_tmp" ]]; then
+        LIVE_VERIFIER_ADC_FILE="$_adc_tmp"
+      else
+        rm -f "$_adc_tmp"
+      fi
+    else
+      rm -f "$_adc_tmp"
+    fi
+  fi
+  LIVE_VERIFIER_READY=true
+}
+
+run_as_live_verifier() {
+  ensure_live_verifier_impersonation || return 1
+  local _env_args=()
+  if [[ -n "$EFFECTIVE_LIVE_VERIFIER_SA" ]]; then
+    _env_args+=(
+      "CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT=$EFFECTIVE_LIVE_VERIFIER_SA"
+      "CAGE_EXPECTED_GCP_SA=$EFFECTIVE_LIVE_VERIFIER_SA"
+      "CAGE_LIVE_TEST_SA=$EFFECTIVE_LIVE_VERIFIER_SA"
+    )
+  fi
+  if [[ -n "$LIVE_VERIFIER_ADC_FILE" && -f "$LIVE_VERIFIER_ADC_FILE" ]]; then
+    _env_args+=("GOOGLE_APPLICATION_CREDENTIALS=$LIVE_VERIFIER_ADC_FILE")
+  fi
+  if [[ ${#_env_args[@]} -gt 0 ]]; then
+    env "${_env_args[@]}" "$@"
+  else
+    "$@"
+  fi
+}
+
 on_lifecycle_exit() {
   local rc=$?
   restore_shielded_dotenv
   stop_staging_port_forward
-  rm -f "${LIVE_ENV_FILE:-}"; [[ -z "${CAGE_E2E_KEY_FILE:-}" ]] && rm -f "${E2E_KEY_FILE:-}" || true
+  rm -f "${LIVE_ENV_FILE:-}" "${LIVE_VERIFIER_ADC_FILE:-}"; [[ -z "${CAGE_E2E_KEY_FILE:-}" ]] && rm -f "${E2E_KEY_FILE:-}" || true
   [[ -z "${CAGE_E2E_WEBAUTHN_PRIVATE_KEYS_FILE:-}" ]] && rm -f "${E2E_WEBAUTHN_KEY_FILE:-}" || true
   write_gate_w_archive_manifest "$rc"
 }
@@ -1516,7 +1659,7 @@ if [[ "$READINESS_FAILED" == "false" ]]; then
     elif [[ -f "$E2E_SUITE_SCRIPT" ]]; then
       start_staging_port_forward
       info "Seeding real gateway & inference-proxy custody records prior to Lula evaluation..."
-      if ! env CAGE_ALLOW_MACOS_TESTS=1 uv run python "$E2E_SUITE_SCRIPT" --seed-only \
+      if ! ensure_live_verifier_impersonation || ! run_as_live_verifier env CAGE_ALLOW_MACOS_TESTS=1 uv run python "$E2E_SUITE_SCRIPT" --seed-only \
         --namespace "$NAMESPACE" \
         --bridge-url "${COMPLIANCE_BRIDGE_URL:-http://localhost:3002}" \
         > "$ARCHIVE_DIR/lula/pre-lula-custody-seed.json"; then
@@ -1712,21 +1855,24 @@ if errors:
     fi
 
     start_staging_port_forward
+    if ! ensure_live_verifier_impersonation; then
+      ((POSTURE_FAILURES++)) || true
+    fi
 
     info "Running live data-residency verification (test_data_residency.py --run-integration)..."
     if ! run_pytest_require_passed "Live data-residency tests" \
-      env -u CAGE_DEPLOYMENT_REGION \
+      run_as_live_verifier env -u CAGE_DEPLOYMENT_REGION \
         CAGE_ALLOW_MACOS_TESTS=1 \
         GOOGLE_CLOUD_PROJECT="$PROJECT_ID" \
         GOOGLE_CLOUD_LOCATION="$REGION" \
         CAGE_ENV="staging" \
         EVIDENCE_ARCHIVE_BUCKET="${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-staging" \
-        uv run --env-file "$LIVE_ENV_FILE" pytest "$REPO_ROOT/tests/infrastructure/test_data_residency.py" --run-integration -v --tb=short; then
+        uv run --env-file "$LIVE_ENV_FILE" pytest "$REPO_ROOT/tests/infrastructure/test_data_residency.py" --run-integration -m "integration and not local" -v --tb=short; then
       ((POSTURE_FAILURES++)) || true
     fi
 
     info "Running live Langfuse posture isolation check (--posture staging)..."
-    if ! env \
+    if ! run_as_live_verifier env \
       CAGE_ALLOW_MACOS_TESTS=1 \
       GOOGLE_CLOUD_PROJECT="$PROJECT_ID" \
       GOOGLE_CLOUD_LOCATION="$REGION" \
@@ -1738,7 +1884,7 @@ if errors:
       error "Live Langfuse posture isolation check (--posture staging) FAILED"
       ((POSTURE_FAILURES++)) || true
     fi
-    if ! env CAGE_ALLOW_MACOS_TESTS=1 uv run python "${CAGE_BINAUTHZ_PROBE_SCRIPT:-$REPO_ROOT/scripts/verify_binauthz_negative_probe.py}" --namespace default --output "$ARCHIVE_DIR/binauthz-negative-probe.json"; then error "Binary Authorization negative unattested-pod probe FAILED"; ((POSTURE_FAILURES++)) || true; fi
+    if ! run_as_live_verifier env CAGE_ALLOW_MACOS_TESTS=1 uv run python "${CAGE_BINAUTHZ_PROBE_SCRIPT:-$REPO_ROOT/scripts/verify_binauthz_negative_probe.py}" --namespace default --output "$ARCHIVE_DIR/binauthz-negative-probe.json"; then error "Binary Authorization negative unattested-pod probe FAILED"; ((POSTURE_FAILURES++)) || true; fi
     if [[ $POSTURE_FAILURES -eq 0 ]]; then
       success "Region posture, live data-residency, and Langfuse isolation validation complete"
     else
@@ -1757,9 +1903,12 @@ if errors:
 
   if [[ "$SKIP_LIVE_SWEEP" == "false" ]]; then
     start_staging_port_forward
+    if ! ensure_live_verifier_impersonation; then
+      ((SWEEP_FAILURES++)) || true
+    fi
     info "Running first-party GCP live_external sweep (-m 'live_external and not partner' --run-live-external)..."
     if ! run_pytest_require_passed "Phase 5 live_external sweep" \
-      env \
+      run_as_live_verifier env \
         CAGE_ALLOW_MACOS_TESTS=1 \
         GOOGLE_CLOUD_PROJECT="$PROJECT_ID" \
         GOOGLE_CLOUD_LOCATION="$REGION" \
@@ -1774,11 +1923,11 @@ if errors:
 
     info "Running full integration sweep (-m integration --run-integration)..."
     if ! run_pytest_require_passed "Phase 5 integration sweep" \
-      env -u CAGE_DEPLOYMENT_REGION \
+      run_as_live_verifier env -u CAGE_DEPLOYMENT_REGION \
         CAGE_ALLOW_MACOS_TESTS=1 KMS_GOVERNANCE_KEY="projects/${PROJECT_ID}/locations/${REGION}/keyRings/cage-signing-staging/cryptoKeys/gateway-seal/cryptoKeyVersions/1" \
         GOOGLE_CLOUD_PROJECT="$PROJECT_ID" \
         GOOGLE_CLOUD_LOCATION="$REGION" \
-        CAGE_ENV="staging" COMPLIANCE_BRIDGE_INTERNAL_TOKEN="$(kubectl get secret compliance-bridge-secrets -n "$NAMESPACE" -o jsonpath='{.data.COMPLIANCE_BRIDGE_INTERNAL_TOKEN}' 2>/dev/null | base64 --decode || true)" \
+        CAGE_ENV="staging" \
         EVIDENCE_ARCHIVE_BUCKET="${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-staging" \
         uv run --env-file "$LIVE_ENV_FILE" pytest "$REPO_ROOT/tests/" --ignore="$REPO_ROOT/tests/integration/test_linkerd_mesh_conformance.py" -m integration --run-integration -v --tb=short; then
       ((SWEEP_FAILURES++)) || true
@@ -1794,7 +1943,7 @@ if errors:
         if [[ -n "${E2E_WEBAUTHN_KEY_FILE:-}" && -f "$E2E_WEBAUTHN_KEY_FILE" ]]; then
           e2e_key_args+=("--webauthn-private-keys-file" "$E2E_WEBAUTHN_KEY_FILE")
         fi
-        if env CAGE_ALLOW_MACOS_TESTS=1 uv run python "$E2E_SUITE_SCRIPT" --full-e2e \
+        if run_as_live_verifier env CAGE_ALLOW_MACOS_TESTS=1 uv run python "$E2E_SUITE_SCRIPT" --full-e2e \
           --namespace "$NAMESPACE" \
           --gateway-url "${GATEWAY_URL:-http://localhost:8080}" \
           --bridge-url "${COMPLIANCE_BRIDGE_URL:-http://localhost:3002}" \
@@ -1810,7 +1959,7 @@ if errors:
         fi
       else
         if ! run_pytest_require_passed "Phase 5 e2e advisor sweep" \
-          env -u CAGE_DEPLOYMENT_REGION CAGE_ALLOW_MACOS_TESTS=1 uv run pytest "$REPO_ROOT/tests/e2e/" -m e2e --run-e2e -v --tb=short; then
+          run_as_live_verifier env -u CAGE_DEPLOYMENT_REGION CAGE_ALLOW_MACOS_TESTS=1 uv run pytest "$REPO_ROOT/tests/e2e/" -m e2e --run-e2e -v --tb=short; then
           ((SWEEP_FAILURES++)) || true
         fi
       fi
@@ -1818,7 +1967,7 @@ if errors:
 
     info "Running live partner conformance sweep (-m partner_integration --run-partner-integration)..."
     if run_pytest_require_passed "Phase 5 partner conformance sweep" \
-      env \
+      run_as_live_verifier env \
         CAGE_ALLOW_MACOS_TESTS=1 \
         GOOGLE_CLOUD_PROJECT="$PROJECT_ID" \
         GOOGLE_CLOUD_LOCATION="$REGION" \
@@ -1837,6 +1986,9 @@ if errors:
   fi
 
   if [[ "$SKIP_TELEMETRY" == "false" ]]; then
+    if ! ensure_live_verifier_impersonation; then
+      ((TELEMETRY_FAILURES++)) || true
+    fi
     if ! verify_gmp_timeseries; then
       ((TELEMETRY_FAILURES++)) || true
     fi
@@ -1848,7 +2000,7 @@ if errors:
     AUDIT_CORROBORATION_SCRIPT="${CAGE_AUDIT_CORROBORATION_SCRIPT:-$REPO_ROOT/scripts/verify_audit_corroboration.py}"
     if [[ -f "$AUDIT_CORROBORATION_SCRIPT" ]]; then
       info "Running Cloud Audit Log corroboration hook (${AUDIT_CORROBORATION_SCRIPT})..."
-      if ! CAGE_ALLOW_MACOS_TESTS=1 uv run python "$AUDIT_CORROBORATION_SCRIPT" --project "$PROJECT_ID" ${AUDIT_CORROBORATION_EXTRA_ARGS[@]+"${AUDIT_CORROBORATION_EXTRA_ARGS[@]}"} --output "$ARCHIVE_DIR/audit-corroboration-phase5.json"; then
+      if ! run_as_live_verifier env CAGE_ALLOW_MACOS_TESTS=1 uv run python "$AUDIT_CORROBORATION_SCRIPT" --project "$PROJECT_ID" ${AUDIT_CORROBORATION_EXTRA_ARGS[@]+"${AUDIT_CORROBORATION_EXTRA_ARGS[@]}"} --output "$ARCHIVE_DIR/audit-corroboration-phase5.json"; then
         error "Cloud Audit Log corroboration hook FAILED: ${AUDIT_CORROBORATION_SCRIPT}"
         ((TELEMETRY_FAILURES++)) || true
       else
@@ -2074,6 +2226,7 @@ if ! has_gate_failures && [[ "$SKIP_REBUILD" == "false" ]]; then
           error "Stage 5b post-rebuild core workload rollout readiness FAILED."
           ((REBUILD_FAILURES++)) || true
         else
+          LIVE_VERIFIER_READY=false
           _stage5b_seeded=true
           if [[ -f "$E2E_SUITE_SCRIPT" ]]; then
             stop_staging_port_forward
@@ -2083,7 +2236,7 @@ if ! has_gate_failures && [[ "$SKIP_REBUILD" == "false" ]]; then
               _post_seed_bridge_url="${COMPLIANCE_BRIDGE_URL:-http://localhost:3002}"
             fi
             info "Stage 5b: Seeding post-rebuild governed custody record to materialize BOUND_CHAIN_ROTATION batch..."
-            if ! env CAGE_ALLOW_MACOS_TESTS=1 uv run python "$E2E_SUITE_SCRIPT" --seed-only \
+            if ! ensure_live_verifier_impersonation || ! run_as_live_verifier env CAGE_ALLOW_MACOS_TESTS=1 uv run python "$E2E_SUITE_SCRIPT" --seed-only \
               --namespace "$NAMESPACE" \
               --bridge-url "$_post_seed_bridge_url" \
               > "$ARCHIVE_DIR/post-rebuild-custody-seed.json"; then
@@ -2110,7 +2263,7 @@ if ! has_gate_failures && [[ "$SKIP_REBUILD" == "false" ]]; then
               if [[ ! -f "$AUDIT_CORROBORATION_SCRIPT" ]]; then
                 error "Stage 5b required AS-6 Cloud Audit Log corroboration script missing: ${AUDIT_CORROBORATION_SCRIPT}"
                 ((REBUILD_FAILURES++)) || true
-              elif ! CAGE_ALLOW_MACOS_TESTS=1 uv run python "$AUDIT_CORROBORATION_SCRIPT" --project "$PROJECT_ID" ${AUDIT_CORROBORATION_EXTRA_ARGS[@]+"${AUDIT_CORROBORATION_EXTRA_ARGS[@]}"} --output "$ARCHIVE_DIR/audit-corroboration-stage5b.json"; then
+              elif ! ensure_live_verifier_impersonation || ! run_as_live_verifier env CAGE_ALLOW_MACOS_TESTS=1 uv run python "$AUDIT_CORROBORATION_SCRIPT" --project "$PROJECT_ID" ${AUDIT_CORROBORATION_EXTRA_ARGS[@]+"${AUDIT_CORROBORATION_EXTRA_ARGS[@]}"} --output "$ARCHIVE_DIR/audit-corroboration-stage5b.json"; then
                 error "Stage 5b post-rebuild Cloud Audit Log corroboration FAILED: ${AUDIT_CORROBORATION_SCRIPT}"
                 ((REBUILD_FAILURES++)) || true
               else

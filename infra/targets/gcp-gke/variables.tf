@@ -1612,3 +1612,10 @@ variable "gateway_canary_interval_seconds" {
   default     = 60
   nullable    = false
 }
+
+variable "live_test_operator_principals" {
+  description = "Non-prod IAM member principals permitted to impersonate the scoped cage-live-verifier SA (supplied via gitignored terraform.auto.tfvars; max 3, prohibited in prod/production per POAM-2026-285)."
+  type        = list(string)
+  default     = []
+  nullable    = false
+}
