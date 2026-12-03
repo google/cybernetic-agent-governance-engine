@@ -734,6 +734,84 @@ class TestCallerIsolationAndControlPlaneMutations:
         )
         assert report.corroborated is True, report.findings
 
+    def test_scoped_live_verifier_allows_only_e2e_probes_and_fails_closed_otherwise(
+        self,
+    ) -> None:
+        from scripts.verify_audit_corroboration import (
+            filter_scoped_live_verifier_probe_entries,
+        )
+
+        verifier = f"cage-live-verifier@{PROJECT_ID}.iam.gserviceaccount.com"
+        allowed_logs = [
+            _admin_activity_log(
+                insert_id="lv-pf",
+                service_name="k8s.io",
+                method_name="io.k8s.core.v1.pods.portforward.create",
+                resource_name="core/v1/namespaces/governance-stack/pods/gateway-pod/portforward",
+                principal=verifier,
+            ),
+            _admin_activity_log(
+                insert_id="lv-job-create",
+                service_name="k8s.io",
+                method_name="io.k8s.batch.v1.jobs.create",
+                resource_name="batch/v1/namespaces/governance-stack/jobs/cage-gate-w-seed",
+                principal=verifier,
+            ),
+            _admin_activity_log(
+                insert_id="lv-cm-create",
+                service_name="k8s.io",
+                method_name="io.k8s.core.v1.configmaps.create",
+                resource_name="core/v1/namespaces/governance-stack/configmaps/cage-verify-trade-e2e-a-runner",
+                principal=verifier,
+            ),
+        ]
+        allowed_report = verify_audit_corroboration(
+            filter_scoped_live_verifier_probe_entries(allowed_logs, [verifier]),
+            trusted_deployer_principals=[DEPLOYER_SA],
+        )
+        assert allowed_report.corroborated is True, allowed_report.findings
+
+        # Without scoped_verifiers (e.g. prod), the same events fail closed.
+        prod_report = verify_audit_corroboration(
+            filter_scoped_live_verifier_probe_entries(allowed_logs, ()),
+            trusted_deployer_principals=[DEPLOYER_SA],
+        )
+        assert prod_report.corroborated is False
+        assert len(prod_report.findings) == 3
+
+        # Any persistent workload/configmap/secret/exec mutation by the verifier fails closed.
+        forbidden_logs = [
+            _admin_activity_log(
+                insert_id="lv-bad-exec",
+                service_name="k8s.io",
+                method_name="io.k8s.core.v1.pods.exec.create",
+                resource_name="core/v1/namespaces/governance-stack/pods/gateway-pod/exec",
+                principal=verifier,
+            ),
+            _admin_activity_log(
+                insert_id="lv-bad-cm",
+                service_name="k8s.io",
+                method_name="io.k8s.core.v1.configmaps.patch",
+                resource_name="core/v1/namespaces/governance-stack/configmaps/cage-deployment",
+                principal=verifier,
+            ),
+            _admin_activity_log(
+                insert_id="lv-bad-job",
+                service_name="k8s.io",
+                method_name="io.k8s.batch.v1.jobs.create",
+                resource_name="batch/v1/namespaces/governance-stack/jobs/rogue-job",
+                principal=verifier,
+            ),
+        ]
+        forbidden_report = verify_audit_corroboration(
+            filter_scoped_live_verifier_probe_entries(forbidden_logs, [verifier]),
+            trusted_deployer_principals=[DEPLOYER_SA],
+        )
+        assert forbidden_report.corroborated is False
+        assert [f.code for f in forbidden_report.findings] == [
+            "UNAUTHORIZED_CONTROL_PLANE_MUTATION"
+        ] * 3
+
 
 class TestCliAndLiveRunner:
     """Verify cage-conformance CLI and scripts/verify_audit_corroboration.py."""

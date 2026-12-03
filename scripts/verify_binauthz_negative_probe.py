@@ -252,7 +252,26 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
+    repo_root = str(Path(__file__).resolve().parent.parent)
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    from scripts.live_execution_provenance import (
+        GcpIdentityGuardError,
+        assert_live_cli_identity_and_provenance,
+    )
+
+    try:
+        provenance = assert_live_cli_identity_and_provenance(
+            live_flags=("--binauthz-negative-probe",),
+            require_adc=False,
+            require_gcloud=(sys.platform == "darwin"),
+        )
+    except GcpIdentityGuardError as exc:
+        sys.stderr.write(f"❌ {exc}\n")
+        return 2
+
     result = run_negative_probe(namespace=args.namespace, image=args.image)
+    result["execution_provenance"] = provenance
     rendered = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if args.output is not None:
         args.output.parent.mkdir(parents=True, exist_ok=True)

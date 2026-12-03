@@ -96,6 +96,7 @@ def test_render_e2e_job_manifest_satisfies_wolfi_pss_and_network_policy() -> Non
     assert tmpl["metadata"]["annotations"]["linkerd.io/inject"] == "enabled"
     spec = tmpl["spec"]
     assert spec["serviceAccountName"] == "cage-advisor-sa"
+    assert spec["automountServiceAccountToken"] is False
     assert spec["securityContext"]["runAsNonRoot"] is True
     assert spec["securityContext"]["runAsUser"] == 1000
     container = spec["containers"][0]

@@ -44,6 +44,7 @@ spec:
     spec:
       restartPolicy: Never
       serviceAccountName: cage-advisor-sa
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000

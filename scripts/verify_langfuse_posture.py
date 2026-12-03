@@ -180,12 +180,37 @@ def main() -> None:
         sys.exit(1)
 
     if not args.dry_run:
+        from pathlib import Path
+
+        repo_root = str(Path(__file__).resolve().parent.parent)
+        if repo_root not in sys.path:
+            sys.path.insert(0, repo_root)
+        from scripts.live_execution_provenance import (
+            GcpIdentityGuardError,
+            assert_live_cli_identity_and_provenance,
+        )
+
+        try:
+            provenance = assert_live_cli_identity_and_provenance(
+                live_flags=("--verify-langfuse-posture", args.posture),
+                require_adc=False,
+                require_gcloud=(sys.platform == "darwin"),
+            )
+        except GcpIdentityGuardError as exc:
+            print(f"❌ {exc}", file=sys.stderr)
+            sys.exit(2)
+
         if not verify_live_isolation():
             print("-" * 60)
             print(
                 "❌ Validation FAILED: Posture isolation boundaries breached or unreachable."
             )
             sys.exit(1)
+        print(
+            f"[DISCLOSURE] host_posture={provenance['host_posture']} "
+            f"os={provenance['host_os']} "
+            f"gcloud_principal={provenance['gcloud_effective_principal']}"
+        )
 
     print("-" * 60)
     print("🚀 Validation PASSED: Langfuse posture configuration is correctly isolated.")

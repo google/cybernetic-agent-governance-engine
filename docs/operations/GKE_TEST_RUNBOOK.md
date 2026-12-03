@@ -50,6 +50,18 @@ Expected container counts per pod in `governance-stack` (`linkerd.io/inject: ena
 - `compliance-bridge`, and `governed-financial-advisor` when `inference_backend = "vllm"`: **`2/2` Ready** (application container + `linkerd-proxy`).
 - `langfuse-web`, `langfuse-worker`: **`3/3` Ready** (application container + `cloud-sql-proxy` + `linkerd-proxy`).
 
+### Scoped Live-Test Verifier & macOS Live-Suite Exception (POAM-2026-285 Option B)
+
+Hermetic `[unit, local]`, `service_integration`, and `toolchain_integration` suites are strictly blocked on macOS (`darwin`) even when `CAGE_ALLOW_MACOS_TESTS=1` is set ([`tests/fixtures/macos_live_guard.py`](../../tests/fixtures/macos_live_guard.py)) — run those suites on `vm-gate` or CI. Only explicit cluster/cloud live invocations (`--run-integration`, `--run-e2e`, `--run-live-external`, `--run-partner-integration`, `--run-chaos`, and probe CLIs [`verify_binauthz_negative_probe.py`](../../scripts/verify_binauthz_negative_probe.py), [`verify_audit_corroboration.py`](../../scripts/verify_audit_corroboration.py), [`verify_langfuse_posture.py`](../../scripts/verify_langfuse_posture.py), [`run_gke_e2e_suite.py`](../../tests/e2e/run_gke_e2e_suite.py)) may run from macOS, and they fail closed unless:
+
+1. **Scoped Service-Account Impersonation ([`live_execution_provenance.py`](../../scripts/live_execution_provenance.py))**: Active ADC and `gcloud` credentials resolve to a scoped verifier service account (`cage-live-verifier@<project>.iam.gserviceaccount.com`), rejecting human `authorized_user` OAuth credentials, personal `user_account` sessions, `sa-cage-deployer`, and Compute Engine default SAs.
+2. **Least-Privilege GCP & Kubernetes Boundary ([`live_verifier.tf`](../../infra/targets/gcp-gke/live_verifier.tf), [`live-verifier-guard.yaml`](../../infra/targets/gcp-gke/charts/live-verifier-guard/templates/live-verifier-guard.yaml))**:
+   - Provisioned in non-prod only (`live_verifier_is_prod` blocks `prod`/`production`) when `live_test_operator_principals` (`<= 3` named principals) is configured; `roles/iam.serviceAccountTokenCreator` is bound strictly on the verifier SA resource.
+   - Grants `roles/container.clusterViewer` + explicit Kubernetes `Role`s in `governance-stack` and `default` with zero `secrets` reads, zero `pods/exec`, and zero `cronjobs`/`deployments` patch/scale (keeping Lula quiescing strictly on `sa-cage-deployer` so the verifier cannot suppress audit failures).
+   - Pairs RBAC with `restricted` Pod Security Admission on `default` and the principal-scoped `ValidatingAdmissionPolicy` (`cage-live-verifier-workload-scope`), pinning `default` Pods to the `default` SA (`automountServiceAccountToken: false`), `governance-stack` `Job`s to `cage-advisor-sa` (`automountServiceAccountToken: false`, zero GSA/RBAC), and `governance-stack` `ConfigMap` mutations exclusively to the ephemeral E2E runner maps (`cage-gate-w-seed-runner`, `cage-verify-trade-e2e-a-runner`, `cage-verify-trade-e2e-b-runner`).
+   - Conditions WORM `roles/storage.objectCreator` on `objects/live-tests/` only (`evidence-stream/` custody write and all deletes remain denied).
+3. **Explicit `unlocked_workstation` Disclosure**: [`staging_lifecycle.sh`](../../scripts/staging_lifecycle.sh) (`run_as_live_verifier`) wraps Phase 3–5 live suites and probes with `CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT` + an ephemeral `0600` `impersonated_service_account` ADC file cleaned on exit, and records `"host_posture": "unlocked_workstation"` alongside the resolved verifier SA across pytest terminal summaries, `<archive-dir>/manifest.json` (`execution_provenance` and `verification_boundary_disclosures`), and probe JSON outputs.
+
 ### Managing the Port-Forward Daemon
 
 Start auto-reconnecting tunnels in daemon mode using [`scripts/port_forward_staging.sh`](../../scripts/port_forward_staging.sh):
@@ -183,7 +195,7 @@ Asymmetric signing keys (`EC_SIGN_P256_SHA256`) live in keyring `cage-signing-<e
 - **`binauthz-attestor`**: Used exclusively by the dedicated Cloud Build service account (`cage-cloudbuild-<env>@<project>.iam.gserviceaccount.com`) via [`deployment/docker/cloudbuild.image.yaml`](../../deployment/docker/cloudbuild.image.yaml), [`scripts/build_images.sh`](../../scripts/build_images.sh), [`scripts/mirror_and_attest_images.sh`](../../scripts/mirror_and_attest_images.sh), and [`scripts/attest_image.sh`](../../scripts/attest_image.sh) (`gcloud beta container binauthz attestations sign-and-create` + fail-closed `binauthz attestations list` verification) to sign Binary Authorization attestations for every container image digest in `var.image_digests`, which [`scripts/render_image_digests.sh`](../../scripts/render_image_digests.sh) renders per deployment for exactly the images the profile deploys (no committed digests, POAM-2026-131).
 
 **Local Workstation KMS Verification:**
-- In [`tests/conftest.py`](../../tests/conftest.py), running live client test commands (`--run-integration` / `--run-e2e`) with `CAGE_ENV=test` allows the test harness to use software-backed signing for local assertions while directing HTTP traffic to live cluster endpoints (`BACKEND_URL=http://localhost:8081`, `GATEWAY_URL=http://localhost:8080`; hermetic runs keep `GATEWAY_URL` unset).
+- In [`tests/conftest.py`](../../tests/conftest.py), `--run-integration` enables **cluster-bound `@pytest.mark.integration` tests** (non-cluster OPA/Redis and Node conformance suites use `--run-service-integration` and `--run-toolchain-integration`, which do not read `ConfigMap/cage-deployment`). Running `--run-integration` or `--run-e2e` with `CAGE_ENV=test` allows the test harness to use software-backed signing for local assertions while directing HTTP traffic to live cluster endpoints (`BACKEND_URL=http://localhost:8081`, `GATEWAY_URL=http://localhost:8080`; hermetic runs keep `GATEWAY_URL` unset).
 - To verify Gateway responses signed by the live cluster's `gateway-seal` KMS key, fetch the public key via the Gateway JWKS endpoint (`curl -s http://localhost:8080/governance/.well-known/jwks.json`) or extract the cached PEM from the pod:
   ```bash
   kubectl exec -n governance-stack deploy/gateway -c gateway -- cat /tmp/kms_governance_public.pem > /tmp/kms_governance_public.pem
@@ -216,26 +228,20 @@ On multi-core developer workstations, `-n auto` spawns 16+ parallel pytest worke
 
 ## 5. Canonical Live Test Invocations
 
-### Full Test Suite (Unit + Live Integration):
+### Integration-Marked Live Tests Only (Cluster / macOS Sanctioned Path):
 ```bash
+# On macOS (POAM-2026-285 Option B): export CAGE_ALLOW_MACOS_TESTS=1 and impersonate
+# cage-live-verifier@<project>.iam.gserviceaccount.com (ADC + CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT).
+# Hermetic [unit, local], service_integration, and toolchain_integration suites stay on vm-gate / CI.
 source .env && \
 export COMPLIANCE_BRIDGE_URL=http://localhost:3002 \
        BACKEND_URL=http://localhost:8081 \
        LANGFUSE_HOST=http://localhost:3001 \
        CAGE_API_KEY=cage-staging-test-key \
-       CAGE_ENV=test && \
-uv run pytest tests/ --run-integration -n 4 --dist loadscope --no-cov -p no:langsmith -p no:langsmith_plugin --tb=short
-```
-
-### Integration-Marked Tests Only:
-```bash
-source .env && \
-export COMPLIANCE_BRIDGE_URL=http://localhost:3002 \
-       BACKEND_URL=http://localhost:8081 \
-       LANGFUSE_HOST=http://localhost:3001 \
-       CAGE_API_KEY=cage-staging-test-key \
-       CAGE_ENV=test && \
-uv run pytest tests/ -m integration --run-integration -n 2 --dist loadscope --no-cov -p no:langsmith -p no:langsmith_plugin --tb=short
+       CAGE_ENV=test \
+       CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT="cage-live-verifier@${GOOGLE_CLOUD_PROJECT}.iam.gserviceaccount.com" \
+       GOOGLE_APPLICATION_CREDENTIALS=/path/to/impersonated-live-verifier-adc.json && \
+CAGE_ALLOW_MACOS_TESTS=1 uv run pytest tests/ -m "integration and not local and not unit" --run-integration -n 2 --dist loadscope --no-cov -p no:langsmith -p no:langsmith_plugin --tb=short
 ```
 
 ### Single Integration Test File:
@@ -302,7 +308,7 @@ External partner integration tests hitting third-party vendor APIs are tagged wi
 
 ### Partner Test Execution
 
-Running `uv run pytest tests/ --run-integration` or `-m integration` **excludes** partner tests by default. `--run-partner-integration` enables the `partner_integration` tests, including their `live_external` marker ([`selection_flags.py`](../../tests/fixtures/selection_flags.py)); `--run-live-external` enables every `live_external` test.
+Running `uv run pytest tests/ --run-integration` or `-m integration` **excludes** partner (`partner_integration`), container/service (`service_integration`), and local-toolchain (`toolchain_integration`) tests by default. `--run-partner-integration` enables the `partner_integration` tests, including their `live_external` marker ([`selection_flags.py`](../../tests/fixtures/selection_flags.py)); `--run-live-external` enables every `live_external` test.
 
 **Local execution with credentials:**
 
@@ -394,7 +400,7 @@ The live check (no `--dry-run`, `--posture staging` or `--posture production`) q
 - `APAC_MAS` → `asia-southeast1`
 
 ### 3. Live GKE Testing
-Live dual-pipeline attestation, trace verification, and SLA timing are validated against live GKE clusters via port-forwarding ([`scripts/port_forward_staging.sh`](../../scripts/port_forward_staging.sh), forwarding ports `3000` and `3001`) with `uv run pytest tests/ --run-integration`. Local offline tests must keep telemetry tracing disabled (`-p no:langsmith -p no:langsmith_plugin`, `LANGCHAIN_TRACING_V2=false`, `LANGSMITH_TRACING=false`).
+Live dual-pipeline attestation, trace verification, and SLA timing are validated against live GKE clusters via port-forwarding ([`scripts/port_forward_staging.sh`](../../scripts/port_forward_staging.sh), forwarding ports `3000` and `3001`) with `uv run pytest tests/ -m integration --run-integration` (containerized OPA/Redis and Node conformance suites run separately via `--run-service-integration` and `--run-toolchain-integration`). Local offline tests must keep telemetry tracing disabled (`-p no:langsmith -p no:langsmith_plugin`, `LANGCHAIN_TRACING_V2=false`, `LANGSMITH_TRACING=false`).
 
 ---
 
@@ -541,11 +547,11 @@ uv run python scripts/test_live_gke_services.py
 # Step 6: Live trade-governance e2e (in-cluster meshed Job running tests/e2e/)
 REGISTRY_URL=<registry> make test-gke-e2e
 
-# Step 7: OPA Rego governance policies against live cluster OPA (12 checks)
-uv run pytest tests/test_trade_governance_rego_live.py --run-integration -v
+# Step 7: OPA Rego governance policies against live OPA endpoint (12 checks; service_integration)
+uv run pytest tests/test_trade_governance_rego_live.py --run-service-integration -v
 
-# Step 8: Redis durability, maxmemory=noeviction, and namespace isolation
-uv run pytest tests/test_redis_eviction_envelope.py --run-integration -v
+# Step 8: Redis durability, maxmemory=noeviction, and namespace isolation (service_integration)
+uv run pytest tests/test_redis_eviction_envelope.py --run-service-integration -v
 
 # Step 9: Compliance Bridge & MCP live tool execution (constrained concurrency)
 uv run pytest tests/test_compliance_bridge_smoke.py tests/test_trades_mcp.py tests/test_evaluator_mcp.py --run-integration -v
@@ -679,4 +685,4 @@ See [`infra/targets/gcp-gke/staging.tfvars`](../../infra/targets/gcp-gke/staging
 - The `local`/`unit` marker subset (~90%+ of the test suite) already runs on every push/PR via the existing `pytest-logic` job in all three region postures (`.github/workflows/ci.yml`). A dedicated nightly run of the same markers adds negligible incremental regression-detection value over what is already gated on `main` before merge.
 - Tests that genuinely require live GKE (Memorystore `WAIT 1 100` replication, Linkerd mTLS conformance, Google CAS issuance, `FQDNNetworkPolicy` egress enforcement, live OPA policy evaluation, Langfuse SLA timing, CMEK/pod-restart checks, real vLLM backend accuracy) **cannot be replaced** by a mock-only nightly — these are the `integration` and `live_external`-marked corpus.
 - Existing CI already covers what a nightly would target: `pytest-logic` (mock/unit, every push), `ai600-unit-tests` (red-team mock, every push), `locust-load-test` (nightly load test, `.github/workflows/locust-nightly.yml`).
-- **Practical guidance**: treat `pytest-logic` + `ai600-unit-tests` (GKE-independent, secret-free) as the authoritative daily regression gate. Reserve `.github/workflows/ci-integration.yml` (manual `workflow_dispatch` with cluster credentials), manual live runs (`scripts/port_forward_staging.sh` + `uv run pytest tests/ --run-integration` + `make test-mesh`), and **staging lifecycle validation** (`./scripts/staging_lifecycle.sh`) for live-service validation.
+- **Practical guidance**: treat `pytest-logic` + `ai600-unit-tests` (GKE-independent, secret-free) as the authoritative daily regression gate. Reserve `.github/workflows/ci-integration.yml` (manual `workflow_dispatch` with cluster credentials), manual live runs (`scripts/port_forward_staging.sh` + `uv run pytest tests/ -m integration --run-integration` + `make test-mesh`), `make test-service-integration` / `make test-toolchain-integration`, and **staging lifecycle validation** (`./scripts/staging_lifecycle.sh`) for live-service validation.

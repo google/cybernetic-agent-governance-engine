@@ -38,7 +38,7 @@ CAGE supports two complementary local operating postures on a developer workstat
 | **Model Backend** | In-memory mocks (`MockChatModel`), zero GPU/CPU inference load | Real inference via host Ollama (`qwen2.5:3b` at `localhost:11434`) |
 | **Running Services** | **None** (zero background processes) | • `graph-engine` (`:2024`)<br>• `gateway` (`:8080`)<br>• `opa` (`:8181`)<br>• `ollama` (`:11434`)<br>• `redis` (optional `:6380`) |
 | **How to Launch** | Directly run tests (e.g. `make test-fast`) | `bash scripts/dev_local.sh` |
-| **Verification Gate** | `make test-fast`<br>`uv run python scripts/check_import_boundaries.py` | `uv run pytest tests/test_langgraph_sdk_local.py --run-integration` |
+| **Verification Gate** | `make test-fast`<br>`uv run python scripts/check_import_boundaries.py` | `uv run pytest tests/test_langgraph_sdk_local.py --run-service-integration` |
 | **Network Footprint** | Completely offline | Binds ports `2024`, `8080`, `8181`, `11434` |
 
 ---
@@ -130,9 +130,9 @@ Both postures coexist harmoniously:
    * [`tests/test_langgraph_sdk_local.py`](../../tests/test_langgraph_sdk_local.py) includes connectivity smoke tests that execute `pytest.skip()` if `http://localhost:2024` or `http://localhost:8080` is not active. Running `make test-fast` never fails because Posture 2 is stopped.
 2. **Side-by-Side Execution in Posture 2:**
    * When Posture 2 is active, you can still run `make test-fast` in another host terminal.
-   * You can run the live integration tests that verify real inference and gateway traversal:
+   * You can run the live service-integration tests that verify real inference and gateway traversal:
      ```bash
-     uv run pytest tests/test_langgraph_sdk_local.py --run-integration -v
+     uv run pytest tests/test_langgraph_sdk_local.py --run-service-integration -v
      ```
 3. **Anti-Mock Verification:**
    * The live suite contains `test_anti_mock_model_guard`, which asserts that responses received from the SDK server do *not* contain mock sentinels and originate from real local inference through `qwen2.5:3b`.

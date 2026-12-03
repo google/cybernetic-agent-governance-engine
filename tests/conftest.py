@@ -38,8 +38,11 @@ Integration tests require live Kubernetes services.  Start them with:
     ./setup_test_env.sh
 """
 
+import json
 import logging
 import os
+import sys
+from pathlib import Path
 
 # Set test environment defaults BEFORE any application imports
 os.environ.setdefault("CAGE_ENV", "test")
@@ -76,6 +79,11 @@ except ImportError:
 
 import pytest
 
+from scripts.live_execution_provenance import (
+    GcpIdentityGuardError,
+    assert_scoped_service_account,
+    build_live_execution_provenance,
+)
 from tests.fixtures.cli_guard import (
     ActiveCliBlocker,
     guard_subprocess_env,
@@ -98,6 +106,11 @@ from tests.fixtures.gateway_url_guard import (
     refusal as gateway_url_refusal,
 )
 from tests.fixtures.gcloud_guard import GCLOUD_GUARD_SPEC
+from tests.fixtures.macos_live_guard import (
+    active_darwin_live_flags,
+    assert_macos_live_item_allowed,
+    assert_macos_live_session_allowed,
+)
 from tests.fixtures.selection_flags import applied_marker_names
 
 os.environ.setdefault("LANGCHAIN_TRACING_V2", "false")
@@ -201,9 +214,48 @@ for _ns in _OTLP_LOGGER_NAMESPACES:
 
 # ── Default environment values ────────────────────────────────────────────────
 
+_LIVE_PROVENANCE = pytest.StashKey[dict[str, object] | None]()
+
+
+def _verify_live_gcp_identity_and_record_provenance(config: pytest.Config) -> None:
+    """Assert scoped SA identity and record workstation disclosure for live runs."""
+    if hasattr(config, "workerinput") or bool(
+        config.getoption("--collect-only", default=False)
+    ):
+        return
+    live_flags = active_darwin_live_flags(config)
+    if not live_flags:
+        return
+    is_macos = sys.platform == "darwin"
+    try:
+        adc_status, gcloud_status = assert_scoped_service_account(
+            require_adc=is_macos,
+            require_gcloud=is_macos,
+        )
+    except GcpIdentityGuardError as exc:
+        raise pytest.UsageError(str(exc)) from exc
+
+    provenance = build_live_execution_provenance(
+        live_flags=live_flags,
+        adc_status=adc_status,
+        gcloud_status=gcloud_status,
+    )
+    config.stash[_LIVE_PROVENANCE] = provenance
+    provenance_out = os.environ.get("CAGE_LIVE_PROVENANCE_OUT", "").strip()
+    if provenance_out:
+        out_path = Path(provenance_out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(
+            json.dumps(provenance, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+
 
 def pytest_configure(config: pytest.Config) -> None:
     """Set environment variable defaults that tests expect."""
+    # Fail closed on non-live / non-cluster macOS runs and personal user creds first.
+    assert_macos_live_session_allowed(config)
+    _verify_live_gcp_identity_and_record_provenance(config)
+
     # Before anything else: no .env file or GATEWAY_URL may reach a hermetic session.
     _refuse_reachable_dotenv(config)
     _refuse_hermetic_gateway_url(config)
@@ -865,10 +917,25 @@ def pytest_terminal_summary(
     exitstatus: int,
     config: pytest.Config,
 ) -> None:
-    """Emit a controller-only summary whenever opt-in live suites were omitted."""
+    """Emit controller-only host provenance disclosure and unexecuted-suite notices."""
     del exitstatus
     if hasattr(config, "workerinput"):
         return
+    provenance = config.stash.get(_LIVE_PROVENANCE, None)
+    if provenance is not None:
+        terminalreporter.section("live execution host & identity disclosure", sep="-")
+        terminalreporter.write_line(
+            f"  host_posture={provenance['host_posture']} "
+            f"os={provenance['host_os']} "
+            f"macos_live_exception_active={provenance['macos_live_exception_active']} "
+            f"exception_scope={provenance['exception_scope']}"
+        )
+        terminalreporter.write_line(
+            f"  adc_principal={provenance['gcp_adc_principal']} "
+            f"gcloud_principal={provenance['gcloud_effective_principal']}"
+        )
+        terminalreporter.write_line(f"  disclosure: {provenance['disclosure']}")
+
     lines = format_unexecuted_live_suites_notice(
         config.stash.get(_AUTOSKIPPED_LIVE_COUNTS, {}),
         config.stash.get(_DESELECTED_LIVE_COUNTS, {}),
@@ -878,6 +945,11 @@ def pytest_terminal_summary(
     terminalreporter.section("live / opt-in suites not executed", sep="-")
     for line in lines:
         terminalreporter.write_line(line)
+
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """Enforce scoped live-only test selection on macOS before running any item."""
+    assert_macos_live_item_allowed(item)
 
 
 def pytest_collection_modifyitems(

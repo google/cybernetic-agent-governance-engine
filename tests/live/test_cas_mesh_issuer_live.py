@@ -103,6 +103,20 @@ def test_cas_pool_issues_linkerd_identity_ecdsa_p256_certificate() -> None:
     ).strip()
     pool_id = os.environ.get("CAGE_CAS_POOL_ID", "cage-mesh-dev").strip()
 
+    try:
+        from scripts.live_execution_provenance import (
+            GcpIdentityGuardError,
+            assert_scoped_service_account,
+        )
+
+        assert_scoped_service_account(
+            require_adc=True,
+            require_gcloud=False,
+            allowed_sa_prefixes=("cage-cas-issuer-", "cage-live-verifier@"),
+        )
+    except GcpIdentityGuardError as exc:
+        pytest.fail(str(exc))
+
     token = _resolve_gcp_access_token()
     if not token:
         _fail_or_skip("No Google Cloud ADC or gcloud access token available.")
