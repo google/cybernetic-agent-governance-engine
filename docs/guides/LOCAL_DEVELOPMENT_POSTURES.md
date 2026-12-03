@@ -139,7 +139,23 @@ Both postures coexist harmoniously:
 
 ---
 
-## 5. Troubleshooting & Diagnostics
+## 5. Runtime & Test Security Posture (`CAGE_ENV`)
+
+The host/container choices above control **which processes run locally**. Independently of that choice, the environment variable `CAGE_ENV` (resolved by [`resolve_posture()`](../../src/gateway/governance/env_posture.py#L60) and [`is_enforcing()`](../../src/gateway/governance/env_posture.py#L103)) controls whether safety/cryptographic startup guards enforce production controls or allow local fallbacks:
+
+| `CAGE_ENV` value | `is_enforcing()` | Behavior |
+|---|---|---|
+| `dev`, `development`, `test`, `testing`, `ci`, `continuous-integration` | `False` (**permissive**) | Relaxes Cloud KMS, durable Redis/cold-store, WebAuthn operator proofs, and external reconciler ground-truth checks to local stubs/HMAC fallback (`config/environments/local-dev.env.example` sets `CAGE_ENV=dev`). |
+| `staging`, `stage`, `uat`, `preprod`, `production`, `prod`, `local`, or **unset / unknown** | `True` (**enforcing**, fail-secure default) | Enforces startup posture checks, asymmetric KMS signing (no HMAC/software keys), durable cold storage, operator WebAuthn proofs, and externally signed reconciler snapshots. |
+
+### Interaction with `pytest`
+
+- **Default test runs (`make test-fast`):** `reset_kms_signer_for_tests` in [`tests/conftest.py`](../../tests/conftest.py) resets the governance signer singleton and forces `CAGE_ENV="test"` (stripping `KMS_GOVERNANCE_KEY` and `KMS_GOVERNANCE_PUBLIC_PEM`) around every test so the offline suite runs deterministically regardless of shell `CAGE_ENV`.
+- **Enforcing test runs:** Do not rely on exporting `CAGE_ENV=staging` alone — `reset_kms_signer_for_tests` will override it back to `"test"` unless enforcing posture mode is explicitly enabled (`--run-enforcing-posture`). See [Execution Posture in `tests/README.md`](../../tests/README.md#execution-posture-orthogonal-to-selection--defaults-to-test) for the pytest contract and companion `is_enforcing()` checks, and [CBF Opt-Out Guard](../../tests/README.md#cbf-ground-truth--strict-mode-opt-out-guard) for why ground-truth/epoch opt-outs remain banned across tests.
+
+---
+
+## 6. Troubleshooting & Diagnostics
 
 | Symptom | Cause | Resolution |
 |---|---|---|
@@ -147,4 +163,5 @@ Both postures coexist harmoniously:
 | `Model qwen2.5:3b not found` | Model has not finished downloading | Run `ollama pull qwen2.5:3b` on the host. |
 | Port `2024` / `8080` already in use | Stale container or previous dev session | Run `docker compose -f docker-compose.yml -f docker-compose.local-dev.yml down`. |
 | `test_anti_mock_model_guard` fails | `USE_MOCK_LLM=true` in `local-dev.env` | Set `USE_MOCK_LLM=false` in `config/environments/local-dev.env` to enforce real Ollama validation. |
+| Container/test refuses HMAC fallback locally | `CAGE_ENV` is unset or set to `local`/`staging`/`production` | Export `CAGE_ENV=dev` (or copy `config/environments/local-dev.env.example`) for local compose, or use explicit enforcing-posture test gating when testing `is_enforcing() == True`. |
 

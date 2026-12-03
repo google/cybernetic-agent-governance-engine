@@ -150,6 +150,7 @@ marker** — this is enforced at collection time by a fail-closed guard in
 | `financial` | Finance domain plugin (`tests/cage_finance/`). |
 | `healthcare` | Healthcare domain plugin (`tests/cage_healthcare/`). |
 | `us_fed`, `eu_ecb`, `apac_mas` | Regional compliance posture. Hermetic tests run under the marked region; live tests run only against a deployment in that region (see [Deployment Region](#deployment-region)). |
+| `enforcing_posture` | Requires enforcing `CAGE_ENV` + `KMS_GOVERNANCE_KEY` (`is_enforcing() == True`, enabled via `--run-enforcing-posture`; see [Execution Posture](#execution-posture-orthogonal-to-selection--defaults-to-test)). |
 | `gke` | GKE target-specific tests requiring Kubernetes primitives or cluster port-forward tunnels. |
 | `covers` | Fail-closed reachability target (`"module:qualname"` or `"module:qualname#anchor"`) verified per-test against `coverage.py` `\|run` dynamic contexts by [`scripts/check_fail_closed_coverage.py`](../scripts/check_fail_closed_coverage.py). |
 | `covers_exempt` | Categorized exemption (`reason="<category>: <explanation>"`) for fail-closed discovery candidates with no measurable in-process Python source target (e.g. `non-src-target`, `subprocess-target`, `non-hermetic`, `negative-control`, `pure-model`, `omitted-source`). |
@@ -174,6 +175,43 @@ pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 If the guard rejects your module, it will print the offending node IDs and the list of
 valid selection markers. Do not work around it by excluding the file from collection.
+
+### Execution Posture (orthogonal to selection — defaults to `test`)
+
+Execution posture (`CAGE_ENV`, resolved by [`resolve_posture()`](../src/gateway/governance/env_posture.py#L60) / [`is_enforcing()`](../src/gateway/governance/env_posture.py#L103)) is an **orthogonal axis** to both selection markers (`unit`, `local`, `integration`, …) and [Deployment Region](#deployment-region):
+
+| Axis | Answers | Default | Enforced by |
+|---|---|---|---|
+| **Selection marker** | Which CI lane runs this test? (mandatory — pick at least one) | _(none — fails collection)_ | `SELECTION_MARKERS` in [`tests/conftest.py`](conftest.py) |
+| **Deployment Region** | Under which jurisdiction's rules does this test run? | `US_FED` | [`fixtures/deployment_region.py`](fixtures/deployment_region.py) |
+| **Execution Posture** | Does `is_enforcing()` hold (`staging`/`prod`/`local`) or relax fallbacks (`test`/`dev`/`ci`)? | `test` (permissive / HMAC fallback) | `reset_kms_signer_for_tests` in [`tests/conftest.py`](conftest.py) |
+
+By default, the `autouse` `reset_kms_signer_for_tests` fixture resets `reset_governance_signer()`, forces `CAGE_ENV="test"`, and strips `KMS_GOVERNANCE_KEY` / `KMS_GOVERNANCE_PUBLIC_PEM` so hermetic suites run deterministically offline without GCP KMS credentials.
+
+Because posture is **not** a CI selection axis:
+- Never add an enforcing-posture marker (such as `enforcing_posture`) to `SELECTION_MARKERS` — an enforcing test still needs a selection marker (e.g. `[unit, local]` or `[integration]`) so CI lanes select it cleanly.
+- To test enforcing startup/runtime behavior instead of permissive fallbacks, opt in explicitly at runtime (via `--run-enforcing-posture` under enforcing `CAGE_ENV` + `KMS_GOVERNANCE_KEY`, paired with fail-loud `is_enforcing()` assertions at test start; see Criterion 2 / [`LOCAL_DEVELOPMENT_POSTURES.md`](../docs/guides/LOCAL_DEVELOPMENT_POSTURES.md) for how `CAGE_ENV` interacts with pytest).
+
+### CBF Ground-Truth & Strict-Mode Opt-Out Guard
+
+[`test_poam_291_cbf_optout_guard.py`](unit/test_poam_291_cbf_optout_guard.py) enforces an AST anti-regression guard (`validate_tests_cbf_optouts`) across `tests/` blocking new Control Barrier Function (CBF) strict-mode, ground-truth, and fence-epoch bypasses:
+
+| Prohibited pattern | Where forbidden | Exemptions allowed? |
+|---|---|---|
+| `requires_external_ground_truth=False` (kwarg or attribute write) | Everywhere in `tests/` | **Never** (zero exemptions permitted anywhere in `tests/`) |
+| `skip_epoch_seed=True` (kwarg) or importing/requesting offline [`make_cbf`](fixtures/cbf.py#L35) | Always in `tests/integration/`, `tests/e2e/`, `tests/live/`, and [`test_stream_invariants_oracle.py`](test_stream_invariants_oracle.py); banned elsewhere unless listed | Unit-only legacy bijection in [`EXEMPT_OPTOUTS`](unit/test_poam_291_cbf_optout_guard.py#L47) |
+| `_CBF_STRICT_MODE = False` (`Assign`, `AnnAssign`, `patch`/`monkeypatch`, or `CAGE_CBF_STRICT_MODE=false`) | Always in `tests/integration/`, `tests/e2e/`, `tests/live/`, and [`test_stream_invariants_oracle.py`](test_stream_invariants_oracle.py); banned elsewhere unless listed | Unit-only legacy bijection in [`EXEMPT_OPTOUTS`](unit/test_poam_291_cbf_optout_guard.py#L47) |
+
+**Why this guard exists:** Disabling external ground truth verification, fence-epoch initialization, or strict CBF enforcement lets tests pass when `RECONCILER_KMS_KEY`, reconciler snapshot signatures, or `safety:fence_epoch` wiring are broken or omitted — masking startup/runtime enforcement gaps that fail closed in staging and production (`POAM-2026-291`).
+
+**Exemption-bijection rule (unit tests only):** Existing unit-test uses of `skip_epoch_seed=True` and `_CBF_STRICT_MODE=False` are pinned in [`EXEMPT_OPTOUTS`](unit/test_poam_291_cbf_optout_guard.py#L47) as an exact `(rel_path, qualname, kind) -> rationale` bijection (`>= 20`-char rationale, zero stale entries permitted). Do **not** add new opt-outs or exemptions for integration/E2E/live tests or `requires_external_ground_truth=False` (the guard rejects them even if added to `EXEMPT_OPTOUTS`).
+
+**What to do instead (seed a signed reconciler snapshot):**
+1. Seed `safety:fence_epoch` (and `safety:fence_epoch_hwm`) on your sync Redis / `fakeredis` client before constructing [`ControlBarrierFunction`](../src/gateway/governance/safety/cbf_engine.py).
+2. Create an asymmetric reconciler signer (e.g. `KMSGovernanceSigner(provider=SoftwareEd25519Provider(key_id=RECONCILER_KID))`) distinct from any gateway seal `kid` (`trust.snapshot_signing_payload(...)` + `trust.build_reconciler_verifier({kid: signer.get_public_key_pem()})`), and publish/reconcile a signed snapshot (e.g. via `GroundTruthReconciler.reconcile(...)` or `ReconciliationResult`).
+3. Keep `requires_external_ground_truth` at its default (`True`) and construct the barrier directly instead of calling [`make_cbf`](fixtures/cbf.py#L35).
+
+See [`test_reconciler_trust.py`](test_reconciler_trust.py#L46-L80) for the minimal unit helper (`_signer`, `_signed_snapshot`, `_verifier_for`) and [`test_advisor_proxy_e2e_invariants.py`](integration/test_advisor_proxy_e2e_invariants.py#L863-L962) for the full E2E setup (`safety:fence_epoch` + `GroundTruthReconciler` + [`test_stream_invariants_oracle.py`](test_stream_invariants_oracle.py#L560)).
 
 ### Deployment Region
 
