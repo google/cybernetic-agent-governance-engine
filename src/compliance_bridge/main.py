@@ -966,6 +966,7 @@ LULA_AUDIT_EVALUATED_MANIFESTS: Any = None
 LULA_AUDIT_NOT_SATISFIED_CONTROLS: Any = None
 LULA_AUDIT_INSUFFICIENT_TRAFFIC_CONTROLS: Any = None
 LULA_AUDIT_INSUFFICIENT_SAMPLE_CONTROLS: Any = None
+LULA_AUDIT_STARTUP_GRACE_CONTROLS: Any = None
 LULA_AUDIT_LAST_PASS_TIMESTAMP_SECONDS: Any = None
 LULA_AUDIT_LAST_HEALTHY_RUN_TIMESTAMP_SECONDS: Any = None
 try:
@@ -1005,6 +1006,10 @@ try:
     LULA_AUDIT_INSUFFICIENT_SAMPLE_CONTROLS = _bridge_gauge(
         "cage_lula_audit_insufficient_sample_controls",
         "Number of statistical trace-rate controls reporting not-satisfied due to insufficient_sample (< min_sample_size) in the latest lula_audit run",
+    )
+    LULA_AUDIT_STARTUP_GRACE_CONTROLS = _bridge_gauge(
+        "cage_lula_audit_startup_grace_controls",
+        "Number of statistical trace-rate controls reporting not-satisfied due to startup_grace (total_traces=0) in the latest lula_audit run",
     )
     LULA_AUDIT_LAST_PASS_TIMESTAMP_SECONDS = _bridge_gauge(
         "cage_lula_audit_last_pass_timestamp_seconds",
@@ -1395,7 +1400,7 @@ async def ingest_infra_event(
 
 
 _LULA_SUMMARY_RATIO_RE = re.compile(
-    r"\blula_audit\s+(PASS|FAIL|INSUFFICIENT_TRAFFIC|INSUFFICIENT_SAMPLE)\s*:\s*(\d+)\s*/\s*(\d+)\b",
+    r"\blula_audit\s+(PASS|FAIL|INSUFFICIENT_TRAFFIC|INSUFFICIENT_SAMPLE|STARTUP_GRACE)\s*:\s*(\d+)\s*/\s*(\d+)\b",
     re.IGNORECASE,
 )
 _LULA_SUMMARY_FAILED_BLOCK_RE = re.compile(
@@ -1439,7 +1444,6 @@ async def _handle_lula_audit_post_custody(
         if event.satisfied_count is not None
         else (int(m_ratio.group(2)) if m_ratio is not None else 0)
     )
-
     if scrubbed_failed_controls is not None:
         failed_controls_list = [c for c in scrubbed_failed_controls if c]
     elif m_failed_block is not None:
@@ -1478,13 +1482,28 @@ async def _handle_lula_audit_post_custody(
     invalid_insufficient_sample_controls = [
         c for c in insufficient_sample_raw if c not in STATISTICAL_TRACE_LULA_SPECS
     ]
-    overlapping_insufficient = [
-        c
-        for c in valid_insufficient_sample_controls
-        if c in set(valid_insufficient_controls)
-    ]
+    valid_startup_grace_controls = list(
+        dict.fromkeys(
+            c for c in startup_grace_controls_raw if c in STATISTICAL_TRACE_LULA_SPECS
+        )
+    )
     invalid_startup_grace_controls = [
         c for c in startup_grace_controls_raw if c not in STATISTICAL_TRACE_LULA_SPECS
+    ]
+    seen_insuff_set = set(valid_insufficient_controls)
+    seen_sample_set = set(valid_insufficient_sample_controls)
+    seen_grace_set = set(valid_startup_grace_controls)
+    overlapping_insufficient = [
+        c
+        for c in (
+            *valid_insufficient_sample_controls,
+            *valid_startup_grace_controls,
+        )
+        if c in seen_insuff_set
+    ] + [
+        c
+        for c in valid_startup_grace_controls
+        if c in seen_sample_set and c in seen_grace_set
     ]
     effective_failed_controls = list(
         dict.fromkeys(
@@ -1516,6 +1535,13 @@ async def _handle_lula_audit_post_custody(
             re.IGNORECASE,
         )
     )
+    has_startup_grace_prefix = bool(
+        re.search(
+            r"\blula_audit\s+startup_grace\s*:",
+            scrubbed_summary,
+            re.IGNORECASE,
+        )
+    )
     residual_not_sat = "not-satisfied" in _LULA_SUMMARY_ZERO_NOT_SAT_RE.sub(
         "", scrubbed_summary.lower()
     )
@@ -1539,17 +1565,21 @@ async def _handle_lula_audit_post_custody(
         and len(effective_failed_controls) == 0
         and len(valid_insufficient_controls) == 0
         and len(valid_insufficient_sample_controls) == 0
+        and len(valid_startup_grace_controls) == 0
         and (event.insufficient_traffic_count or 0) == 0
         and (event.insufficient_sample_count or 0) == 0
+        and (event.startup_grace_count or 0) == 0
         and satisfied_count >= evaluated_count
         and not summary_indicated_fail
     )
 
-    has_any_insufficient_prefix = (
-        has_insufficient_sample_prefix
-        if len(valid_insufficient_sample_controls) > 0
-        else has_insufficient_traffic_prefix
-    )
+    if len(valid_insufficient_sample_controls) > 0:
+        has_any_insufficient_prefix = has_insufficient_sample_prefix
+    elif len(valid_insufficient_controls) > 0:
+        has_any_insufficient_prefix = has_insufficient_traffic_prefix
+    else:
+        has_any_insufficient_prefix = has_startup_grace_prefix
+
     is_insufficient_evidence_only = (
         not is_clean_pass
         and not corpus_floor_breach
@@ -1557,11 +1587,14 @@ async def _handle_lula_audit_post_custody(
         and (event.not_satisfied_count or 0) == 0
         and len(effective_failed_controls) == 0
         and (
-            len(valid_insufficient_controls) + len(valid_insufficient_sample_controls)
+            len(valid_insufficient_controls)
+            + len(valid_insufficient_sample_controls)
+            + len(valid_startup_grace_controls)
             > 0
         )
         and len(insufficient_controls_raw) == len(valid_insufficient_controls)
         and len(insufficient_sample_raw) == len(valid_insufficient_sample_controls)
+        and len(startup_grace_controls_raw) == len(valid_startup_grace_controls)
         and (
             event.insufficient_traffic_count is None
             or event.insufficient_traffic_count == len(valid_insufficient_controls)
@@ -1572,9 +1605,14 @@ async def _handle_lula_audit_post_custody(
             == len(valid_insufficient_sample_controls)
         )
         and (
+            event.startup_grace_count is None
+            or event.startup_grace_count == len(valid_startup_grace_controls)
+        )
+        and (
             satisfied_count
             + len(valid_insufficient_controls)
             + len(valid_insufficient_sample_controls)
+            + len(valid_startup_grace_controls)
             == evaluated_count
         )
         and has_any_insufficient_prefix
@@ -1586,25 +1624,30 @@ async def _handle_lula_audit_post_custody(
         effective_not_satisfied_gauge = 0
         effective_insufficient_gauge = 0
         effective_insufficient_sample_gauge = 0
+        effective_startup_grace_gauge = 0
         run_outcome = "pass"
     elif is_insufficient_evidence_only:
         effective_not_satisfied_gauge = 0
         effective_insufficient_gauge = len(valid_insufficient_controls)
         effective_insufficient_sample_gauge = len(valid_insufficient_sample_controls)
-        run_outcome = (
-            "insufficient_sample"
-            if len(valid_insufficient_sample_controls) > 0
-            else "insufficient_traffic"
-        )
+        effective_startup_grace_gauge = len(valid_startup_grace_controls)
+        if len(valid_insufficient_sample_controls) > 0:
+            run_outcome = "insufficient_sample"
+        elif len(valid_insufficient_controls) > 0:
+            run_outcome = "insufficient_traffic"
+        else:
+            run_outcome = "startup_grace"
     else:
         effective_insufficient_gauge = len(valid_insufficient_controls)
         effective_insufficient_sample_gauge = len(valid_insufficient_sample_controls)
+        effective_startup_grace_gauge = len(valid_startup_grace_controls)
         unaccounted_failures = max(
             0,
             evaluated_count
             - satisfied_count
             - len(valid_insufficient_controls)
-            - len(valid_insufficient_sample_controls),
+            - len(valid_insufficient_sample_controls)
+            - len(valid_startup_grace_controls),
         )
         effective_not_satisfied_gauge = max(
             event.not_satisfied_count or 0,
@@ -1629,6 +1672,8 @@ async def _handle_lula_audit_post_custody(
         LULA_AUDIT_INSUFFICIENT_SAMPLE_CONTROLS.set(
             float(effective_insufficient_sample_gauge)
         )
+    if LULA_AUDIT_STARTUP_GRACE_CONTROLS is not None:
+        LULA_AUDIT_STARTUP_GRACE_CONTROLS.set(float(effective_startup_grace_gauge))
     if not idempotent_replay and LULA_AUDIT_RUNS_TOTAL is not None:
         LULA_AUDIT_RUNS_TOTAL.labels(outcome=run_outcome).inc()
     # Separate statistical satisfaction (strictly `26/26` `is_clean_pass`,

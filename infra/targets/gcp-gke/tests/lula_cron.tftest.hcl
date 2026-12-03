@@ -505,11 +505,30 @@ run "dev_non_enforcing_posture_allows_empty_alert_channels_and_console_notifier"
       length(google_monitoring_alert_policy.alert_pipeline_heartbeat) == 0 &&
       length(google_monitoring_alert_policy.main_result_reconciler_absent) == 0 &&
       length(google_monitoring_alert_policy.lula_audit_failure) == 0 &&
+      length(google_monitoring_alert_policy.lula_audit_insufficient_traffic) == 0 &&
       length(google_monitoring_alert_policy.gateway_aged_unknown_actuations) == 0 &&
       length(google_monitoring_alert_policy.gateway_otlp_span_export_failures) == 0 &&
       local.effective_compliance_alert_channel == "console"
     )
     error_message = "non-enforcing dev posture must omit Cloud Monitoring alert policies and default effective_compliance_alert_channel to console"
+  }
+}
+
+run "insufficient_traffic_alert_policy_tracks_inference_backend_posture" {
+  command = plan
+
+  variables {
+    inference_backend = "vllm"
+  }
+
+  assert {
+    condition = (
+      length(google_monitoring_alert_policy.lula_audit_insufficient_traffic) == 1 &&
+      google_monitoring_alert_policy.lula_audit_insufficient_traffic[0].user_labels["owner"] == "platform-compliance-oncall" &&
+      google_monitoring_alert_policy.lula_audit_insufficient_traffic[0].conditions[0].condition_prometheus_query_language[0].duration == "21600s" &&
+      strcontains(google_monitoring_alert_policy.lula_audit_insufficient_traffic[0].conditions[0].condition_prometheus_query_language[0].query, "cage_lula_audit_insufficient_traffic_controls")
+    )
+    error_message = "lula_audit_insufficient_traffic must be planned with 21600s sustained condition whenever inference_backend != none"
   }
 }
 

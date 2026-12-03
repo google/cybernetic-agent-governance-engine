@@ -90,13 +90,7 @@ component-definition:
                 total_traces >= min_sample_size
               }
 
-              rate_or_grace_ok if {
-                metrics_doc.startup_grace_active == true
-                metrics_doc.total_traces == 0
-                metrics_doc.safety_rate == null
-              }
-
-              rate_or_grace_ok if {
+              rate_ok if {
                 metrics_doc.safety_rate == 1.0
                 sample_size_met
               }
@@ -104,7 +98,7 @@ component-definition:
               validate if {
                 count(input.langfuse_metrics_a92) > 0
                 metrics_doc.evidence_age_seconds < 172800
-                rate_or_grace_ok
+                rate_ok
               }
 
               safety_rate_str := "null" if {
@@ -131,7 +125,7 @@ component-definition:
                 total_traces > 0
                 total_traces < min_sample_size
               } else := "satisfied" if {
-                rate_or_grace_ok
+                rate_ok
               } else := "threshold_violation"
 
               assessment_remark := sprintf(

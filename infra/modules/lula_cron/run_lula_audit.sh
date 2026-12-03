@@ -94,20 +94,6 @@ for spec in "${SPEC_DIR}"/lula-validation-*.yaml; do
           satisfied_list="${satisfied_list},${name}"
         fi
         echo "PASS: ${name}"
-      elif grep -Eq 'lula\.assessment_remark:[[:space:]]*assessment_status=startup_grace([[:space:];]|$)' "$out_file"; then
-        passed=$((passed + 1))
-        startup_grace=$((startup_grace + 1))
-        if [ -z "$satisfied_list" ]; then
-          satisfied_list="$name"
-        else
-          satisfied_list="${satisfied_list},${name}"
-        fi
-        if [ -z "$startup_grace_list" ]; then
-          startup_grace_list="$name"
-        else
-          startup_grace_list="${startup_grace_list},${name}"
-        fi
-        echo "PASS (assessment_status=startup_grace): ${name}"
       else
         failed=$((failed + 1))
         if [ -z "$failed_list" ]; then
@@ -131,8 +117,22 @@ for spec in "${SPEC_DIR}"/lula-validation-*.yaml; do
        grep -q 'observations:' "$out_file" && \
        ! grep -q 'lula-validation-error' "$out_file" && \
        grep -Eq 'state:[[:space:]]*not-satisfied' "$out_file" && \
+       grep -Eq 'lula\.assessment_remark:[[:space:]]*assessment_status=startup_grace([[:space:];]|$)' "$out_file" && \
+       ! grep -Eq 'lula\.assessment_remark:[[:space:]]*assessment_status=(threshold_violation|stale_evidence|missing_metrics_response|insufficient_traffic|insufficient_sample|satisfied)([[:space:];]|$)' "$out_file"; then
+    startup_grace=$((startup_grace + 1))
+    if [ -z "$startup_grace_list" ]; then
+      startup_grace_list="$name"
+    else
+      startup_grace_list="${startup_grace_list},${name}"
+    fi
+    echo "STARTUP_GRACE: ${name} (not-satisfied: total_traces=0 during startup_grace)"
+  elif [ "$lula_rc" -eq 0 ] && \
+       [ -s "$out_file" ] && \
+       grep -q 'observations:' "$out_file" && \
+       ! grep -q 'lula-validation-error' "$out_file" && \
+       grep -Eq 'state:[[:space:]]*not-satisfied' "$out_file" && \
        grep -Eq 'lula\.assessment_remark:[[:space:]]*assessment_status=insufficient_traffic([[:space:];]|$)' "$out_file" && \
-       ! grep -Eq 'lula\.assessment_remark:[[:space:]]*assessment_status=(threshold_violation|stale_evidence|missing_metrics_response|insufficient_sample)([[:space:];]|$)' "$out_file"; then
+       ! grep -Eq 'lula\.assessment_remark:[[:space:]]*assessment_status=(threshold_violation|stale_evidence|missing_metrics_response|insufficient_sample|startup_grace|satisfied)([[:space:];]|$)' "$out_file"; then
     insufficient_traffic=$((insufficient_traffic + 1))
     if [ -z "$insufficient_traffic_list" ]; then
       insufficient_traffic_list="$name"
@@ -146,7 +146,7 @@ for spec in "${SPEC_DIR}"/lula-validation-*.yaml; do
        ! grep -q 'lula-validation-error' "$out_file" && \
        grep -Eq 'state:[[:space:]]*not-satisfied' "$out_file" && \
        grep -Eq 'lula\.assessment_remark:[[:space:]]*assessment_status=insufficient_sample([[:space:];]|$)' "$out_file" && \
-       ! grep -Eq 'lula\.assessment_remark:[[:space:]]*assessment_status=(threshold_violation|stale_evidence|missing_metrics_response|insufficient_traffic)([[:space:];]|$)' "$out_file"; then
+       ! grep -Eq 'lula\.assessment_remark:[[:space:]]*assessment_status=(threshold_violation|stale_evidence|missing_metrics_response|insufficient_traffic|startup_grace|satisfied)([[:space:];]|$)' "$out_file"; then
     insufficient_sample=$((insufficient_sample + 1))
     if [ -z "$insufficient_sample_list" ]; then
       insufficient_sample_list="$name"
@@ -171,34 +171,48 @@ if [ "$total" -eq 0 ]; then
 fi
 
 ts=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-if [ "$failed" -eq 0 ] && [ "$insufficient_traffic" -eq 0 ] && [ "$insufficient_sample" -eq 0 ]; then
-  if [ "$startup_grace" -gt 0 ]; then
-    summary=$(printf 'lula_audit PASS: %s/%s active validations satisfied (%s startup_grace: %s)' "$passed" "$total" "$startup_grace" "$startup_grace_list" | cut -c1-480)
-    sealed_counts="${passed}/${total} satisfied, 0 not-satisfied, ${startup_grace} startup_grace [${startup_grace_list}]"
-  else
-    summary="lula_audit PASS: ${passed}/${total} active validations satisfied"
-    sealed_counts="${passed}/${total} satisfied, 0 not-satisfied"
-  fi
-elif [ "$failed" -eq 0 ] && [ "$insufficient_sample" -eq 0 ]; then
-  summary=$(printf 'lula_audit INSUFFICIENT_TRAFFIC: %s/%s satisfied (%s not-satisfied [insufficient_traffic]: %s)' "$passed" "$total" "$insufficient_traffic" "$insufficient_traffic_list" | cut -c1-480)
-  sealed_counts="${passed}/${total} satisfied, 0 failed, ${insufficient_traffic} not-satisfied [insufficient_traffic]"
-elif [ "$failed" -eq 0 ] && [ "$insufficient_traffic" -eq 0 ]; then
-  summary=$(printf 'lula_audit INSUFFICIENT_SAMPLE: %s/%s satisfied (%s not-satisfied [insufficient_sample]: %s)' "$passed" "$total" "$insufficient_sample" "$insufficient_sample_list" | cut -c1-480)
-  sealed_counts="${passed}/${total} satisfied, 0 failed, ${insufficient_sample} not-satisfied [insufficient_sample]"
+if [ "$failed" -eq 0 ] && [ "$insufficient_traffic" -eq 0 ] && [ "$insufficient_sample" -eq 0 ] && [ "$startup_grace" -eq 0 ]; then
+  summary="lula_audit PASS: ${passed}/${total} active validations satisfied"
+  sealed_counts="${passed}/${total} satisfied, 0 not-satisfied"
 elif [ "$failed" -eq 0 ]; then
-  summary=$(printf 'lula_audit INSUFFICIENT_SAMPLE: %s/%s satisfied (%s insufficient_sample: %s; %s insufficient_traffic: %s)' "$passed" "$total" "$insufficient_sample" "$insufficient_sample_list" "$insufficient_traffic" "$insufficient_traffic_list" | cut -c1-480)
-  sealed_counts="${passed}/${total} satisfied, 0 failed, ${insufficient_sample} not-satisfied [insufficient_sample], ${insufficient_traffic} not-satisfied [insufficient_traffic]"
-elif [ "$insufficient_traffic" -eq 0 ] && [ "$insufficient_sample" -eq 0 ]; then
+  non_sat_parts=""
+  sealed_parts="${passed}/${total} satisfied, 0 failed"
+  if [ "$insufficient_sample" -gt 0 ]; then
+    non_sat_parts="${insufficient_sample} insufficient_sample: ${insufficient_sample_list}"
+    sealed_parts="${sealed_parts}, ${insufficient_sample} not-satisfied [insufficient_sample]"
+  fi
+  if [ "$insufficient_traffic" -gt 0 ]; then
+    if [ -n "$non_sat_parts" ]; then non_sat_parts="${non_sat_parts}; "; fi
+    non_sat_parts="${non_sat_parts}${insufficient_traffic} insufficient_traffic: ${insufficient_traffic_list}"
+    sealed_parts="${sealed_parts}, ${insufficient_traffic} not-satisfied [insufficient_traffic]"
+  fi
+  if [ "$startup_grace" -gt 0 ]; then
+    if [ -n "$non_sat_parts" ]; then non_sat_parts="${non_sat_parts}; "; fi
+    non_sat_parts="${non_sat_parts}${startup_grace} startup_grace: ${startup_grace_list}"
+    sealed_parts="${sealed_parts}, ${startup_grace} not-satisfied [startup_grace]"
+  fi
+  if [ "$insufficient_sample" -gt 0 ]; then
+    summary=$(printf 'lula_audit INSUFFICIENT_SAMPLE: %s/%s satisfied (%s)' "$passed" "$total" "$non_sat_parts" | cut -c1-480)
+  elif [ "$insufficient_traffic" -gt 0 ]; then
+    summary=$(printf 'lula_audit INSUFFICIENT_TRAFFIC: %s/%s satisfied (%s)' "$passed" "$total" "$non_sat_parts" | cut -c1-480)
+  else
+    summary=$(printf 'lula_audit STARTUP_GRACE: %s/%s satisfied (%s)' "$passed" "$total" "$non_sat_parts" | cut -c1-480)
+  fi
+  sealed_counts="$sealed_parts"
+elif [ "$insufficient_traffic" -eq 0 ] && [ "$insufficient_sample" -eq 0 ] && [ "$startup_grace" -eq 0 ]; then
   summary=$(printf 'lula_audit FAIL: %s/%s satisfied (%s failed: %s)' "$passed" "$total" "$failed" "$failed_list" | cut -c1-480)
   sealed_counts="${passed}/${total} satisfied, ${failed} not-satisfied"
 else
-  total_not_sat=$((failed + insufficient_traffic + insufficient_sample))
+  total_not_sat=$((failed + insufficient_traffic + insufficient_sample + startup_grace))
   detail="${failed} failed: ${failed_list}"
   if [ "$insufficient_traffic" -gt 0 ]; then
     detail="${detail}; ${insufficient_traffic} insufficient_traffic: ${insufficient_traffic_list}"
   fi
   if [ "$insufficient_sample" -gt 0 ]; then
     detail="${detail}; ${insufficient_sample} insufficient_sample: ${insufficient_sample_list}"
+  fi
+  if [ "$startup_grace" -gt 0 ]; then
+    detail="${detail}; ${startup_grace} startup_grace: ${startup_grace_list}"
   fi
   summary=$(printf 'lula_audit FAIL: %s/%s satisfied (%s)' "$passed" "$total" "$detail" | cut -c1-480)
   sealed_counts="${passed}/${total} satisfied, ${total_not_sat} not-satisfied"

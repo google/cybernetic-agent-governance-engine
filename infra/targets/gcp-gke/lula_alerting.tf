@@ -154,3 +154,63 @@ resource "google_monitoring_alert_policy" "lula_audit_pod_restart" {
 
   depends_on = [module.gke]
 }
+
+resource "google_monitoring_alert_policy" "lula_audit_insufficient_traffic" {
+  count = var.enable_compliance_bridge && local.enforcing_posture && var.inference_backend != "none" ? 1 : 0
+
+  project               = var.project_id
+  display_name          = "${var.cluster_name} - Sustained Lula Insufficient-Traffic Non-Evaluations (CA-7 / POAM-2026-284)"
+  combiner              = "OR"
+  enabled               = true
+  severity              = "WARNING"
+  notification_channels = local.resolved_alert_notification_channels
+
+  alert_strategy {
+    auto_close = "1800s"
+  }
+
+  user_labels = {
+    owner       = trimspace(var.alert_owner_label)
+    component   = "compliance-auditor"
+    control     = "ca-7"
+    environment = var.environment
+  }
+
+  documentation {
+    mime_type = "text/markdown"
+    content   = <<-EOT
+      ## CAGE Sustained Lula Insufficient-Traffic Non-Evaluation Alert (CA-7 / POAM-2026-284)
+
+      - **Owner Label (metadata only; routes nothing):** `${trimspace(var.alert_owner_label)}`
+      - **Delivery Route:** Bound `var.alert_notification_channels` (GCP Pub/Sub terminal sink)
+      - **Cluster:** `${var.cluster_name}` (`${var.namespace}`)
+      - **Inference Backend:** `${var.inference_backend}`
+
+      Fires when `cage_lula_audit_insufficient_traffic_controls > 0` persists
+      for 6 hours (`21600s`) on a cluster configured with an active inference
+      backend (`var.inference_backend != "none"`), indicating statistical controls
+      (`a52`/`a53`/`a92`) are repeatedly unreported (`total_traces == 0`) rather
+      than genuinely satisfied. Disabled only when `var.inference_backend == "none"`.
+    EOT
+  }
+
+  conditions {
+    display_name = "Sustained insufficient_traffic Lula controls > 0 outside inference_backend=none"
+
+    condition_prometheus_query_language {
+      query                     = "cage_lula_audit_insufficient_traffic_controls{namespace=\"${module.namespace.name}\"} > 0"
+      duration                  = "21600s"
+      evaluation_interval       = "60s"
+      disable_metric_validation = true
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = local.alert_channels_valid
+      error_message = local.alert_channels_error_message
+    }
+  }
+
+  depends_on = [module.gke]
+}

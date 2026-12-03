@@ -246,6 +246,15 @@ def verify_lula_gate_w_job_logs(
             "Job/lula-gate-w referenced metrics-derived /v1/oscal/assessment-results instead of Lula assessment-results."
         ]
 
+    if re.search(
+        r"assessment_status\s*=\s*startup_grace|\b[1-9]\d*\s+startup_grace\b|\bnot-satisfied\s+\[startup_grace\]",
+        logs,
+        re.IGNORECASE,
+    ):
+        return False, [
+            "Job/lula-gate-w Lula assessment-results reported one or more controls in startup_grace (not-satisfied)."
+        ]
+
     if re.search(r"(?:state|Result)\s*:\s*not-satisfied|lula-validation-error", logs):
         return False, [
             "Job/lula-gate-w Lula assessment-results reported not-satisfied or lula-validation-error."
@@ -257,15 +266,6 @@ def verify_lula_gate_w_job_logs(
         re.IGNORECASE,
     ):
         return False, ["Job/lula-gate-w reported non-zero not-satisfied controls."]
-
-    if re.search(
-        r"assessment_status\s*=\s*startup_grace|\b[1-9]\d*\s+startup_grace\b",
-        logs,
-        re.IGNORECASE,
-    ):
-        return False, [
-            "Job/lula-gate-w Lula assessment-results satisfied one or more controls via startup_grace."
-        ]
 
     if re.search(
         r"assessment_status\s*=\s*insufficient_sample|\blula_audit\s+INSUFFICIENT_SAMPLE\s*:",
