@@ -277,7 +277,14 @@ def test_attest_image_fails_on_signing_error_even_with_existing_occurrence(
         '  exit "${FAKE_SIGN_RC:-1}"\n'
         "fi\n"
         'if [[ "$*" == *"attestations list"* ]]; then\n'
-        '  echo "projects/test-proj/occurrences/old-occ"\n'
+        # POAM-2026-293 added a pre-check before sign-and-create; return empty on
+        # the pre-check so sign-and-create still executes and post-sign list sees old-occ.
+        '  count_file="${FAKE_LIST_COUNT_FILE}"\n'
+        '  n=0; [[ -f "$count_file" ]] && n=$(cat "$count_file")\n'
+        '  echo $((n + 1)) > "$count_file"\n'
+        '  if [[ "$n" -ge 1 ]]; then\n'
+        '    echo "projects/test-proj/occurrences/old-occ"\n'
+        "  fi\n"
         "  exit 0\n"
         "fi\n"
         "exit 1\n",
@@ -294,11 +301,17 @@ def test_attest_image_fails_on_signing_error_even_with_existing_occurrence(
     }
     attest_script = str(REPO_ROOT / "scripts" / "attest_image.sh")
 
-    # 1. KMS/permission failure must fail closed even though attestations list is non-empty.
+    # 1. KMS/permission failure must fail closed even though post-sign attestations list is non-empty.
+    fail_count = tmp_path / "count_fail"
     fail_proc = subprocess.run(
         ["bash", attest_script, "gcr.io/test-proj/gateway:abc1234"],
         cwd=REPO_ROOT,
-        env={**base_env, "FAKE_SIGN_RC": "1", "FAKE_SIGN_ERR": "ERROR: KMS denied"},
+        env={
+            **base_env,
+            "FAKE_LIST_COUNT_FILE": str(fail_count),
+            "FAKE_SIGN_RC": "1",
+            "FAKE_SIGN_ERR": "ERROR: KMS denied",
+        },
         capture_output=True,
         text=True,
         check=False,
@@ -306,12 +319,14 @@ def test_attest_image_fails_on_signing_error_even_with_existing_occurrence(
     assert fail_proc.returncode == 1
     assert "attestation signing failed" in fail_proc.stderr
 
-    # 2. Explicit ALREADY_EXISTS succeeds once occurrence is confirmed present.
+    # 2. Explicit ALREADY_EXISTS on race succeeds once occurrence is confirmed present.
+    exists_count = tmp_path / "count_exists"
     exists_proc = subprocess.run(
         ["bash", attest_script, "gcr.io/test-proj/gateway:abc1234"],
         cwd=REPO_ROOT,
         env={
             **base_env,
+            "FAKE_LIST_COUNT_FILE": str(exists_count),
             "FAKE_SIGN_RC": "1",
             "FAKE_SIGN_ERR": "ERROR: ALREADY_EXISTS: occurrence already exists",
         },
