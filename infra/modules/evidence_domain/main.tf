@@ -292,6 +292,13 @@ resource "google_storage_bucket_iam_member" "offline_verifier_evidence_viewer" {
   bucket = var.evidence_bucket_name
   role   = "roles/storage.objectViewer"
   member = var.offline_verifier_principal
+
+  lifecycle {
+    precondition {
+      condition     = !local.cross_project_isolated || !can(regex("^serviceAccount:[^@]+@${var.workload_project_id}\\.iam\\.gserviceaccount\\.com$", var.offline_verifier_principal))
+      error_message = "[AU-11 / POAM-2026-262] Cross-project offline_verifier_principal ('${var.offline_verifier_principal}') must not belong to ephemeral workload_project_id ('${var.workload_project_id}'), or deleting the workload project will orphan read access to 7-year locked WORM evidence."
+    }
+  }
 }
 
 resource "google_storage_bucket_iam_member" "offline_verifier_audit_logs_viewer" {
@@ -300,4 +307,11 @@ resource "google_storage_bucket_iam_member" "offline_verifier_audit_logs_viewer"
   bucket = google_storage_bucket.audit_logs_worm[0].name
   role   = "roles/storage.objectViewer"
   member = var.offline_verifier_principal
+
+  lifecycle {
+    precondition {
+      condition     = !local.cross_project_isolated || !can(regex("^serviceAccount:[^@]+@${var.workload_project_id}\\.iam\\.gserviceaccount\\.com$", var.offline_verifier_principal))
+      error_message = "[AU-11 / POAM-2026-262] Cross-project offline_verifier_principal ('${var.offline_verifier_principal}') must not belong to ephemeral workload_project_id ('${var.workload_project_id}'), or deleting the workload project will orphan read access to 7-year locked audit logs."
+    }
+  }
 }

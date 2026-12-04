@@ -246,11 +246,12 @@ locals {
   effective_cage_env = local.enforcing_posture && var.environment == "dev" ? "staging" : var.environment
 }
 
-# ─── Retention Posture by Data Class (§1.1, AU-9 / AU-11, POAM-2026-159, INF-02)
+# ─── Retention Posture by Data Class (§1.1, AU-9 / AU-11, POAM-2026-159, POAM-2026-262, INF-02)
 # Retention is split by data class first, custody/certification second:
 #   1. Operational telemetry (google_storage_bucket.langfuse_event_upload):
-#      2555 days locked in prod; 1 day (86400 s) locked in non-prod enforcing
-#      postures (staging, eu-dev, apac-dev); 2555 days unlocked in permissive dev.
+#      90 days (7776000 s, per ISCM_STRATEGY.md; non-AU-11 operational spans)
+#      locked in prod; 1 day (86400 s) locked in non-prod enforcing postures
+#      (staging, eu-dev, apac-dev); 2555 days unlocked in permissive dev.
 #   2. Evidentiary WORM custody (module.worm_bucket & module.evidence_domain):
 #      2555 days (7 years) whenever environment == "prod", cross-project evidence
 #      custody is active (external_evidence_domain_enabled or evidence_project_id
@@ -263,14 +264,14 @@ locals {
 #   dev (enforce_in_dev=true, single-project)     86400 s       86400 s       true
 #   staging (single-project, ordinary)            86400 s       86400 s       true
 #   non-prod + cross-project or certification     86400 s       220752000 s   enforcing
-#   prod                                          220752000 s   220752000 s   true
+#   prod (cross-project evidence custody)         7776000 s     220752000 s   true
 locals {
   evidence_project_id            = coalesce(var.evidence_project_id, var.project_id)
   cross_project_evidence_custody = var.external_evidence_domain_enabled || local.evidence_project_id != var.project_id
 }
 
 locals {
-  telemetry_retention_period_seconds = var.environment == "prod" ? 220752000 : (local.enforcing_posture ? 86400 : 220752000)
+  telemetry_retention_period_seconds = var.environment == "prod" ? 7776000 : (local.enforcing_posture ? 86400 : 220752000)
   evidence_retention_period_seconds  = (var.environment == "prod" || local.cross_project_evidence_custody || var.certification_mode) ? 220752000 : (local.enforcing_posture ? 86400 : 220752000)
   retention_period_seconds           = local.telemetry_retention_period_seconds
   retention_locked                   = local.enforcing_posture
@@ -279,7 +280,7 @@ locals {
 # ─── GCS Bucket for Langfuse Event Uploads ────────────────────────────────────
 # Langfuse writes every raw ingestion event here (LANGFUSE_S3_EVENT_UPLOAD_BUCKET)
 # and its worker reads the events back into ClickHouse. The events stay for at
-# least local.telemetry_retention_period_seconds: 1 day in non-prod enforcing postures, 2555 days in prod and unlocked dev.
+# least local.telemetry_retention_period_seconds: 1 day in non-prod enforcing postures, 90 days in prod, and 2555 days unlocked in permissive dev.
 
 resource "random_id" "bucket_suffix" {
   byte_length = 4

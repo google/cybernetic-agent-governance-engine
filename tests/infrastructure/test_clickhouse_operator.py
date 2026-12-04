@@ -133,7 +133,7 @@ def test_worm_bucket_configured_as_system_of_record() -> None:
     assert "retention_period_seconds = local.evidence_retention_period_seconds" in block
     assert "is_locked                = local.retention_locked" in block
     assert (
-        'telemetry_retention_period_seconds = var.environment == "prod" ? 220752000 : (local.enforcing_posture ? 86400 : 220752000)'
+        'telemetry_retention_period_seconds = var.environment == "prod" ? 7776000 : (local.enforcing_posture ? 86400 : 220752000)'
         in gke_main
     )
     assert (

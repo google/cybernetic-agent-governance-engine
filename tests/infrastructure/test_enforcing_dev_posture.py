@@ -336,7 +336,7 @@ def test_data_class_worm_retention_and_certification_mode_wiring() -> None:
         in main_nc
     )
     assert (
-        'telemetry_retention_period_seconds = var.environment == "prod" ? 220752000 : (local.enforcing_posture ? 86400 : 220752000)'
+        'telemetry_retention_period_seconds = var.environment == "prod" ? 7776000 : (local.enforcing_posture ? 86400 : 220752000)'
         in main_nc
     )
     assert (

@@ -505,3 +505,84 @@ run "bound_genesis_rotation_refuses_unpaired_or_malformed_digests" {
 
   expect_failures = [helm_release.gateway]
 }
+
+run "cross_project_durable_custody_survives_workload_project_deletion" {
+  command = plan
+
+  module {
+    source = "../../modules/evidence_domain"
+  }
+
+  override_data {
+    target          = data.google_project.evidence[0]
+    override_during = plan
+    values = {
+      number = "987654321098"
+    }
+  }
+
+  variables {
+    evidence_project_id             = "persistent-evidence-custody-proj"
+    workload_project_id             = "ephemeral-workload-proj"
+    environment                     = "prod"
+    region                          = "us-central1"
+    cage_deployment_region          = "US_FED"
+    evidence_bucket_name            = "persistent-evidence-custody-proj-evidence-worm-prod"
+    retention_period_seconds        = 220752000
+    retention_locked                = true
+    custodian_service_account_email = "cage-compliance-bridge@ephemeral-workload-proj.iam.gserviceaccount.com"
+    deployer_service_account_email  = "sa-cage-deployer@ephemeral-workload-proj.iam.gserviceaccount.com"
+    offline_verifier_principal      = "serviceAccount:custody-verifier@persistent-evidence-custody-proj.iam.gserviceaccount.com"
+  }
+
+  assert {
+    condition = (
+      google_kms_key_ring.evidence_custody[0].project == "persistent-evidence-custody-proj" &&
+      google_storage_bucket.audit_logs_worm[0].project == "persistent-evidence-custody-proj" &&
+      !can(regex("@ephemeral-workload-proj\\.iam\\.gserviceaccount\\.com$", output.gcs_service_agent_email)) &&
+      !can(regex("@ephemeral-workload-proj\\.iam\\.gserviceaccount\\.com$", google_storage_bucket_iam_member.offline_verifier_evidence_viewer[0].member)) &&
+      !can(regex("@ephemeral-workload-proj\\.iam\\.gserviceaccount\\.com$", google_storage_bucket_iam_member.offline_verifier_audit_logs_viewer[0].member)) &&
+      alltrue([
+        for member in output.cmek_crypto_operator_members :
+        member == "serviceAccount:cage-compliance-bridge@ephemeral-workload-proj.iam.gserviceaccount.com" ||
+        !can(regex("@ephemeral-workload-proj\\.iam\\.gserviceaccount\\.com$", member))
+      ])
+    )
+    error_message = "Durable WORM read/decrypt custody (evidence_cmek, GCS agent, audit_logs_worm, offline_verifier) must reference zero principals in ephemeral workload_project_id"
+  }
+}
+
+run "cross_project_refuses_workload_project_offline_verifier_principal" {
+  command = plan
+
+  module {
+    source = "../../modules/evidence_domain"
+  }
+
+  override_data {
+    target          = data.google_project.evidence[0]
+    override_during = plan
+    values = {
+      number = "987654321098"
+    }
+  }
+
+  variables {
+    evidence_project_id             = "persistent-evidence-custody-proj"
+    workload_project_id             = "ephemeral-workload-proj"
+    environment                     = "prod"
+    region                          = "us-central1"
+    cage_deployment_region          = "US_FED"
+    evidence_bucket_name            = "persistent-evidence-custody-proj-evidence-worm-prod"
+    retention_period_seconds        = 220752000
+    retention_locked                = true
+    custodian_service_account_email = "cage-compliance-bridge@ephemeral-workload-proj.iam.gserviceaccount.com"
+    deployer_service_account_email  = "sa-cage-deployer@ephemeral-workload-proj.iam.gserviceaccount.com"
+    offline_verifier_principal      = "serviceAccount:orphaned-verifier@ephemeral-workload-proj.iam.gserviceaccount.com"
+  }
+
+  expect_failures = [
+    google_storage_bucket_iam_member.offline_verifier_evidence_viewer,
+    google_storage_bucket_iam_member.offline_verifier_audit_logs_viewer,
+  ]
+}
