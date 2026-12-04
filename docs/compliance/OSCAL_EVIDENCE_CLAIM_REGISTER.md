@@ -1,28 +1,28 @@
-# OSCAL Evidence-Claim Sweep Register (Rings 1 & 2 — 213 Entries, Generated)
+# OSCAL Evidence-Claim Sweep Register (Rings 1 & 2 — 214 Entries, Generated)
 
 **Source of truth:** [`compliance/oscal/evidence_claim_census.jsonl`](../../compliance/oscal/evidence_claim_census.jsonl) | **Generator & Validator:** [`scripts/check_oscal_claim_census.py`](../../scripts/check_oscal_claim_census.py) | **POA&M trackers:** [`docs/POAM.md`](../POAM.md) · [`docs/compliance/us_fed/POAM_US_FED.md`](us_fed/POAM_US_FED.md)
 
 ## 1. Executive Summary & Cross-Tabulation
 
-Across all 8 structured OSCAL files (`212` entries plus `SA11-SYSTEMIC` = **`213` entries**), **`120` entries are substantively graded CAGE claims** (`29 HOLDS` / `24.2%`, `73 WEAKER`, `18 NOT_IN_FORCE`), alongside **`45 INHERITED`** (`common-controls-catalog.yaml`), **`35 ROLLUP`** (`29` generated `SA-11` by-components evaluated together under `SA11-SYSTEMIC` plus `6` duplicate `component-definition.yaml` entries), and **`13 NOT_A_CLAIM`** (`planned` or `under-development`).
+Across all 8 structured OSCAL files (`213` entries plus `SA11-SYSTEMIC` = **`214` entries**), **`121` entries are substantively graded CAGE claims** (`30 HOLDS` / `24.8%`, `73 WEAKER`, `18 NOT_IN_FORCE`), alongside **`45 INHERITED`** (`common-controls-catalog.yaml`), **`35 ROLLUP`** (`29` generated `SA-11` by-components evaluated together under `SA11-SYSTEMIC` plus `6` duplicate `component-definition.yaml` entries), and **`13 NOT_A_CLAIM`** (`planned` or `under-development`).
 
 | Slice | OSCAL File(s) | Entries | `HOLDS` | `WEAKER` | `NOT_IN_FORCE` | `INHERITED` | `ROLLUP` | `NOT_A_CLAIM` | `w_binding=true` | Reopen |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Ring 1a** | [`system-security-plan.yaml`](../../compliance/oscal/system-security-plan.yaml) (`US_FED`) | 54 | 4 | 34 | 5 | 0 | 9 | 2 | 10 | 0 |
+| **Ring 1a** | [`system-security-plan.yaml`](../../compliance/oscal/system-security-plan.yaml) (`US_FED`) | 55 | 5 | 34 | 5 | 0 | 9 | 2 | 10 | 0 |
 | **Ring 1b** | [`system-security-plan-eu-ecb.yaml`](../../compliance/oscal/system-security-plan-eu-ecb.yaml), [`system-security-plan-apac-mas.yaml`](../../compliance/oscal/system-security-plan-apac-mas.yaml) + `SA11-SYSTEMIC` | 47 | 10 | 7 | 0 | 0 | 19 | 11 | 1 | 0 |
 | **Ring 2a** | [`sp800-53-component-definition.yaml`](../../compliance/oscal/sp800-53-component-definition.yaml), [`components/cage_client_sdk.yaml`](../../compliance/oscal/components/cage_client_sdk.yaml) | 38 | 15 | 18 | 5 | 0 | 0 | 0 | 6 | 1 |
 | **Ring 2b** | [`component-definition.yaml`](../../compliance/oscal/component-definition.yaml), [`stpa_compiler_ssp_patch.yaml`](../../compliance/oscal/stpa_compiler_ssp_patch.yaml) | 29 | 0 | 14 | 8 | 0 | 7 | 0 | 4 | 1 |
 | **Ring 2c** | [`common-controls-catalog.yaml`](../../compliance/oscal/common-controls-catalog.yaml) | 45 | 0 | 0 | 0 | 45 | 0 | 0 | 0 | 0 |
-| **Total** | **All 8 OSCAL structured files + `SA11-SYSTEMIC`** | **213** | **29** | **73** | **18** | **45** | **35** | **13** | **21** | **2** |
+| **Total** | **All 8 OSCAL structured files + `SA11-SYSTEMIC`** | **214** | **30** | **73** | **18** | **45** | **35** | **13** | **21** | **2** |
 
-### Read-Back x Verdict (120 Substantively Graded Entries: `HOLDS` + `WEAKER` + `NOT_IN_FORCE`)
+### Read-Back x Verdict (121 Substantively Graded Entries: `HOLDS` + `WEAKER` + `NOT_IN_FORCE`)
 
 | `read_back` Grade | `HOLDS` | `WEAKER` | `NOT_IN_FORCE` | Total | Rate Holding |
 |---|---:|---:|---:|---:|---:|
-| **`OBSERVES`** (behavioural / runtime check exists) | 26 | 51 | 6 | 83 | 31.3% |
+| **`OBSERVES`** (behavioural / runtime check exists) | 27 | 51 | 6 | 84 | 32.1% |
 | **`PRESENCE`** (static / shape / consistency check only) | 3 | 11 | 4 | 18 | 16.7% |
 | **`NONE`** (no check or schema-broken Lula check) | 0 | 11 | 8 | 19 | 0.0% |
-| **Total** | **29** | **73** | **18** | **120** | **24.2%** |
+| **Total** | **30** | **73** | **18** | **121** | **24.8%** |
 
 ### Baseline Sweep Reopenings (Classified by Closure-Failure Shape)
 
@@ -51,7 +51,7 @@ Across all 8 structured OSCAL files (`212` entries plus `SA11-SYSTEMIC` = **`213
 | **Cloud Audit Logs — KMS Data Access (`AsymmetricSign`)** (`cloud_audit_kms_data_access`, `AS-6`) | `PROVIDER` / `PROVIDER` | `30d` | Google Cloud KMS | Disabled by default (`F-83`, `F-96`); holders of `setIamPolicy` can turn off (Admin Activity records it, `F-89`) | `_Default`, `30 d` unless exported to `PR-10` locked log bucket (`R-4`) | `AS-6` / `R-4` Q2 governor corroboration |
 | **INFRA events (`/v1/infra/events`)** (`infra_events`) | `PROVIDER` / `GOV_WRITABLE` | `30d` | Any holder of shared `CAGE_INTERNAL_TOKEN`, including the advisor (`advisor-secrets`, `F-85`) | Governed advisor (`GOV_WRITABLE`) until `§11a` (`R-3`) enforces mesh identity and full-payload hash | After `#667` retired ClickHouse `cage_evidence`, `src/compliance_bridge/main.py:765` logs unchained JSON to container stdout (`Cloud Logging _Default`, `30 d`); `record_hash` excludes payload until `§11a` (`F-85`) | `AU-2`, `SI-7` (`POAM-021`) |
 
-## 2. Ring 1a — `system-security-plan.yaml` (`US_FED`, 54 entries)
+## 2. Ring 1a — `system-security-plan.yaml` (`US_FED`, 55 entries)
 
 | ID | Ctrl | Component / Status | Claim | Custody | Read-Back | Lifetime | `w_binding` | Verdict / Disp. | `read_back_to_hold` (What Read-Back Makes It Hold) |
 |---|---|---|---|---|---|---|---|---|---|
@@ -98,6 +98,7 @@ Across all 8 structured OSCAL files (`212` entries plus `SA11-SYSTEMIC` = **`213
 | `g7000023-0000-4000-8000-000000000023` | `ai600-data-priv…` | req (`partially-i…`) | NIST AI 600-1 data privacy sanitization partially implemented via content filtering… | **`PLANE`**: In-cluster Lula CronJob and Kubernetes/compliance-bridge state in governan… | **`OBSERVES`**: tests/test_pii_sanitizer.py (unit/local PII scrubbing); linked compliance/… | **`REPO`**: Declarative Lula OSCAL validation manifest and sc… | **`False`** | **`WEAKER`** (`fix`) | Replace Phase-0 placeholder lula-validation-ai600-data-privacy.yaml with live retention and Presidio threshold ver… [`AI600-002,POAM-2026-219,POAM-2026-…`] |
 | `g7000024-0000-4000-8000-000000000024` | `ai600-human-ai-…` | req (`partially-i…`) | NIST AI 600-1 human-AI configuration and CAGE_CBF_STRICT_MODE partially implemented;… | **`PLANE`**: In-cluster Lula CronJob and Kubernetes/compliance-bridge state in governan… | **`OBSERVES`**: tests/test_cbf_negative_paths.py (unit/local strict CBF barrier checks); l… | **`REPO`**: Declarative Lula OSCAL validation manifest and sc… | **`False`** | **`WEAKER`** (`fix`) | Replace Phase-0 placeholder lula-validation-ai600-human-ai-config.yaml with live DEFER SLA and HITL audit verifica… [`AI600-005,POAM-2026-219,POAM-2026-…`] |
 | `g7000025-0000-4000-8000-000000000025` | `ai600-prompt-in…` | req (`partially-i…`) | NIST AI 600-1 prompt injection detection and trusted caller identity binding partial… | **`PLANE`**: In-cluster Lula CronJob and Kubernetes/compliance-bridge state in governan… | **`OBSERVES`**: tests/test_prompt_injection_detector.py and tests/test_workload_identity_m… | **`REPO`**: Declarative Lula OSCAL validation manifest and sc… | **`False`** | **`WEAKER`** (`fix`) | Replace Phase-0 placeholder lula-validation-ai600-prompt-injection.yaml with live deflection-score and detector ve… [`AI600-003,POAM-2026-219,POAM-2026-…`] |
+| `g7000026-0000-4000-8000-000000000026` | `cm-10` | req (`partial`) | CM-10 / SA-4 model license and NIST AI 600-1 §2.10 IP terms tracked across all confi… | **`CONFIG`**: Manifest and compliance policy committed to git alongside Terraform defaul… | **`OBSERVES`**: tests/unit/test_poam_261_model_license_policy.py (test_every_configured_tf… | **`REPO`**: Configuration and license manifest checked per co… | **`False`** | **`HOLDS`** (`holds`) | Holds as scoped partial claim (manifest/policy parity and provisional_* guard enforced by unit tests; signed weigh… |
 
 **`ROLLUP` entries (`9`, graded under `SA11-SYSTEMIC` in §3, disposition `restate`):** `h8000099-stpa-4000-8000-compiler00000` (`sa-11`), `h8000099-stpa-4000-8000-compiler00001` (`sa-11`), `h8000099-stpa-4000-8000-compiler00002` (`sa-11`), `h8000099-stpa-4000-8000-compiler00003` (`sa-11`), `h8000099-stpa-4000-8000-compiler00004` (`sa-11`), `h8000099-stpa-4000-8000-compiler00005` (`sa-11`), `h8000099-stpa-4000-8000-compiler00006` (`sa-11`), `h8000099-stpa-4000-8000-compiler00007` (`sa-11`), `h8000099-stpa-4000-8000-compiler00008` (`sa-11`).
 

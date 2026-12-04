@@ -832,7 +832,7 @@ risk categories and 7 POAM items.
 | §2.8 Information Integrity | ✅ 90% | ✅ 85% | KMS-signed provenance chain (planned; never built: `provenance_chain.py` has no caller, signer or WORM path, `POAM-2026-246`) |
 | §2.12 Value Chain | ✅ 85% | ✅ 80% | SBOM + Trivy + model weight verification |
 | §2.5 Environmental Impact | ⚠️ 30% | ⚠️ 25% | CTRL_TQP_007 token quota (partial — no carbon measurement) |
-| §2.10 IP / Copyright | ⚠️ 50% | ⚠️ 45% | NeMo output filter (partial — `CM-10` / `SA-4` / `SA-9` model-license, training-data provenance, and output IP policy gap tracked in [`POAM-2026-261`](../../POAM.md#poam-2026-261-nist-ai-600-1-210-intellectual-property-gap-cm-10-sa-4-sa-9-omitted-from-poam-tracking)) |
+| §2.10 IP / Copyright | ✅ Documented (`CM-10` `partial`) | ✅ Documented (`CM-10` `partial`) | [`MODEL_CARD_REVIEW.md`](../universal/MODEL_CARD_REVIEW.md) (§3–§4) + [`config/model_hashes.json`](../../../config/model_hashes.json) + OSCAL `cm-10` (`POAM-2026-261` closed `2026-12-04`; weight digests/AO review in [`AI600-007`](POAM_US_FED.md#L133); runtime copyright scan risk-accepted in `CM-10-RA-01`) |
 | §2.11 Obscene Content | ✅ 80% | ✅ 75% | NeMo content rails + Tier-1 keywords |
 | §2.9 Information Security | ✅ 90% | ✅ 88% | RoutingSeal + KMS + Linkerd mTLS |
 
@@ -847,7 +847,7 @@ risk categories and 7 POAM items.
 | AI600-005 | Provenance Chain | 2 | Phase 2: In Remediation | Phase 2: In Remediation |
 | AI600-006 | Supply Chain / SBOM | 0+1 | Phase 0: CI; Phase 1: GCS | Phase 1: In Remediation |
 | AI600-007 | CBRN / Harmful Content | 0+3 | Phase 0: Keywords; Phase 3: NeMo | Phase 3: In Remediation |
-| [`POAM-2026-261`](../../POAM.md#poam-2026-261-nist-ai-600-1-210-intellectual-property-gap-cm-10-sa-4-sa-9-omitted-from-poam-tracking) | §2.10 Intellectual Property (`CM-10`, `SA-4`, `SA-9`) | 3+ | Open (omitted from `AI600-001`–`007`; opened `2026-11-29`) | Open (`MODEL_CARD_REVIEW.md` + SSP sync pending) |
+| [`POAM-2026-261`](../../POAM.md#poam-2026-261-nist-ai-600-1-210-intellectual-property-gap-cm-10-sa-4-sa-9-omitted-from-poam-tracking) | §2.10 Intellectual Property (`CM-10`, `SA-4`, `SA-9`) | 3+ | Closed (`2026-12-04` — [`MODEL_CARD_REVIEW.md`](../universal/MODEL_CARD_REVIEW.md) + provisional `model_hashes.json` + `cm-10`) | Residual: [`AI600-007`](POAM_US_FED.md#L133) (digests/AO review) & [`CM-10-RA-01`](../../POAM.md#deliberate-no-change-decisions) (copyright scan accepted) |
 
 ---
 

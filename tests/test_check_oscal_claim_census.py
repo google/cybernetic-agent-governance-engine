@@ -39,8 +39,8 @@ def test_committed_census_passes_validation_and_counts() -> None:
         "components/cage_client_sdk.yaml#1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d"
         in extracted
     )
-    assert len(extracted) == 212
-    assert len(rows) == 213
+    assert len(extracted) == 213
+    assert len(rows) == 214
 
     counts: dict[str, int] = {}
     for row in rows:
@@ -48,7 +48,7 @@ def test_committed_census_passes_validation_and_counts() -> None:
         counts[v] = counts.get(v, 0) + 1
 
     assert counts == {
-        "HOLDS": 29,
+        "HOLDS": 30,
         "WEAKER": 73,
         "NOT_IN_FORCE": 18,
         "INHERITED": 45,

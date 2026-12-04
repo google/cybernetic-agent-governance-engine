@@ -3,7 +3,7 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (US_FED — NIST SP 800-53 Rev 5 HIGH)
     published: '2026-03-06T00:00:00Z'
-    last-modified: '2026-12-04T02:43:07Z'
+    last-modified: '2026-12-04T17:37:37Z'
     version: 1.0.1-draft+stpa
     oscal-version: 1.0.4
     remarks: 'This System Security Plan (SSP) documents the security controls implemented
@@ -1728,6 +1728,43 @@ system-security-plan:
         value: compliance/lula/lula-validation-ai600-prompt-injection.yaml
       responsible-roles:
       - role-id: compliance-engineer
+    - uuid: g7000026-0000-4000-8000-000000000026
+      control-id: cm-10
+      description: 'Software usage restrictions and third-party model licensing (CM-10,
+        SA-4, NIST AI 600-1 section 2.10) are partially implemented via machine-readable
+        tracking in config/model_hashes.json and policy documentation in docs/compliance/universal/MODEL_CARD_REVIEW.md.
+        All models configured across infra/targets/gcp-gke/*.tfvars (Qwen/Qwen2.5-1.5B-Instruct,
+        deepseek-ai/DeepSeek-R1-Distill-Llama-8B) and referenced transparency/hash
+        entries carry explicit _license_spdx, _digest_binding_status, provisional_*
+        _us_fed_cm10_status (for unpinned weights), _us_fed_cm10_rationale, and _training_data_provenance_status
+        fields, verified at unit-test time by tests/unit/test_poam_261_model_license_policy.py
+        (test_every_configured_tfvars_model_has_cm10_license_metadata_and_policy_doc_entry
+        and test_mirror_models_fails_closed_on_placeholders_while_preserving_cm10_metadata).
+        deployment/scripts/mirror_models.py enforces fail-closed weight verification
+        against config/model_hashes.json and rejects placeholder digests. Explicit
+        residual dispositions keep this control partial without untracked gaps: (1)
+        signed snapshot SHA-256 digests replacing PLACEHOLDER_REQUIRES_SECURITY_REVIEW
+        and formal AO/legal origin clearance for provisional_* US_FED weights are
+        tracked in open POA&M item AI600-007 (docs/compliance/us_fed/POAM_US_FED.md);
+        and (2) omitting general web-corpus copyright-similarity scanning from runtime
+        output rails is an explicitly accepted architectural boundary with no planned
+        runtime scanner (CM-10-RA-01 in docs/POAM.md), mitigated by structured JSON
+        financial schemas, internal MCP grounding, and mandatory HITL review.
+
+        '
+      props:
+      - name: implementation-status
+        value: partial
+      - name: evidence-file
+        value: config/model_hashes.json, docs/compliance/universal/MODEL_CARD_REVIEW.md,
+          deployment/scripts/mirror_models.py, tests/unit/test_poam_261_model_license_policy.py
+      responsible-roles:
+      - role-id: information-system-security-officer
+      links:
+      - href: ../../docs/compliance/universal/MODEL_CARD_REVIEW.md
+        rel: reference
+        text: Model Card Review Procedure and Intellectual Property Policy (CM-10
+          / SA-4 / SA-9)
     - uuid: g7000099-stpa-4000-8000-compiler00001
       control-id: sa-11
       description: "The STPA-to-Policy Compiler deterministically compiles the merged\
