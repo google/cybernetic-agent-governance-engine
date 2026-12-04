@@ -1267,3 +1267,58 @@ def test_active_lula_and_observed_boolean_truth_table_on_holds_rows(
         "Observed 2026-11-20: lula validate -f lula-validation-sc4.yaml -> satisfied",
     )
     assert errs_both == [], errs_both
+
+
+def test_deliberate_no_change_decision_requires_gate_or_explicit_disclaimer(
+    synthetic_repo: pathlib.Path,
+) -> None:
+    """Deliberate No-Change Decisions must cite a binding executable gate or state 'no gate exists'."""
+    poam_file = synthetic_repo / "docs" / "POAM.md"
+    orig_poam = poam_file.read_text(encoding="utf-8")
+
+    def _with_decision(row_line: str) -> list[str]:
+        block = (
+            "\n## Deliberate No-Change Decisions\n\n"
+            "| ID | Surface | Decision | Rationale |\n"
+            "|----|---------|----------|-----------|\n"
+            f"{row_line}\n"
+        )
+        poam_file.write_text(
+            orig_poam.replace("## Closed Findings", block + "\n## Closed Findings"),
+            encoding="utf-8",
+        )
+        errs, _ = drift.audit_poam_and_oscal(synthetic_repo)
+        return errs
+
+    # 1. Bare architectural claim with zero gate and no 'no gate exists' disclaimer fails closed
+    errs_bare = _with_decision(
+        "| RA-01 | `src/module.py` | Risk acceptance | Asserts all runtime calls follow invariant with zero test cited. |"
+    )
+    assert any("[Check 1: Invariant Gate]" in e and "RA-01" in e for e in errs_bare), (
+        errs_bare
+    )
+
+    # 2. Citing a valid runnable test that does NOT bind decision ID fails closed
+    errs_unbound = _with_decision(
+        "| RA-01 | `src/module.py` | Risk acceptance | Verified by `tests/unit/test_bound_guard.py` (which only binds POAM-2026-001). |"
+    )
+    assert any(
+        "[Check 1: Invariant Gate]" in e and "does not bind decision ID 'RA-01'" in e
+        for e in errs_unbound
+    ), errs_unbound
+
+    # 3. Citing a runnable test that explicitly binds the decision ID passes
+    guard = synthetic_repo / "tests" / "unit" / "test_bound_guard.py"
+    guard.write_text(
+        guard.read_text(encoding="utf-8") + "\n# RA-01\n", encoding="utf-8"
+    )
+    errs_bound = _with_decision(
+        "| RA-01 | `src/module.py` | Risk acceptance | Enforced by `tests/unit/test_bound_guard.py`. |"
+    )
+    assert errs_bound == [], errs_bound
+
+    # 4. Explicit 'no gate exists' acknowledgment passes when unverified
+    errs_disclaimed = _with_decision(
+        "| RA-02 | `src/module.py` | Risk acceptance | Manual review only; no gate exists today. |"
+    )
+    assert errs_disclaimed == [], errs_disclaimed

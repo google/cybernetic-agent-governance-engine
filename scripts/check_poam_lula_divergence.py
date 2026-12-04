@@ -815,6 +815,11 @@ def _parse_primary_poam_text(
             subsection = "accepted_risk"
             header = []
             continue
+        if re.match(r"^##\s+Deliberate No-Change Decisions\b", stripped):
+            section = "no_change_decision"
+            subsection = "no_change_decision"
+            header = []
+            continue
         if re.match(r"^##\s+Closed Findings\b", stripped):
             section = "closed"
             subsection = "closed"
@@ -885,6 +890,24 @@ def _parse_primary_poam_text(
             )
             summary_by_id.setdefault(fid, row)
             continue
+        elif section == "no_change_decision":
+            if len(cols) < 4:
+                errors.append(
+                    f"[Check 1: Schema] {source_rel}:{line_idx}: malformed Deliberate No-Change Decisions row "
+                    f"(expected 4 columns, got {len(cols)})"
+                )
+                continue
+            fid = cols[0].strip("* `")
+            row = PoamRow(
+                source_rel=source_rel,
+                line_number=line_idx,
+                finding_id=fid,
+                control=cols[1].strip(),
+                status="no_change_decision",
+                severity="",
+                description=f"{cols[2].strip()} — {cols[3].strip()}",
+                milestone="",
+            )
         else:
             if len(cols) < 4:
                 errors.append(
@@ -1336,13 +1359,19 @@ def _extract_unpinned_runnable_candidates(text: str) -> list[str]:
     return sorted(found)
 
 
-def _audit_check1_read_back_for_row(
+_NO_GATE_DECLARED_RE = re.compile(
+    r"\b(?:no\s+(?:executable\s+)?gate\s+exists?|no\s+automated\s+gate)\b",
+    re.IGNORECASE,
+)
+
+
+def _collect_runnable_evidence(
     repo_root: Path,
     row: PoamRow,
     active_lula: set[str],
     ci_scripts: set[str],
-) -> list[str]:
-    """Enforce Check 1 (runnable read-back + exact finding-ID binding) on a closed row or detail section."""
+) -> tuple[list[str], list[str], list[str]]:
+    """Validate unpinned runnable candidates cited by ``row`` and check ``finding_id`` binding."""
     text = row.full_text
     candidates = _extract_unpinned_runnable_candidates(text)
     id_re = re.compile(r"\b" + re.escape(row.finding_id) + r"\b")
@@ -1418,6 +1447,20 @@ def _audit_check1_read_back_for_row(
                     f"{rel} (workflow does not bind {row.finding_id!r}; require explicit finding-ID or paired regression test binding)"
                 )
 
+    return valid_runnable, bound_runnable, diagnostics
+
+
+def _audit_check1_read_back_for_row(
+    repo_root: Path,
+    row: PoamRow,
+    active_lula: set[str],
+    ci_scripts: set[str],
+) -> list[str]:
+    """Enforce Check 1 (runnable read-back + exact finding-ID binding) on a closed row or detail section."""
+    valid_runnable, bound_runnable, diagnostics = _collect_runnable_evidence(
+        repo_root, row, active_lula, ci_scripts
+    )
+
     kind = "detail section" if row.is_detail_section else "finding"
     if not valid_runnable:
         detail = (
@@ -1433,6 +1476,40 @@ def _audit_check1_read_back_for_row(
         return [
             f"[Check 1: Read-Back] {row.source_rel}:{row.line_number} ({row.finding_id}, ctrl={row.control!r}): "
             f"runnable evidence {valid_runnable} on closed {kind} does not bind exact finding ID {row.finding_id!r}{detail}"
+        ]
+
+    return []
+
+
+def _audit_check1_no_change_decision_for_row(
+    repo_root: Path,
+    row: PoamRow,
+    active_lula: set[str],
+    ci_scripts: set[str],
+) -> list[str]:
+    """Enforce reasoning.md rule #3 on Deliberate No-Change Decisions rows."""
+    valid_runnable, bound_runnable, diagnostics = _collect_runnable_evidence(
+        repo_root, row, active_lula, ci_scripts
+    )
+
+    if _NO_GATE_DECLARED_RE.search(row.full_text) and not diagnostics:
+        return []
+
+    if not valid_runnable:
+        detail = (
+            f"; rejected candidates: {', '.join(diagnostics)}" if diagnostics else ""
+        )
+        return [
+            f"[Check 1: Invariant Gate] {row.source_rel}:{row.line_number} ({row.finding_id}): "
+            f"deliberate no-change decision must cite a PR-CI runnable gate binding {row.finding_id!r} "
+            f"or explicitly state 'no gate exists'{detail}"
+        ]
+
+    if not bound_runnable:
+        detail = f"; notes: {', '.join(diagnostics)}" if diagnostics else ""
+        return [
+            f"[Check 1: Invariant Gate] {row.source_rel}:{row.line_number} ({row.finding_id}): "
+            f"runnable evidence {valid_runnable} does not bind decision ID {row.finding_id!r}{detail}"
         ]
 
     return []
@@ -1968,7 +2045,10 @@ def audit_poam_and_oscal(
         if not ok:
             errors.append(f"[Check 1: Lula] {reason}")
 
-    summary_rows = [r for r in rows if not r.is_detail_section]
+    summary_rows = [
+        r for r in rows if not r.is_detail_section and r.status != "no_change_decision"
+    ]
+    no_change_rows = [r for r in rows if r.status == "no_change_decision"]
     detail_rows = [r for r in rows if r.is_detail_section]
 
     closed_count = sum(1 for r in summary_rows if r.status == "closed")
@@ -1978,6 +2058,12 @@ def audit_poam_and_oscal(
         if row.status == "closed":
             errors.extend(
                 _audit_check1_read_back_for_row(repo_root, row, active_lula, ci_scripts)
+            )
+        elif row.status == "no_change_decision":
+            errors.extend(
+                _audit_check1_no_change_decision_for_row(
+                    repo_root, row, active_lula, ci_scripts
+                )
             )
         else:
             errors.extend(_audit_reopened_open_row(row))
@@ -1991,6 +2077,7 @@ def audit_poam_and_oscal(
         "poam_total_rows": len(summary_rows),
         "poam_closed_rows": closed_count,
         "poam_open_or_in_progress_rows": open_count,
+        "poam_no_change_decisions": len(no_change_rows),
         "poam_detail_sections": len(detail_rows),
         "active_lula_manifests": len(active_lula),
         "oscal_implemented_claims": oscal_impl,

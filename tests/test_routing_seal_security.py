@@ -486,7 +486,7 @@ async def test_gfa_verify_and_consume_seal_prevents_replay():
 
 
 async def test_gateway_rejects_hmac_in_production():
-    """verify_seal() rejects v2 HMAC seals when running in production."""
+    """BC-06: verify_seal() rejects v2 HMAC seals when running in production."""
     import src.gateway.governance.routing_seal as gw_seal
 
     params = {"symbol": "AAPL", "amount": 1000.0}

@@ -26,8 +26,12 @@ Fails on both unapproved unconstrained call sites and stale exemption entries.
 from __future__ import annotations
 
 import ast
+import importlib.util
+import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, Literal
 
 import pytest
 
@@ -35,15 +39,10 @@ pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SRC_ROOT = REPO_ROOT / "src"
+POAM_DOC_PATH = REPO_ROOT / "docs" / "POAM.md"
 
-VALID_OWNER_POAMS = frozenset(
-    {
-        "SHARED-FACTORY",
-        "POAM-2026-294",
-        "POAM-2026-295",
-        "POAM-2026-296",
-    }
-)
+_POAM_ID_RE = re.compile(r"^POAM-\d{4}-\d+$")
+
 VALID_RISK_CLASSES = frozenset(
     {
         "shared_llm_factory",
@@ -59,15 +58,19 @@ VALID_RISK_CLASSES = frozenset(
 
 @dataclass(frozen=True)
 class UnconstrainedLlmExemption:
-    """Annotated exemption tying an unconstrained call site to its owning POA&M."""
+    """Annotated exemption tying an unconstrained site to permanence or an open POA&M."""
 
-    poam: str
+    permanence: Literal["permanent", "temporary"]
+    poam_ref: str | None
     risk_class: str
     rationale: str
 
 
 # Exact bijection against all unconstrained LLM call/factory sites in src/.
 # Every key is (relative_path, enclosing_qualname, kind).
+# Permanent exemptions are restricted to shared_llm_factory (`chat_model`);
+# every temporary exemption MUST cite an Open/In-Progress `POAM-YYYY-NNN` row
+# in `docs/POAM.md` so closing its POA&M automatically retires the debt here.
 EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
     tuple[str, str, str], UnconstrainedLlmExemption
 ] = {
@@ -76,7 +79,8 @@ EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
         "chat_model",
         "ChatOpenAI",
     ): UnconstrainedLlmExemption(
-        poam="SHARED-FACTORY",
+        permanence="permanent",
+        poam_ref=None,
         risk_class="shared_llm_factory",
         rationale="Central ChatOpenAI constructor forwarding caller-supplied model_kwargs; every caller of chat_model() is audited separately by this gate.",
     ),
@@ -86,7 +90,8 @@ EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
         "generate_aarm_narrative",
         "completions.create",
     ): UnconstrainedLlmExemption(
-        poam="POAM-2026-294",
+        permanence="temporary",
+        poam_ref="POAM-2026-294",
         risk_class="compliance_evidence_prose",
         rationale="Emits unconstrained prose narrative for AARM compliance assurance reports; Tier-1 CM-10/AU-9 remediation target.",
     ),
@@ -95,7 +100,8 @@ EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
         "_step5_one_control",
         "completions.create",
     ): UnconstrainedLlmExemption(
-        poam="POAM-2026-294",
+        permanence="temporary",
+        poam_ref="POAM-2026-294",
         risk_class="compliance_evidence_prose",
         rationale="Calls chat.completions.create without response_format/guided_json to synthesize remediation advisories in audit workflow outputs.",
     ),
@@ -105,7 +111,8 @@ EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
         "create_explainer_agent",
         "chat_model",
     ): UnconstrainedLlmExemption(
-        poam="POAM-2026-294",
+        permanence="temporary",
+        poam_ref="POAM-2026-294",
         risk_class="advisor_interactive_prose",
         rationale="Advisor Explainer node invokes chat_model() without guided_json or response_format for user-facing summary text.",
     ),
@@ -114,7 +121,8 @@ EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
         "_build_reasoner_llm",
         "chat_model",
     ): UnconstrainedLlmExemption(
-        poam="POAM-2026-294",
+        permanence="temporary",
+        poam_ref="POAM-2026-294",
         risk_class="advisor_interactive_prose",
         rationale="Supervisor reasoning factory constructs chat_model() without guided_json or response_format.",
     ),
@@ -123,7 +131,8 @@ EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
         "_build_fast_llm",
         "chat_model",
     ): UnconstrainedLlmExemption(
-        poam="POAM-2026-294",
+        permanence="temporary",
+        poam_ref="POAM-2026-294",
         risk_class="advisor_interactive_prose",
         rationale="Supervisor fast routing/chat factory constructs chat_model() without guided_json or response_format.",
     ),
@@ -132,7 +141,8 @@ EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
         "analyst_thinker_node",
         "chat_model",
     ): UnconstrainedLlmExemption(
-        poam="POAM-2026-294",
+        permanence="temporary",
+        poam_ref="POAM-2026-294",
         risk_class="advisor_interactive_prose",
         rationale="DataAnalyst thinker node constructs chat_model() for internal chain-of-thought extraction without guided_json.",
     ),
@@ -141,7 +151,8 @@ EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
         "analyst_reporter_node",
         "chat_model",
     ): UnconstrainedLlmExemption(
-        poam="POAM-2026-294",
+        permanence="temporary",
+        poam_ref="POAM-2026-294",
         risk_class="advisor_interactive_prose",
         rationale="DataAnalyst reporter node generates 3-4 sentence market summaries without response_format/guided_json.",
     ),
@@ -150,7 +161,8 @@ EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
         "analyst_doer_node",
         "chat_model",
     ): UnconstrainedLlmExemption(
-        poam="POAM-2026-294",
+        permanence="temporary",
+        poam_ref="POAM-2026-294",
         risk_class="advisor_tool_bound",
         rationale="Uses bind_tools() for MCP calls without FSM guided_json/response_format decoding constraint.",
     ),
@@ -159,7 +171,8 @@ EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
         "executor_node",
         "chat_model",
     ): UnconstrainedLlmExemption(
-        poam="POAM-2026-294",
+        permanence="temporary",
+        poam_ref="POAM-2026-294",
         risk_class="advisor_tool_bound",
         rationale="Uses bind_tools([execute_trade_action]) without FSM guided_json/response_format forcing structured output.",
     ),
@@ -168,7 +181,8 @@ EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
         "build_evaluator_agent",
         "chat_model",
     ): UnconstrainedLlmExemption(
-        poam="POAM-2026-294",
+        permanence="temporary",
+        poam_ref="POAM-2026-294",
         risk_class="advisor_tool_bound",
         rationale="ReAct evaluator uses bind_tools/create_react_agent without guided_json or response_format schema enforcement.",
     ),
@@ -177,7 +191,8 @@ EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
         "GatewayClient.chat",
         "http_chat_completions",
     ): UnconstrainedLlmExemption(
-        poam="POAM-2026-294",
+        permanence="temporary",
+        poam_ref="POAM-2026-294",
         risk_class="client_wrapper_optional_schema",
         rationale="GatewayClient.chat() accepts arbitrary **extra kwargs without requiring response_format or guided_json.",
     ),
@@ -186,7 +201,8 @@ EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
         "InferenceClient.generate",
         "completions.create",
     ): UnconstrainedLlmExemption(
-        poam="POAM-2026-294",
+        permanence="temporary",
+        poam_ref="POAM-2026-294",
         risk_class="client_wrapper_optional_schema",
         rationale="InferenceClient.generate() forwards guided_json/guided_regex only when passed via optional **kwargs.",
     ),
@@ -196,7 +212,8 @@ EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
         "PolicyTranspiler.__init__",
         "ChatOpenAI",
     ): UnconstrainedLlmExemption(
-        poam="POAM-2026-295",
+        permanence="temporary",
+        poam_ref="POAM-2026-295",
         risk_class="policy_generation",
         rationale="PolicyTranspiler constructs direct ChatOpenAI(**kwargs) without response_format/guided_json when synthesizing governance policies.",
     ),
@@ -206,7 +223,8 @@ EXEMPT_UNCONSTRAINED_LLM_SITES: dict[
         "chat_completions",
         "http_chat_completions",
     ): UnconstrainedLlmExemption(
-        poam="POAM-2026-296",
+        permanence="temporary",
+        poam_ref="POAM-2026-296",
         risk_class="pass_through_proxy",
         rationale="Gateway /v1/chat/completions pass-through proxy allows optional response_format/guided_json without failing closed on third-party requests.",
     ),
@@ -412,12 +430,65 @@ def validate_src_llm_schema_constraints(
     return findings
 
 
-def test_cm10_unconstrained_llm_call_sites_match_poam_bijection() -> None:
-    """Every unconstrained LLM site in src/ is tracked under an explicit POA&M, with zero stale entries."""
-    for key, ex in EXEMPT_UNCONSTRAINED_LLM_SITES.items():
-        assert ex.poam in VALID_OWNER_POAMS, f"{key} invalid poam={ex.poam!r}"
+def _load_poam_parser() -> Any:
+    script_path = REPO_ROOT / "scripts" / "check_poam_lula_divergence.py"
+    spec = importlib.util.spec_from_file_location(
+        "check_poam_lula_divergence", script_path
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def validate_exemption_poam_lifecycle(
+    exemptions: dict[tuple[str, str, str], UnconstrainedLlmExemption],
+    *,
+    poam_path: Path = POAM_DOC_PATH,
+) -> None:
+    """Enforce that permanent exemptions are factory-only and temporary ones cite an open POA&M."""
+    parser = _load_poam_parser()
+    rows, parse_errs = parser._parse_primary_poam_text(
+        poam_path.read_text(encoding="utf-8"), source_rel=str(poam_path)
+    )
+    assert not parse_errs, f"Failed parsing {poam_path}: {parse_errs}"
+    open_ids = {
+        r.finding_id for r in rows if not r.is_detail_section and r.status == "open"
+    }
+    closed_ids = {
+        r.finding_id for r in rows if not r.is_detail_section and r.status == "closed"
+    }
+
+    for key, ex in exemptions.items():
         assert ex.risk_class in VALID_RISK_CLASSES, f"{key} invalid risk_class"
         assert len(ex.rationale.strip()) >= 20, f"{key} lacks clear rationale"
+        if ex.permanence == "permanent":
+            assert ex.risk_class == "shared_llm_factory", (
+                f"{key}: only shared_llm_factory may be marked permanent"
+            )
+            assert ex.poam_ref is None, (
+                f"{key}: permanent exemption must set poam_ref=None"
+            )
+        elif ex.permanence == "temporary":
+            assert ex.poam_ref is not None and _POAM_ID_RE.match(ex.poam_ref), (
+                f"{key}: temporary exemption must set valid poam_ref (got {ex.poam_ref!r})"
+            )
+            assert ex.poam_ref not in closed_ids, (
+                f"{key}: temporary exemption cites closed {ex.poam_ref!r} — retire this entry"
+            )
+            assert ex.poam_ref in open_ids, (
+                f"{key}: temporary exemption poam_ref {ex.poam_ref!r} is not an Open Findings row in {poam_path.name}"
+            )
+        else:
+            raise AssertionError(f"{key}: invalid permanence={ex.permanence!r}")
+
+
+def test_cm10_unconstrained_llm_call_sites_match_poam_bijection() -> None:
+    """Every unconstrained LLM site matches an exemption whose POA&M ref is open in docs/POAM.md."""
+    validate_exemption_poam_lifecycle(
+        EXEMPT_UNCONSTRAINED_LLM_SITES, poam_path=POAM_DOC_PATH
+    )
 
     findings = validate_src_llm_schema_constraints(SRC_ROOT, repo_root=REPO_ROOT)
     observed = {f.key for f in findings}
@@ -428,7 +499,7 @@ def test_cm10_unconstrained_llm_call_sites_match_poam_bijection() -> None:
 
 
 def test_schema_guard_synthetic_negative_controls(tmp_path: Path) -> None:
-    """Planted unconstrained calls fail closed; schema-constrained calls and stale detection work."""
+    """Planted unconstrained calls fail closed; closed/missing poam_ref and stale entries fail closed."""
     src_dir = tmp_path / "src"
     src_dir.mkdir()
 
@@ -485,7 +556,8 @@ def rogue_lc():
     # 4. Stale exemption detection works cleanly (mirroring test_poam_291_cbf_optout_guard)
     stale_exemptions = {
         ("src/nonexistent.py", "missing_fn", "chat_model"): UnconstrainedLlmExemption(
-            poam="POAM-2026-294",
+            permanence="temporary",
+            poam_ref="POAM-2026-294",
             risk_class="advisor_interactive_prose",
             rationale="Synthetic stale exemption for negative control verification.",
         )
@@ -497,3 +569,68 @@ def rogue_lc():
     assert sorted(set(stale_exemptions) - observed) == [
         ("src/nonexistent.py", "missing_fn", "chat_model")
     ]
+
+    # 5. Self-retiring temporary debt: CLOSED or absent poam_ref fails closed
+    synthetic_poam = tmp_path / "POAM.md"
+    synthetic_poam.write_text(
+        """## Open Findings
+
+| ID | Control | Issue | Severity | Target Closure |
+|----|---------|-------|----------|----------------|
+| POAM-2026-999 | CM-10 | Open synthetic finding | Moderate | 2026-12-31 |
+
+## Closed Findings
+
+| ID | Control | Description | Closed |
+|----|---------|-------------|--------|
+| POAM-2026-998 | CM-10 | Closed synthetic finding covered by tests/x.py | 2026-12-04 |
+
+### POAM-2026-998: Closed synthetic finding
+
+**Control:** CM-10
+**Status:** Closed (2026-12-04) — covered by tests/x.py
+""",
+        encoding="utf-8",
+    )
+    valid_temp = {
+        ("src/a.py", "fn", "chat_model"): UnconstrainedLlmExemption(
+            permanence="temporary",
+            poam_ref="POAM-2026-999",
+            risk_class="advisor_interactive_prose",
+            rationale="Valid temporary exemption pointing to an open POA&M row.",
+        )
+    }
+    validate_exemption_poam_lifecycle(valid_temp, poam_path=synthetic_poam)
+
+    closed_ref = {
+        ("src/a.py", "fn", "chat_model"): UnconstrainedLlmExemption(
+            permanence="temporary",
+            poam_ref="POAM-2026-998",
+            risk_class="advisor_interactive_prose",
+            rationale="Stale exemption still pointing to a closed POA&M row.",
+        )
+    }
+    with pytest.raises(AssertionError, match="closed 'POAM-2026-998'"):
+        validate_exemption_poam_lifecycle(closed_ref, poam_path=synthetic_poam)
+
+    missing_ref = {
+        ("src/a.py", "fn", "chat_model"): UnconstrainedLlmExemption(
+            permanence="temporary",
+            poam_ref="POAM-2026-997",
+            risk_class="advisor_interactive_prose",
+            rationale="Exemption pointing to nonexistent POA&M row.",
+        )
+    }
+    with pytest.raises(AssertionError, match="not an Open Findings row"):
+        validate_exemption_poam_lifecycle(missing_ref, poam_path=synthetic_poam)
+
+    permanent_abuse = {
+        ("src/a.py", "fn", "chat_model"): UnconstrainedLlmExemption(
+            permanence="permanent",
+            poam_ref=None,
+            risk_class="advisor_interactive_prose",
+            rationale="Attempted permanent exemption for an application caller.",
+        )
+    }
+    with pytest.raises(AssertionError, match="only shared_llm_factory"):
+        validate_exemption_poam_lifecycle(permanent_abuse, poam_path=synthetic_poam)
