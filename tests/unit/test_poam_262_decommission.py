@@ -54,12 +54,18 @@ if argv[:3] == ["storage", "buckets", "get-iam-policy"]:
     sys.stdout.write(json.dumps(fx.get("ev_bucket_iam", {"bindings": []})))
     sys.exit(0)
 if argv[:2] == ["storage", "ls"]:
-    sys.stdout.write(json.dumps(fx.get("bucket_objects", [])))
+    objs = fx.get("bucket_objects", [])
+    if not objs:
+        sys.stderr.write("ERROR: (gcloud.storage.ls) One or more URLs matched no objects.\\n")
+        sys.exit(1)
+    for line in objs:
+        sys.stdout.write(line + "\\n")
     sys.exit(0)
 for key in (
     "container clusters list",
     "sql instances list",
     "sql backups list",
+    "memorystore instances list",
     "redis instances list",
     "secrets list",
     "iam service-accounts list",
@@ -181,7 +187,11 @@ def test_verify_only_passes_with_crypto_erased_telemetry_and_intact_evidence(
                 "retentionPolicy": {"isLocked": True, "retentionPeriod": "7776000"},
             }
         ],
-        "bucket_objects": [{"name": "obj1"}],
+        "bucket_objects": [
+            "gs://langfuse-event-upload-wkld-1-a1b2c3d4/p/",
+            "gs://langfuse-event-upload-wkld-1-a1b2c3d4/p:",
+            "gs://langfuse-event-upload-wkld-1-a1b2c3d4/p/obj1#1760000000000000",
+        ],
         "kms keys versions list": [
             {
                 "name": "projects/wkld-1/locations/us-central1/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1",
@@ -219,6 +229,7 @@ def test_verify_only_passes_with_crypto_erased_telemetry_and_intact_evidence(
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert report["schema"] == "mp6_decommission_report_v1"
     assert report["overall_status"] == "PASS"
+    assert report["gcs"]["buckets"][0]["object_and_version_count"] == 1
     assert (
         report["gcs"]["buckets"][0]["sanitization_status"]
         == "key_destroyed_ciphertext_retained_under_lien"
@@ -230,11 +241,16 @@ def test_verify_only_passes_with_crypto_erased_telemetry_and_intact_evidence(
 def test_verify_only_fails_closed_on_surviving_sql_secrets_un_erased_bucket_or_orphaned_iam(
     tmp_path: Path,
 ) -> None:
-    """Verifier fails closed whenever Cloud SQL, secrets, enabled CMEK, or workload IAM survive."""
+    """Verifier fails closed whenever Cloud SQL, Valkey, secrets, enabled CMEK, or workload IAM survive."""
     fx = {
         "sql instances list": [{"name": "cage-pg-prod"}],
         "sql backups list": [{"id": "bkp-1"}],
-        "redis instances list": [{"name": "cage-valkey-gov"}],
+        "memorystore instances list": [
+            {
+                "name": "projects/wkld-1/locations/us-central1/instances/cage-valkey-gov-prod"
+            }
+        ],
+        "redis instances list": [],
         "secrets list": [{"name": "projects/wkld-1/secrets/cage-gateway-salt"}],
         "iam service-accounts list": [
             {"email": "cage-compliance-bridge@wkld-1.iam.gserviceaccount.com"}
@@ -279,6 +295,7 @@ def test_verify_only_fails_closed_on_surviving_sql_secrets_un_erased_bucket_or_o
     assert proc.returncode == 1
     report = json.loads(proc.stdout)
     assert report["overall_status"] == "FAIL"
+    assert report["memorystore"]["instances"] == ["cage-valkey-gov-prod"]
     joined = "\n".join(report["failures"])
     assert "surviving_cloud_sql" in joined
     assert "surviving_memorystore" in joined

@@ -518,7 +518,20 @@ def verify_disposition(args: argparse.Namespace) -> dict[str, Any]:
     if sql_instances:
         failures.append(f"surviving_cloud_sql:{sql_instances}")
 
-    # 3. Memorystore Redis / Valkey instances
+    # 3. Memorystore Valkey and Redis instances
+    valkey_json, v_err = _run_json(
+        [
+            "gcloud",
+            "memorystore",
+            "instances",
+            "list",
+            f"--location={args.region}",
+            f"--project={args.project_id}",
+            "--format=json",
+        ]
+    )
+    if v_err:
+        failures.append(f"memorystore_valkey_list_error:{v_err}")
     redis_json, r_err = _run_json(
         [
             "gcloud",
@@ -531,8 +544,14 @@ def verify_disposition(args: argparse.Namespace) -> dict[str, Any]:
         ]
     )
     if r_err:
-        failures.append(f"memorystore_list_error:{r_err}")
-    memorystore_instances = [str(i.get("name", "")) for i in (redis_json or [])]
+        failures.append(f"memorystore_redis_list_error:{r_err}")
+    memorystore_instances = list(
+        dict.fromkeys(
+            str(i.get("name", "")).rsplit("/", 1)[-1]
+            for i in [*(valkey_json or []), *(redis_json or [])]
+            if i.get("name")
+        )
+    )
     if memorystore_instances:
         failures.append(f"surviving_memorystore:{memorystore_instances}")
 
@@ -611,10 +630,24 @@ def verify_disposition(args: argparse.Namespace) -> dict[str, Any]:
             continue
         ret = bkt.get("retention_policy") or bkt.get("retentionPolicy") or {}
         is_locked = bool(ret.get("isLocked") or ret.get("is_locked"))
-        objs_json, _ = _run_json(
-            ["gcloud", "storage", "ls", "-a", "--json", f"gs://{b_name}"]
+        objs_res = _run_cmd(
+            ["gcloud", "storage", "ls", "-a", f"gs://{b_name}/**"],
+            dry_run=False,
+            mutate=False,
         )
-        obj_count = len(objs_json or []) if isinstance(objs_json, list) else 0
+        # gcloud storage ls returns exit 1 ("One or more URLs matched no objects") on empty buckets
+        if (
+            objs_res.returncode != 0
+            and "matched no objects" not in objs_res.stderr.lower()
+        ):
+            failures.append(f"gcs_object_list_error:{b_name}:{objs_res.stderr.strip()}")
+        obj_count = sum(
+            1
+            for line in objs_res.stdout.splitlines()
+            if (stripped := line.strip())
+            and not stripped.endswith("/")
+            and not stripped.endswith(":")
+        )
 
         status = "SURVIVING_UNEXCUSED"
         if _LANGFUSE_BUCKET_RE.match(b_name) and is_locked:
