@@ -1,2 +1,3 @@
 - Mechanizable gets a gate; reasoning discipline gets a few lines here. Prose describing something a check could enforce is one more unenforced claim, so write the check instead.
 - Before reasoning about what a control detects, establish that it is deployed and running: ready replicas, last successful run, alert policy enabled and bound to a channel.
+- Any compliance, POA&M, or OSCAL claim asserting an architectural or codebase invariant must cite the executable gate (AST check, unit/integration test, Rego/tftest, or live probe) that verifies it holds at HEAD, or explicitly state that no gate exists.
