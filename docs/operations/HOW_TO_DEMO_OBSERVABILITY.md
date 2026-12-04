@@ -161,51 +161,9 @@ python tests/test_gateway_connectivity.py
 
 ---
 
-## AgentSight UI & Retired eBPF Daemon (Kubernetes / Compose)
+## AgentSight UI & eBPF Daemon (Retired under `POAM-2026-193`)
 
-`src/agentsight-ui/` renders live governance events streamed from the Compliance
-Bridge SSE bus (`/v1/events/stream`).
-
-> **Note (`POAM-021`, `POAM-2026-193`):** The privileged `agentsight-daemon` eBPF
-> Kubernetes DaemonSet (`agentsight-daemon.yaml`) was retired from GKE Terraform
-> state and refused by Binary Authorization. Only `agentsight-ui` runs in-cluster
-> on GKE; the eBPF daemon configuration under `deployment/agentsight/` is for
-> local Docker Compose experimentation only.
-
-### Docker Compose (local demo)
-
-```bash
-# Launch local Compose AgentSight daemon + dashboard + governed-advisor
-docker compose -f deployment/agentsight/docker-compose.agentsight.yaml up
-```
-
-This starts:
-1. **`agentsight-daemon`** — privileged local Compose container with eBPF probes targeting
-   `python3` processes; exports telemetry to `http://agentsight-dashboard:8080`
-2. **`agentsight-dashboard`** — visualisation UI at `http://localhost:3000`
-3. **`governed-advisor`** — your application, observed locally in Compose
-
-> **Required (local Compose only):** The daemon container must run with `privileged: true`,
-> `pid: host`, and `network_mode: host` to attach eBPF probes. These settings
-> are set in
-> [`deployment/agentsight/docker-compose.agentsight.yaml`](../../deployment/agentsight/docker-compose.agentsight.yaml).
-
-### Kubernetes (deployed `agentsight-ui`)
-
-```bash
-# Access AgentSight UI (ClusterIP service — port-forward required)
-kubectl port-forward svc/agentsight-ui 3000:80 -n governance-stack
-# Open: http://localhost:3000
-```
-
-The local Compose AgentSight configuration file is
-[`deployment/agentsight/agentsight-config.yaml`](../../deployment/agentsight/agentsight-config.yaml).
-
-Probes enabled in local Compose:
-- **SSL/TLS interception** (`probes.ssl`) — OpenSSL intercept for intent
-  capture
-- **Syscall monitoring** (`probes.syscalls`) — `execve`, `openat`, `connect`,
-  `socket`, `bind`
+All AgentSight components (`896f7594:src/agentsight-ui/`, `896f7594:deployment/agentsight/`, `de5534ac:deployment/k8s/agentsight-daemon.yaml`, and `896f7594:infra/modules/agentsight_ui/`) were retired under `POAM-2026-193`. Runtime observability uses Gateway OTLP spans to Langfuse (`cage-gateway` project), GKE Managed Prometheus (`PodMonitoring/gateway-metrics`, `PodMonitoring/compliance-bridge-metrics`), and KMS-signed WORM evidence batches via the Compliance Bridge.
 
 ---
 
@@ -254,6 +212,4 @@ python scripts/replay_failed_scores.py
 | Wrong span attributes | Verify spans carry attributes starting with `langfuse.trace.metadata.governance.` and `langfuse.trace.metadata.safety.` |
 | MCP tool spans missing | Ensure `patch_mcp_tools(mcp)` is called before `app.mount("/mcp", ...)` in `hybrid_server.py` |
 | Scanner noise in traces | The `server_request_hook` in `hybrid_server.py` filters vulnerability scanner probes — only legitimate `GET`/`POST` requests appear in Langfuse |
-| AgentSight daemon won't start (local Compose only) | Requires `privileged: true` and `pid: host` and kernel eBPF support (≥ 5.8); not deployed in GKE (`POAM-2026-193`) |
-| Port 3000 conflict (AgentSight UI vs Langfuse) | In dev, Langfuse is forwarded to 3000 and 3001; AgentSight UI is forwarded separately — ensure only one is active on port 3000 at a time |
 | Langfuse port-forward drops | Use `scripts/port_forward_dev.sh` — it runs auto-reconnecting loops for all services |

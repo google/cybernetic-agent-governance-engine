@@ -16,7 +16,7 @@
 # NIST SP 800-53 Rev 5 — SI-2: Flaw Remediation & SI-7: Software Integrity (Digest Pinning)
 #
 # Asserts that:
-#   1. Required Deployments (gateway, agentsight-ui) are present and every
+#   1. Required Deployments (gateway) are present and every
 #      container/initContainer image is pinned by an immutable @sha256: digest (no :latest)
 #   2. Any present optional Deployment (governed-financial-advisor, vllm-inference,
 #      vllm-reasoning, inference-stub, compliance-bridge) has every container/initContainer
@@ -46,14 +46,14 @@ component-definition:
   uuid: a8a8a1df-4abf-52f0-be21-8a88b8af0722
   metadata:
     title: CAGE Validation — SI2
-    last-modified: '2026-11-30T00:00:00Z'
-    version: 1.2.0
+    last-modified: '2026-12-03T00:00:00Z'
+    version: 1.3.0
     oscal-version: 1.1.2
     remarks: |-
       Auto-converted from standalone lula validation format.
       Region: US_FED. Posture: nist-sp800-53.
       Notes: NIST SP 800-53 Rev 5 SI-2: Flaw Remediation — Image Digest Pinning & Pull Policy Enforcement. Namespace: governance-stack. Implements three supply-chain integrity assertions matching the Rego rules:
-        (1) cage_images_pinned: Required Deployments (gateway, agentsight-ui) must exist
+        (1) cage_images_pinned: Required Deployments (gateway) must exist
             and every container/initContainer image must be pinned by an immutable @sha256:
             digest (never :latest or tag-only).
         (2) optional_images_pinned: When optional Deployments (governed-financial-advisor,
@@ -115,7 +115,6 @@ component-definition:
               # SI-2 / SI-7: Flaw Remediation — Digest Pinning (POAM-2026-083)
               required_deployments := {
                 "gateway",
-                "agentsight-ui",
               }
 
               optional_deployments := {

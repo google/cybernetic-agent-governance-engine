@@ -613,56 +613,6 @@ spec:
   port: 8080
   proxyProtocol: HTTP/1
 ---
-# ─── 10. AgentSight UI (8080) — Kubelet Exact "/" Probe Only ──────────────────
-# L3/L4 default-deny-ingress drops non-kubelet pod traffic; Linkerd exposes
-# only GET "/" so kubelet readiness/liveness succeeds without opening a mesh grant.
-apiVersion: policy.linkerd.io/v1beta3
-kind: Server
-metadata:
-  name: agentsight-ui-http
-  namespace: {{ .Release.Namespace }}
-  labels:
-    app.kubernetes.io/managed-by: Helm
-    cage.io/component: z3n-mtls
-spec:
-  podSelector:
-    matchLabels:
-      app: agentsight-ui
-  port: 8080
-  proxyProtocol: HTTP/1
----
-apiVersion: policy.linkerd.io/v1beta3
-kind: HTTPRoute
-metadata:
-  name: agentsight-ui-probe
-  namespace: {{ .Release.Namespace }}
-spec:
-  parentRefs:
-    - group: policy.linkerd.io
-      kind: Server
-      name: agentsight-ui-http
-  rules:
-    - matches:
-        - method: GET
-          path:
-            type: Exact
-            value: /
----
-apiVersion: policy.linkerd.io/v1alpha1
-kind: AuthorizationPolicy
-metadata:
-  name: agentsight-ui-probe
-  namespace: {{ .Release.Namespace }}
-spec:
-  targetRef:
-    group: policy.linkerd.io
-    kind: HTTPRoute
-    name: agentsight-ui-probe
-  requiredAuthenticationRefs:
-    - group: policy.linkerd.io
-      kind: NetworkAuthentication
-      name: workload-probe-network
----
 # ─── 11. Linkerd Proxy Admin (4191) — Explicit Scrape, Probe & Loopback Policy ─
 # Under defaultInboundPolicy = "all-authenticated", chart port 4191 explicitly in
 # Terraform/Helm state rather than relying on linkerd2-proxy's implicit built-in

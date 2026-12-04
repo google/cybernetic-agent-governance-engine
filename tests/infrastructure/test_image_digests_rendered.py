@@ -245,8 +245,9 @@ def test_render_writes_only_the_images_built_for_the_sha(tmp_path: Path) -> None
         }
     }
     assert (
-        f"{registry}/agentsight-ui:abc1234" in result.stderr
+        f"{registry}/compliance-bridge:abc1234" in result.stderr
     )  # named, not substituted
+    assert "agentsight-ui" not in result.stderr
     assert "list-tags" not in (tmp_path / "gcloud.log").read_text(encoding="utf-8")
 
 

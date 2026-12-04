@@ -1745,7 +1745,6 @@ class TestImageSupplyChainAndAttestation:
         for key in (
             'var.image_digests["gateway"]',
             'var.image_digests["governed-financial-advisor"]',
-            'var.image_digests["agentsight-ui"]',
             'var.image_digests["vllm-streamer"]',
             'var.image_digests["opa"]',
             'var.image_digests["compliance-bridge"]',

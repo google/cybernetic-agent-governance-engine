@@ -15,10 +15,10 @@
 """
 Provider 05 Physics Attestation Provider (Axiom 3: Substrate Integrity).
 
-Validates that the underlying execution substrate (GKE node vTPM and AgentSight
-eBPF hypervisor monitors) has not been compromised by kernel exploits or physical
-memory corruption (Rowhammer, fault injection). Supports both v0.1 seeded records
-and VEIP v0.3 signed SubstrateAttestation artifacts
+Validates that the underlying execution substrate (GKE node vTPM and
+substrate hypervisor monitors) has not been compromised by kernel exploits or
+physical memory corruption (Rowhammer, fault injection). Supports both v0.1
+seeded records and VEIP v0.3 signed SubstrateAttestation artifacts
 (``veip-substrateattestation/0.3``).
 """
 
@@ -47,8 +47,8 @@ _DEFAULT_NODE_ID = os.environ.get("CAGE_NODE_ID", "gke-node-us-central1-01")
 class Provider05PhysicsProvider(AttestationProvider):
     """Physics (Substrate Integrity) attestation provider.
 
-    Polls vTPM measurements and AgentSight eBPF counters to detect hardware
-    or kernel-level anomalies.
+    Polls vTPM measurements and substrate integrity telemetry to detect
+    hardware or kernel-level anomalies.
     """
 
     def __init__(

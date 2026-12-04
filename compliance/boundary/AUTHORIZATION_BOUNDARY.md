@@ -78,12 +78,12 @@ The following table enumerates all components within the CAGE authorization boun
 | COMP-002     | NeMo Guardrails (in-process) | AI Safety Module             | GKE `governance-stack` namespace (integrated into gateway process) | Input/output safety filtering; PII detection (15 entity types); Colang rail enforcement | IT-001, IT-002, IT-004         | —                               |
 | COMP-003     | OPA Policy Engine           | Authorization Engine          | GKE `governance-stack` namespace             | Rego-based RBAC; governance policy enforcement; trade authorization decisions                        | IT-001, IT-002, IT-005         | POAM-002 (IAM), POAM-001 (AC-2) |
 | COMP-004     | LangGraph Financial Advisor | AI Agent Orchestrator         | GKE `governance-stack` namespace             | Multi-agent LLM orchestration for investment analysis and trade recommendations                      | IT-001, IT-002, IT-004         | —                               |
-| COMP-005     | AgentSight eBPF Sidecar     | eBPF Monitoring Agent         | GKE `governance-stack` namespace (DaemonSet) | Kernel-level system call monitoring; anomaly detection; security event collection                    | IT-002, IT-003                 | —                               |
+| COMP-005 *(Retired)* | AgentSight eBPF Sidecar | eBPF Monitoring Agent *(Retired under `POAM-2026-193`)* | — | Previously planned DaemonSet; retired under `POAM-2026-193` (`POAM-021` tracks replacement process monitoring) | — | POAM-2026-193 (pending closure), POAM-021 |
 | COMP-006     | Compliance Bridge           | Audit/OSCAL Service           | GKE `governance-stack` namespace             | OSCAL artifact generation; ISO 42001 evidence stamping; SSE compliance event streaming               | IT-003, IT-005                 | POAM-003 (mock traces)          |
 | COMP-007     | Redis Cache                 | In-Memory Data Store          | GKE `governance-stack` namespace             | Session state caching; governance decision caching; rate limiting state                              | IT-001, IT-002                 | —                               |
 | COMP-008     | Cloud SQL PostgreSQL        | Relational Database           | GCP Managed Service (us-central1)     | Persistent storage for Langfuse trace data; application state                                        | IT-003, IT-004                 | POAM-014 (SC-28, CMEK)          |
 | COMP-009     | GCS Buckets (OSCAL/Audit)   | Object Storage                | GCP Managed Service (us-central1)     | OSCAL artifact storage; audit evidence archive; model artifacts                                      | IT-003, IT-005                 | POAM-014 (SC-28, CMEK)          |
-| COMP-010     | KernelDashboard UI          | Web Frontend                  | GKE `governance-stack` namespace             | Operator dashboard for AgentSight eBPF monitoring visualization                                      | IT-003                         | —                               |
+| COMP-010 *(Retired)* | KernelDashboard UI  | Web Frontend *(Retired under `POAM-2026-193`)* | —                         | Previously dormant React UI (`896f7594:src/agentsight-ui/`); retired under `POAM-2026-193`         | —                              | POAM-2026-193 (pending closure) |
 | COMP-011     | Terraform IaC               | Infrastructure as Code        | GitHub Repository + GCP State         | Reproducible infrastructure provisioning; IAM binding definitions; network configuration             | IT-005 (configuration)         | POAM-002 (broad IAM)            |
 | COMP-012     | GitHub Actions CI/CD        | Build and Deployment Pipeline | GitHub Cloud                          | Automated build, test, and deployment pipeline for CAGE services                                     | IT-005 (configuration)         | POAM-010 (no scanning)          |
 
@@ -136,7 +136,7 @@ The following external systems exchange data with CAGE across the authorization 
 
 8. **Gateway → Redis Cache:** Session state and governance decision caching. Data types: IT-001, IT-002. No external network traversal.
 
-9. **All Components → AgentSight eBPF:** Kernel-level system call telemetry captured by eBPF DaemonSet. Data type: IT-003 (observability). No network crossing; eBPF operates at kernel layer.
+9. **AgentSight eBPF *(Retired — `POAM-2026-193`)***: Previously planned kernel-level system call capture by eBPF DaemonSet; retired under `POAM-2026-193` (replacement workload monitoring tracked under `POAM-021`).
 
 ### 5.2 Data Flow Risk Assessment
 
@@ -187,18 +187,18 @@ The following ASCII diagram depicts the CAGE authorization boundary, key compone
 ║  │                       GKE governance-stack Namespace                            │  ║
 ║  │                                                                                 │  ║
 ║  │  ┌─────────────┐    ┌─────────────────────────────────────────────────────┐     │  ║
-║  │  │  COMP-010   │    │         5-TIER GOVERNANCE PIPELINE                  │     │  ║
-║  │  │ KernelDash  │    │                                                     │     │  ║
-║  │  │     UI      │    │  ┌──────────┐  ┌──────────┐  ┌──────────────────┐  │     │  ║
-║  │  └──────┬──────┘    │  │ COMP-001 │→ │ COMP-002 │→ │    COMP-003      │  │     │  ║
-║  │         │            │  │  CAGE    │  │  NeMo    │  │  OPA Policy      │  │     │  ║
-║  │         ↓            │  │ Gateway  │  │Guardrails│  │   Engine         │  │     │  ║
-║  │  ┌─────────────┐    │  │(FastAPI/ │  │  Server  │  │  (Rego RBAC)     │  │     │  ║
-║  │  │  COMP-005   │    │  │  gRPC)   │  └──────────┘  └────────┬─────────┘  │     │  ║
-║  │  │  AgentSight │    │  └────┬─────┘                         │            │     │  ║
-║  │  │  eBPF Side  │←──-│──────┤ eBPF monitoring               ↓            │     │  ║
-║  │  │  (DaemonSet)│    │  ┌───┴──────┐                ┌──────────────────┐  │     │  ║
-║  │  └─────────────┘    │  │ COMP-007 │                │    COMP-004      │  │     │  ║
+║  │  │ (COMP-005 / │    │         5-TIER GOVERNANCE PIPELINE                  │     │  ║
+║  │  │  COMP-010   │    │                                                     │     │  ║
+║  │  │  retired    │    │  ┌──────────┐  ┌──────────┐  ┌──────────────────┐  │     │  ║
+║  │  │  under      │    │  │ COMP-001 │→ │ COMP-002 │→ │    COMP-003      │  │     │  ║
+║  │  │  POAM-2026- │    │  │  CAGE    │  │  NeMo    │  │  OPA Policy      │  │     │  ║
+║  │  │  193)       │    │  │ Gateway  │  │Guardrails│  │   Engine         │  │     │  ║
+║  │  └─────────────┘    │  │(FastAPI/ │  │  Server  │  │  (Rego RBAC)     │  │     │  ║
+║  │                     │  │  gRPC)   │  └──────────┘  └────────┬─────────┘  │     │  ║
+║  │                     │  └────┬─────┘                         │            │     │  ║
+║  │                     │       │                               ↓            │     │  ║
+║  │                     │  ┌────┴─────┐                ┌──────────────────┐  │     │  ║
+║  │                     │  │ COMP-007 │                │    COMP-004      │  │     │  ║
 ║  │                     │  │  Redis   │                │ LangGraph Fin.   │  │     │  ║
 ║  │                     │  │  Cache   │                │   Advisor        │  │     │  ║
 ║  │                     │  └──────────┘                └──────────────────┘  │     │  ║

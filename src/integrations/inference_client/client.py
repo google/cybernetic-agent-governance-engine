@@ -133,7 +133,7 @@ class InferenceClient:
             if extra_body:
                 kwargs["extra_body"] = extra_body
 
-            # Inject Trace Context for AgentSight Correlation (Hybrid Strategy)
+            # Inject OTel Trace Context for cross-service correlation
             extra_headers = dict(kwargs.pop("extra_headers", None) or {})
             try:
                 current_span = trace.get_current_span()
@@ -141,7 +141,7 @@ class InferenceClient:
                     trace_id = format(current_span.get_span_context().trace_id, "032x")
                     extra_headers["X-Trace-Id"] = trace_id
                     # Also inject full traceparent for standard propagation
-                    # extra_headers["traceparent"] = ... (Optional, X-Trace-Id is enough for AgentSight)
+                    # extra_headers["traceparent"] = ... (Optional)
             except Exception as e:
                 logger.debug(
                     "OTel context extraction failed (non-fatal): %s", e, exc_info=True

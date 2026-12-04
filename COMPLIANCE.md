@@ -303,7 +303,7 @@ Full STPA hazard analysis (UCAs 1–9, Saga pattern, FiscalLimitGuard): [`docs/s
     11. `POST /v1/defer/{defer_id}/escalate` — Escalates deferred tokens to `MANUAL_REVIEW` after TTL expiry (4 hours).
     12. `GET /v1/prompts/{name}` — Proxy endpoint; fetches Langfuse prompts by name via HTTP.
     13. `GET /v1/telemetry/history` — Fetches paginated historical compliance telemetry from the Langfuse compliance project.
-    14. `GET /v1/events/stream` — SSE governance event stream consumed by the AgentSight UI KernelDashboard.
+    14. `GET /v1/events/stream` — SSE governance event stream published by `GovernanceEventBus` for downstream compliance subscribers (the legacy `agentsight-ui` frontend was retired under `POAM-2026-193`).
 
 ### I. Dependency Security — `diskcache` CVE-2025-69872 Remediation
 *   **Status:** Remediated in v2.0.0.

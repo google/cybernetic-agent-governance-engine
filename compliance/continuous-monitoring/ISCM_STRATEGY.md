@@ -76,7 +76,7 @@ The CAGE ISCM program implements a tiered monitoring architecture aligned to NIS
 | **GKE Network Policy**       | Layer 3/4 micro-segmentation between namespace workloads               | SC-7, AC-4, SC-4   | Network policy events: 30 days (Cloud Logging)     | `infra/targets/gcp-gke/network_policy.tf`                         |
 | **Cloud Logging (GCP)**      | Centralized log aggregation for GKE workloads and GCP services         | AU-3, AU-6, AU-12  | 400 days (default GCP)                             | GCP Console; `infra/`                              |
 | **Lula + OSCAL**             | Component-level compliance evidence; assessment artifacts              | CA-7, CA-2, SA-11  | 3 years (FedRAMP standard)                         | `compliance/oscal/component-definition.yaml`                      |
-| **AgentSight**               | AI agent behavior monitoring; eBPF-based process and network telemetry (`POAM-2026-193`) | SI-4, AU-12, IR-5 | 30 days | `deployment/agentsight/`; retired `de5534ac:deployment/k8s/agentsight-daemon.yaml` |
+| **AgentSight *(Retired)***     | Retired under `POAM-2026-193` (process-level workload monitoring tracked in `POAM-021`) | SI-4, AU-12, IR-5 | N/A | Retired `896f7594:deployment/agentsight/` & `de5534ac:deployment/k8s/agentsight-daemon.yaml` |
 
 ---
 

@@ -9,7 +9,6 @@ infra/
 ├── load_env.sh                     # Script to export .env as TF_VAR_* variables
 ├── ENV_INTEGRATION.md              # Detailed guide for .env → Terraform integration
 ├── modules/                        # Reusable Terraform modules
-│   ├── agentsight_ui/              # AgentSight UI frontend
 │   ├── app_secrets/                # Kubernetes Secrets management
 │   ├── clickhouse_operator/        # ClickHouse analytical query plane
 │   ├── cloudsql_postgres/          # Cloud SQL PostgreSQL database
@@ -165,7 +164,6 @@ terraform apply
 - **[`clickhouse_operator`](modules/clickhouse_operator/)** - ClickHouse analytical query plane
 - **[`opa_policy`](modules/opa_policy/)** - Policy engine
 - **[`compliance_bridge`](modules/compliance_bridge/)** - ISO 42001 auditing
-- **[`agentsight_ui`](modules/agentsight_ui/)** - AgentSight UI frontend
 - **[`app_secrets`](modules/app_secrets/)** - Kubernetes Secrets management
 - **[`deployment_config`](modules/deployment_config/)** - Shared deployment ConfigMap
 - **[`gateway`](modules/gateway/)** - Inference Gateway

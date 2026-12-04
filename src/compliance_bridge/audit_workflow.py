@@ -936,7 +936,7 @@ async def run_audit_workflow(oscal_yaml: str, audit_id: str) -> dict:
                 "[audit_workflow] Context chain persistence failed (non-fatal): %s", exc
             )
 
-    # Publish CONTEXT_CHAIN_SEALED SSE event so KernelDashboard can show chain status
+    # Publish CONTEXT_CHAIN_SEALED SSE event for downstream compliance subscribers
     try:
         await event_bus.publish(
             {
@@ -962,8 +962,7 @@ async def run_audit_workflow(oscal_yaml: str, audit_id: str) -> dict:
     ingested = await _step3_ingest_to_langfuse(findings, audit_id, artifact_key)
 
     # Step 3b — publish AUDIT_FINDING events to connected SSE clients (non-fatal).
-    # Each finding becomes one governance-event frame so the agentsight-ui
-    # KernelDashboard can display real-time audit results without polling.
+    # Each finding becomes one governance-event frame for SSE subscribers.
     now_utc = datetime.now(tz=timezone.utc).isoformat()
     try:
         for finding in findings:
@@ -1012,7 +1011,7 @@ async def run_audit_workflow(oscal_yaml: str, audit_id: str) -> dict:
     alerted, alert_targets = await _step4_alert_on_critical_fail(findings, audit_id)
 
     # Step 4b — publish GOVERNANCE_VIOLATION events for critical FAIL findings (non-fatal).
-    # These trigger the security alert modal in KernelDashboard.tsx.
+    # Subscribers receive high-severity governance alert frames over /v1/events/stream.
     if alerted and alert_targets:
         try:
             for control_id in alert_targets:

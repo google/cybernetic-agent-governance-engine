@@ -474,7 +474,7 @@ _JURISDICTIONAL_CONTROLS: dict[str, dict[str, dict]] = {
             },
         },
         "AU-2": {
-            "name": "Audit Events — AgentSight Kernel + Cilium L7 Flows",
+            "name": "Audit Events — Application OTel, Evidence Custody & Workload Monitoring",
             "scoreName": "nist.AU-2.passed",
             "iso_clause": "NIST SP 800-53 Rev 5 AU-2",
             "frameworks": {
@@ -483,7 +483,7 @@ _JURISDICTIONAL_CONTROLS: dict[str, dict[str, dict]] = {
             },
         },
         "SI-7": {
-            "name": "Software Integrity — AgentSight File Integrity Monitoring",
+            "name": "Software Integrity — Image Digest Pinning & Binary Authorization",
             "scoreName": "nist.SI-7.passed",
             "iso_clause": "NIST SP 800-53 Rev 5 SI-7",
             "frameworks": {
@@ -701,8 +701,6 @@ _JURISDICTIONAL_CONTROL_MAP: dict[str, dict[str, str]] = {
         "stpa_compile": "SA-11",  # Developer Safety Testing — compiler run
         "linkerd_mtls": "SC-8",  # Transmission Confidentiality — Linkerd mTLS
         "cilium_l7_egress": "SC-7",  # Boundary Protection — Cilium FQDN filtering
-        "agentsight_syscall": "AU-2",  # AgentSight execve/connect syscall events
-        "agentsight_fim": "SI-7",  # AgentSight file integrity events
         "cilium_l7_flow": "SC-7",  # Cilium L7 FQDN enforcement evidence
         "ftra_boundary_check": "SI-10",  # FTRA boundary check (value validation delegated to STPA/OPA)
     },

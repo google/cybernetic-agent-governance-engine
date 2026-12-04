@@ -2231,11 +2231,6 @@ resource "kubernetes_network_policy_v1" "clickhouse_keeper_egress_l3_l4" {
   }
 }
 
-# ─── 12. AgentSight UI Egress (DNS + Linkerd Control Plane ONLY) ──────────────
-# Zero data-store, model, or control-plane service egress (`F-16`, `POAM-2026-195`).
-
-
-
 # ─── 13. Trivy Vulnerability Scanner DNS + Mesh CP Egress (§5.3) ──────────────
 # L3/L4 egress scope for the in-cluster Lula auditor CronJob (CA-2, CA-7, SC-7).
 
@@ -2441,110 +2436,6 @@ resource "kubernetes_network_policy_v1" "lula_audit_egress" {
 
 
 
-# ─── 13b. AgentSight UI Egress (DNS + Linkerd Control Plane Only) ────────────
-# `agentsight-ui` executes in the `linkerd.io/inject = enabled` governance-stack
-# namespace, so its Linkerd sidecar requires control-plane egress (`destination`
-# `:8086`, `identity` `:8080`, `policy-controller` `:8090`) and cluster DNS to
-# flip Ready 2/2 while retaining zero egress to datastores, workloads, or WAN.
-
-resource "kubernetes_network_policy_v1" "agentsight_ui_egress_l3_l4" {
-  metadata {
-    name      = "agentsight-ui-egress-l3-l4"
-    namespace = module.namespace.name
-    labels = {
-      app                            = "agentsight-ui"
-      "app.kubernetes.io/managed-by" = "terraform"
-      "cage.io/component"            = "z3n-egress"
-    }
-    annotations = merge(
-      {
-        "compliance.nist.gov/control"  = "SC-7,SC-8,AC-4"
-        "compliance.nist.gov/standard" = "SP-800-53-Rev5"
-        "cage.io/poam"                 = "POAM-2026-195"
-      },
-      local.network_policy_logging_annotation,
-    )
-  }
-
-  spec {
-    pod_selector {
-      match_labels = {
-        app = "agentsight-ui"
-      }
-    }
-
-    policy_types = ["Egress"]
-
-    # Cluster DNS (`kube-dns` / `node-local-dns`) in `kube-system` + ClusterIP CIDR
-    egress {
-      to {
-        namespace_selector {
-          match_labels = {
-            "kubernetes.io/metadata.name" = "kube-system"
-          }
-        }
-        pod_selector {
-          match_labels = {
-            "k8s-app" = "kube-dns"
-          }
-        }
-      }
-      to {
-        namespace_selector {
-          match_labels = {
-            "kubernetes.io/metadata.name" = "kube-system"
-          }
-        }
-        pod_selector {
-          match_labels = {
-            "k8s-app" = "node-local-dns"
-          }
-        }
-      }
-      to {
-        ip_block {
-          cidr = var.kube_dns_cidr
-        }
-      }
-      ports {
-        protocol = "UDP"
-        port     = "53"
-      }
-      ports {
-        protocol = "TCP"
-        port     = "53"
-      }
-    }
-
-    # Linkerd mTLS control-plane services (`identity`, `destination`, `policy`)
-    egress {
-      to {
-        namespace_selector {
-          match_labels = {
-            "kubernetes.io/metadata.name" = "linkerd"
-          }
-        }
-      }
-      ports {
-        protocol = "TCP"
-        port     = "8080"
-      }
-      ports {
-        protocol = "TCP"
-        port     = "8086"
-      }
-      ports {
-        protocol = "TCP"
-        port     = "8090"
-      }
-      ports {
-        protocol = "TCP"
-        port     = "443"
-      }
-    }
-  }
-}
-
 # ─── 13c. Synthetic Gateway Canary Egress (DNS + Linkerd CP + Gateway 8080/4143 Only) ───
 # `gateway-canary` sends one non-mutating governed HTTP POST per minute to
 # `gateway:8080` over Linkerd mTLS (`4143`) and holds zero egress to Valkey,
@@ -2699,7 +2590,6 @@ resource "terraform_data" "network_policy_workload_rollout" {
         "deployment/opa-service",
         "deployment/langfuse-web",
         "deployment/langfuse-worker",
-        "deployment/agentsight-ui",
         "statefulset/clickhouse",
       ],
       length(module.governed_advisor) > 0 ? ["deployment/governed-financial-advisor"] : [],
@@ -2731,7 +2621,6 @@ resource "terraform_data" "network_policy_workload_rollout" {
     kubernetes_network_policy_v1.clickhouse_keeper_ingress,
     kubernetes_network_policy_v1.clickhouse_keeper_egress_l3_l4,
     kubernetes_network_policy_v1.lula_audit_egress,
-    kubernetes_network_policy_v1.agentsight_ui_egress_l3_l4,
     kubernetes_network_policy_v1.gateway_canary_egress,
     kubernetes_manifest.fqdn_network_policy,
   ]

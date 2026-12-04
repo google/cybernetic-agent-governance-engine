@@ -1532,4 +1532,14 @@ Converges finance's domain/wire parameter name (`transaction_id`) onto CAGE's ca
 
 ---
 
-**Last updated:** November 27, 2026
+## Unreleased — Dormant AgentSight Infrastructure & Event-Type Retirement (`POAM-2026-193`)
+
+Retires dormant AgentSight frontend, compose, Terraform, IAM, mesh, and infrastructure-event surfaces (`POAM-2026-193`), leaving active `/v1/infra/events` ingestion and KMS-signed WORM custody ([`infra_custody.py`](../src/compliance_bridge/infra_custody.py)) scoped strictly to `cilium_l7_flow` and `lula_audit` from attested Cilium/Lula identities.
+
+| Item | Area | Clean Break Description | Architectural Rationale | Failure Mode on Stale Caller |
+|---|---|---|---|---|
+| **AS-01** | AgentSight UI/IaC/IAM & `/v1/infra/events` schema retirement ([`infra/targets/gcp-gke/main.tf`](../infra/targets/gcp-gke/main.tf), [`iam.tf`](../infra/targets/gcp-gke/iam.tf), [`network_policy.tf`](../infra/targets/gcp-gke/network_policy.tf), [`servers-and-authz.yaml`](../infra/targets/gcp-gke/charts/workload-mesh-policy/templates/servers-and-authz.yaml), [`auth.py`](../src/compliance_bridge/auth.py), [`main.py`](../src/compliance_bridge/main.py), [`types.py`](../src/compliance_bridge/types.py), [`iso_control.py`](../src/gateway/governance/iso_control.py), [`lula-validation-si2.yaml`](../compliance/lula/lula-validation-si2.yaml)) | Deletes `896f7594:src/agentsight-ui/`, `896f7594:deployment/agentsight/`, `896f7594:infra/modules/agentsight_ui/main.tf`, and `896f7594:scripts/verify_proto_sync.py`. Removes the AgentSight UI module (`896f7594:infra/targets/gcp-gke/main.tf`), the AgentSight GCP/K8s service accounts (`896f7594:infra/targets/gcp-gke/iam.tf`), `agentsight-ui` required image digest, `agentsight_ui_egress_l3_l4`, Linkerd `agentsight-ui-http` / `agentsight-ui-probe` resources, and `"agentsight-ui"` from [`lula-validation-si2.yaml`](../compliance/lula/lula-validation-si2.yaml) `required_deployments`. Removes `"agentsight-daemon"` / `"cage-agentsight-sa"` from `_DEFAULT_TRUSTED_INFRA_PRODUCERS` ([`auth.py`](../src/compliance_bridge/auth.py)), removes `"agentsight_syscall"` / `"agentsight_fim"` from `InfraEvent.event_type` ([`main.py`](../src/compliance_bridge/main.py)) and `US_FED` `_JURISDICTIONAL_CONTROL_MAP` ([`types.py`](../src/compliance_bridge/types.py), [`iso_control.py`](../src/gateway/governance/iso_control.py)), and marks OSCAL component `e5000005-0000-4000-8000-000000000005` `state: disposition` ([`system-security-plan.yaml`](../compliance/oscal/system-security-plan.yaml)). | Eliminates unmaintained IAM accounts, network/mesh policies, build targets, and unbacked eBPF control claims while ensuring active Lula/OSCAL validations remain non-vacuous (`POAM-2026-193`). | `POST /v1/infra/events` from default `agentsight-daemon` or `cage-agentsight-sa` Linkerd SVIDs returns HTTP `403`; payloads with `event_type` `"agentsight_syscall"` or `"agentsight_fim"` return HTTP `422`; Terraform plans referencing the retired AgentSight module or service accounts fail validation; `build_images.sh` / `render_image_digests.sh` reject `ONLY_IMAGE=agentsight-ui`. |
+
+---
+
+**Last updated:** December 3, 2026

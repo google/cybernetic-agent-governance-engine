@@ -138,25 +138,9 @@ MCP Server: *validates, executes with Cloud Build*
 Result: Safe, compliant, auditable
 ```
 
-## AgentSight UI — Kernel-Level Observability
+## Kernel Telemetry & Retired AgentSight Stack (`POAM-2026-193`)
 
-AgentSight is a React/Vite frontend (port 5173) backed by an eBPF DaemonSet that provides kernel-level observability for the governance pipeline.
-
-### Phase 1 Features (`src/agentsight-ui/`)
-
-| Feature | Description |
-|---------|-------------|
-| **`KernelDashboard`** | Primary dashboard component (`src/agentsight-ui/src/KernelDashboard.tsx`) |
-| **Slippage Slider** | Real-time slippage tolerance control for trade execution monitoring |
-| **Price Drift Badges** | Visual indicators for price drift events detected at the kernel level |
-| **HITL TTL Countdown** | Live countdown timer for Human-in-the-Loop approval windows |
-
-### eBPF DaemonSet
-
-The reference eBPF DaemonSet (`de5534ac:deployment/k8s/agentsight-daemon.yaml`, retired with `deployment/k8s/` pending GKE Container-Optimized OS BTF/LSM feasibility verification under `POAM-2026-193`) is designed to run per node in the `agentsight` namespace and intercept:
-- **Encrypted Traffic (OpenSSL):** Captures raw LLM payloads at the network boundary before encryption.
-- **System Calls (Kernel):** Monitors `execve` (process creation), `openat` (file access), `connect` (network connections).
-- **Correlation:** The Gateway injects `X-Trace-Id` into every LLM request; AgentSight links kernel events to Langfuse traces.
+All AgentSight components (`896f7594:src/agentsight-ui/`, `896f7594:deployment/agentsight/`, `de5534ac:deployment/k8s/agentsight-daemon.yaml`, and `896f7594:infra/modules/agentsight_ui/`) were retired under `POAM-2026-193`. Kernel/network process monitoring remains tracked under `POAM-021`, while runtime observability flows directly through Gateway OTLP spans (`langfuse-web`), GKE Managed Prometheus, and Compliance Bridge WORM custody.
 
 ### Telemetry Path (Post-2026-05-31)
 

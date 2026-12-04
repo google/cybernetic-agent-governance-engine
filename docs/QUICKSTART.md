@@ -129,9 +129,9 @@ The mechanisms are domain-neutral, but the demo uses finance components to make 
 
 > **The output ends with OpenTelemetry span JSON.** This is expected. [`tracing_setup.py`](../src/gateway/tracing_setup.py) registers a console span exporter alongside any OTLP exporter, so finished spans print after the PASS summary. The §8a playground does the same.
 
-## 5. Observability dashboard (optional, not part of the Compose stack)
+## 5. Observability (Langfuse & Compliance Bridge)
 
-`docker compose up` does **not** start the AgentSight dashboard, and nothing in §2 listens on port 5173. The dashboard is a Vite dev server (`src/agentsight-ui`, `npm run dev`). It reads from the compliance bridge (`src/compliance_bridge/`, port 3001), which in turn reads Langfuse. To run it, follow [`src/agentsight-ui/README.md`](../src/agentsight-ui/README.md). None of the other steps in this guide need it.
+`docker compose up` does **not** start a separate AgentSight UI (`896f7594:src/agentsight-ui/` was retired under `POAM-2026-193`). Traces and governance telemetry flow directly to Langfuse (`LANGFUSE_HOST`) and the compliance bridge (`src/compliance_bridge/`, port 3001). None of the other steps in this guide need the compliance bridge running standalone.
 
 ## 6. Run the test suite
 

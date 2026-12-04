@@ -6,10 +6,10 @@ requirements of the licenses under which those packages are distributed and to
 give operators a single place to audit the project's dependency obligations.
 
 Entries are grouped by runtime context and listed alphabetically within each
-section. Versions shown reflect the ranges declared in `pyproject.toml` or
-`package.json`; exact pinned versions are in `uv.lock` / `package-lock.json`.
+section. Versions shown reflect the ranges declared in `pyproject.toml`; exact
+pinned versions are in `uv.lock`.
 
-Last reviewed: 2026-11-20
+Last reviewed: 2026-12-03
 
 ---
 
@@ -491,51 +491,15 @@ Packages used by one or more of the Python services (`src/gateway`,
 
 ---
 
-## JavaScript / TypeScript Dependencies
-
-Packages from [`src/agentsight-ui/package.json`](src/agentsight-ui/package.json).
-
-### ai ^7.0.16 (Vercel AI SDK)
-- **License:** Apache-2.0
-- **Homepage:** https://sdk.vercel.ai
-- **Usage:** Streaming AI response utilities used by the AgentSight UI to consume gateway SSE streams.
-
-### react ^19.2
-- **License:** MIT
-- **Homepage:** https://react.dev
-- **Usage:** UI component library for the AgentSight monitoring dashboard.
-
-### react-dom ^19.2
-- **License:** MIT
-- **Homepage:** https://react.dev
-- **Usage:** React DOM renderer for mounting the AgentSight UI into the browser.
-
-### zod ^4.3
-- **License:** MIT
-- **Homepage:** https://zod.dev
-- **Usage:** TypeScript-first schema validation used for governance contract types in the UI.
-
----
-
 ## Tooling & Build-time Dependencies
 
 Packages used only during development, testing, linting, or container image
 builds. Not present in production runtime images.
 
-### @vitejs/plugin-react ^5.1 (devDependency)
-- **License:** MIT
-- **Homepage:** https://github.com/vitejs/vite-plugin-react
-- **Usage:** Vite plugin providing React Fast Refresh and JSX transform for the AgentSight UI build.
-
 ### bcrypt ≥5.0 (dev)
 - **License:** Apache-2.0
 - **Homepage:** https://github.com/pyca/bcrypt
 - **Usage:** Password hashing library used in authentication integration tests.
-
-### eslint ^9.39 (devDependency)
-- **License:** MIT
-- **Homepage:** https://eslint.org
-- **Usage:** JavaScript/TypeScript linter for the AgentSight UI source.
 
 ### fakeredis ≥2.35 (dev)
 - **License:** BSD-3-Clause
@@ -587,21 +551,6 @@ builds. Not present in production runtime images.
 - **Homepage:** https://docs.astral.sh/ruff/
 - **Usage:** Fast Python linter and formatter run in CI (replaces flake8, isort, pyupgrade).
 
-### ts-proto ^2.0 (devDependency)
-- **License:** MIT
-- **Homepage:** https://github.com/stephenh/ts-proto
-- **Usage:** Generates TypeScript types from `.proto` files for the AgentSight UI gRPC/protobuf bindings.
-
-### typescript ~5.9 (devDependency)
-- **License:** Apache-2.0
-- **Homepage:** https://www.typescriptlang.org
-- **Usage:** TypeScript compiler for the AgentSight UI.
-
-### vite ^7.3 (devDependency)
-- **License:** MIT
-- **Homepage:** https://vite.dev
-- **Usage:** Frontend build tool and dev server for the AgentSight UI.
-
 ---
 
 ## Infrastructure & Container Images
@@ -613,16 +562,6 @@ and project Dockerfiles.
 - **License:** MIT AND Apache-2.0
 - **Homepage:** https://github.com/astral-sh/uv
 - **Usage:** Ultra-fast Python package manager copied into Python service Dockerfiles to manage venv installation.
-
-### nginxinc/nginx-unprivileged:alpine (runtime base image)
-- **License:** BSD-2-Clause
-- **Homepage:** https://github.com/nginxinc/docker-nginx-unprivileged
-- **Usage:** Non-root Nginx image used as the production web server for the AgentSight UI static build.
-
-### node:18-alpine (build-time base image)
-- **License:** MIT (Node.js) / various (Alpine Linux packages)
-- **Homepage:** https://hub.docker.com/_/node
-- **Usage:** Node.js build environment for compiling the AgentSight UI (`npm run build`).
 
 ### openpolicyagent/opa:latest-static (service)
 - **License:** Apache-2.0
@@ -696,15 +635,11 @@ Source code and assets directly vendored into or adapted within this repository.
    `uv sync` to update `uv.lock`, then update the relevant entry in the
    **Python Runtime Dependencies** section above.
 
-2. After adding or removing a Node.js dependency in
-   `src/agentsight-ui/package.json`, update the **JavaScript / TypeScript
-   Dependencies** section.
-
-3. After changing a Docker base image or adding a new service to
+2. After changing a Docker base image or adding a new service to
    `docker-compose.yml`, update the **Infrastructure & Container Images**
    section.
 
-4. To regenerate a raw license table across all groups and optional extras for cross-checking, run:
+3. To regenerate a raw license table across all groups and optional extras for cross-checking, run:
    ```
    bash scripts/generate_notices.sh /tmp/cage-raw-licenses.md
    ```

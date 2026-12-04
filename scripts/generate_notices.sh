@@ -47,38 +47,6 @@ uv run --no-sync --no-project pip-licenses \
     >> "$OUTPUT_FILE"
 
 echo "" >> "$OUTPUT_FILE"
-
-# ── Section 2: Node.js (agentsight-ui — offline package-lock.json parse) ─────
-echo "## Node.js: src/agentsight-ui (package.json / package-lock.json)" >> "$OUTPUT_FILE"
-echo "" >> "$OUTPUT_FILE"
-
-if [ -f "$REPO_ROOT/src/agentsight-ui/package-lock.json" ]; then
-    uv run --no-sync --no-project python - "$REPO_ROOT/src/agentsight-ui/package.json" "$REPO_ROOT/src/agentsight-ui/package-lock.json" >> "$OUTPUT_FILE" <<'PY'
-import json
-import sys
-
-pkg = json.load(open(sys.argv[1], encoding="utf-8"))
-lock = json.load(open(sys.argv[2], encoding="utf-8"))
-packages = lock.get("packages", {})
-
-direct = {}
-for section in ("dependencies", "devDependencies"):
-    for name, spec in sorted((pkg.get(section) or {}).items()):
-        direct[name] = (section, spec)
-
-print("| Name | Scope | Spec | Pinned Version | License |")
-print("| :--- | :--- | :--- | :--- | :--- |")
-for name, (scope, spec) in sorted(direct.items()):
-    meta = packages.get(f"node_modules/{name}", {})
-    version = meta.get("version", "unknown")
-    lic = meta.get("license", "unknown")
-    print(f"| {name} | {scope} | {spec} | {version} | {lic} |")
-PY
-else
-    echo "_package-lock.json not found — skipping agentsight-ui license scan._" >> "$OUTPUT_FILE"
-fi
-
-echo "" >> "$OUTPUT_FILE"
 echo "---" >> "$OUTPUT_FILE"
 echo "_End of Raw Third-Party License Inventory_" >> "$OUTPUT_FILE"
 

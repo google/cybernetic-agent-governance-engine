@@ -520,7 +520,7 @@ def test_model_serving_pods_never_hold_a_signing_identity() -> None:
     assert offenders == [], f"vLLM pods hold a signing identity: {offenders}"
 
 
-@pytest.mark.parametrize("prefix", ["langfuse", "agentsight-ui"])
+@pytest.mark.parametrize("prefix", ["langfuse"])
 def test_telemetry_and_ui_pods_have_no_signing_identity(prefix: str) -> None:
     matched = [
         (path, pod)
@@ -534,6 +534,10 @@ def test_telemetry_and_ui_pods_have_no_signing_identity(prefix: str) -> None:
         if pod.get("serviceAccountName", "default") in _SIGNING_KSAS
     ]
     assert offenders == [], f"{prefix} pods hold a signing identity: {offenders}"
+    assert not any(
+        doc["metadata"]["name"].startswith("agentsight-ui")
+        for _, doc, _ in _workloads()
+    )
 
 
 def test_cage_vllm_sa_carries_no_signing_role() -> None:

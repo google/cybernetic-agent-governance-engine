@@ -723,7 +723,6 @@ def test_ic09_runtime_workloads_disable_sa_token_automount_and_enforce_readonly_
         assert "read_only_root_filesystem  = true" in mod_tf, mod_name
 
     for mod_name in (
-        "agentsight_ui",
         "vllm_inference",
         "langfuse_stack",
         "clickhouse_operator",

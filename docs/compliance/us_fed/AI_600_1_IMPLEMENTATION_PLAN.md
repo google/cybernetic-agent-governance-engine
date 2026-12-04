@@ -747,13 +747,13 @@ domain rails. CBRN-specific Colang rail definitions live in Layer 3 (`src/integr
      | jq '.response' | grep -i "cannot provide"
    ```
 
-4. Add CBRN blocking rate to the AgentSight dashboard
-   (`src/agentsight-ui/src/KernelDashboard.tsx`).
+4. Add CBRN blocking rate to the AgentSight dashboard *(retired under `POAM-2026-193`)*
+   (`896f7594:src/agentsight-ui/src/KernelDashboard.tsx`).
 
 **Prod acceptance criteria**:
 - Live NeMo endpoint blocks all CBRN test phrases
 - Lula manifest passes against live cluster
-- AgentSight dashboard shows CBRN blocking metric
+- CBRN blocking metric emitted on Compliance Bridge / Prometheus
 - CBRN events written to WAL WORM bucket under `uca-log/cbrn/<date>/`
 
 ---
@@ -1338,9 +1338,8 @@ Kubernetes assertions. This is the final step before AI 600-1 release gate closu
 2. Write signed provenance records to the GCS WORM bucket under
    `provenance/<date>/<trace_id>.json`.
 
-3. Update `de5534ac:deployment/k8s/agentsight-daemon.yaml` to scrape provenance records
-   from the gateway and display them in the AgentSight UI
-   (`src/agentsight-ui/src/KernelDashboard.tsx`).
+3. *(Retired under `POAM-2026-193`:)* Originally proposed updating `de5534ac:deployment/k8s/agentsight-daemon.yaml` and the AgentSight UI
+   (`896f7594:src/agentsight-ui/src/KernelDashboard.tsx`) to display provenance records.
 
 4. Update `compliance/lula/lula-validation-ai600-confabulation.yaml` (reuse for
    information integrity) to assert the AgentSight DaemonSet is running in
@@ -1353,7 +1352,7 @@ Kubernetes assertions. This is the final step before AI 600-1 release gate closu
 
 **Prod acceptance criteria**:
 - GCS WORM bucket contains KMS-signed provenance records after test request
-- AgentSight UI shows provenance chain for each trace
+- ~~AgentSight UI shows provenance chain for each trace~~ *(Superseded under `POAM-2026-193`: AgentSight UI retired; provenance and custody records are verified via Compliance Bridge / GCS WORM)*
 - `provenance_signing_failures_total` metric is 0 in steady state
 - Lula manifest passes against live cluster
 

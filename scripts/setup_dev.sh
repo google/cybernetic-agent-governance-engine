@@ -74,12 +74,6 @@ echo ""
 # ── Install dependencies ──────────────────────────────────────────────────────
 echo "Setting up OSS development environment..."
 
-# Setup standard node modules
-cd src/agentsight-ui
-echo "Installing Node Dependencies..."
-npm install
-
-cd ../../
 # Install python requirements via standard mechanisms
 echo "Installing Python Dependencies..."
 uv pip install -e .

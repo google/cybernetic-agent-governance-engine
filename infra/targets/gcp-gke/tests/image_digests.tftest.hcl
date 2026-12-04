@@ -82,7 +82,6 @@ variables {
   core = {
     "gateway"           = "registry.invalid/cage-test/gateway@sha256:deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
     "opa"               = "registry.invalid/cage-test/opa@sha256:deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
-    "agentsight-ui"     = "registry.invalid/cage-test/agentsight-ui@sha256:deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
     "langfuse"          = "registry.invalid/cage-test/langfuse@sha256:deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
     "langfuse-worker"   = "registry.invalid/cage-test/langfuse-worker@sha256:deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
     "cloud-sql-proxy"   = "registry.invalid/cage-test/cloud-sql-proxy@sha256:deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
@@ -106,7 +105,7 @@ run "staging_none_needs_only_the_images_it_deploys" {
   }
   assert {
     condition = toset(local.required_image_digests) == toset([
-      "gateway", "opa", "agentsight-ui", "langfuse", "langfuse-worker",
+      "gateway", "opa", "langfuse", "langfuse-worker",
       "cloud-sql-proxy", "clickhouse-server", "clickhouse-keeper", "compliance-bridge",
       "lula",
     ])

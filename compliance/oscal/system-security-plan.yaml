@@ -3,7 +3,7 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (US_FED — NIST SP 800-53 Rev 5 HIGH)
     published: '2026-03-06T00:00:00Z'
-    last-modified: '2026-11-30T23:16:29Z'
+    last-modified: '2026-12-04T02:43:07Z'
     version: 1.0.1-draft+stpa
     oscal-version: 1.0.4
     remarks: 'This System Security Plan (SSP) documents the security controls implemented
@@ -688,23 +688,28 @@ system-security-plan:
         value: governance-stack
     - uuid: e5000005-0000-4000-8000-000000000005
       type: software
-      title: AgentSight eBPF Monitor
-      description: 'eBPF-based kernel-level monitoring agent that observes syscalls,
-        network connections, and file access patterns of AI workloads without requiring
-        application code changes. Provides runtime anomaly detection.
+      title: AgentSight eBPF Monitor (Retired)
+      description: 'Legacy kernel-level eBPF monitoring concept that was never Terraform-deployed
+        on GKE (POAM-021). All dormant AgentSight UI, Compose stack, GKE module, GCP
+        SA/KSA, NetworkPolicy, mesh policy, and agentsight_* event ingestion code
+        were retired under POAM-2026-193.
 
         '
-      purpose: 'Implements SI-4 information system monitoring and AU-2 audit event
-        generation at the kernel level, providing tamper-resistant observability.
+      purpose: 'Historical reference retained solely to preserve AU-2/POAM-021 audit
+        lineage while no kernel syscall eBPF monitor is deployed on GKE.
 
         '
       status:
-        state: operational
+        state: disposition
+        remarks: 'Retired (POAM-2026-193): dormant AgentSight UI, Docker Compose stack,
+          GKE module, GCP SA/KSA, NetworkPolicy, mesh policies, and agentsight_* event
+          types were removed; kernel eBPF DaemonSet (de5534ac:deployment/k8s/agentsight-daemon.yaml)
+          remains unimplemented under POAM-021.'
       responsible-roles:
       - role-id: system-admin
       props:
       - name: deployment-type
-        value: DaemonSet (privileged)
+        value: retired (POAM-2026-193)
       - name: namespace
         value: governance-stack
     - uuid: e5000006-0000-4000-8000-000000000006
@@ -816,17 +821,6 @@ system-security-plan:
       - role-id: isso
       implemented-components:
       - component-uuid: e5000004-0000-4000-8000-000000000004
-    - uuid: f6000005-0000-4000-8000-000000000005
-      description: AgentSight eBPF Monitor DaemonSet — governance-stack namespace
-      props:
-      - name: asset-type
-        value: container
-      - name: asset-id
-        value: agentsight
-      responsible-parties:
-      - role-id: system-admin
-      implemented-components:
-      - component-uuid: e5000005-0000-4000-8000-000000000005
     - uuid: f6000006-0000-4000-8000-000000000006
       description: Cloud SQL PostgreSQL — Langfuse metadata and session store
       props:
