@@ -62,26 +62,56 @@ fi
 ARTIFACT_URL="${IMAGE_REPO}@${DIGEST}"
 ATTESTOR="projects/${PROJECT_ID}/attestors/cage-build-attestor-${ENVIRONMENT}"
 
-echo "🔏 Signing Binary Authorization attestation for ${ARTIFACT_URL} via ${ATTESTOR}..."
+list_err_file="$(mktemp)"
 sign_err_file="$(mktemp)"
-trap 'rm -f "${sign_err_file}"' EXIT
-sign_rc=0
-gcloud beta container binauthz attestations sign-and-create \
-  --project="${PROJECT_ID}" \
-  --artifact-url="${ARTIFACT_URL}" \
-  --attestor="${ATTESTOR}" \
-  --keyversion-project="${PROJECT_ID}" \
-  --keyversion-location="${KMS_LOCATION}" \
-  --keyversion-keyring="cage-signing-${ENVIRONMENT}" \
-  --keyversion-key="binauthz-attestor" \
-  --keyversion="${KMS_KEY_VERSION}" \
-  2>"${sign_err_file}" || sign_rc=$?
-if [[ -s "${sign_err_file}" ]]; then
-  cat "${sign_err_file}" >&2
-fi
-if [[ "${sign_rc}" -ne 0 ]] && ! grep -qiE "ALREADY_EXISTS|already exists" "${sign_err_file}"; then
-  echo "❌ Error: Binary Authorization attestation signing failed (exit ${sign_rc}) for ${ARTIFACT_URL}." >&2
-  exit "${sign_rc}"
+trap 'rm -f "${list_err_file}" "${sign_err_file}"' EXIT
+
+_list_attestations() {
+  local phase_label="$1"
+  local raw=""
+  local rc=0
+  : >"${list_err_file}"
+  raw="$(gcloud beta container binauthz attestations list \
+    --project="${PROJECT_ID}" \
+    --attestor="${ATTESTOR}" \
+    --artifact-url="${ARTIFACT_URL}" \
+    --format='value(name)' \
+    2>"${list_err_file}")" || rc=$?
+  if [[ -s "${list_err_file}" ]]; then
+    cat "${list_err_file}" >&2
+  fi
+  if [[ "${rc}" -ne 0 ]]; then
+    echo "❌ Error: Binary Authorization ${phase_label} query failed (exit ${rc}) for ${ARTIFACT_URL}." >&2
+    return "${rc}"
+  fi
+  printf '%s\n' "${raw}" | grep -E "^projects/[^/]+/occurrences/[^[:space:]]+$" || true
+}
+
+echo "🔎 Checking existing Binary Authorization attestation for ${ARTIFACT_URL} via ${ATTESTOR}..."
+EXISTING_ATTESTATIONS="$(_list_attestations "pre-check")"
+
+if [[ -n "${EXISTING_ATTESTATIONS}" ]]; then
+  echo "ℹ️  Existing Binary Authorization attestation present for ${ARTIFACT_URL}; skipping signing step."
+else
+  echo "🔏 Signing Binary Authorization attestation for ${ARTIFACT_URL} via ${ATTESTOR}..."
+  sign_rc=0
+  gcloud beta container binauthz attestations sign-and-create \
+    --project="${PROJECT_ID}" \
+    --artifact-url="${ARTIFACT_URL}" \
+    --attestor="${ATTESTOR}" \
+    --keyversion-project="${PROJECT_ID}" \
+    --keyversion-location="${KMS_LOCATION}" \
+    --keyversion-keyring="cage-signing-${ENVIRONMENT}" \
+    --keyversion-key="binauthz-attestor" \
+    --keyversion="${KMS_KEY_VERSION}" \
+    2>"${sign_err_file}" || sign_rc=$?
+  if [[ -s "${sign_err_file}" ]]; then
+    cat "${sign_err_file}" >&2
+  fi
+  if [[ "${sign_rc}" -ne 0 ]] && ! grep -qiE "ALREADY_EXISTS|already exists" "${sign_err_file}"; then
+    echo "❌ Error: Binary Authorization attestation signing failed (exit ${sign_rc}) for ${ARTIFACT_URL}." >&2
+    exit "${sign_rc}"
+  fi
 fi
 
 echo "✅ Verifying attestation occurrence exists for ${ARTIFACT_URL}..."
@@ -89,11 +119,7 @@ MAX_ATTEMPTS="${ATTESTATION_LIST_MAX_ATTEMPTS:-6}"
 SLEEP_SECONDS="${ATTESTATION_LIST_SLEEP_SECONDS:-2}"
 ATTESTATION_URIS=""
 for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
-  ATTESTATION_URIS="$(gcloud beta container binauthz attestations list \
-    --project="${PROJECT_ID}" \
-    --attestor="${ATTESTOR}" \
-    --artifact-url="${ARTIFACT_URL}" \
-    --format='value(name)')"
+  ATTESTATION_URIS="$(_list_attestations "verification")"
   if [[ -n "${ATTESTATION_URIS}" ]]; then
     break
   fi
