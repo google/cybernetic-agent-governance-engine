@@ -3,7 +3,7 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (US_FED — NIST SP 800-53 Rev 5 HIGH)
     published: '2026-03-06T00:00:00Z'
-    last-modified: '2026-12-04T02:43:07Z'
+    last-modified: '2026-12-04T17:20:25Z'
     version: 1.0.1-draft+stpa
     oscal-version: 1.0.4
     remarks: 'This System Security Plan (SSP) documents the security controls implemented
@@ -1728,6 +1728,39 @@ system-security-plan:
         value: compliance/lula/lula-validation-ai600-prompt-injection.yaml
       responsible-roles:
       - role-id: compliance-engineer
+    - uuid: g7000026-0000-4000-8000-000000000026
+      control-id: cm-10
+      description: 'Software usage restrictions and third-party model licensing (CM-10,
+        SA-4, NIST AI 600-1 section 2.10) are partially implemented via machine-readable
+        tracking in config/model_hashes.json and policy documentation in docs/compliance/universal/MODEL_CARD_REVIEW.md.
+        All models configured across infra/targets/gcp-gke/*.tfvars (Qwen/Qwen2.5-1.5B-Instruct,
+        deepseek-ai/DeepSeek-R1-Distill-Llama-8B) and referenced transparency/hash
+        entries carry explicit _license_spdx, _us_fed_cm10_status, _us_fed_cm10_rationale,
+        and _training_data_provenance_status fields, verified at unit-test time by
+        tests/unit/test_poam_261_model_license_policy.py (test_every_configured_tfvars_model_has_cm10_license_metadata_and_policy_doc_entry
+        and test_mirror_models_fails_closed_on_placeholders_while_preserving_cm10_metadata).
+        deployment/scripts/mirror_models.py enforces fail-closed weight verification
+        against config/model_hashes.json and rejects placeholder digests. Open operator/architecture
+        boundaries keep this control partial: non-reference US_FED production deployments
+        require formal AO/legal clearance or substitution of PRC-origin and Llama/Gemma
+        community-licensed weights (SA-4/SA-12), snapshot SHA-256 digests remain PLACEHOLDER_REQUIRES_SECURITY_REVIEW
+        until signed mirroring (AI600-007), and runtime output rails do not perform
+        general copyright-similarity scanning (documented architectural scope in docs/compliance/universal/MODEL_CARD_REVIEW.md).
+
+        '
+      props:
+      - name: implementation-status
+        value: partial
+      - name: evidence-file
+        value: config/model_hashes.json, docs/compliance/universal/MODEL_CARD_REVIEW.md,
+          deployment/scripts/mirror_models.py, tests/unit/test_poam_261_model_license_policy.py
+      responsible-roles:
+      - role-id: information-system-security-officer
+      links:
+      - href: ../../docs/compliance/universal/MODEL_CARD_REVIEW.md
+        rel: reference
+        text: Model Card Review Procedure and Intellectual Property Policy (CM-10
+          / SA-4 / SA-9)
     - uuid: g7000099-stpa-4000-8000-compiler00001
       control-id: sa-11
       description: "The STPA-to-Policy Compiler deterministically compiles the merged\
