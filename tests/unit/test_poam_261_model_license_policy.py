@@ -38,10 +38,16 @@ TFVARS_DIR = REPO_ROOT / "infra" / "targets" / "gcp-gke"
 VALID_US_FED_CM10_STATUSES = frozenset(
     {
         "approved_open_source",
-        "conditional_sa4_origin_review",
-        "blocked_pending_ao_legal_and_origin_review",
-        "requires_legal_and_attribution_review",
-        "requires_legal_and_flowdown_review",
+        "provisional_conditional_sa4_origin_review",
+        "provisional_blocked_pending_ao_legal_and_origin_review",
+        "provisional_requires_legal_and_attribution_review",
+        "provisional_requires_legal_and_flowdown_review",
+    }
+)
+VALID_DIGEST_BINDING_STATUSES = frozenset(
+    {
+        "unpinned_placeholder_blocks_mirror",
+        "uv_lock_pinned",
     }
 )
 
@@ -117,6 +123,7 @@ def test_every_configured_tfvars_model_has_cm10_license_metadata_and_policy_doc_
         for required_key in (
             "_license",
             "_license_spdx",
+            "_digest_binding_status",
             "_us_fed_cm10_status",
             "_us_fed_cm10_rationale",
             "_training_data_provenance_status",
@@ -126,10 +133,26 @@ def test_every_configured_tfvars_model_has_cm10_license_metadata_and_policy_doc_
             assert isinstance(val, str) and val.strip(), (
                 f"{model_id} missing required CM-10/IP metadata field {required_key!r}"
             )
+        assert entry["_digest_binding_status"] in VALID_DIGEST_BINDING_STATUSES
         assert entry["_us_fed_cm10_status"] in VALID_US_FED_CM10_STATUSES
+        # Unpinned placeholder weight entries cannot carry a settled/non-provisional status
+        has_placeholders = any(
+            not k.startswith("_") and v == "PLACEHOLDER_REQUIRES_SECURITY_REVIEW"
+            for k, v in entry.items()
+        )
+        if has_placeholders:
+            assert (
+                entry["_digest_binding_status"] == "unpinned_placeholder_blocks_mirror"
+            )
+            assert entry["_us_fed_cm10_status"].startswith("provisional_"), (
+                f"{model_id} carries unpinned placeholder digests so _us_fed_cm10_status must be provisional_*"
+            )
         assert entry["_review_doc"] == "docs/compliance/universal/MODEL_CARD_REVIEW.md"
         assert model_id in policy_text, (
             f"{model_id} documented in config/model_hashes.json must appear in MODEL_CARD_REVIEW.md §3"
+        )
+        assert entry["_us_fed_cm10_status"] in policy_text, (
+            f"{model_id} status {entry['_us_fed_cm10_status']!r} must match MODEL_CARD_REVIEW.md §3"
         )
 
 
