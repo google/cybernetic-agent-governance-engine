@@ -429,14 +429,22 @@ component-definition:
                 media disposal procedures. This addresses physical storage media only.
               props:
                 - name: implementation-status
-                  value: "inherited"
+                  value: "shared"
               responsible-roles:
                 - role-id: common-control-provider
+                - role-id: cage-system-owner
               remarks: >
-                CAGE RESPONSIBILITY: CAGE is responsible for logical data sanitization
-                (database records, GCS objects, Kubernetes secrets) prior to system
-                decommission. The repository does not yet carry a decommission checklist,
-                so adopters supply their own sanitization procedure.
+                CAGE RESPONSIBILITY: CAGE logical data sanitization and RMF Step 7.6
+                system disposition are defined in docs/DECOMMISSION_CHECKLIST.md and
+                enforced by deployment/teardown.py (tested in
+                tests/unit/test_poam_262_decommission.py). Persistent AU-11 WORM
+                evidence buckets (module.worm_bucket, module.evidence_domain) reside
+                in a separate persistent evidence_project_id and outlive workload
+                decommission; non-evidentiary operational telemetry buckets under
+                active retention lock are sanitized early via SP 800-88 CMEK key
+                destruction ("key destroyed, ciphertext retained under lien until
+                <date>"), while Cloud SQL, Memorystore, secrets, and workload service
+                accounts are destroyed and verified via mp6_decommission_report_v1.
 
             - uuid: "g6000023-0000-4000-8000-000000000023"
               control-id: "mp-7"

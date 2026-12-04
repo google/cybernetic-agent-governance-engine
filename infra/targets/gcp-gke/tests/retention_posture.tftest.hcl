@@ -168,7 +168,7 @@ run "staging_without_nist_flag_keeps_the_same_lock" {
 
 # ─── Prod: 2555 days, locked, in every committed prod profile ────────────────
 
-run "prod_profile_keeps_2555_days_locked" {
+run "prod_profile_keeps_90d_telemetry_and_2555d_evidence_locked" {
   command = plan
 
   variables {
@@ -182,10 +182,10 @@ run "prod_profile_keeps_2555_days_locked" {
 
   assert {
     condition = (
-      google_storage_bucket.langfuse_event_upload.retention_policy[0].retention_period == 220752000 &&
+      google_storage_bucket.langfuse_event_upload.retention_policy[0].retention_period == 7776000 &&
       module.worm_bucket.retention_period_seconds == 220752000
     )
-    error_message = "prod.tfvars must keep 2555 days on both buckets"
+    error_message = "prod.tfvars must keep 90d (7776000 s) on operational telemetry and 2555d (220752000 s) on evidentiary WORM custody"
   }
   assert {
     condition = (
@@ -204,7 +204,7 @@ run "prod_profile_keeps_2555_days_locked" {
   }
 }
 
-run "eu_prod_profile_keeps_2555_days_locked" {
+run "eu_prod_profile_keeps_90d_telemetry_and_2555d_evidence_locked" {
   command = plan
 
   variables {
@@ -218,10 +218,10 @@ run "eu_prod_profile_keeps_2555_days_locked" {
 
   assert {
     condition = (
-      google_storage_bucket.langfuse_event_upload.retention_policy[0].retention_period == 220752000 &&
+      google_storage_bucket.langfuse_event_upload.retention_policy[0].retention_period == 7776000 &&
       module.worm_bucket.retention_period_seconds == 220752000
     )
-    error_message = "eu-prod.tfvars must keep 2555 days on both buckets"
+    error_message = "eu-prod.tfvars must keep 90d (7776000 s) telemetry and 2555d (220752000 s) WORM evidence"
   }
   assert {
     condition = (
@@ -236,7 +236,7 @@ run "eu_prod_profile_keeps_2555_days_locked" {
   }
 }
 
-run "apac_prod_profile_keeps_2555_days_locked" {
+run "apac_prod_profile_keeps_90d_telemetry_and_2555d_evidence_locked" {
   command = plan
 
   variables {
@@ -250,10 +250,10 @@ run "apac_prod_profile_keeps_2555_days_locked" {
 
   assert {
     condition = (
-      google_storage_bucket.langfuse_event_upload.retention_policy[0].retention_period == 220752000 &&
+      google_storage_bucket.langfuse_event_upload.retention_policy[0].retention_period == 7776000 &&
       module.worm_bucket.retention_period_seconds == 220752000
     )
-    error_message = "apac-prod.tfvars must keep 2555 days on both buckets"
+    error_message = "apac-prod.tfvars must keep 90d (7776000 s) telemetry and 2555d (220752000 s) WORM evidence"
   }
   assert {
     condition = (
@@ -269,7 +269,7 @@ run "apac_prod_profile_keeps_2555_days_locked" {
 }
 
 # The tier alone locks prod; it does not wait for enforce_in_dev.
-run "prod_tier_without_compliance_flags_keeps_2555_days_locked" {
+run "prod_tier_without_compliance_flags_keeps_split_locked" {
   command = plan
 
   variables {
@@ -280,10 +280,10 @@ run "prod_tier_without_compliance_flags_keeps_2555_days_locked" {
 
   assert {
     condition = (
-      google_storage_bucket.langfuse_event_upload.retention_policy[0].retention_period == 220752000 &&
+      google_storage_bucket.langfuse_event_upload.retention_policy[0].retention_period == 7776000 &&
       module.worm_bucket.retention_period_seconds == 220752000
     )
-    error_message = "the prod tier must keep 2555 days with enforce_in_dev = false"
+    error_message = "the prod tier must keep 90d telemetry and 2555d WORM evidence with enforce_in_dev = false"
   }
   assert {
     condition = (
