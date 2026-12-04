@@ -484,8 +484,8 @@ app = FastAPI(
 )
 
 # ---------------------------------------------------------------------------
-# CORS — the agentsight-ui dev server (Vite, :5173) and production UI origin
-# both need cross-origin access to the SSE stream.
+# CORS — explicit allowlist from ALLOWED_ORIGINS / UI_ORIGIN in enforcing
+# postures; localhost origins permitted only in non-enforcing dev runs.
 # ---------------------------------------------------------------------------
 
 
@@ -535,7 +535,7 @@ app.add_middleware(
 # ---------------------------------------------------------------------------
 # GET /v1/events/stream — SSE governance event stream
 #
-# Primary real-time feed consumed by the agentsight-ui KernelDashboard.
+# Primary real-time feed consumed by authorized SSE stream subscribers.
 # Each event is emitted as:
 #   event: governance-event
 #   data:  <JSON-serialised GovernanceEvent>
@@ -552,7 +552,7 @@ app.add_middleware(
 async def events_stream(request: Request) -> EventSourceResponse:
     """Stream governance events as Server-Sent Events.
 
-    Consumed by ``KernelDashboard.tsx`` via::
+    Consumed via ``EventSource``::
 
         const es = new EventSource(`${BACKEND_URL}/v1/events/stream`);
         es.addEventListener('governance-event', handler);
@@ -660,7 +660,7 @@ async def prometheus_metrics() -> Response:
 # GET /v1/controls  (Service Group 1.2)
 #
 # Discovery endpoint — returns the registry of supported controls filtered by
-# CAGE_DEPLOYMENT_REGION.  Avoids callers (Lula, agentsight-ui) hard-coding
+# CAGE_DEPLOYMENT_REGION.  Avoids callers (Lula, external monitors) hard-coding
 # the control list.
 #
 # FINDING-06 (MEDIUM): Previously returned all entries from SUPPORTED_CONTROLS
@@ -780,7 +780,7 @@ async def list_controls(
 #
 # Aggregate endpoint — returns compliance posture across ALL supported controls
 # in a single response.  Eliminates the need for N individual /v1/metrics calls
-# from Lula and agentsight-ui.
+# from Lula and external monitors.
 # ---------------------------------------------------------------------------
 
 
@@ -1037,8 +1037,6 @@ class InfraEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     event_type: Literal[
-        "agentsight_syscall",
-        "agentsight_fim",
         "cilium_l7_flow",
         "lula_audit",
     ]

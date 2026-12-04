@@ -602,7 +602,7 @@ def _is_control_evaluation_record(
 
     Applies generally to any assessment/validation emitter — not hard-coded to a
     single control ID. Ordinary governed runtime telemetry (`GOVERNANCE_DECISION`,
-    `GOVERNANCE_REFUSAL`, `CBF_COMMIT`, `INFERENCE_PROXY_*`, `agentsight_*`,
+    `GOVERNANCE_REFUSAL`, `CBF_COMMIT`, `INFERENCE_PROXY_*`,
     `cilium_l7_flow`, etc.) returns False.
     """
     resolved_payload = (

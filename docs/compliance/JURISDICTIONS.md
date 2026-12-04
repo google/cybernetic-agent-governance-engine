@@ -33,8 +33,8 @@ This document provides lean technical profiles for CAGE's jurisdiction-specific 
 | **SC-8** | Transmission Confidentiality — Linkerd mTLS | Linkerd proxy telemetry (`POAM-2026-080` reopened for default-off mesh policy and loopback trust) | 86,400 (24h) |
 | **AC-2** | Account Management | Kubernetes RBAC audit logs | N/A |
 | **IR-1** | Incident Response Policy and Procedures | POAM, runbooks | N/A |
-| **AU-2** | Audit Events — Application OTel & Evidence Stream | `AgentSight syscall traces` and `Cilium L7 flows` **not in force** (`POAM-021` reopened, `POAM-2026-193`) | 3,600 (1h) |
-| **SI-7** | Software Integrity — Cryptographic Seal & Digest Verification | `AgentSight FIM events` **not in force** (`POAM-021` reopened, `POAM-2026-193`) | 14,400 (4h) |
+| **AU-2** | Audit Events — Application OTel & Evidence Stream | Gateway OTel spans & EvidenceStreamSink; `Cilium L7 flows` **not in force** and `AgentSight syscall traces` **retired** (`POAM-021` reopened, `POAM-2026-193`) | 3,600 (1h) |
+| **SI-7** | Software Integrity — Cryptographic Seal & Digest Verification | Signing-key/digest integrity checks; `AgentSight FIM events` **retired** (`POAM-021` reopened, `POAM-2026-193`) | 14,400 (4h) |
 | **SI-10** | Input Validation — Multi-Component Protection | NeMo rails + STPA/OPA value checks, recorded by the FTRA boundary check | N/A |
 
 **Note:** Universal ISO/IEC 42001 controls (A.5.2, A.5.3, A.6.2, A.8.4, A.9.2, SC-4) also apply. See [Universal Controls](#universal-controls-isoiec-42001).
@@ -49,8 +49,8 @@ Governance events emitted by US_FED deployments that map to registered controls:
 | `linkerd_mtls` | SC-8 | Linkerd proxy sidecar | `nist.SC-8.passed` |
 | `cilium_l7_egress` | SC-7 | *Not in force (`POAM-2026-169` Instance 16, `POAM-2026-195`): no producer emits this event and no Cilium L7 policy is in state* | `nist.SC-7.passed` |
 | `cilium_l7_flow` | SC-7 | *Not in force (`POAM-2026-169` Instance 16): mapped in [`src/gateway/governance/iso_control.py`](../../src/gateway/governance/iso_control.py) and [`src/compliance_bridge/types.py`](../../src/compliance_bridge/types.py), but no producer emits it and GKE Dataplane V2 provides L3/L4 policy logging rather than Cilium L7 flow exports* | `nist.SC-7.passed` |
-| `agentsight_syscall` | AU-2 | *Not in force (`POAM-021` reopened, `POAM-2026-193`): `de5534ac:deployment/k8s/agentsight-daemon.yaml` was unmanaged, refused by Binary Authorization on staging, and retired with `deployment/k8s/`; no producer emits this event* | `nist.AU-2.passed` |
-| `agentsight_fim` | SI-7 | *Not in force (`POAM-021` reopened, `POAM-2026-193`): no producer emits this event* | `nist.SI-7.passed` |
+| `agentsight_syscall` *(Retired)* | AU-2 | *Retired (`POAM-2026-193`; `POAM-021` open): `de5534ac:deployment/k8s/agentsight-daemon.yaml` was never Terraform-deployed; `agentsight_syscall` removed from `InfraEvent` and `_JURISDICTIONAL_CONTROL_MAP` (422 rejected)* | `nist.AU-2.passed` *(retired)* |
+| `agentsight_fim` *(Retired)* | SI-7 | *Retired (`POAM-2026-193`; `POAM-021` open): `agentsight_fim` removed from `InfraEvent` and `_JURISDICTIONAL_CONTROL_MAP` (422 rejected)* | `nist.SI-7.passed` *(retired)* |
 | `ftra_boundary_check` | SI-10 | FTRA boundary check (value validation by STPA/OPA; see [FTRA_SCOPE.md](../governance/FTRA_SCOPE.md)) | `nist.SI-10.passed` |
 
 **Universal events** (all regions): `nemo_input_scan`, `nemo_output_rail`, `opa_policy_check`, `otel_trace`, `stpa_validation`, `causal_gatekeeper`, `saga_rollback`, `context_accumulate`, `defer_parking`
@@ -118,7 +118,7 @@ Governance events emitted by EU_ECB deployments that map to registered controls:
 
 **Universal events apply:** `nemo_input_scan`, `nemo_output_rail`, `opa_policy_check`, `otel_trace`, `stpa_validation`, `causal_gatekeeper`, `saga_rollback`, `context_accumulate`, `defer_parking`
 
-**Note:** US_FED-specific events (`stpa_compile`, `linkerd_mtls`, `cilium_l7_egress`, `agentsight_syscall`, `agentsight_fim`, `ftra_*`) do **NOT** appear in EU_ECB telemetry. FTRA controls are not applicable outside US_FED.
+**Note:** US_FED-specific events (`stpa_compile`, `linkerd_mtls`, `cilium_l7_egress`, `ftra_*`) do **NOT** appear in EU_ECB telemetry. FTRA controls are not applicable outside US_FED.
 
 ### Exporter Invocations
 
@@ -185,7 +185,7 @@ Governance events emitted by APAC_MAS deployments that map to registered control
 
 **Universal events apply:** `nemo_input_scan`, `nemo_output_rail`, `opa_policy_check`, `otel_trace`, `stpa_validation`, `causal_gatekeeper`, `saga_rollback`, `context_accumulate`, `defer_parking`
 
-**Note:** US_FED-specific events (`stpa_compile`, `linkerd_mtls`, `cilium_l7_egress`, `agentsight_syscall`, `agentsight_fim`, `ftra_*`) do **NOT** appear in APAC_MAS telemetry. FTRA controls are not applicable outside US_FED.
+**Note:** US_FED-specific events (`stpa_compile`, `linkerd_mtls`, `cilium_l7_egress`, `ftra_*`) do **NOT** appear in APAC_MAS telemetry. FTRA controls are not applicable outside US_FED.
 
 ### Exporter Invocations
 

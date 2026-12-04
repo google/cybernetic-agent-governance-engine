@@ -33,7 +33,6 @@
 #   - `langfuse-web-http` (3000):       `cage-gateway-sa`, `cage-compliance-bridge-sa`,
 #                                       `cage-advisor-sa`, `cage-reconciler-sa`, `langfuse-sa`
 #   - `governed-advisor-http` (8080):   zero AuthorizationPolicy (deny-all inbound)
-#   - `agentsight-ui-http` (8080):      exact `GET /` kubelet probe only
 
 locals {
   workload_mesh_identities = {

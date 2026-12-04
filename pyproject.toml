@@ -301,7 +301,6 @@ disable_error_code = [
 exclude = [
     ".venv",
     "src/gateway/protos/",
-    "src/agentsight-ui/gateway_protos/",
     "src/gateway/governance/vendor/",
     "packages/cage-client/src/cage_client/_jcs/",
 ]

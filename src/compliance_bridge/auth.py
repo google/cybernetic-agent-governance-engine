@@ -651,8 +651,6 @@ TRUSTED_AUDIT_PRODUCERS_ENV = "CAGE_TRUSTED_AUDIT_PRODUCERS"
 
 _DEFAULT_TRUSTED_INFRA_PRODUCERS: frozenset[str] = frozenset(
     {
-        "agentsight-daemon.governance-stack.serviceaccount.identity.linkerd.cluster.local",
-        "cage-agentsight-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local",
         "cilium-monitor-exporter.kube-system.serviceaccount.identity.linkerd.cluster.local",
         "cilium-monitor-exporter.governance-stack.serviceaccount.identity.linkerd.cluster.local",
         "cage-lula-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local",

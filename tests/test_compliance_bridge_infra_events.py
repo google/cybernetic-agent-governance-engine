@@ -41,15 +41,21 @@ POD_IP = "10.24.1.7"
 PROXY_PEER = (POD_IP, 50000)
 BASE_URL = f"http://{POD_IP}:3001"
 STREAM_KEY = "cage:evidence:infra:bridge-unit"
-AGENTSIGHT_L5D = (
+CILIUM_L5D = (
+    "cilium-monitor-exporter.kube-system.serviceaccount.identity.linkerd.cluster.local"
+)
+RETIRED_AGENTSIGHT_L5D = (
     "agentsight-daemon.governance-stack.serviceaccount.identity.linkerd.cluster.local"
+)
+RETIRED_AGENTSIGHT_UI_L5D = (
+    "cage-agentsight-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local"
 )
 LEGACY_TOKEN = "test-internal-token-secret"
 
 
 @pytest.fixture
 def auth_headers() -> dict[str, str]:
-    return {"l5d-client-id": AGENTSIGHT_L5D}
+    return {"l5d-client-id": CILIUM_L5D}
 
 
 @pytest.fixture
@@ -86,10 +92,10 @@ class TestInfraEventsAuth:
     ) -> None:
         monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", LEGACY_TOKEN)
         payload = {
-            "event_type": "agentsight_syscall",
+            "event_type": "cilium_l7_flow",
             "timestamp_utc": "2026-09-06T20:00:00Z",
-            "summary": "execve(/usr/bin/python3)",
-            "control_hint": "AU-2",
+            "summary": "allow flow gateway -> cloudkms.googleapis.com:443",
+            "control_hint": "SC-7",
         }
         res = client.post("/v1/infra/events", json=payload)
         assert res.status_code == 401
@@ -99,10 +105,10 @@ class TestInfraEventsAuth:
     ) -> None:
         monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", LEGACY_TOKEN)
         payload = {
-            "event_type": "agentsight_syscall",
+            "event_type": "cilium_l7_flow",
             "timestamp_utc": "2026-09-06T20:00:00Z",
-            "summary": "execve(/usr/bin/python3)",
-            "control_hint": "AU-2",
+            "summary": "allow flow gateway -> cloudkms.googleapis.com:443",
+            "control_hint": "SC-7",
         }
         res = client.post(
             "/v1/infra/events",
@@ -111,14 +117,34 @@ class TestInfraEventsAuth:
         )
         assert res.status_code == 401
 
+    @pytest.mark.parametrize(
+        "retired_l5d",
+        [RETIRED_AGENTSIGHT_L5D, RETIRED_AGENTSIGHT_UI_L5D],
+    )
+    def test_retired_agentsight_identities_return_403(
+        self, client: TestClient, retired_l5d: str
+    ) -> None:
+        """POAM-2026-193: retired AgentSight identities are excluded from trusted producers."""
+        payload = {
+            "event_type": "cilium_l7_flow",
+            "timestamp_utc": "2026-09-06T20:00:00Z",
+            "summary": "forged flow attempt",
+            "control_hint": "SC-7",
+        }
+        res = client.post(
+            "/v1/infra/events",
+            json=payload,
+            headers={"l5d-client-id": retired_l5d},
+        )
+        assert res.status_code == 403
+
 
 class TestInfraEventsIngestion:
     @pytest.mark.parametrize(
         ("event_type", "expected_control"),
         [
-            ("agentsight_syscall", "AU-2"),
-            ("agentsight_fim", "SI-7"),
             ("cilium_l7_flow", "SC-7"),
+            ("lula_audit", "A.5.3"),
         ],
     )
     def test_valid_infra_event_ingestion(
@@ -133,8 +159,8 @@ class TestInfraEventsIngestion:
         monkeypatch.setenv("CAGE_DEPLOYMENT_REGION", "US_FED")
         payload = {
             "event_type": event_type,
-            "source": "agentsight-daemon",
-            "namespace": "governance-stack",
+            "source": "cilium-monitor-exporter",
+            "namespace": "kube-system",
             "timestamp_utc": "2026-09-06T20:00:00Z",
             "summary": f"Observed event for {event_type}",
             "control_hint": expected_control,
@@ -148,8 +174,8 @@ class TestInfraEventsIngestion:
         assert data["event_type"] == event_type
         assert data["control_id"] == expected_control
         assert data["evidence_class"] == "INFRA"
-        assert data["source"] == "agentsight-daemon"
-        assert data["namespace"] == "governance-stack"
+        assert data["source"] == "cilium-monitor-exporter"
+        assert data["namespace"] == "kube-system"
         assert data["producer_timestamp_utc"] == "2026-09-06T20:00:00Z"
         assert data["received_at_utc"] != "2026-09-06T20:00:00Z"
 
@@ -170,10 +196,10 @@ class TestInfraEventsIngestion:
     ) -> None:
         monkeypatch.setenv("CAGE_DEPLOYMENT_REGION", "US_FED")
         payload = {
-            "event_type": "agentsight_syscall",
+            "event_type": "cilium_l7_flow",
             "timestamp_utc": "2026-09-06T20:00:00Z",
             "summary": "connect with Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 and sk-lf-12345678abcdef",
-            "control_hint": "AU-2",
+            "control_hint": "SC-7",
         }
 
         res = client.post("/v1/infra/events", json=payload, headers=auth_headers)
@@ -188,16 +214,21 @@ class TestInfraEventsIngestion:
         assert "sk-lf-12345678abcdef" not in payload_data["summary"]
         assert "[REDACTED]" in payload_data["summary"]
 
-    def test_invalid_event_type_rejected(
+    @pytest.mark.parametrize(
+        "rejected_event_type",
+        ["invalid_event_type", "agentsight_syscall", "agentsight_fim"],
+    )
+    def test_invalid_or_retired_event_type_rejected(
         self,
         client: TestClient,
         auth_headers: dict[str, str],
+        rejected_event_type: str,
     ) -> None:
         payload = {
-            "event_type": "invalid_event_type",
+            "event_type": rejected_event_type,
             "timestamp_utc": "2026-09-06T20:00:00Z",
-            "summary": "exploit",
-            "control_hint": "NONE",
+            "summary": "retired or invalid event",
+            "control_hint": "SC-7",
         }
         res = client.post("/v1/infra/events", json=payload, headers=auth_headers)
         assert res.status_code == 422

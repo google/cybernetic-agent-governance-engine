@@ -41,9 +41,8 @@ GovernanceEvent wire shape (JSON-serialised in the SSE ``data`` field):
   For REMEDIATION_GENERATED events, the additional field ``modelName`` and
   ``textLength`` are included; ``result`` and ``safetyRate`` are null.
 
-This shape is defined by the frontend contract in
-``src/agentsight-ui/src/KernelDashboard.tsx`` (``GovernanceEvent`` interface) and must
-not be changed without a coordinated frontend update.
+This shape is consumed by SSE event clients subscribing to
+``GET /v1/events/stream`` (``GovernanceEvent`` JSON payload).
 """
 
 from __future__ import annotations

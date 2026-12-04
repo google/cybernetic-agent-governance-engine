@@ -193,7 +193,7 @@ The Gateway implements an end-to-end telemetry architecture:
 - **Direct Langfuse OTLP Export**: Emits GenAI spans directly to Langfuse via OTLP (`http://langfuse-web:3000/api/public/otel/v1/traces`) using OpenTelemetry GenAI Semantic Conventions (v1.36.0+). The legacy OTel Collector sidecar was deprecated 2026-05-31.
 - **Distributed W3C MCP Tracing**: Bridges the stateless FastMCP Streamable HTTP (`/mcp/`) transport boundary by propagating W3C `traceparent` context in MCP tool call metadata (`_otel_carrier`), producing unified distributed trace trees.
 - **Scanner-Noise Filtering**: The `server_request_hook` drops non-GET/POST probe methods and vulnerability scanner paths before trace allocation.
-- **Gateway Telemetry (Promoted Beyond Retired AgentSight eBPF DaemonSet)**: The static `agentsight-daemon` eBPF DaemonSet was retired from Terraform state and refused by Binary Authorization (`POAM-021`, `POAM-2026-193`); cluster runtime observability comes from Gateway OTLP spans (`cage_gateway_otlp_span_export_failures_total` alerting) and GKE Managed Prometheus scraping (`PodMonitoring/gateway-metrics`), while `src/agentsight-ui/` renders SSE events from Compliance Bridge.
+- **Gateway Telemetry (Promoted Beyond Retired AgentSight Stack)**: Both the static `agentsight-daemon` eBPF DaemonSet and the `896f7594:src/agentsight-ui/` frontend were retired (`POAM-021`, `POAM-2026-193`); cluster runtime observability comes from Gateway OTLP spans (`cage_gateway_otlp_span_export_failures_total` alerting) and GKE Managed Prometheus scraping (`PodMonitoring/gateway-metrics`), alongside `GovernanceEventBus` SSE streams on Compliance Bridge.
 
 ---
 

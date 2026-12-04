@@ -68,10 +68,10 @@ override_module {
 }
 
 variables {
-  project_id                     = "lula-cron-test-project"
-  authorized_networks            = [{ cidr = "203.0.113.7/32", display_name = "test" }]
-  langfuse_compliance_public_key = "fake-compliance-public-key"
-  langfuse_compliance_secret_key = "fake-compliance-secret-key"
+  project_id                        = "lula-cron-test-project"
+  authorized_networks               = [{ cidr = "203.0.113.7/32", display_name = "test" }]
+  langfuse_compliance_public_key    = "fake-compliance-public-key"
+  langfuse_compliance_secret_key    = "fake-compliance-secret-key"
   trusted_operator_identities       = ["alice@hitl-test.internal", "bob@hitl-test.internal"]
   operator_oidc_issuer              = "https://idp.hitl-test.internal"
   operator_oidc_audience            = "cage-compliance-bridge"
@@ -114,9 +114,9 @@ run "staging_plans_lula_cron_active_specs_and_dedicated_ksas" {
   assert {
     condition = (
       kubernetes_service_account.workload["lula"].metadata[0].name == "cage-lula-sa" &&
-      kubernetes_service_account.workload["agentsight_ui"].metadata[0].name == "cage-agentsight-ui-sa"
+      kubernetes_service_account.workload["gateway_canary"].metadata[0].name == "cage-gateway-canary-sa"
     )
-    error_message = "AC-2: lula and agentsight_ui must each have a dedicated non-default KSA (OPA runs inside the gateway pod under cage-gateway-sa)"
+    error_message = "AC-2: lula and gateway_canary must each have a dedicated non-default KSA (OPA runs inside the gateway pod under cage-gateway-sa)"
   }
 
   assert {

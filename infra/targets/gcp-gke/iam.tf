@@ -19,7 +19,6 @@ locals {
   sa_compliance_bridge = "cage-compliance-bridge"
   sa_lula              = "cage-lula"
   sa_vllm              = "cage-vllm"
-  sa_agentsight        = "cage-agentsight"
   sa_benchmark         = "cage-benchmark"
   sa_langfuse          = "langfuse"
   sa_clickhouse        = "cage-clickhouse"
@@ -39,7 +38,6 @@ locals {
   ksa_langfuse          = "langfuse-sa"
   ksa_clickhouse        = "cage-clickhouse-sa"
   ksa_clickhouse_keeper = "cage-clickhouse-keeper-sa"
-  ksa_agentsight_ui     = "cage-agentsight-ui-sa"
   ksa_inference_stub    = "cage-inference-stub-sa"
 
   # vLLM runs in var.namespace by default; keep "vllm-inference" bound when dedicated GPU namespace isolation is enabled.
@@ -92,13 +90,6 @@ resource "google_service_account" "benchmark" {
   account_id   = local.sa_benchmark
   display_name = "CAGE Benchmark Service Account"
   description  = "SA for the paper benchmark job (scripts/fixtures/benchmark/benchmark-job.yaml). Signs only with the benchmark-signing key, which no verifier trusts (POAM-2026-079)."
-  project      = var.project_id
-}
-
-resource "google_service_account" "agentsight" {
-  account_id   = local.sa_agentsight
-  display_name = "CAGE AgentSight Service Account"
-  description  = "Least-privilege SA for AgentSight eBPF monitoring. Writes telemetry to Cloud Logging and Monitoring. (POAM-002 / AC-6)"
   project      = var.project_id
 }
 
@@ -254,23 +245,6 @@ resource "google_storage_bucket_iam_member" "vllm_bucket_reader" {
 }
 
 # ---------------------------------------------------------------------------
-# IAM Role Bindings — AgentSight
-# Roles: Log Writer, Metric Writer (telemetry only)
-# ---------------------------------------------------------------------------
-
-resource "google_project_iam_member" "agentsight_log_writer" {
-  project = var.project_id
-  role    = "roles/logging.logWriter"
-  member  = "serviceAccount:${google_service_account.agentsight.email}"
-}
-
-resource "google_project_iam_member" "agentsight_metric_writer" {
-  project = var.project_id
-  role    = "roles/monitoring.metricWriter"
-  member  = "serviceAccount:${google_service_account.agentsight.email}"
-}
-
-# ---------------------------------------------------------------------------
 # IAM Role Bindings — Langfuse
 # Roles: Cloud SQL Client, Cloud SQL Instance User (IAM DB authn, no static password),
 #        Memorystore DB Connection User (when IAM auth is enabled)
@@ -390,11 +364,6 @@ locals {
       name    = local.ksa_lula
       gsa     = google_service_account.lula.email
       purpose = "compliance-validation"
-    }
-    agentsight_ui = {
-      name    = local.ksa_agentsight_ui
-      gsa     = null # zero cloud identity (AC-2 / POAM-2026-079)
-      purpose = "ebpf-observability"
     }
     gateway_canary = {
       name    = local.ksa_gateway_canary

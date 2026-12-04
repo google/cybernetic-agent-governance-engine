@@ -751,7 +751,7 @@ locals {
 # must be able to render every name here.
 locals {
   required_image_digests = concat(
-    ["gateway", "opa", "agentsight-ui", "langfuse", "langfuse-worker", "cloud-sql-proxy", "clickhouse-server", "clickhouse-keeper"],
+    ["gateway", "opa", "langfuse", "langfuse-worker", "cloud-sql-proxy", "clickhouse-server", "clickhouse-keeper"],
     (var.enable_compliance_bridge || var.enable_reconciliation_worker) && var.compliance_bridge_image == "" ? ["compliance-bridge"] : [],
     var.enable_lula_cron && var.lula_image == "" ? ["lula"] : [],
     local.vllm_enabled && var.vllm_image == "" ? ["vllm-streamer"] : [],
@@ -1056,20 +1056,18 @@ module "compliance_bridge" {
   evidence_kms_key     = local.compliance_evidence_key_version
 
   trusted_infra_producers = [
-    "agentsight-daemon.${module.namespace.name}.${module.service_mesh.identity_suffix}",
-    "cage-agentsight-sa.${module.namespace.name}.${module.service_mesh.identity_suffix}",
     "cilium-monitor-exporter.kube-system.${module.service_mesh.identity_suffix}",
     "cilium-monitor-exporter.${module.namespace.name}.${module.service_mesh.identity_suffix}",
     "${local.ksa_lula}.${module.namespace.name}.${module.service_mesh.identity_suffix}",
   ]
 
   # POAM-2026-196 & POAM-2026-210: Human operator OIDC + WebAuthn trust-anchor configuration.
-  trusted_operator_identities = var.trusted_operator_identities
-  operator_oidc_issuer        = var.operator_oidc_issuer
-  operator_oidc_audience      = var.operator_oidc_audience
-  operator_jwks_uri           = var.operator_jwks_uri
-  enable_e2e_mode             = var.enable_e2e_advisor
-  operator_jwks_json          = var.enable_e2e_advisor ? trimspace(var.e2e_operator_jwks_json) : ""
+  trusted_operator_identities   = var.trusted_operator_identities
+  operator_oidc_issuer          = var.operator_oidc_issuer
+  operator_oidc_audience        = var.operator_oidc_audience
+  operator_jwks_uri             = var.operator_jwks_uri
+  enable_e2e_mode               = var.enable_e2e_advisor
+  operator_jwks_json            = var.enable_e2e_advisor ? trimspace(var.e2e_operator_jwks_json) : ""
   webauthn_rp_id                = var.operator_webauthn_rp_id
   webauthn_allowed_origins      = var.operator_webauthn_allowed_origins
   webauthn_credentials_json     = (var.enable_e2e_advisor && !contains(["prod", "production"], lower(var.environment)) && trimspace(var.e2e_webauthn_credentials_json) != "") ? trimspace(var.e2e_webauthn_credentials_json) : trimspace(var.operator_webauthn_credentials_json)
@@ -1278,19 +1276,6 @@ module "governed_advisor" {
   )
 
   depends_on = [module.gateway, module.langfuse, module.vllm, module.inference_stub, module.service_mesh]
-}
-
-# ─── Deploy AgentSight UI ─────────────────────────────────────────────────────
-
-module "agentsight_ui" {
-  source = "../../modules/agentsight_ui"
-
-  namespace            = module.namespace.name
-  image                = var.image_digests["agentsight-ui"]
-  replicas             = 1
-  service_account_name = kubernetes_service_account.workload["agentsight_ui"].metadata[0].name
-
-  depends_on = [module.gke, module.service_mesh, kubernetes_service_account.workload["agentsight_ui"]]
 }
 
 # ─── Deploy In-Cluster Lula Compliance Auditor (CA-2 / CA-7) ──────────────────

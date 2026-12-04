@@ -9,7 +9,6 @@ The Cybernetic Governance Engine supports local container development via [`dock
 ```
 infra/
 ├── modules/              # Reusable Terraform components
-│   ├── agentsight_ui/
 │   ├── app_secrets/
 │   ├── clickhouse_operator/
 │   ├── cloudsql_postgres/
@@ -64,7 +63,7 @@ docker compose up --build
 
 **What is provisioned:**
 - GKE cluster with autoscaling CPU, ClickHouse, and GPU node pools (NVIDIA L4) running under a dedicated least-privilege node service account (`cage-gke-nodes-<env>`)
-- Kubernetes namespaces (`governance-stack`, `vllm-inference`, `agentsight`)
+- Kubernetes namespaces (`governance-stack`, `vllm-inference`)
 - Retention-locked GCS WORM bucket for tamper-evident compliance evidence and Langfuse event upload bucket
 - Cloud SQL PostgreSQL, Memorystore Redis/Valkey, and ClickHouse analytical query plane
 - Cloud Router & NAT (when private cluster mode is enabled)

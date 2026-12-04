@@ -245,23 +245,22 @@ Instead of waiting for a 24-hour staging retention floor or manually deleting WO
 ## Cloud Build Configuration Files & Attestation Contract
 
 All Cloud Build configs live under `deployment/docker/`.
-[`scripts/build_images.sh`](../../scripts/build_images.sh) submits [`deployment/docker/cloudbuild.image.yaml`](../../deployment/docker/cloudbuild.image.yaml) in parallel across `name|dockerfile` pairs (`governed-financial-advisor`, `gateway`, `agentsight-ui`, `compliance-bridge`, `nemo-guardrails`) plus [`deployment/docker/cloudbuild.vllm.yaml`](../../deployment/docker/cloudbuild.vllm.yaml) (`E2_HIGHCPU_32`, 40-minute timeout) under the dedicated least-privilege service account `cage-cloudbuild-<env>@<PROJECT_ID>.iam.gserviceaccount.com` ([`infra/targets/gcp-gke/iam.tf`](../../infra/targets/gcp-gke/iam.tf)).
+[`scripts/build_images.sh`](../../scripts/build_images.sh) submits [`deployment/docker/cloudbuild.image.yaml`](../../deployment/docker/cloudbuild.image.yaml) in parallel across `name|dockerfile` pairs (`governed-financial-advisor`, `gateway`, `compliance-bridge`, `nemo-guardrails`) plus [`deployment/docker/cloudbuild.vllm.yaml`](../../deployment/docker/cloudbuild.vllm.yaml) (`E2_HIGHCPU_32`, 40-minute timeout) under the dedicated least-privilege service account `cage-cloudbuild-<env>@<PROJECT_ID>.iam.gserviceaccount.com` ([`infra/targets/gcp-gke/iam.tf`](../../infra/targets/gcp-gke/iam.tf)).
 
 | Config / Script | Scope | Required Substitutions / Args |
 |---------|------------|---------------|
-| [`deployment/docker/cloudbuild.image.yaml`](../../deployment/docker/cloudbuild.image.yaml) | Generic build → push → attest template (`gateway`, `governed-financial-advisor`, `compliance-bridge`, `nemo-guardrails`, `agentsight-ui`, `cage-opa`) | `_IMAGE_NAME`, `_DOCKERFILE`, `_SHORT_SHA` (optional: `_ENVIRONMENT=staging`, `_KMS_LOCATION=us-central1`, `_KMS_KEY_VERSION=1`) |
+| [`deployment/docker/cloudbuild.image.yaml`](../../deployment/docker/cloudbuild.image.yaml) | Generic build → push → attest template (`gateway`, `governed-financial-advisor`, `compliance-bridge`, `nemo-guardrails`, `cage-opa`) | `_IMAGE_NAME`, `_DOCKERFILE`, `_SHORT_SHA` (optional: `_ENVIRONMENT=staging`, `_KMS_LOCATION=us-central1`, `_KMS_KEY_VERSION=1`) |
 | [`deployment/docker/cloudbuild.vllm.yaml`](../../deployment/docker/cloudbuild.vllm.yaml) | vLLM streamer (`E2_HIGHCPU_32`, `2400s` timeout) | `_SHORT_SHA` (optional: `_ENVIRONMENT`, `_KMS_LOCATION`, `_KMS_KEY_VERSION`) |
 | [`deployment/docker/cloudbuild.lula.yaml`](../../deployment/docker/cloudbuild.lula.yaml) | Lula validation runner (`0.16.0`) | `_SHORT_SHA` (optional: `_ENVIRONMENT`, `_KMS_LOCATION`, `_KMS_KEY_VERSION`) |
 | [`scripts/attest_image.sh`](../../scripts/attest_image.sh) | Canonical Binary Authorization attestation step | `<image:tag> [environment] [kms_location] [kms_key_version]` (`PROJECT_ID` env); runs `gcloud beta container binauthz attestations sign-and-create` and fails closed if `binauthz attestations list` returns no occurrence |
 | [`scripts/render_image_digests.sh`](../../scripts/render_image_digests.sh) | Resolves each image built for a git SHA (and each mirrored third-party image) to its `@sha256:` digest and writes the `image_digests` var file Terraform reads. No fallback to another build's image: an image not built for that SHA is left out and named, and the plan refuses a map missing an image the profile deploys | `[--output PATH\|-] [short_sha]` (`PROJECT_ID` env); default output `infra/targets/gcp-gke/image_digests.<short_sha>.tfvars.json` (gitignored) |
 
-`scripts/build_images.sh` builds and attests, in parallel via Cloud Build, the images named in `IMAGES` (default: all six). `deploy_all.sh` passes the images the profile deploys, so staging under `inference_backend = "none"` builds no vLLM, advisor or NeMo image:
+`scripts/build_images.sh` builds and attests, in parallel via Cloud Build, the images named in `IMAGES` (default: all five). `deploy_all.sh` passes the images the profile deploys, so staging under `inference_backend = "none"` builds no vLLM, advisor or NeMo image:
 1. `governed-financial-advisor` (root `Dockerfile`; consumed by the in-cluster `governed_advisor` GKE Deployment)
 2. `gateway` (`src/gateway/Dockerfile`)
-3. `agentsight-ui` (`src/agentsight-ui/Dockerfile`)
-4. `compliance-bridge` (`src/compliance_bridge/Dockerfile`)
-5. `nemo-guardrails` (`deployment/docker/Dockerfile.nemo`)
-6. `vllm-streamer` (`deployment/docker/cloudbuild.vllm.yaml`)
+3. `compliance-bridge` (`src/compliance_bridge/Dockerfile`)
+4. `nemo-guardrails` (`deployment/docker/Dockerfile.nemo`)
+5. `vllm-streamer` (`deployment/docker/cloudbuild.vllm.yaml`)
 
 All images are tagged strictly with immutable `:<short-sha>` tags (never `:latest` or fallback `"v1"`), pushed to `gcr.io/<PROJECT_ID>/<image-name>`, and attested via [`scripts/attest_image.sh`](../../scripts/attest_image.sh). No digest, registry path or project ID is committed (POAM-2026-131): a digest names an image in one registry, so `deploy_all.sh` builds, then renders the digests with [`scripts/render_image_digests.sh`](../../scripts/render_image_digests.sh), and only then plans. The saved plan pins exactly what was built. `var.image_digests` has no default, so a plan without the rendered file stops with `No value for required variable`, quoting the render command from the declaration line. To deploy an earlier build without rebuilding, pass `--image-sha=<sha>`. To reuse one image across builds (for example the 40-minute vLLM image), pass its digest-pinned reference through the matching override, such as `--var vllm_image=gcr.io/<PROJECT_ID>/vllm-streamer@sha256:<digest>`.
 

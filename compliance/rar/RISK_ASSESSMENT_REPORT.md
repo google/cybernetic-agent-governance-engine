@@ -104,7 +104,7 @@ Overall System Security Category: HIGH
 - HMAC routing seal on governance pipeline (bypass remediated — POAM-012)
 - OPA RBAC enforcement
 - NeMo Guardrails PII detection (16 entity types)
-- AgentSight eBPF kernel-level monitoring
+- Kernel-level eBPF monitoring *(retired under `POAM-2026-193`; workload monitoring gap tracked under `POAM-021`)*
 - OpenTelemetry audit trail to Langfuse
 - GKE hardened security contexts (`infra/modules/k8s_namespace/main.tf` PSA `restricted` + workload module `security_context` blocks)
 - Terraform IaC for reproducible infrastructure
@@ -268,7 +268,7 @@ Per NIST SP 800-30 Rev. 1, four risk response options are available: Accept, Avo
 2. Expand NeMo Guardrails Colang rail definitions to cover identified attack vectors
 3. Implement prompt length limits and token budget enforcement at gateway
 4. Enable Langfuse anomaly detection on inference outputs
-5. Configure AgentSight eBPF alerts for abnormal LLM invocation patterns
+5. Replace retired AgentSight eBPF probing (`POAM-2026-193`) with an in-state workload monitoring control for abnormal LLM invocation patterns (`POAM-021`)
 
 **Target Residual Risk:** Moderate (post-remediation)
 

@@ -14,7 +14,6 @@ CAGE is deployed as a set of Kubernetes workloads across two namespaces:
 |-----------|-----------|-------------|
 | `governance-stack` | `restricted` | All application services (gateway, advisor, OPA, Langfuse, Redis, compliance bridge) |
 | `vllm-inference` | `baseline` | vLLM GPU workloads (requires elevated privileges for CUDA) |
-| `agentsight` | `privileged` | AgentSight eBPF DaemonSet (requires host PID/network) |
 
 ### Services in `governance-stack`
 
@@ -28,7 +27,6 @@ CAGE is deployed as a set of Kubernetes workloads across two namespaces:
 | Langfuse Web | `langfuse-web` | 80 → 3000 | `langfuse/langfuse:3` |
 | Langfuse Worker | `langfuse-worker` | — | `langfuse/langfuse-worker:3` |
 | Redis (Bitnami Sentinel) | `redis-node` (StatefulSet, 3 pods) | 6379 | Bitnami Helm chart |
-| AgentSight daemon | `agentsight-daemon` (DaemonSet) | — | `ghcr.io/agent-sight/agentsight-daemon:latest` |
 
 ### Services in `vllm-inference`
 
@@ -123,7 +121,6 @@ All GKE images are built via Cloud Build — **never** with local `docker build`
 | `compliance-bridge` | `deployment/docker/cloudbuild.image.yaml` | `src/compliance_bridge/Dockerfile` |
 | `nemo-guardrails` | `deployment/docker/cloudbuild.image.yaml` | `deployment/docker/Dockerfile.nemo` |
 | `vllm-streamer` | `deployment/docker/cloudbuild.vllm.yaml` | `deployment/docker/Dockerfile.vllm` |
-| `agentsight-ui` | `deployment/docker/cloudbuild.image.yaml` | `src/agentsight-ui/Dockerfile` |
 
 Tags: immutable `:<short-git-sha>` only (attested by `scripts/attest_image.sh`). Terraform pins each image by the `@sha256:` digest `scripts/render_image_digests.sh` renders per deployment; no digest is committed (POAM-2026-131).
 
@@ -165,7 +162,6 @@ All Kubernetes workloads, Services, NetworkPolicies, ServiceAccounts, and Secret
 | [`infra/modules/nemo_guardrails/main.tf`](../infra/modules/nemo_guardrails/main.tf) | Deployment + ConfigMap + ClusterIP Service | NeMo Guardrails; ConfigMap synced from `config/rails/` via `make update-nemo-configmap` (`infra/modules/nemo_guardrails/nemo-rails-configmap.yaml`) |
 | [`infra/modules/vllm_inference/main.tf`](../infra/modules/vllm_inference/main.tf) | Deployment × 2 + Service × 2 + PDB × 2 | `vllm-inference` (`vllm-service`) & `vllm-reasoning` (`cage-vllm-sa`) |
 | [`infra/modules/langfuse_stack/main.tf`](../infra/modules/langfuse_stack/main.tf) | Deployment × 2 + Service | Langfuse v3 Web & Worker (`langfuse-sa`) backed by Cloud SQL (`infra/modules/cloudsql_postgres/`) and ClickHouse (`infra/modules/clickhouse_operator/`) |
-| [`infra/modules/agentsight_ui/main.tf`](../infra/modules/agentsight_ui/main.tf) | Deployment + ClusterIP Service | AgentSight governance UI |
 | [`infra/modules/k8s_namespace/main.tf`](../infra/modules/k8s_namespace/main.tf) | Namespace | Pod Security Standards (`restricted` in `governance-stack`) |
 | [`infra/targets/gcp-gke/network_policy.tf`](../infra/targets/gcp-gke/network_policy.tf) | `NetworkPolicy` + `FQDNNetworkPolicy` | Default-deny ingress/egress, internal L3/L4 edges, and GKE Dataplane V2 FQDN egress rules |
 | [`infra/targets/gcp-gke/iam.tf`](../infra/targets/gcp-gke/iam.tf) | `ServiceAccount` + Workload Identity | 1:1 KSA-to-GSA bindings per workload (`POAM-2026-079`) |
@@ -215,7 +211,6 @@ All Kubernetes workloads, Services, NetworkPolicies, ServiceAccounts, and Secret
 ```bash
 kubectl get pods -n governance-stack
 kubectl get pods -n vllm-inference
-kubectl get pods -n agentsight
 ```
 
 Expected running pods in `governance-stack`:
@@ -311,14 +306,6 @@ Services:
 
 The OPA port is bound to `127.0.0.1` only to prevent unauthenticated external access (HIGH-01).
 
-### AgentSight local stack
-
-```bash
-cd deployment/agentsight
-docker-compose -f docker-compose.agentsight.yaml up -d
-# Dashboard: http://localhost:3000
-```
-
 ---
 
 ## NeMo ConfigMap Sync
@@ -364,7 +351,6 @@ The gateway authenticates callers by Linkerd mTLS workload identity (POAM-2026-0
 - All application Secrets use `secretKeyRef` / `secretRef` — never plain `value:` for sensitive data.
 - The `governance-stack` namespace enforces PSA `restricted:latest` (no privileged containers, no root, RuntimeDefault seccomp).
 - The `vllm-inference` namespace uses PSA `baseline` for GPU/CUDA access.
-- The `agentsight` namespace requires PSA `privileged` for eBPF (host PID + network).
 - Gateway ingress is deny-by-default by Linkerd workload identity ([`workload_identity.py`](../src/gateway/server/workload_identity.py)). `CAGE_TRUSTED_CLIENT_IDENTITIES` lists the admitted identities (only the advisor) and is required in every environment; the gateway always enforces workload identity and fails at startup if `CAGE_TRUSTED_CLIENT_IDENTITIES` is unset. Direct unmeshed ingress callers are refused.
 - The finance trade policy's `trader_role` (and `trader_id`) is bound from that verified identity, never from a request ([`trader_binding.py`](../src/cage_finance/tools/trader_binding.py)). `CAGE_TRADER_ROLE_BINDINGS` maps an identity to `junior` or `senior`; it is unset in the shipped manifests, so the advisor trades as `junior`. An invalid value stops the gateway at startup.
 - `KMS_GOVERNANCE_KEY` activates Cloud KMS asymmetric signing (CTRL_KMS_001); HMAC fallback is dev/CI only.
@@ -377,5 +363,4 @@ The gateway authenticates callers by Linkerd mTLS workload identity (POAM-2026-0
 - [`infra/QUICK_START.md`](../infra/QUICK_START.md) — infrastructure quick-start
 - [`infra/DEPLOYMENT_GUIDE.md`](../infra/DEPLOYMENT_GUIDE.md) — full deployment reference
 - [`infra/modules/k8s_namespace/main.tf`](../infra/modules/k8s_namespace/main.tf) — namespace inventory and Pod Security Standards
-- [`deployment/agentsight/README.md`](agentsight/README.md) — AgentSight setup
 - [`docs/operations/DEPLOYMENT_RULES.md`](../docs/operations/DEPLOYMENT_RULES.md) — deployment rules (Cloud Build requirement)

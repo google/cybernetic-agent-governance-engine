@@ -98,14 +98,21 @@ BASE_URL = f"http://{POD_IP}:3001"
 OTHER_POD_PEER = ("10.112.3.7", 51000)
 LOOPBACK_PEER = ("127.0.0.1", 52000)
 
-AGENTSIGHT_L5D = (
-    "agentsight-daemon.governance-stack.serviceaccount.identity.linkerd.cluster.local"
-)
-AGENTSIGHT_SVID = "spiffe://cluster.local/ns/governance-stack/sa/agentsight-daemon"
 CILIUM_L5D = (
     "cilium-monitor-exporter.kube-system.serviceaccount.identity.linkerd.cluster.local"
 )
+CILIUM_SVID = "spiffe://cluster.local/ns/kube-system/sa/cilium-monitor-exporter"
+LULA_SA_L5D = (
+    "cage-lula-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local"
+)
+LULA_SA_SVID = "spiffe://cluster.local/ns/governance-stack/sa/cage-lula-sa"
 LULA_L5D = "lula-auditor.governance-stack.serviceaccount.identity.linkerd.cluster.local"
+RETIRED_AGENTSIGHT_DAEMON_L5D = (
+    "agentsight-daemon.governance-stack.serviceaccount.identity.linkerd.cluster.local"
+)
+RETIRED_AGENTSIGHT_SA_L5D = (
+    "cage-agentsight-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local"
+)
 ADVISOR_L5D = (
     "cage-advisor-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local"
 )
@@ -149,10 +156,10 @@ class _PodSvidTransportWrapper:
 
 def _sample_event(**overrides) -> dict:
     body = {
-        "event_type": "agentsight_syscall",
+        "event_type": "cilium_l7_flow",
         "timestamp_utc": "2026-09-06T20:00:00Z",
-        "summary": "execve(/usr/bin/python3)",
-        "control_hint": "AU-2",
+        "summary": "hubble flow verdict=FORWARDED",
+        "control_hint": "SC-7",
     }
     body.update(overrides)
     return body
@@ -283,7 +290,7 @@ class TestMeshProducerAuthentication:
                 r1 = c.post(
                     "/v1/infra/events",
                     json=_sample_event(),
-                    headers={"l5d-client-id": AGENTSIGHT_L5D},
+                    headers={"l5d-client-id": CILIUM_L5D},
                 )
                 r2 = c.post(
                     "/v1/audit/ingest",
@@ -306,7 +313,7 @@ class TestMeshProducerAuthentication:
                 r1 = c.post(
                     "/v1/infra/events",
                     json=_sample_event(),
-                    headers={"l5d-client-id": AGENTSIGHT_L5D},
+                    headers={"l5d-client-id": CILIUM_L5D},
                 )
                 r2 = c.post(
                     "/v1/audit/ingest",
@@ -350,7 +357,7 @@ class TestMeshProducerAuthentication:
                 r_infra = c.post(
                     "/v1/infra/events",
                     json=_sample_event(),
-                    headers={"l5d-client-id": AGENTSIGHT_L5D},
+                    headers={"l5d-client-id": CILIUM_L5D},
                 )
                 r_audit = c.post(
                     "/v1/audit/ingest",
@@ -358,7 +365,7 @@ class TestMeshProducerAuthentication:
                     headers={"l5d-client-id": LULA_L5D},
                 )
         assert r_infra.status_code == 200
-        assert r_infra.json()["source"] == "agentsight-daemon"
+        assert r_infra.json()["source"] == "cilium-monitor-exporter"
         assert r_audit.status_code == 200
         assert r_audit.json()["producer_svid"] == (
             "spiffe://cluster.local/ns/governance-stack/sa/lula-auditor"
@@ -372,7 +379,7 @@ class TestMeshProducerAuthentication:
         monkeypatch.setenv("CAGE_ALLOW_DEV_LOOPBACK_IDENTITY", "true")
 
         req = SimpleNamespace(
-            headers=Headers(raw=[(b"l5d-client-id", AGENTSIGHT_L5D.encode())]),
+            headers=Headers(raw=[(b"l5d-client-id", CILIUM_L5D.encode())]),
             attributes=None,
             client=SimpleNamespace(host="127.0.0.1"),
             scope={"client": LOOPBACK_PEER, "server": ("127.0.0.1", 3001)},
@@ -404,7 +411,7 @@ class TestMeshProducerAuthentication:
         assert b_exc.value.status_code == 401
 
         loopback_forged = SimpleNamespace(
-            headers=Headers(raw=[(b"l5d-client-id", AGENTSIGHT_L5D.encode())]),
+            headers=Headers(raw=[(b"l5d-client-id", CILIUM_L5D.encode())]),
             attributes=None,
             client=SimpleNamespace(host="127.0.0.1"),
             scope={"client": LOOPBACK_PEER, "server": ("127.0.0.1", 3001)},
@@ -464,8 +471,8 @@ class TestMeshProducerAuthentication:
         dup_req = SimpleNamespace(
             headers=Headers(
                 raw=[
-                    (b"l5d-client-id", AGENTSIGHT_L5D.encode()),
                     (b"l5d-client-id", CILIUM_L5D.encode()),
+                    (b"l5d-client-id", LULA_SA_L5D.encode()),
                 ]
             ),
             attributes=None,
@@ -510,10 +517,10 @@ class TestMeshProducerAuthentication:
             json=_sample_event(),
             headers={"l5d-client-id": LULA_L5D},
         )
-        r_agent_audit = mesh_client.post(
+        r_cilium_audit = mesh_client.post(
             "/v1/audit/ingest",
             json={"oscal_yaml": MINIMAL_OSCAL_YAML},
-            headers={"l5d-client-id": AGENTSIGHT_L5D},
+            headers={"l5d-client-id": CILIUM_L5D},
         )
         r_self_audit = mesh_client.post(
             "/v1/audit/ingest",
@@ -521,8 +528,26 @@ class TestMeshProducerAuthentication:
             headers={"l5d-client-id": BRIDGE_SA_L5D},
         )
         assert r_lula_infra.status_code == 403
-        assert r_agent_audit.status_code == 403
+        assert r_cilium_audit.status_code == 403
         assert r_self_audit.status_code == 403
+
+        for retired_l5d in (RETIRED_AGENTSIGHT_DAEMON_L5D, RETIRED_AGENTSIGHT_SA_L5D):
+            assert (
+                mesh_client.post(
+                    "/v1/infra/events",
+                    json=_sample_event(),
+                    headers={"l5d-client-id": retired_l5d},
+                ).status_code
+                == 403
+            )
+            assert (
+                mesh_client.post(
+                    "/v1/audit/ingest",
+                    json={"oscal_yaml": MINIMAL_OSCAL_YAML},
+                    headers={"l5d-client-id": retired_l5d},
+                ).status_code
+                == 403
+            )
 
     def test_trusted_producer_env_override_and_malformed_fail_closed(
         self,
@@ -534,7 +559,7 @@ class TestMeshProducerAuthentication:
             mesh_client.post(
                 "/v1/infra/events",
                 json=_sample_event(),
-                headers={"l5d-client-id": AGENTSIGHT_L5D},
+                headers={"l5d-client-id": CILIUM_L5D},
             ).status_code
             == 403
         )
@@ -544,7 +569,7 @@ class TestMeshProducerAuthentication:
             mesh_client.post(
                 "/v1/infra/events",
                 json=_sample_event(),
-                headers={"l5d-client-id": AGENTSIGHT_L5D},
+                headers={"l5d-client-id": CILIUM_L5D},
             ).status_code
             == 500
         )
@@ -591,7 +616,7 @@ class TestIdentityDerivationAndSpoofRejection:
         assert data["namespace"] == "kube-system"
         assert data["pod_name"] is None
         assert data["pod_name_verified"] is False
-        assert data["control_id"] == "AU-2"
+        assert data["control_id"] == "SC-7"
 
         entries = await redis_client.xrange(infra_chain.stream_key)
         assert len(entries) == 1
@@ -601,10 +626,7 @@ class TestIdentityDerivationAndSpoofRejection:
         assert payload["pod_name"] is None
         assert payload["pod_name_verified"] is False
         assert payload["producer_id"] == CILIUM_L5D
-        assert (
-            payload["producer_svid"]
-            == "spiffe://cluster.local/ns/kube-system/sa/cilium-monitor-exporter"
-        )
+        assert payload["producer_svid"] == CILIUM_SVID
 
     def test_caller_matching_source_and_namespace_accepted_mismatches_rejected_403(
         self, mesh_client: TestClient
@@ -612,24 +634,24 @@ class TestIdentityDerivationAndSpoofRejection:
         ok = mesh_client.post(
             "/v1/infra/events",
             json=_sample_event(
-                source="agentsight-daemon", namespace="governance-stack"
+                source="cilium-monitor-exporter", namespace="kube-system"
             ),
-            headers={"l5d-client-id": AGENTSIGHT_L5D},
+            headers={"l5d-client-id": CILIUM_L5D},
         )
         assert ok.status_code == 200
 
         bad_source = mesh_client.post(
             "/v1/infra/events",
-            json=_sample_event(source="cilium-monitor-exporter"),
-            headers={"l5d-client-id": AGENTSIGHT_L5D},
+            json=_sample_event(source="cage-lula-sa"),
+            headers={"l5d-client-id": CILIUM_L5D},
         )
         assert bad_source.status_code == 403
         assert bad_source.json()["detail"]["error"] == "PRODUCER_IDENTITY_MISMATCH"
 
         bad_ns = mesh_client.post(
             "/v1/infra/events",
-            json=_sample_event(namespace="kube-system"),
-            headers={"l5d-client-id": AGENTSIGHT_L5D},
+            json=_sample_event(namespace="governance-stack"),
+            headers={"l5d-client-id": CILIUM_L5D},
         )
         assert bad_ns.status_code == 403
         assert bad_ns.json()["detail"]["error"] == "PRODUCER_IDENTITY_MISMATCH"
@@ -638,11 +660,14 @@ class TestIdentityDerivationAndSpoofRejection:
         self, mesh_client: TestClient
     ) -> None:
         """SA-scoped Linkerd mTLS cannot verify pod_name; claiming any pod returns 403."""
-        for claimed_pod in ("gateway-586cb58877-4vhs6", "agentsight-daemon-abc12"):
+        for claimed_pod in (
+            "gateway-586cb58877-4vhs6",
+            "cilium-monitor-exporter-abc12",
+        ):
             res = mesh_client.post(
                 "/v1/infra/events",
                 json=_sample_event(pod_name=claimed_pod),
-                headers={"l5d-client-id": AGENTSIGHT_L5D},
+                headers={"l5d-client-id": CILIUM_L5D},
             )
             assert res.status_code == 403
             assert res.json()["detail"]["error"] == "UNVERIFIED_POD_CLAIM"
@@ -651,8 +676,8 @@ class TestIdentityDerivationAndSpoofRejection:
         self, infra_chain: InfraEvidenceChain
     ) -> None:
         valid_pod_svid = (
-            "spiffe://cluster.local/ns/governance-stack/sa/agentsight-daemon/"
-            "pod/agentsight-daemon-x7k2p"
+            "spiffe://cluster.local/ns/kube-system/sa/cilium-monitor-exporter/"
+            "pod/cilium-monitor-exporter-x7k2p"
         )
         wrapped = _PodSvidTransportWrapper(app, valid_pod_svid)
         with patch("src.compliance_bridge.main.Langfuse", return_value=MagicMock()):
@@ -665,30 +690,30 @@ class TestIdentityDerivationAndSpoofRejection:
                 r_derived = c.post(
                     "/v1/infra/events",
                     json=_sample_event(),
-                    headers={"l5d-client-id": AGENTSIGHT_L5D},
+                    headers={"l5d-client-id": CILIUM_L5D},
                 )
                 assert r_derived.status_code == 200
-                assert r_derived.json()["pod_name"] == "agentsight-daemon-x7k2p"
+                assert r_derived.json()["pod_name"] == "cilium-monitor-exporter-x7k2p"
                 assert r_derived.json()["pod_name_verified"] is True
 
                 r_match = c.post(
                     "/v1/infra/events",
-                    json=_sample_event(pod_name="agentsight-daemon-x7k2p"),
-                    headers={"l5d-client-id": AGENTSIGHT_L5D},
+                    json=_sample_event(pod_name="cilium-monitor-exporter-x7k2p"),
+                    headers={"l5d-client-id": CILIUM_L5D},
                 )
                 assert r_match.status_code == 200
 
                 r_spoof = c.post(
                     "/v1/infra/events",
                     json=_sample_event(pod_name="gateway-victim-pod-999"),
-                    headers={"l5d-client-id": AGENTSIGHT_L5D},
+                    headers={"l5d-client-id": CILIUM_L5D},
                 )
                 assert r_spoof.status_code == 403
                 assert r_spoof.json()["detail"]["error"] == "PRODUCER_IDENTITY_MISMATCH"
 
         mismatched_svid = (
-            "spiffe://cluster.local/ns/kube-system/sa/cilium-monitor-exporter/"
-            "pod/cilium-9z"
+            "spiffe://cluster.local/ns/governance-stack/sa/cage-lula-sa/"
+            "pod/cage-lula-9z"
         )
         with patch("src.compliance_bridge.main.Langfuse", return_value=MagicMock()):
             with TestClient(
@@ -700,7 +725,7 @@ class TestIdentityDerivationAndSpoofRejection:
                 r_disagree = c_bad.post(
                     "/v1/infra/events",
                     json=_sample_event(),
-                    headers={"l5d-client-id": AGENTSIGHT_L5D},
+                    headers={"l5d-client-id": CILIUM_L5D},
                 )
                 assert r_disagree.status_code == 403
 
@@ -709,25 +734,27 @@ class TestIdentityDerivationAndSpoofRejection:
         self,
     ) -> None:
         req = SimpleNamespace(
-            headers=Headers(raw=[(b"l5d-client-id", AGENTSIGHT_L5D.encode())]),
-            attributes=SimpleNamespace(source={"principal": AGENTSIGHT_SVID}),
+            headers=Headers(raw=[(b"l5d-client-id", CILIUM_L5D.encode())]),
+            attributes=SimpleNamespace(source={"principal": CILIUM_SVID}),
             client=SimpleNamespace(host=POD_IP),
             scope={"client": PROXY_PEER, "server": (POD_IP, 3001)},
         )
         principal = await require_infra_event_producer(req)  # type: ignore[arg-type]
-        assert principal.service_account == "agentsight-daemon"
-        assert principal.namespace == "governance-stack"
+        assert principal.service_account == "cilium-monitor-exporter"
+        assert principal.namespace == "kube-system"
         assert principal.verified_pod_name is None
 
     @pytest.mark.parametrize(
         "bad_payload",
         [
+            _sample_event(event_type="agentsight_syscall"),
+            _sample_event(event_type="agentsight_fim"),
             _sample_event(unexpected_field="injected"),
             _sample_event(timestamp_utc="2026-09-06T20:00:00"),
             _sample_event(timestamp_utc="not-a-timestamp"),
             _sample_event(summary="bad\x00nullbyte"),
             _sample_event(summary="bad\nnewline"),
-            _sample_event(control_hint="AU-2\x1f"),
+            _sample_event(control_hint="SC-7\x1f"),
         ],
     )
     def test_strict_schema_and_control_char_rejection_422(
@@ -736,7 +763,7 @@ class TestIdentityDerivationAndSpoofRejection:
         res = mesh_client.post(
             "/v1/infra/events",
             json=bad_payload,
-            headers={"l5d-client-id": AGENTSIGHT_L5D},
+            headers={"l5d-client-id": CILIUM_L5D},
         )
         assert res.status_code == 422
 
@@ -759,7 +786,7 @@ class TestServerReceiptTimestamp:
         res = mesh_client.post(
             "/v1/infra/events",
             json=_sample_event(timestamp_utc=unverified_claim),
-            headers={"l5d-client-id": AGENTSIGHT_L5D},
+            headers={"l5d-client-id": CILIUM_L5D},
         )
         after = datetime.now(tz=timezone.utc)
         assert res.status_code == 200
@@ -816,7 +843,7 @@ class TestDeterministicHashAndCustodyChain:
             json=_sample_event(
                 summary="connect with Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 ok"
             ),
-            headers={"l5d-client-id": AGENTSIGHT_L5D},
+            headers={"l5d-client-id": CILIUM_L5D},
         )
         assert res.status_code == 200
         body = res.json()
@@ -881,17 +908,17 @@ class TestDeterministicHashAndCustodyChain:
         self,
     ) -> None:
         base_kwargs = {
-            "event_type": "agentsight_fim",
-            "control_id": "SI-7",
-            "control_hint": "SI-7",
-            "scrubbed_summary": "openat(/etc/passwd, O_WRONLY) denied",
+            "event_type": "cilium_l7_flow",
+            "control_id": "SC-7",
+            "control_hint": "SC-7",
+            "scrubbed_summary": "hubble flow verdict=DROPPED",
             "producer_timestamp_utc": "2026-11-05T12:00:00Z",
             "received_at_utc": "2026-11-05T12:00:01.250Z",
-            "producer_id": AGENTSIGHT_L5D,
-            "producer_svid": AGENTSIGHT_SVID,
-            "source": "agentsight-daemon",
-            "namespace": "governance-stack",
-            "pod_name": "agentsight-daemon-p1",
+            "producer_id": CILIUM_L5D,
+            "producer_svid": CILIUM_SVID,
+            "source": "cilium-monitor-exporter",
+            "namespace": "kube-system",
+            "pod_name": "cilium-monitor-exporter-p1",
             "pod_name_verified": True,
         }
         fixed_cid = "4f6e2d10-8e34-4a2b-9f11-2a3b4c5d6e7f"
@@ -913,15 +940,15 @@ class TestDeterministicHashAndCustodyChain:
         assert h1 == h2, "Deterministic inputs must yield identical record_hash"
 
         mutations = [
-            {"scrubbed_summary": "openat(/etc/shadow, O_WRONLY) denied"},
-            {"control_hint": "AU-2"},
-            {"control_id": "AU-2"},
-            {"event_type": "agentsight_syscall"},
+            {"scrubbed_summary": "hubble flow verdict=FORWARDED"},
+            {"control_hint": "A.5.3"},
+            {"control_id": "A.5.3"},
+            {"event_type": "lula_audit"},
             {"received_at_utc": "2026-11-05T12:00:02.250Z"},
             {"producer_timestamp_utc": "2026-11-05T12:00:09Z"},
-            {"source": "cilium-monitor-exporter"},
-            {"namespace": "kube-system"},
-            {"pod_name": "agentsight-daemon-p2"},
+            {"source": "cage-lula-sa"},
+            {"namespace": "governance-stack"},
+            {"pod_name": "cilium-monitor-exporter-p2"},
             {"pod_name": None, "pod_name_verified": False},
             {"idempotency_key": "idem-xyz"},
         ]
@@ -940,17 +967,22 @@ class TestDeterministicHashAndCustodyChain:
     ) -> None:
         receipts = []
         producers = [
-            (AGENTSIGHT_L5D, "agentsight_syscall", "AU-2"),
-            (AGENTSIGHT_L5D, "agentsight_fim", "SI-7"),
-            (CILIUM_L5D, "cilium_l7_flow", "SC-7"),
+            (CILIUM_L5D, "cilium_l7_flow", "SC-7", "hubble flow allowed"),
+            (
+                LULA_SA_L5D,
+                "lula_audit",
+                "A.5.3",
+                "lula_audit PASS: 26/26 active validations satisfied",
+            ),
+            (CILIUM_L5D, "cilium_l7_flow", "SC-7", "hubble flow verdict=DROPPED"),
         ]
-        for idx, (l5d, etype, hint) in enumerate(producers):
+        for l5d, etype, hint, summary in producers:
             r = mesh_client.post(
                 "/v1/infra/events",
                 json=_sample_event(
                     event_type=etype,
                     control_hint=hint,
-                    summary=f"event-{idx}:{etype}",
+                    summary=summary,
                 ),
                 headers={"l5d-client-id": l5d},
             )
@@ -965,7 +997,7 @@ class TestDeterministicHashAndCustodyChain:
         r3 = mesh_client.post(
             "/v1/infra/events",
             json=_sample_event(summary="post-restart-event-3"),
-            headers={"l5d-client-id": AGENTSIGHT_L5D},
+            headers={"l5d-client-id": CILIUM_L5D},
         )
         assert r3.status_code == 200
         receipts.append(r3.json())
@@ -1055,7 +1087,7 @@ class TestFailClosedPersistenceAndIdempotency:
                 res = c.post(
                     "/v1/infra/events",
                     json=_sample_event(),
-                    headers={"l5d-client-id": AGENTSIGHT_L5D},
+                    headers={"l5d-client-id": CILIUM_L5D},
                 )
         assert res.status_code == 503
         assert res.json().get("status") != "INGESTED"
@@ -1076,7 +1108,7 @@ class TestFailClosedPersistenceAndIdempotency:
         res = mesh_client.post(
             "/v1/infra/events",
             json=_sample_event(),
-            headers={"l5d-client-id": AGENTSIGHT_L5D},
+            headers={"l5d-client-id": CILIUM_L5D},
         )
         assert res.status_code == 503
         assert res.json().get("status") != "INGESTED"
@@ -1097,7 +1129,7 @@ class TestFailClosedPersistenceAndIdempotency:
         r0 = mesh_client.post(
             "/v1/infra/events",
             json=_sample_event(summary="valid-genesis"),
-            headers={"l5d-client-id": AGENTSIGHT_L5D},
+            headers={"l5d-client-id": CILIUM_L5D},
         )
         assert r0.status_code == 200
 
@@ -1106,7 +1138,7 @@ class TestFailClosedPersistenceAndIdempotency:
         r_trunc = mesh_client.post(
             "/v1/infra/events",
             json=_sample_event(summary="after-truncation"),
-            headers={"l5d-client-id": AGENTSIGHT_L5D},
+            headers={"l5d-client-id": CILIUM_L5D},
         )
         assert r_trunc.status_code == 503
         assert r_trunc.json().get("status") != "INGESTED"
@@ -1118,8 +1150,8 @@ class TestFailClosedPersistenceAndIdempotency:
                 "chain_id": str(uuid.uuid4()),
                 "sequence": "0",
                 "timestamp_utc": "2026-11-05T00:00:00Z",
-                "event_type": "agentsight_syscall",
-                "control_id": "AU-2",
+                "event_type": "cilium_l7_flow",
+                "control_id": "SC-7",
                 "trace_id": "b" * 32,
                 "hash_algorithm": "SHA-256",
                 "canonicalization": "RFC8785",
@@ -1135,7 +1167,7 @@ class TestFailClosedPersistenceAndIdempotency:
         r_tamper = mesh_client.post(
             "/v1/infra/events",
             json=_sample_event(),
-            headers={"l5d-client-id": AGENTSIGHT_L5D},
+            headers={"l5d-client-id": CILIUM_L5D},
         )
         assert r_tamper.status_code == 503
 
@@ -1168,7 +1200,7 @@ class TestFailClosedPersistenceAndIdempotency:
         r_ok = mesh_client.post(
             "/v1/infra/events",
             json=_sample_event(summary="inline-worm-custodied"),
-            headers={"l5d-client-id": AGENTSIGHT_L5D},
+            headers={"l5d-client-id": CILIUM_L5D},
         )
         assert r_ok.status_code == 200
         ver = CustodyVerifier(
@@ -1183,7 +1215,7 @@ class TestFailClosedPersistenceAndIdempotency:
         r_missing = mesh_client.post(
             "/v1/infra/events",
             json=_sample_event(summary="missing-custodian"),
-            headers={"l5d-client-id": AGENTSIGHT_L5D},
+            headers={"l5d-client-id": CILIUM_L5D},
         )
         assert r_missing.status_code == 503
         failing_store = MagicMock()
@@ -1203,7 +1235,7 @@ class TestFailClosedPersistenceAndIdempotency:
         r_worm_err = mesh_client.post(
             "/v1/infra/events",
             json=_sample_event(summary="worm-failure"),
-            headers={"l5d-client-id": AGENTSIGHT_L5D},
+            headers={"l5d-client-id": CILIUM_L5D},
         )
         assert r_worm_err.status_code == 503
         assert r_worm_err.json().get("status") != "INGESTED"
@@ -1218,10 +1250,10 @@ class TestFailClosedPersistenceAndIdempotency:
     ) -> None:
         r1 = mesh_client.post(
             "/v1/infra/events",
-            json=_sample_event(summary="syscall-evt-1"),
+            json=_sample_event(summary="flow-evt-1"),
             headers={
-                "l5d-client-id": AGENTSIGHT_L5D,
-                "Idempotency-Key": "agentsight-seq-0001",
+                "l5d-client-id": CILIUM_L5D,
+                "Idempotency-Key": "cilium-seq-0001",
             },
         )
         assert r1.status_code == 200
@@ -1231,12 +1263,10 @@ class TestFailClosedPersistenceAndIdempotency:
 
         r2 = mesh_client.post(
             "/v1/infra/events",
-            json=_sample_event(
-                summary="syscall-evt-1", idempotency_key="agentsight-seq-0001"
-            ),
+            json=_sample_event(summary="flow-evt-1", idempotency_key="cilium-seq-0001"),
             headers={
-                "l5d-client-id": AGENTSIGHT_L5D,
-                "Idempotency-Key": "agentsight-seq-0001",
+                "l5d-client-id": CILIUM_L5D,
+                "Idempotency-Key": "cilium-seq-0001",
             },
         )
         assert r2.status_code == 200
@@ -1249,10 +1279,10 @@ class TestFailClosedPersistenceAndIdempotency:
 
         r_conflict = mesh_client.post(
             "/v1/infra/events",
-            json=_sample_event(summary="TAMPERED-syscall-evt-1"),
+            json=_sample_event(summary="TAMPERED-flow-evt-1"),
             headers={
-                "l5d-client-id": AGENTSIGHT_L5D,
-                "Idempotency-Key": "agentsight-seq-0001",
+                "l5d-client-id": CILIUM_L5D,
+                "Idempotency-Key": "cilium-seq-0001",
             },
         )
         assert r_conflict.status_code == 409
@@ -1261,10 +1291,10 @@ class TestFailClosedPersistenceAndIdempotency:
 
         r_other = mesh_client.post(
             "/v1/infra/events",
-            json=_sample_event(summary="syscall-evt-1"),
+            json=_sample_event(summary="flow-evt-1"),
             headers={
-                "l5d-client-id": CILIUM_L5D,
-                "Idempotency-Key": "agentsight-seq-0001",
+                "l5d-client-id": LULA_SA_L5D,
+                "Idempotency-Key": "cilium-seq-0001",
             },
         )
         assert r_other.status_code == 200
@@ -1272,13 +1302,13 @@ class TestFailClosedPersistenceAndIdempotency:
         assert b_other["idempotent_replay"] is False
         assert b_other["sequence"] == 1
         assert b_other["prev_hash"] == b1["record_hash"]
-        assert b_other["source"] == "cilium-monitor-exporter"
+        assert b_other["source"] == "cage-lula-sa"
         assert await redis_client.xlen(infra_chain.stream_key) == 2
 
         r_mismatch = mesh_client.post(
             "/v1/infra/events",
             json=_sample_event(idempotency_key="key-b"),
-            headers={"l5d-client-id": AGENTSIGHT_L5D, "Idempotency-Key": "key-a"},
+            headers={"l5d-client-id": CILIUM_L5D, "Idempotency-Key": "key-a"},
         )
         assert r_mismatch.status_code == 400
         assert r_mismatch.json()["detail"]["error"] == "IDEMPOTENCY_KEY_MISMATCH"
@@ -1286,7 +1316,7 @@ class TestFailClosedPersistenceAndIdempotency:
         r_bad_key = mesh_client.post(
             "/v1/infra/events",
             json=_sample_event(),
-            headers={"l5d-client-id": AGENTSIGHT_L5D, "Idempotency-Key": "bad key/.."},
+            headers={"l5d-client-id": CILIUM_L5D, "Idempotency-Key": "bad key/.."},
         )
         assert r_bad_key.status_code == 400
         assert r_bad_key.json()["detail"]["error"] == "INVALID_IDEMPOTENCY_KEY"
@@ -1311,7 +1341,7 @@ class TestFailClosedPersistenceAndIdempotency:
             "/v1/infra/events",
             json=_sample_event(summary="retry-me-safely"),
             headers={
-                "l5d-client-id": AGENTSIGHT_L5D,
+                "l5d-client-id": CILIUM_L5D,
                 "Idempotency-Key": "recover-001",
             },
         )
@@ -1322,7 +1352,7 @@ class TestFailClosedPersistenceAndIdempotency:
             "/v1/infra/events",
             json=_sample_event(summary="retry-me-safely"),
             headers={
-                "l5d-client-id": AGENTSIGHT_L5D,
+                "l5d-client-id": CILIUM_L5D,
                 "Idempotency-Key": "recover-001",
             },
         )
@@ -1337,7 +1367,7 @@ class TestFailClosedPersistenceAndIdempotency:
             "/v1/infra/events",
             json=_sample_event(summary="retry-me-safely"),
             headers={
-                "l5d-client-id": AGENTSIGHT_L5D,
+                "l5d-client-id": CILIUM_L5D,
                 "Idempotency-Key": "recover-001",
             },
         )
@@ -1391,16 +1421,16 @@ class TestFailClosedPersistenceAndIdempotency:
 
         for idx in range(5):
             await chain.append_durable(
-                event_type="agentsight_syscall",
-                control_id="AU-2",
-                control_hint="AU-2",
+                event_type="cilium_l7_flow",
+                control_id="SC-7",
+                control_hint="SC-7",
                 scrubbed_summary=f"pre-batch-{idx}",
                 producer_timestamp_utc="2026-11-05T10:00:00Z",
                 received_at_utc=f"2026-11-05T10:00:0{idx}.000Z",
-                producer_id=AGENTSIGHT_L5D,
-                producer_svid=AGENTSIGHT_SVID,
-                source="agentsight-daemon",
-                namespace="governance-stack",
+                producer_id=CILIUM_L5D,
+                producer_svid=CILIUM_SVID,
+                source="cilium-monitor-exporter",
+                namespace="kube-system",
                 pod_name=None,
                 pod_name_verified=False,
             )
@@ -1422,15 +1452,15 @@ class TestFailClosedPersistenceAndIdempotency:
             await asyncio.sleep(0.01)
             for idx in range(5, 8):
                 await chain.append_durable(
-                    event_type="agentsight_fim",
-                    control_id="SI-7",
-                    control_hint="SI-7",
+                    event_type="lula_audit",
+                    control_id="A.5.3",
+                    control_hint="A.5.3",
                     scrubbed_summary=f"mid-flight-{idx}",
                     producer_timestamp_utc="2026-11-05T10:01:00Z",
                     received_at_utc=f"2026-11-05T10:01:0{idx}.000Z",
-                    producer_id=AGENTSIGHT_L5D,
-                    producer_svid=AGENTSIGHT_SVID,
-                    source="agentsight-daemon",
+                    producer_id=LULA_SA_L5D,
+                    producer_svid=LULA_SA_SVID,
+                    source="cage-lula-sa",
                     namespace="governance-stack",
                     pod_name=None,
                     pod_name_verified=False,
@@ -1585,7 +1615,7 @@ class TestFailClosedPersistenceAndIdempotency:
                 r_infra_no_cust = enf_client.post(
                     "/v1/infra/events",
                     json=_sample_event(summary="enforcing-no-custodian"),
-                    headers={"l5d-client-id": AGENTSIGHT_L5D},
+                    headers={"l5d-client-id": CILIUM_L5D},
                 )
                 r_audit_no_cust = enf_client.post(
                     "/v1/audit/ingest?background=true",
@@ -1613,7 +1643,7 @@ class TestFailClosedPersistenceAndIdempotency:
                 r_infra_worm_err = enf_client.post(
                     "/v1/infra/events",
                     json=_sample_event(summary="enforcing-worm-down"),
-                    headers={"l5d-client-id": AGENTSIGHT_L5D},
+                    headers={"l5d-client-id": CILIUM_L5D},
                 )
                 r_audit_worm_err = enf_client.post(
                     "/v1/audit/ingest",
@@ -1635,7 +1665,7 @@ class TestFailClosedPersistenceAndIdempotency:
                 r_infra_ok = enf_client.post(
                     "/v1/infra/events",
                     json=_sample_event(summary="enforcing-ok"),
-                    headers={"l5d-client-id": AGENTSIGHT_L5D},
+                    headers={"l5d-client-id": CILIUM_L5D},
                 )
                 r_audit_ok = enf_client.post(
                     "/v1/audit/ingest",

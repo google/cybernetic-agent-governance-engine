@@ -105,11 +105,6 @@ EXEMPT_CONTAINERS: dict[ContainerKey, str] = {
         "opa",
     ): "Third-party Open Policy Agent Go native sidecar (var.opa_image); runs Rego only and no CAGE Python code.",
     (
-        "infra/modules/agentsight_ui/main.tf",
-        "kubernetes_deployment.agentsight_ui",
-        "agentsight-ui",
-    ): "Static React/Vite UI frontend served by nginx (src/agentsight-ui/Dockerfile); no Python runtime.",
-    (
         "infra/modules/clickhouse_operator/main.tf",
         "kubernetes_stateful_set.clickhouse",
         "clickhouse",
