@@ -631,23 +631,32 @@ def verify_disposition(args: argparse.Namespace) -> dict[str, Any]:
         ret = bkt.get("retention_policy") or bkt.get("retentionPolicy") or {}
         is_locked = bool(ret.get("isLocked") or ret.get("is_locked"))
         objs_res = _run_cmd(
-            ["gcloud", "storage", "ls", "-a", f"gs://{b_name}/**"],
+            ["gcloud", "storage", "ls", "-a", "--json", f"gs://{b_name}/**"],
             dry_run=False,
             mutate=False,
         )
-        # gcloud storage ls returns exit 1 ("One or more URLs matched no objects") on empty buckets
-        if (
-            objs_res.returncode != 0
-            and "matched no objects" not in objs_res.stderr.lower()
-        ):
-            failures.append(f"gcs_object_list_error:{b_name}:{objs_res.stderr.strip()}")
-        obj_count = sum(
-            1
-            for line in objs_res.stdout.splitlines()
-            if (stripped := line.strip())
-            and not stripped.endswith("/")
-            and not stripped.endswith(":")
-        )
+        # gcloud storage ls --json exits 1 ("One or more URLs matched no objects") on empty buckets
+        obj_count = 0
+        if objs_res.returncode != 0:
+            if "matched no objects" not in objs_res.stderr.lower():
+                failures.append(
+                    f"gcs_object_list_error:{b_name}:{objs_res.stderr.strip()}"
+                )
+        else:
+            try:
+                objs_data = json.loads(objs_res.stdout or "[]")
+            except json.JSONDecodeError as exc:
+                failures.append(f"gcs_object_list_parse_error:{b_name}:{exc}")
+            else:
+                if not isinstance(objs_data, list):
+                    failures.append(f"gcs_object_list_parse_error:{b_name}:not_list")
+                else:
+                    obj_count = sum(
+                        1
+                        for item in objs_data
+                        if isinstance(item, dict)
+                        and item.get("type", "cloud_object") == "cloud_object"
+                    )
 
         status = "SURVIVING_UNEXCUSED"
         if _LANGFUSE_BUCKET_RE.match(b_name) and is_locked:
