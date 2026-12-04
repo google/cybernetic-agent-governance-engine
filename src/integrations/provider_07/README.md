@@ -62,7 +62,7 @@ Configure `Provider07NormativeProvider.from_env()` via environment variables:
 |---|---|---|---|
 | `PROVIDER_07_ENDPOINT` | `http://localhost:8087` | Base URL for InferTheta API (partner-documented endpoints: prod `https://infertheta-cage-prod.onrender.com`, staging `https://infertheta-cage-staging.onrender.com`) | Public |
 | `PROVIDER_07_API_KEY` | `""` *(empty)* | Bearer token sent as `Authorization: Bearer <token>`. Optional in `from_env()` / constructor (for local unauthenticated `/health` checks or fail-closed auth tests), **required** for authenticated provider endpoints (`/baseline/{region}`, `/infer`, `/evidence-chain/{thread_id}`) which otherwise return HTTP `401` | **Secret** |
-| `PROVIDER_07_JWKS_URL` | `{endpoint}/.well-known/jwks.json` | Out-of-band JWKS manifest URL passed to `Ed25519KeyManifestClient` (restricted to `http` / `https` schemes) | Public |
+| `PROVIDER_07_JWKS_URL` | `{endpoint}/.well-known/jwks.json` | Out-of-band JWKS manifest URL passed to `Ed25519KeyManifestClient` (restricted to `http` / `https` schemes; plaintext `http://` is refused whenever `is_enforcing()` is true, so the default derived from an unset `PROVIDER_07_ENDPOINT` fails at construction rather than trusting a loopback manifest) | Public |
 | `PROVIDER_07_TIMEOUT_SECONDS` | `5.0` | HTTP request and JWKS fetch timeout in seconds | Public |
 | `PROVIDER_07_ALLOW_STEP1_UNSIGNED` | `false` | Dev/testing only (`"true"`, `"1"`, `"yes"`). Skips Ed25519 verification only when `signature == "unsigned-placeholder"`. Raises `RuntimeError` during `__init__()` whenever `is_enforcing()` is true | Internal |
 | `PROVIDER_07_EXPECTED_KID` | *(test harness only)* | Read by [`tests/integrations/provider_07/test_provider_07_live.py`](../../../tests/integrations/provider_07/test_provider_07_live.py), not by `Provider07NormativeProvider.from_env()`. Overrides expected `kid` (defaults to `infertheta-provider07-2026-01` if `"staging"` is in `PROVIDER_07_ENDPOINT`, else `infertheta-provider07-prod-2026-01`) | Public |
@@ -173,7 +173,7 @@ Decision admission is evaluated inline inside [`Provider07NormativeProvider.vali
 **Invariant**: Never verify a signature against an embedded public key supplied by the signed document.
 
 1. Extract `kid` from `Provider07InferenceResponse.kid`.
-2. Resolve the Ed25519 public key via [`Ed25519KeyManifestClient`](../trust/key_manifest.py) from `PROVIDER_07_JWKS_URL` (HTTP/HTTPS only, cached with 3600s TTL, performing at most one warm-cache refresh on an unknown `kid` to handle key rotation).
+2. Resolve the Ed25519 public key via [`Ed25519KeyManifestClient`](../trust/key_manifest.py) from `PROVIDER_07_JWKS_URL` (HTTPS in enforcing postures, HTTP additionally in `dev` / `test` / `ci`, cached with 3600s TTL, performing at most one warm-cache refresh on an unknown `kid` to handle key rotation).
 3. If JWKS fetch fails → `ValidationResult(admitted=False)` with `PROVIDER_07_JWKS_ERROR`.
 4. If `kid` is still absent (`None`) → `ValidationResult(admitted=False)` with `PROVIDER_07_UNKNOWN_KEY`.
 

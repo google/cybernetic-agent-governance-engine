@@ -132,7 +132,7 @@ For partner versions and live-run status, see
 
 Placeholder endpoints only. `PROVIDER_02_API_ENDPOINT`,
 `PROVIDER_02_API_KEY_SECRET` / `PROVIDER_02_API_KEY`,
-`PROVIDER_02_JWK_ENDPOINT`, `PROVIDER_02_JWK_CACHE_TTL_HOURS`,
+`PROVIDER_02_JWK_ENDPOINT` (relative by default, so it inherits the `PROVIDER_02_API_ENDPOINT` scheme and an enforcing posture requires that to be `https://`), `PROVIDER_02_JWK_CACHE_TTL_HOURS`,
 `PROVIDER_02_JWKS_TTL_S`, `PROVIDER_02_JWKS_MAX_STALENESS_S`,
 `PROVIDER_02_TIMEOUT_SECONDS`, `PROVIDER_02_ATTESTATION_ENABLED` (default
 `false`).
