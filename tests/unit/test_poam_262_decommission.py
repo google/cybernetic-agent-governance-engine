@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -54,12 +55,18 @@ if argv[:3] == ["storage", "buckets", "get-iam-policy"]:
     sys.stdout.write(json.dumps(fx.get("ev_bucket_iam", {"bindings": []})))
     sys.exit(0)
 if argv[:2] == ["storage", "ls"]:
-    sys.stdout.write(json.dumps(fx.get("bucket_objects", [])))
+    assert "--json" in argv, f"Expected structured --json flag on storage ls: {argv}"
+    objs = fx.get("bucket_objects", [])
+    if not objs:
+        sys.stderr.write("ERROR: (gcloud.storage.ls) One or more URLs matched no objects.\\n")
+        sys.exit(1)
+    sys.stdout.write(json.dumps(objs))
     sys.exit(0)
 for key in (
     "container clusters list",
     "sql instances list",
     "sql backups list",
+    "memorystore instances list",
     "redis instances list",
     "secrets list",
     "iam service-accounts list",
@@ -181,7 +188,22 @@ def test_verify_only_passes_with_crypto_erased_telemetry_and_intact_evidence(
                 "retentionPolicy": {"isLocked": True, "retentionPeriod": "7776000"},
             }
         ],
-        "bucket_objects": [{"name": "obj1"}],
+        "bucket_objects": [
+            {
+                "type": "prefix",
+                "url": "gs://langfuse-event-upload-wkld-1-a1b2c3d4/p/",
+            },
+            {
+                "type": "cloud_object",
+                "url": "gs://langfuse-event-upload-wkld-1-a1b2c3d4/p/obj1#1760000000000000",
+                "metadata": {"name": "p/obj1"},
+            },
+            {
+                "type": "cloud_object",
+                "url": "gs://langfuse-event-upload-wkld-1-a1b2c3d4/p/obj:with:colon#1760000000000001",
+                "metadata": {"name": "p/obj:with:colon"},
+            },
+        ],
         "kms keys versions list": [
             {
                 "name": "projects/wkld-1/locations/us-central1/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1",
@@ -219,6 +241,7 @@ def test_verify_only_passes_with_crypto_erased_telemetry_and_intact_evidence(
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert report["schema"] == "mp6_decommission_report_v1"
     assert report["overall_status"] == "PASS"
+    assert report["gcs"]["buckets"][0]["object_and_version_count"] == 2
     assert (
         report["gcs"]["buckets"][0]["sanitization_status"]
         == "key_destroyed_ciphertext_retained_under_lien"
@@ -230,11 +253,16 @@ def test_verify_only_passes_with_crypto_erased_telemetry_and_intact_evidence(
 def test_verify_only_fails_closed_on_surviving_sql_secrets_un_erased_bucket_or_orphaned_iam(
     tmp_path: Path,
 ) -> None:
-    """Verifier fails closed whenever Cloud SQL, secrets, enabled CMEK, or workload IAM survive."""
+    """Verifier fails closed whenever Cloud SQL, Valkey, secrets, enabled CMEK, or workload IAM survive."""
     fx = {
         "sql instances list": [{"name": "cage-pg-prod"}],
         "sql backups list": [{"id": "bkp-1"}],
-        "redis instances list": [{"name": "cage-valkey-gov"}],
+        "memorystore instances list": [
+            {
+                "name": "projects/wkld-1/locations/us-central1/instances/cage-valkey-gov-prod"
+            }
+        ],
+        "redis instances list": [],
         "secrets list": [{"name": "projects/wkld-1/secrets/cage-gateway-salt"}],
         "iam service-accounts list": [
             {"email": "cage-compliance-bridge@wkld-1.iam.gserviceaccount.com"}
@@ -279,6 +307,7 @@ def test_verify_only_fails_closed_on_surviving_sql_secrets_un_erased_bucket_or_o
     assert proc.returncode == 1
     report = json.loads(proc.stdout)
     assert report["overall_status"] == "FAIL"
+    assert report["memorystore"]["instances"] == ["cage-valkey-gov-prod"]
     joined = "\n".join(report["failures"])
     assert "surviving_cloud_sql" in joined
     assert "surviving_memorystore" in joined
@@ -391,3 +420,306 @@ def test_legacy_cloud_run_and_financial_advisor_redis_are_absent_from_teardown_s
         "hf-token-secret",
     ):
         assert legacy_token not in text
+
+
+def test_verify_only_handles_empty_locked_telemetry_bucket_structurally(
+    tmp_path: Path,
+) -> None:
+    """Empty buckets returning matched-no-objects exit 1 cleanly yield object_and_version_count == 0."""
+    fx = {
+        "storage buckets list": [
+            {
+                "name": "langfuse-events-wkld-1-a1b2c3d4",
+                "retentionPolicy": {"isLocked": True, "retentionPeriod": "7776000"},
+            }
+        ],
+        "bucket_objects": [],
+        "kms keys versions list": [
+            {
+                "name": "projects/wkld-1/locations/us-central1/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1",
+                "state": "DESTROYED",
+            }
+        ],
+        "alpha resource-manager liens list": [
+            {"name": "restrictions/gcs-lien", "origin": "storage.googleapis.com"}
+        ],
+        "ev_bucket_describe": {
+            "name": "ev-1-evidence-worm-prod",
+            "retentionPolicy": {"isLocked": True, "retentionPeriod": "220752000"},
+        },
+    }
+    proc, _ = _run_cli(
+        tmp_path,
+        [
+            "--project-id=wkld-1",
+            "--evidence-project-id=ev-1",
+            "--env=prod",
+            "--verify-only",
+        ],
+        fixture=fx,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    report = json.loads(proc.stdout)
+    assert report["gcs"]["buckets"][0]["object_and_version_count"] == 0
+    assert (
+        report["gcs"]["buckets"][0]["sanitization_status"]
+        == "key_destroyed_ciphertext_retained_under_lien"
+    )
+
+
+# Every google_* resource type declared in infra/targets/gcp-gke/*.tf and its called
+# infra/modules/*/*.tf modules must be classified here so new Terraform resource types
+# cannot silently evade verify_disposition() coverage.
+TERRAFORM_RESOURCE_DISPOSITION_COVERAGE: dict[str, dict[str, Any]] = {
+    # --- Enumerated live in deployment/teardown.py:verify_disposition() ---
+    "google_container_cluster": {
+        "mode": "live_verified",
+        "cli_tokens": ("container", "clusters", "list"),
+    },
+    "google_container_node_pool": {
+        "mode": "live_verified",
+        "cli_tokens": ("container", "clusters", "list"),
+    },
+    "google_sql_database_instance": {
+        "mode": "live_verified",
+        "cli_tokens": ("sql", "instances", "list"),
+    },
+    "google_sql_database": {
+        "mode": "live_verified",
+        "cli_tokens": ("sql", "instances", "list"),
+    },
+    "google_sql_user": {
+        "mode": "live_verified",
+        "cli_tokens": ("sql", "instances", "list"),
+    },
+    "google_memorystore_instance": {
+        "mode": "live_verified",
+        "cli_tokens": ("memorystore", "instances", "list"),
+    },
+    "google_redis_instance": {
+        "mode": "live_verified",
+        "cli_tokens": ("redis", "instances", "list"),
+    },
+    "google_service_account": {
+        "mode": "live_verified",
+        "cli_tokens": ("iam", "service-accounts", "list"),
+    },
+    "google_storage_bucket": {
+        "mode": "live_verified",
+        "cli_tokens": ("storage", "buckets", "list"),
+    },
+    "google_storage_bucket_object": {
+        "mode": "live_verified",
+        "cli_tokens": ("storage", "ls", "-a", "--json"),
+    },
+    "google_kms_crypto_key": {
+        "mode": "live_verified",
+        "cli_tokens": ("kms", "keys", "versions", "list"),
+    },
+    # --- Destroyed by terraform destroy or scoped to IAM/network/control plane (non-data) ---
+    "google_access_context_manager_access_policy": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "VPC-SC perimeter metadata; contains no workload state or custody records.",
+    },
+    "google_access_context_manager_service_perimeter": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "VPC-SC perimeter binding destroyed cleanly by terraform destroy.",
+    },
+    "google_binary_authorization_attestor": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "BinAuthz attestor config destroyed by terraform destroy.",
+    },
+    "google_binary_authorization_attestor_iam_member": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "IAM binding on attestor; destroyed with workload stack.",
+    },
+    "google_binary_authorization_policy": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Project BinAuthz admission policy reset on teardown.",
+    },
+    "google_cloud_run_v2_service_iam_member": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "IAM binding only; no persistent data store.",
+    },
+    "google_compute_firewall": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "VPC firewall rules torn down by terraform destroy.",
+    },
+    "google_compute_global_address": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Reserved internal/ingress IP released by terraform destroy.",
+    },
+    "google_compute_network": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "VPC network destroyed after GKE/SQL/Memorystore teardown.",
+    },
+    "google_compute_router": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Cloud Router destroyed with VPC network.",
+    },
+    "google_compute_router_nat": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Cloud NAT destroyed with VPC network.",
+    },
+    "google_compute_security_policy": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Cloud Armor policy destroyed by terraform destroy.",
+    },
+    "google_compute_subnetwork": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "VPC subnetwork destroyed after cluster teardown.",
+    },
+    "google_container_analysis_note": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "BinAuthz Container Analysis note metadata.",
+    },
+    "google_container_analysis_note_iam_member": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "IAM binding on Container Analysis note.",
+    },
+    "google_dns_record_set": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "DNS record destroyed by terraform destroy.",
+    },
+    "google_iam_workload_identity_pool": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "WIF federation pool destroyed by terraform destroy.",
+    },
+    "google_iam_workload_identity_pool_provider": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "WIF provider destroyed by terraform destroy.",
+    },
+    "google_kms_crypto_key_iam_binding": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "KMS IAM binding removed/detached per custody posture.",
+    },
+    "google_kms_crypto_key_iam_member": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "KMS IAM member removed on teardown.",
+    },
+    "google_kms_crypto_key_iam_policy": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "KMS IAM policy detached/removed on teardown.",
+    },
+    "google_kms_key_ring": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "KMS KeyRing container (GCP rings are non-deletable; keys crypto-erased via versions).",
+    },
+    "google_logging_project_sink": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Cloud Logging sink destroyed; destination AU-11 bucket verified in evidence_project_id.",
+    },
+    "google_monitoring_alert_policy": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Alerting policy metadata destroyed by terraform destroy.",
+    },
+    "google_monitoring_metric_descriptor": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Metric descriptor metadata destroyed by terraform destroy.",
+    },
+    "google_network_connectivity_service_connection_policy": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "PSC service connection policy destroyed after Memorystore Valkey deletion.",
+    },
+    "google_privateca_ca_pool": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Linkerd CA pool destroyed on workload teardown.",
+    },
+    "google_privateca_ca_pool_iam_member": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "CA pool IAM binding destroyed with workload stack.",
+    },
+    "google_privateca_certificate_authority": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Internal Linkerd issuer CA destroyed on workload teardown.",
+    },
+    "google_project_iam_audit_config": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Project audit config policy binding.",
+    },
+    "google_project_iam_member": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Project IAM binding removed by terraform destroy / teardown IAM revocation.",
+    },
+    "google_project_service": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Enabled GCP API service entry.",
+    },
+    "google_pubsub_subscription_iam_member": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Pub/Sub subscription IAM binding.",
+    },
+    "google_pubsub_topic_iam_member": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Pub/Sub topic IAM binding.",
+    },
+    "google_secret_manager_secret_iam_member": {
+        "mode": "live_verified",
+        "cli_tokens": ("secrets", "list"),
+    },
+    "google_service_account_iam_binding": {
+        "mode": "live_verified",
+        "cli_tokens": ("iam", "service-accounts", "list"),
+    },
+    "google_service_networking_connection": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Private services access peering destroyed with VPC network.",
+    },
+    "google_storage_bucket_iam_member": {
+        "mode": "live_verified",
+        "cli_tokens": ("storage", "buckets", "get-iam-policy"),
+    },
+    "google_storage_hmac_key": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "SA-owned HMAC key destroyed when SA / Terraform stack is deleted.",
+    },
+}
+
+
+def test_every_gcp_gke_terraform_resource_type_is_covered_by_disposition_verifier() -> (
+    None
+):
+    """POAM-2026-262: fail closed if new google_* Terraform resources lack disposition coverage."""
+    root = REPO_ROOT / "infra" / "targets" / "gcp-gke"
+    tf_files: list[Path] = sorted(root.glob("*.tf"))
+    called_mod_dirs: set[Path] = set()
+    for tf in list(tf_files):
+        for match in re.finditer(
+            r'source\s*=\s*"([^"]+)"', tf.read_text(encoding="utf-8")
+        ):
+            candidate = (root / match.group(1)).resolve()
+            if candidate.is_dir():
+                called_mod_dirs.add(candidate)
+    for mod_dir in sorted(called_mod_dirs):
+        tf_files.extend(sorted(mod_dir.rglob("*.tf")))
+
+    discovered_types: set[str] = set()
+    for tf in tf_files:
+        for match in re.finditer(
+            r'resource\s+"(google_[a-z0-9_]+)"', tf.read_text(encoding="utf-8")
+        ):
+            discovered_types.add(match.group(1))
+
+    missing = discovered_types - set(TERRAFORM_RESOURCE_DISPOSITION_COVERAGE)
+    defense_in_depth = {"google_redis_instance"}
+    stale = (
+        set(TERRAFORM_RESOURCE_DISPOSITION_COVERAGE)
+        - discovered_types
+        - defense_in_depth
+    )
+    assert not missing, (
+        "Unclassified google_* resource types in gcp-gke/modules — add live gcloud verification "
+        f"in deployment/teardown.py or explicit classification here: {sorted(missing)}"
+    )
+    assert not stale, (
+        f"Stale entries in TERRAFORM_RESOURCE_DISPOSITION_COVERAGE not present in Terraform: {sorted(stale)}"
+    )
+
+    teardown_src = SCRIPT.read_text(encoding="utf-8")
+    for res_type, meta in TERRAFORM_RESOURCE_DISPOSITION_COVERAGE.items():
+        if meta["mode"] == "live_verified":
+            for token in meta["cli_tokens"]:
+                assert f'"{token}"' in teardown_src, (
+                    f"{res_type} claims live verification via {meta['cli_tokens']!r}, "
+                    f"but token {token!r} is missing from deployment/teardown.py"
+                )
