@@ -204,6 +204,11 @@ jobs:
           sudo mv "${RUNNER_TEMP}/lula" /usr/local/bin/lula
           opa version
           lula version
+      - name: Install zsh for load_env.sh sourcing tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zsh
+          zsh --version
       - name: Run Pytest (unit/local)
         env:
           CAGE_ENV: "test"

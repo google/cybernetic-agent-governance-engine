@@ -40,7 +40,19 @@ pytestmark = [pytest.mark.unit, pytest.mark.local]
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GKE = REPO_ROOT / "infra" / "targets" / "gcp-gke"
 CLUSTER_MODULE = REPO_ROOT / "infra" / "modules" / "gcp_gke_cluster"
-PROFILES = sorted(p.name for p in GKE.glob("*.tfvars"))
+
+
+# Committed profiles only. terraform.tfvars and *.auto.tfvars are operator-local
+# (gitignored), and Terraform loads them without being asked.
+def _committed_profiles(gke_dir: Path) -> list[str]:
+    return sorted(
+        p.name
+        for p in gke_dir.glob("*.tfvars")
+        if p.name != "terraform.tfvars" and not p.name.endswith(".auto.tfvars")
+    )
+
+
+PROFILES = _committed_profiles(GKE)
 VERIFIED_L4_G2_ZONES: dict[str, list[str]] = {
     "us-central1": ["us-central1-a", "us-central1-b", "us-central1-c"],
     "europe-west1": ["europe-west1-b", "europe-west1-c"],
@@ -98,6 +110,19 @@ def test_enable_vllm_is_kept_only_to_fail_with_a_migration_message() -> None:
     for tf in sorted(GKE.glob("*.tf")):
         text = _read(tf).replace(block, "")
         assert "var.enable_vllm" not in text, f"{tf.name} still reads enable_vllm"
+
+
+def test_committed_profiles_excludes_operator_local_tfvars(tmp_path: Path) -> None:
+    for name in (
+        "staging.tfvars",
+        "prod.tfvars",
+        "terraform.tfvars",
+        "terraform.auto.tfvars",
+        "local.auto.tfvars",
+    ):
+        (tmp_path / name).write_text("", encoding="utf-8")
+    assert _committed_profiles(tmp_path) == ["prod.tfvars", "staging.tfvars"]
+    assert "terraform.auto.tfvars" not in PROFILES
 
 
 @pytest.mark.parametrize("profile", PROFILES)

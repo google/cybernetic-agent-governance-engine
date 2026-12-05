@@ -38,8 +38,10 @@ _cage_load_env() {
         fi
 
         if [[ "$line" =~ ^([A-Z_][A-Z0-9_]*)=(.*)$ ]]; then
-            var_name="${BASH_REMATCH[1]}"
-            var_value="${BASH_REMATCH[2]}"
+            # Use POSIX parameter expansion rather than BASH_REMATCH so sourcing
+            # works identically under both bash and zsh (POAM-2026-164 EF13a).
+            var_name="${line%%=*}"
+            var_value="${line#*=}"
 
             # Strip surrounding quotes without spawning external subprocesses
             var_value="${var_value%\"}"
