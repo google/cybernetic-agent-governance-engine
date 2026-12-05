@@ -202,6 +202,11 @@ def _classify_fields(
     if "ApprovalRecord" in combined and "ValidationError" in combined:
         return (BUCKET_HARNESS, "harness_approval_record_fixture")
     if (
+        "test_hangup_restores_the_original_count" in nodeid
+        and "assert 0 == 129" in combined
+    ):
+        return (BUCKET_HARNESS, "harness_inherited_sighup")
+    if (
         "WebhookRegistry: endpoint URL" in combined
         or "CheckpointDurabilityError" in combined
         or "MissingBucketConfigError" in combined
