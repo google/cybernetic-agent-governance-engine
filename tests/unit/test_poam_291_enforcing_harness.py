@@ -388,3 +388,20 @@ def test_committed_enforcing_baseline_artifact_and_diff_contract(
         triage_main(["--junitxml", str(regression_xml), "--diff", str(baseline_path)])
         == 1
     )
+
+    kms_init_xml = tmp_path / "kms_init.xml"
+    kms_init_xml.write_text(
+        """<?xml version="1.0" encoding="utf-8"?>
+<testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0">
+  <testcase classname="tests.test_routing_seal.TestRoutingSeal" name="test_happy_path">
+    <failure message="RuntimeError: [KMSSigner] KMS client init failed: [Errno 2] No such file or directory">src/gateway/governance/kms_signer.py:90: in _build_kms_client
+    raise RuntimeError("KMS client init failed")</failure>
+  </testcase>
+</testsuite>
+""",
+        encoding="utf-8",
+    )
+    _, kms_records = parse_junit_xml(kms_init_xml)
+    assert len(kms_records) == 1
+    assert kms_records[0].bucket == BUCKET_HARNESS
+    assert kms_records[0].rule == "harness_unmocked_kms_api"

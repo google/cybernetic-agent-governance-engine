@@ -1694,3 +1694,54 @@ jobs:
           if [ -n "$(docker ps -q --filter name=^cage-redis-service$)" ]; then
             docker rm -f cage-redis-service
           fi
+
+  enforcing-posture:
+    name: "Enforcing Posture Suite (CAGE_ENV=staging)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: "pyproject.toml"
+      - name: Install Dependencies
+        run: uv sync --locked --all-groups --all-extras
+      - name: Install OPA (0.70.0)
+        run: |
+          OPA_VERSION="0.70.0"
+          OPA_SHA256="00d114b94fdb1606a48cccdfc73c9ccdc62c38721150131ae578d5ff3df5c084"
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 5 --retry-connrefused \
+            -o "${RUNNER_TEMP}/opa" \
+            "https://openpolicyagent.org/downloads/v${OPA_VERSION}/opa_linux_amd64_static"
+          echo "${OPA_SHA256}  ${RUNNER_TEMP}/opa" | sha256sum -c -
+          chmod 0755 "${RUNNER_TEMP}/opa"
+          sudo mv "${RUNNER_TEMP}/opa" /usr/local/bin/opa
+          opa version
+      - name: Run Enforcing-Posture Suites (--run-enforcing-posture)
+        env:
+          CAGE_ENV: "staging"
+          KMS_GOVERNANCE_KEY: "projects/test-project/locations/us-central1/keyRings/test-ring/cryptoKeys/gateway-seal/cryptoKeyVersions/1"
+        run: |
+          uv run --no-sync pytest \
+            -p no:langsmith -p no:langsmith_plugin \
+            --run-enforcing-posture -n 4 --no-cov -v \
+            tests/integration/test_advisor_proxy_e2e_invariants.py \
+            tests/governor/test_warrant_reliance_e2e.py \
+            tests/governor/test_composition_root.py \
+            tests/governor/test_startup_posture.py \
+            tests/governor/test_domain_tier_wiring.py::test_finance_plugin_contributes_causal_tier_when_opted_in \
+            tests/test_asserted_principal.py::TestQuerySpanCarriesNoIdentityOrContent \
+            tests/test_cbf_negative_paths.py::test_read_cbf_state_falls_back_when_kms_verify_raises \
+            tests/test_cbf_negative_paths.py::test_read_cbf_state_raises_integrity_error_when_kms_verify_raises_in_enforcing \
+            tests/test_cbf_negative_paths.py::test_read_cbf_state_falls_back_when_reconciliation_raises \
+            tests/test_cbf_negative_paths.py::test_read_cbf_state_raises_unavailable_when_reconciliation_raises_in_enforcing \
+            tests/test_fence_epoch.py::TestFenceEpochRegressionDetection \
+            tests/unit/test_poam_291_cbf_optout_guard.py \
+            tests/unit/test_poam_291_enforcing_harness.py

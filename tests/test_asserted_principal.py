@@ -786,13 +786,45 @@ def _query_request(graph: _CapturingGraph) -> SimpleNamespace:
     )
 
 
+def _verified_oidc_request(
+    graph: _CapturingGraph,
+    monkeypatch: pytest.MonkeyPatch,
+    ed25519_keypair: tuple[Ed25519PrivateKey, str],
+    *,
+    user_id: str,
+) -> tuple[SimpleNamespace, PrincipalIdentity]:
+    """Configure OIDC JWKS env and return a verified (request, PrincipalIdentity) pair."""
+    priv, pub_pem = ed25519_keypair
+    monkeypatch.setenv("CAGE_USER_OIDC_ISSUER", _OIDC_ISSUER)
+    monkeypatch.setenv("CAGE_USER_OIDC_AUDIENCE", _OIDC_AUDIENCE)
+    monkeypatch.setenv("CAGE_USER_OIDC_JWKS_JSON", json.dumps({_OIDC_KID: pub_pem}))
+    token = _mint_user_jwt(priv, sub=user_id)
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(graph=graph)),
+        headers={"authorization": f"Bearer {token}"},
+    )
+    identity = PrincipalIdentity(
+        user_id=user_id,
+        verified=True,
+        issuer=_OIDC_ISSUER,
+        kid=_OIDC_KID,
+    )
+    return request, identity
+
+
 class TestQuerySpanCarriesNoIdentityOrContent:
     """The /agent/query span records cage.principal.verified, never the principal,
     the prompt or the response."""
 
     async def test_span_records_unverified_flag_without_principal(
-        self, advisor_server: Any, stub_cache: MagicMock
+        self,
+        advisor_server: Any,
+        stub_cache: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        monkeypatch.setenv("CAGE_ENV", "dev")
+        monkeypatch.delenv("CAGE_USER_OIDC_ISSUER", raising=False)
+        monkeypatch.delenv("CAGE_REQUIRE_VERIFIED_PRINCIPAL", raising=False)
         exporter = InMemorySpanExporter()
         provider = TracerProvider()
         provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -836,32 +868,20 @@ class TestQuerySpanCarriesNoIdentityOrContent:
         ed25519_keypair: tuple[Ed25519PrivateKey, str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        priv, pub_pem = ed25519_keypair
-        monkeypatch.setenv("CAGE_USER_OIDC_ISSUER", _OIDC_ISSUER)
-        monkeypatch.setenv("CAGE_USER_OIDC_AUDIENCE", _OIDC_AUDIENCE)
-        monkeypatch.setenv("CAGE_USER_OIDC_JWKS_JSON", json.dumps({_OIDC_KID: pub_pem}))
-        token = _mint_user_jwt(priv, sub="user:alice@example.com")
-
         exporter = InMemorySpanExporter()
         provider = TracerProvider()
         provider.add_span_processor(SimpleSpanProcessor(exporter))
         tracer = provider.get_tracer(__name__)
         graph = _CapturingGraph()
-        request = SimpleNamespace(
-            app=SimpleNamespace(state=SimpleNamespace(graph=graph)),
-            headers={"authorization": f"Bearer {token}"},
+        request, identity = _verified_oidc_request(
+            graph, monkeypatch, ed25519_keypair, user_id="user:alice@example.com"
         )
 
         with tracer.start_as_current_span("POST /agent/query"):
             result = await advisor_server.query_agent(
                 QueryRequest(prompt="Hello", user_id="user:alice@example.com"),
                 request,
-                _auth=PrincipalIdentity(
-                    user_id="user:alice@example.com",
-                    verified=True,
-                    issuer=_OIDC_ISSUER,
-                    kid=_OIDC_KID,
-                ),
+                _auth=identity,
             )
 
         assert result["response"] == "Diversify across index funds."
@@ -871,17 +891,24 @@ class TestQuerySpanCarriesNoIdentityOrContent:
         assert leaks([span], "alice") == []
 
     async def test_canary_prompt_user_and_response_are_never_exported(
-        self, advisor_server: Any, stub_cache: MagicMock
+        self,
+        advisor_server: Any,
+        stub_cache: MagicMock,
+        ed25519_keypair: tuple[Ed25519PrivateKey, str],
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         capture = CanaryCapture()
         graph = _CanaryGraph()
         prompt = f"Should I move my savings into {_PROMPT_CANARY}?"
+        request, identity = _verified_oidc_request(
+            graph, monkeypatch, ed25519_keypair, user_id=_USER_CANARY
+        )
 
         with capture.tracer.start_as_current_span("POST /agent/query"):
             result = await advisor_server.query_agent(
                 QueryRequest(prompt=prompt, user_id=_USER_CANARY),
-                _query_request(graph),
-                _auth="test",
+                request,
+                _auth=identity,
             )
 
         canaries = (_PROMPT_CANARY, _USER_CANARY, _RESPONSE_CANARY)
@@ -899,22 +926,29 @@ class TestQuerySpanCarriesNoIdentityOrContent:
         assert raw.attributes[SPAN_ATTR_CONTENT_OUTPUT_LENGTH] == len(
             result["response"]
         )
-        assert raw.attributes[SPAN_ATTR_CAGE_PRINCIPAL_VERIFIED] is False
+        assert raw.attributes[SPAN_ATTR_CAGE_PRINCIPAL_VERIFIED] is True
         # ... and nothing that leaves the process carries them.
         assert leaks(capture.exported_spans(), *canaries) == []
 
     async def test_cached_response_is_never_exported(
-        self, advisor_server: Any, stub_cache: MagicMock
+        self,
+        advisor_server: Any,
+        stub_cache: MagicMock,
+        ed25519_keypair: tuple[Ed25519PrivateKey, str],
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         stub_cache.get.return_value = f"Cached answer about {_RESPONSE_CANARY}."
         capture = CanaryCapture()
         graph = _CapturingGraph()
+        request, identity = _verified_oidc_request(
+            graph, monkeypatch, ed25519_keypair, user_id=_USER_CANARY
+        )
 
         with capture.tracer.start_as_current_span("POST /agent/query"):
             result = await advisor_server.query_agent(
                 QueryRequest(prompt=f"What is {_PROMPT_CANARY}?", user_id=_USER_CANARY),
-                _query_request(graph),
-                _auth="test",
+                request,
+                _auth=identity,
             )
 
         assert result["response"] == stub_cache.get.return_value
@@ -940,17 +974,22 @@ class TestQuerySpanCarriesNoIdentityOrContent:
         self,
         advisor_server: Any,
         stub_cache: MagicMock,
+        ed25519_keypair: tuple[Ed25519PrivateKey, str],
+        monkeypatch: pytest.MonkeyPatch,
         thread_id: str,
         recorded: bool,
     ) -> None:
         capture = CanaryCapture()
         graph = _CapturingGraph()
+        request, identity = _verified_oidc_request(
+            graph, monkeypatch, ed25519_keypair, user_id=_USER_CANARY
+        )
 
         with capture.tracer.start_as_current_span("POST /agent/query"):
             await advisor_server.query_agent(
                 QueryRequest(prompt="Hello", user_id=_USER_CANARY, thread_id=thread_id),
-                _query_request(graph),
-                _auth="test",
+                request,
+                _auth=identity,
             )
 
         assert graph.calls[0]["config"]["configurable"]["thread_id"] == thread_id

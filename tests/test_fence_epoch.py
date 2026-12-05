@@ -248,75 +248,106 @@ class TestFenceEpochRegressionDetection:
         assert reason == "OK"
 
     @pytest.mark.asyncio
-    async def test_epoch_regression_returns_none_balance(
-        self, cbf_instance, mock_redis_client
-    ):
-        """R-05: When epoch regresses, _read_cbf_state_atomic returns None balance."""
+    async def test_epoch_regression_returns_none_balance(self, cbf_instance):
+        """R-05: When epoch regresses on reconciled path, _read_cbf_state_atomic returns None balance."""
+        fakeredis = pytest.importorskip("fakeredis.aioredis")
+        fake_redis = fakeredis.FakeRedis(decode_responses=True)
+        await fake_redis.set("safety:current_cash", "100000.0")
+        await fake_redis.set("safety:fence_epoch", "50")
+        await fake_redis.set("safety:fence_epoch_hwm", "50")
+
+        mock_redis_mod = MagicMock()
+        mock_redis_mod.get_raw_client = MagicMock(return_value=fake_redis)
+
+        verified = MagicMock(
+            is_valid=True,
+            signature="valid-sig",
+            kms_key_id="reconciler-kid",
+            signing_algorithm="gcp_kms",
+            sequence=1,
+            state_scalar=100_000.0,
+            source="plaid",
+            verified_at=1_700_000_000.0,
+            invariant_id="finance.cash_balance",
+        )
+
         with (
             patch(
                 "src.gateway.governance.safety.cbf_engine.redis_client",
-                mock_redis_client,
+                mock_redis_mod,
             ),
             patch(
                 "src.gateway.governance.safety.cbf_engine._FENCE_EPOCH_ENABLED", True
             ),
-        ):
-            # Set last seen epoch higher
-            cbf_instance._last_seen_epoch = 100
-
-            # Mock the pipeline to return regressed epoch
-            pipeline_mock = MagicMock()
-            pipeline_mock.get = MagicMock()
-            pipeline_mock.execute = AsyncMock(
-                return_value=["100000.0", "50"]  # epoch 50 < 100
-            )
-            pipeline_mock.__aenter__ = AsyncMock(return_value=pipeline_mock)
-            pipeline_mock.__aexit__ = AsyncMock(return_value=None)
-            mock_redis_client.get_raw_client = MagicMock(return_value=mock_redis_client)
-            mock_redis_client.pipeline = MagicMock(return_value=pipeline_mock)
-
-            # Mock reconciliation to fail so we hit self-reported path
-            with patch(
+            patch(
+                "src.gateway.governance.safety.cbf_engine._REPLAY_DEFENSE_ENABLED",
+                False,
+            ),
+            patch(
                 "src.gateway.governance.safety.cbf_engine.asyncio.to_thread",
-                side_effect=Exception("mock reconciliation failure"),
-            ):
-                state = await cbf_instance._read_cbf_state_atomic()
+                AsyncMock(return_value=verified),
+            ),
+            patch(
+                "src.gateway.governance.reconciliation.trust.verify_snapshot_signature",
+                return_value=True,
+            ),
+        ):
+            cbf_instance._last_seen_epoch = 100
+            state = await cbf_instance._read_cbf_state_atomic()
 
             assert state["current_cash"] is None
             assert state["source"] == "epoch_regression"
             assert state["fence_epoch"] == 50
 
     @pytest.mark.asyncio
-    async def test_verify_action_rejects_on_epoch_regression(
-        self, cbf_instance, mock_redis_client
-    ):
+    async def test_verify_action_rejects_on_epoch_regression(self, cbf_instance):
         """R-05: verify_action must reject when epoch has regressed."""
+        fakeredis = pytest.importorskip("fakeredis.aioredis")
+        fake_redis = fakeredis.FakeRedis(decode_responses=True)
+        await fake_redis.set("safety:current_cash", "100000.0")
+        await fake_redis.set("safety:fence_epoch", "50")
+        await fake_redis.set("safety:fence_epoch_hwm", "50")
+
+        mock_redis_mod = MagicMock()
+        mock_redis_mod.get_raw_client = MagicMock(return_value=fake_redis)
+
+        verified = MagicMock(
+            is_valid=True,
+            signature="valid-sig",
+            kms_key_id="reconciler-kid",
+            signing_algorithm="gcp_kms",
+            sequence=1,
+            state_scalar=100_000.0,
+            source="plaid",
+            verified_at=1_700_000_000.0,
+            invariant_id="finance.cash_balance",
+        )
+
         with (
             patch(
                 "src.gateway.governance.safety.cbf_engine.redis_client",
-                mock_redis_client,
+                mock_redis_mod,
             ),
             patch(
                 "src.gateway.governance.safety.cbf_engine._FENCE_EPOCH_ENABLED", True
             ),
+            patch(
+                "src.gateway.governance.safety.cbf_engine._REPLAY_DEFENSE_ENABLED",
+                False,
+            ),
+            patch(
+                "src.gateway.governance.safety.cbf_engine.asyncio.to_thread",
+                AsyncMock(return_value=verified),
+            ),
+            patch(
+                "src.gateway.governance.reconciliation.trust.verify_snapshot_signature",
+                return_value=True,
+            ),
         ):
             cbf_instance._last_seen_epoch = 100
-
-            pipeline_mock = MagicMock()
-            pipeline_mock.get = MagicMock()
-            pipeline_mock.execute = AsyncMock(return_value=["100000.0", "50"])
-            pipeline_mock.__aenter__ = AsyncMock(return_value=pipeline_mock)
-            pipeline_mock.__aexit__ = AsyncMock(return_value=None)
-            mock_redis_client.get_raw_client = MagicMock(return_value=mock_redis_client)
-            mock_redis_client.pipeline = MagicMock(return_value=pipeline_mock)
-
-            with patch(
-                "src.gateway.governance.safety.cbf_engine.asyncio.to_thread",
-                side_effect=Exception("mock"),
-            ):
-                result = await cbf_instance.verify_action(
-                    "execute_trade", {"amount": 1000.0}
-                )
+            result = await cbf_instance.verify_action(
+                "execute_trade", {"amount": 1000.0}
+            )
 
             assert "R-05 Fence epoch regression detected" in result
             assert "Fail-closed" in result

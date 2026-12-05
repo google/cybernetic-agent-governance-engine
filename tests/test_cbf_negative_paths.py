@@ -204,8 +204,12 @@ async def test_read_cbf_state_falls_back_when_kms_sig_invalid(make_cbf):
 
 
 @pytest.mark.asyncio
-async def test_read_cbf_state_falls_back_when_kms_verify_raises(make_cbf):
-    """When KMS.verify() raises, falls back to self-reported balance."""
+async def test_read_cbf_state_falls_back_when_kms_verify_raises(
+    make_cbf, monkeypatch: pytest.MonkeyPatch
+):
+    """In dev posture, when KMS.verify() raises, falls back to self-reported balance."""
+    monkeypatch.setenv("CAGE_ENV", "dev")
+    monkeypatch.delenv("CAGE_CBF_STRICT_MODE", raising=False)
     fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     await _seed_balance(fake_redis, _SAFE_BALANCE)
 
@@ -245,6 +249,51 @@ async def test_read_cbf_state_falls_back_when_kms_verify_raises(make_cbf):
         state = await cbf._read_cbf_state_atomic()
 
     assert state["source"] == "self_reported"
+
+
+@pytest.mark.asyncio
+async def test_read_cbf_state_raises_integrity_error_when_kms_verify_raises_in_enforcing(
+    make_cbf, monkeypatch: pytest.MonkeyPatch
+):
+    """In enforcing posture, KMS.verify() failure fails closed with GroundTruthIntegrityError."""
+    from src.gateway.governance.safety.cbf_engine import GroundTruthIntegrityError
+
+    monkeypatch.setenv("CAGE_ENV", "staging")
+    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    await _seed_balance(fake_redis, _SAFE_BALANCE)
+
+    cbf, _ = make_cbf(gamma=_GAMMA)
+    verified = MagicMock(
+        is_valid=True,
+        signature="some-sig",
+        kms_key_id="reconciler-kid",
+        signing_algorithm="gcp_kms",
+        sequence=0,
+        state_scalar=88_000.0,
+        source="plaid",
+        verified_at=1_700_000_000.0,
+        invariant_id="finance.cash_balance",
+    )
+    mock_signer = MagicMock()
+    mock_signer.verify_decision = MagicMock(
+        side_effect=RuntimeError("KMS network error")
+    )
+    mock_redis_mod = MagicMock()
+    mock_redis_mod.get_raw_client = MagicMock(return_value=fake_redis)
+
+    with (
+        patch("src.gateway.governance.safety.cbf_engine.redis_client", mock_redis_mod),
+        patch(
+            "src.gateway.governance.safety.cbf_engine.asyncio.to_thread",
+            AsyncMock(return_value=verified),
+        ),
+        patch(
+            "src.gateway.governance.reconciliation.trust.get_reconciler_verifier",
+            return_value=mock_signer,
+        ),
+    ):
+        with pytest.raises(GroundTruthIntegrityError, match="KMS verification failed"):
+            await cbf._read_cbf_state_atomic()
 
 
 # ---------------------------------------------------------------------------
@@ -406,8 +455,12 @@ async def test_read_cbf_state_rejects_sequence_regression_and_strict_self_report
 
 
 @pytest.mark.asyncio
-async def test_read_cbf_state_falls_back_when_reconciliation_raises(make_cbf):
-    """When asyncio.to_thread(read_verified_balance) raises, falls back to self-reported."""
+async def test_read_cbf_state_falls_back_when_reconciliation_raises(
+    make_cbf, monkeypatch: pytest.MonkeyPatch
+):
+    """In dev posture, when reconciliation read raises, falls back to self-reported."""
+    monkeypatch.setenv("CAGE_ENV", "dev")
+    monkeypatch.delenv("CAGE_CBF_STRICT_MODE", raising=False)
     fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     await _seed_balance(fake_redis, _SAFE_BALANCE)
 
@@ -428,6 +481,37 @@ async def test_read_cbf_state_falls_back_when_reconciliation_raises(make_cbf):
 
     assert state["source"] == "self_reported"
     assert state["current_cash"] == _SAFE_BALANCE
+
+
+@pytest.mark.asyncio
+@pytest.mark.covers(
+    "src.gateway.governance.safety.cbf_engine:ControlBarrierFunction._read_cbf_state_atomic#Reconciliation read failed:"
+)
+async def test_read_cbf_state_raises_unavailable_when_reconciliation_raises_in_enforcing(
+    make_cbf, monkeypatch: pytest.MonkeyPatch
+):
+    """In enforcing posture, reconciliation read failure fails closed with GroundTruthUnavailableError."""
+    from src.gateway.governance.safety.cbf_engine import GroundTruthUnavailableError
+
+    monkeypatch.setenv("CAGE_ENV", "staging")
+    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    await _seed_balance(fake_redis, _SAFE_BALANCE)
+
+    cbf, _ = make_cbf(gamma=_GAMMA)
+    mock_redis_mod = MagicMock()
+    mock_redis_mod.get_raw_client = MagicMock(return_value=fake_redis)
+
+    with (
+        patch("src.gateway.governance.safety.cbf_engine.redis_client", mock_redis_mod),
+        patch(
+            "src.gateway.governance.safety.cbf_engine.asyncio.to_thread",
+            AsyncMock(side_effect=ConnectionError("Redis unavailable")),
+        ),
+    ):
+        with pytest.raises(
+            GroundTruthUnavailableError, match="Reconciliation read failed"
+        ):
+            await cbf._read_cbf_state_atomic()
 
 
 # ---------------------------------------------------------------------------

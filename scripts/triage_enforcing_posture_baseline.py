@@ -183,6 +183,7 @@ def _classify_fields(
         return (BUCKET_HARNESS, f"harness_{phase}_failure")
     if (
         "Failed to fetch public key from KMS" in combined
+        or "KMS client init failed" in combined
         or "KMS asymmetricSign failed" in combined
         or "Set KMS_GOVERNANCE_PUBLIC_PEM to a local PEM file path" in combined
         or "Your default credentials were not found" in combined

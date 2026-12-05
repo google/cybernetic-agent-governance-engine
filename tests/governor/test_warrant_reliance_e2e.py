@@ -220,6 +220,7 @@ class Stack:
     seal_redis: Any
     evidence_redis: Any
     stream_key: str
+    webauthn_keys: dict[str, tuple[str, Any]] = dataclasses.field(default_factory=dict)
 
     async def validate(
         self, params: dict[str, Any], *, action: str = "execute_trade"
@@ -249,15 +250,25 @@ class Stack:
             )
 
     async def approve(self, deferred_id: str, *approvers: str) -> None:
+        from tests.fixtures.enforcing_bootstrap import sign_webauthn_approval_fields
+
         queue = DeferQueue(self.defer_redis)
         for urn in approvers:
+            cred_id, priv_key = self.webauthn_keys[urn]
+            webauthn_fields = sign_webauthn_approval_fields(
+                deferred_id,
+                urn,
+                cred_id=cred_id,
+                priv_key=priv_key,
+            )
             await queue.approve(
                 deferred_id,
                 ApprovalRecord(
                     approver_urn=urn,
                     approved_at_utc=datetime.now(timezone.utc).isoformat(),
-                    auth_method="OIDC",
+                    auth_method="WEBAUTHN",
                     auth_principal_hash=hashlib.sha256(urn.encode()).hexdigest(),
+                    **webauthn_fields,
                 ),
             )
 
@@ -337,18 +348,36 @@ StackFactory = Callable[..., Awaitable[Stack]]
 
 
 @pytest.fixture
-async def build(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[StackFactory]:
+async def build(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> AsyncIterator[StackFactory]:
     """Build a gateway around ``bootstrap_governor`` for the pinned region."""
-    monkeypatch.setenv("CAGE_SEAL_STRICT_MODE", "false")  # HMAC seals (dev)
+    from tests.fixtures.enforcing_bootstrap import (
+        install_hermetic_enforcing_bootstrap,
+        install_hermetic_webauthn_credentials,
+        seed_signed_cash_snapshot,
+    )
+
+    redis_server = fakeredis.FakeServer()
+    boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=redis_server)
+    await asyncio.to_thread(seed_signed_cash_snapshot, boot, cash_balance=_OPENING_CASH)
+    webauthn_keys = install_hermetic_webauthn_credentials(
+        monkeypatch, tmp_path, operator_urns=("urn:op:alice", "urn:op:bob")
+    )
+
     monkeypatch.setenv("CAGE_DOMAIN", "finance")
     monkeypatch.setenv(WARRANT_SOURCE_ENV, "provider_05")
     monkeypatch.delenv("CAGE_DEFER_ENABLED", raising=False)
     monkeypatch.setattr(constants, "_OVERLAY_DIRS", list(constants._OVERLAY_DIRS))
 
-    cbf_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+    cbf_redis = fakeredis.aioredis.FakeRedis(
+        server=redis_server, decode_responses=False
+    )
     fiscal_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     defer_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
-    seal_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+    seal_redis = fakeredis.aioredis.FakeRedis(
+        server=redis_server, decode_responses=False
+    )
     evidence_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     await cbf_redis.set(_CASH_KEY, str(_OPENING_CASH))
 
@@ -359,16 +388,13 @@ async def build(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[StackFactory]:
     )
     monkeypatch.setattr(
         "src.gateway.governance.safety.cbf_engine.sync_redis_client",
-        fakeredis.FakeRedis(decode_responses=True),
+        boot.sync_redis,
     )
     monkeypatch.setattr(
         "src.gateway.infrastructure.redis_client.redis_client", seal_redis
     )
-    # The causal tier caches its world-model verdict in (sync) Redis.
-    monkeypatch.setattr(
-        "src.gateway.infrastructure.redis_client.sync_redis_client",
-        fakeredis.FakeRedis(decode_responses=True),
-    )
+    # The causal tier caches its world-model verdict in (sync) Redis, while
+    # posture ping_ready() uses SyncFakeRedisShim backed by boot.sync_redis.
 
     @asynccontextmanager
     async def _queue() -> AsyncIterator[DeferQueue]:
@@ -432,6 +458,7 @@ async def build(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[StackFactory]:
                 **({"jurisdiction": _eu_jurisdiction()} if region == "EU_ECB" else {}),
             )
         governance_app.state.governor = governor
+        monkeypatch.setattr(governance_app.state, "redis", seal_redis, raising=False)
         root = WorkloadIdentityMiddleware(
             Starlette(routes=[Mount("/governance", app=governance_app)]),
             IdentityPolicy(trusted=frozenset({ADVISOR})),
@@ -453,12 +480,14 @@ async def build(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[StackFactory]:
             seal_redis=seal_redis,
             evidence_redis=evidence_redis,
             stream_key=sink._stream_key,
+            webauthn_keys=webauthn_keys,
         )
 
     yield _build
     for http in clients:
         await http.aclose()
     governance_app.state.governor = None
+    governance_app.state.redis = None
     await sink.stop()
 
 
@@ -484,6 +513,9 @@ def test_bootstrap_alone_resolves_provider_05_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """No override: bootstrap_governor reads CAGE_WARRANT_SOURCE itself."""
+    from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
+
+    install_hermetic_enforcing_bootstrap(monkeypatch)
     monkeypatch.setenv(WARRANT_SOURCE_ENV, "provider_05")
     monkeypatch.setattr(constants, "_OVERLAY_DIRS", list(constants._OVERLAY_DIRS))
     monkeypatch.setattr(
