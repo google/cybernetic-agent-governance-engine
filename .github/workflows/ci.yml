@@ -1696,7 +1696,9 @@ jobs:
           fi
 
   enforcing-posture:
-    name: "Enforcing Posture Suite (CAGE_ENV=staging)"
+    # POAM-2026-291 Criterion 3 curated subset (140 kernel/startup/auth/CBF tests
+    # out of ~13,800 full suite tests; 264 runtime-tail enforcing gaps stay Open).
+    name: "Enforcing Posture Subset — Kernel & Startup (CAGE_ENV=staging)"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

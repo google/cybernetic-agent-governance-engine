@@ -405,3 +405,20 @@ def test_committed_enforcing_baseline_artifact_and_diff_contract(
     assert len(kms_records) == 1
     assert kms_records[0].bucket == BUCKET_HARNESS
     assert kms_records[0].rule == "harness_unmocked_kms_api"
+
+    sighup_xml = tmp_path / "sighup.xml"
+    sighup_xml.write_text(
+        """<?xml version="1.0" encoding="utf-8"?>
+<testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0">
+  <testcase classname="tests.infrastructure.test_gke_load_test_script" name="test_hangup_restores_the_original_count">
+    <failure message="assert 0 == 129">tests/infrastructure/test_gke_load_test_script.py:527: in test_hangup_restores_the_original_count
+    assert returncode == 129</failure>
+  </testcase>
+</testsuite>
+""",
+        encoding="utf-8",
+    )
+    _, sighup_records = parse_junit_xml(sighup_xml)
+    assert len(sighup_records) == 1
+    assert sighup_records[0].bucket == BUCKET_HARNESS
+    assert sighup_records[0].rule == "harness_inherited_sighup"
