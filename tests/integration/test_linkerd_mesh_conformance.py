@@ -101,6 +101,10 @@ def render_mesh_policy_chart(
     canary_identities: list[str] | None = None,
 ) -> str:
     """Render ``infra/modules/gateway/mesh-policy`` for the given namespace and identities."""
+    helm_bin = shutil.which("helm")
+    assert helm_bin is not None, (
+        "helm binary must be installed on PATH to render infra/modules/gateway/mesh-policy"
+    )
     identities = (
         [ADVISOR_SPIFFE_ID] if trusted_identities is None else list(trusted_identities)
     )
@@ -108,201 +112,27 @@ def render_mesh_policy_chart(
     canaries = (
         [default_canary] if canary_identities is None else list(canary_identities)
     )
-    if shutil.which("helm") is not None:
-        set_args: list[str] = []
-        for idx, identity in enumerate(identities):
-            set_args.extend(["--set-string", f"trustedIdentities[{idx}]={identity}"])
-        for idx, identity in enumerate(canaries):
-            set_args.extend(["--set-string", f"canaryIdentities[{idx}]={identity}"])
-        res = subprocess.run(
-            [
-                "helm",
-                "template",
-                "mesh-policy",
-                str(MESH_POLICY_CHART_DIR),
-                "--namespace",
-                namespace,
-                *set_args,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=True,
-        )
-        return res.stdout
-
-    values = yaml.safe_load((MESH_POLICY_CHART_DIR / "values.yaml").read_text())
-    open_paths = list(values["openExactPaths"])
-    open_matches = "\n".join(
-        f"        - path:\n            type: Exact\n            value: {json.dumps(p)}"
-        for p in open_paths
+    set_args: list[str] = []
+    for idx, identity in enumerate(identities):
+        set_args.extend(["--set-string", f"trustedIdentities[{idx}]={identity}"])
+    for idx, identity in enumerate(canaries):
+        set_args.extend(["--set-string", f"canaryIdentities[{idx}]={identity}"])
+    res = subprocess.run(
+        [
+            helm_bin,
+            "template",
+            "mesh-policy",
+            str(MESH_POLICY_CHART_DIR),
+            "--namespace",
+            namespace,
+            *set_args,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
     )
-    docs = [
-        textwrap.dedent(
-            f"""\
-            apiVersion: policy.linkerd.io/v1beta3
-            kind: Server
-            metadata:
-              name: gateway-http
-              namespace: {namespace}
-            spec:
-              podSelector:
-                matchLabels:
-                  app: gateway
-              port: http
-            """
-        ),
-        (
-            "apiVersion: policy.linkerd.io/v1beta3\n"
-            "kind: HTTPRoute\n"
-            "metadata:\n"
-            "  name: gateway-open\n"
-            f"  namespace: {namespace}\n"
-            "spec:\n"
-            "  parentRefs:\n"
-            "    - group: policy.linkerd.io\n"
-            "      kind: Server\n"
-            "      name: gateway-http\n"
-            "  rules:\n"
-            "    - matches:\n"
-            f"{open_matches}\n"
-        ),
-        textwrap.dedent(
-            f"""\
-            apiVersion: policy.linkerd.io/v1beta3
-            kind: HTTPRoute
-            metadata:
-              name: gateway-canary
-              namespace: {namespace}
-            spec:
-              parentRefs:
-                - group: policy.linkerd.io
-                  kind: Server
-                  name: gateway-http
-              rules:
-                - matches:
-                    - method: POST
-                      path:
-                        type: Exact
-                        value: "/governance/validate-action"
-                    - method: POST
-                      path:
-                        type: Exact
-                        value: "/governance/policy-precheck"
-            ---
-            apiVersion: policy.linkerd.io/v1beta3
-            kind: HTTPRoute
-            metadata:
-              name: gateway-gated
-              namespace: {namespace}
-            spec:
-              parentRefs:
-                - group: policy.linkerd.io
-                  kind: Server
-                  name: gateway-http
-              rules:
-                - matches:
-                    - path:
-                        type: PathPrefix
-                        value: /
-            ---
-            apiVersion: policy.linkerd.io/v1alpha1
-            kind: NetworkAuthentication
-            metadata:
-              name: gateway-any-network
-              namespace: {namespace}
-            spec:
-              networks:
-                - cidr: 0.0.0.0/0
-                - cidr: ::/0
-            ---
-            apiVersion: policy.linkerd.io/v1alpha1
-            kind: AuthorizationPolicy
-            metadata:
-              name: gateway-open
-              namespace: {namespace}
-            spec:
-              targetRef:
-                group: policy.linkerd.io
-                kind: HTTPRoute
-                name: gateway-open
-              requiredAuthenticationRefs:
-                - group: policy.linkerd.io
-                  kind: NetworkAuthentication
-                  name: gateway-any-network
-            """
-        ),
-    ]
-    if identities:
-        id_lines = "\n".join(f"    - {json.dumps(i)}" for i in identities)
-        docs.append(
-            f"apiVersion: policy.linkerd.io/v1alpha1\n"
-            f"kind: MeshTLSAuthentication\n"
-            f"metadata:\n"
-            f"  name: gateway-trusted-clients\n"
-            f"  namespace: {namespace}\n"
-            f"spec:\n"
-            f"  identities:\n"
-            f"{id_lines}\n"
-            f"---\n"
-            f"apiVersion: policy.linkerd.io/v1alpha1\n"
-            f"kind: AuthorizationPolicy\n"
-            f"metadata:\n"
-            f"  name: gateway-canary-trusted\n"
-            f"  namespace: {namespace}\n"
-            f"spec:\n"
-            f"  targetRef:\n"
-            f"    group: policy.linkerd.io\n"
-            f"    kind: HTTPRoute\n"
-            f"    name: gateway-canary\n"
-            f"  requiredAuthenticationRefs:\n"
-            f"    - group: policy.linkerd.io\n"
-            f"      kind: MeshTLSAuthentication\n"
-            f"      name: gateway-trusted-clients\n"
-            f"---\n"
-            f"apiVersion: policy.linkerd.io/v1alpha1\n"
-            f"kind: AuthorizationPolicy\n"
-            f"metadata:\n"
-            f"  name: gateway-gated\n"
-            f"  namespace: {namespace}\n"
-            f"spec:\n"
-            f"  targetRef:\n"
-            f"    group: policy.linkerd.io\n"
-            f"    kind: HTTPRoute\n"
-            f"    name: gateway-gated\n"
-            f"  requiredAuthenticationRefs:\n"
-            f"    - group: policy.linkerd.io\n"
-            f"      kind: MeshTLSAuthentication\n"
-            f"      name: gateway-trusted-clients\n"
-        )
-    if canaries:
-        c_lines = "\n".join(f"    - {json.dumps(i)}" for i in canaries)
-        docs.append(
-            f"apiVersion: policy.linkerd.io/v1alpha1\n"
-            f"kind: MeshTLSAuthentication\n"
-            f"metadata:\n"
-            f"  name: gateway-canary-clients\n"
-            f"  namespace: {namespace}\n"
-            f"spec:\n"
-            f"  identities:\n"
-            f"{c_lines}\n"
-            f"---\n"
-            f"apiVersion: policy.linkerd.io/v1alpha1\n"
-            f"kind: AuthorizationPolicy\n"
-            f"metadata:\n"
-            f"  name: gateway-canary\n"
-            f"  namespace: {namespace}\n"
-            f"spec:\n"
-            f"  targetRef:\n"
-            f"    group: policy.linkerd.io\n"
-            f"    kind: HTTPRoute\n"
-            f"    name: gateway-canary\n"
-            f"  requiredAuthenticationRefs:\n"
-            f"    - group: policy.linkerd.io\n"
-            f"      kind: MeshTLSAuthentication\n"
-            f"      name: gateway-canary-clients\n"
-        )
-    return "\n---\n".join(docs)
+    return res.stdout
 
 
 def _resolve_gateway_image() -> str:
@@ -944,13 +774,15 @@ def test_companion_mesh_charts_accepted_by_linkerd_webhook(
     linkerd_mesh_fixture,
 ) -> None:
     """Verify compliance-bridge and workload-mesh-policy Helm charts pass linkerd-policy-validator webhook."""
-    if shutil.which("helm") is None:
-        pytest.skip("helm binary not installed; skipping companion chart render check.")
+    helm_bin = shutil.which("helm")
+    assert helm_bin is not None, (
+        "helm binary must be installed on PATH to render companion mesh charts"
+    )
     suffix = f"{NAMESPACE}.serviceaccount.identity.linkerd.cluster.local"
     cb_chart = REPO_ROOT / "infra" / "modules" / "compliance_bridge" / "mesh-policy"
     cb_rendered = subprocess.run(
         [
-            "helm",
+            helm_bin,
             "template",
             "compliance-bridge-mesh-policy",
             str(cb_chart),
@@ -973,7 +805,7 @@ def test_companion_mesh_charts_accepted_by_linkerd_webhook(
     )
     wl_rendered = subprocess.run(
         [
-            "helm",
+            helm_bin,
             "template",
             "workload-mesh-policy",
             str(wl_chart),
