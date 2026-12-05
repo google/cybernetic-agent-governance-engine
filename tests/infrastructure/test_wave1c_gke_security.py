@@ -535,35 +535,42 @@ def test_ic07_deploy_all_sh_registers_tfplan_cleanup_trap() -> None:
 
 
 def test_ef13a_load_env_sh_supports_bash_and_zsh_sourcing(tmp_path: Path) -> None:
-    """POAM-2026-164 EF13a: infra/load_env.sh resolves its parent dir in bash and zsh."""
+    """POAM-2026-164 EF13a: infra/load_env.sh parses and exports in both bash and zsh."""
     load_env_text = (REPO_ROOT / "infra" / "load_env.sh").read_text(encoding="utf-8")
     assert "${BASH_SOURCE[0]:-${(%):-%x}}" in load_env_text
 
+    bash_bin = shutil.which("bash")
+    assert bash_bin is not None, "bash binary must be installed on PATH"
     zsh_bin = shutil.which("zsh")
-    if zsh_bin is None:
-        return
+    assert zsh_bin is not None, (
+        "zsh binary must be installed on PATH so zsh sourcing is verified, not skipped"
+    )
 
     fake_infra = tmp_path / "infra"
     fake_infra.mkdir(parents=True)
     load_env_copy = fake_infra / "load_env.sh"
     load_env_copy.write_text(load_env_text, encoding="utf-8")
-    (tmp_path / "test.env").write_text("ENVIRONMENT=staging\n", encoding="utf-8")
+    (tmp_path / "test.env").write_text(
+        'ENVIRONMENT=staging\nLANGFUSE_HOST="https://example.com?token=a=b"\n',
+        encoding="utf-8",
+    )
     caller_dir = tmp_path / "elsewhere"
     caller_dir.mkdir()
 
-    res = subprocess.run(
-        [
-            zsh_bin,
-            "-c",
-            f'source "{load_env_copy}" "test.env" >/dev/null && printf "%s" "$TF_VAR_environment"',
-        ],
-        cwd=caller_dir,
-        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
-        text=True,
-        capture_output=True,
-        check=True,
-    )
-    assert res.stdout == "staging"
+    for shell_bin in (bash_bin, zsh_bin):
+        res = subprocess.run(
+            [
+                shell_bin,
+                "-c",
+                f'source "{load_env_copy}" "test.env" >/dev/null && printf "%s|%s" "$TF_VAR_environment" "$TF_VAR_langfuse_host"',
+            ],
+            cwd=caller_dir,
+            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        assert res.stdout == "staging|https://example.com?token=a=b", shell_bin
 
 
 def test_ef2_env_example_has_unique_keys_and_gcp_deployment_vars() -> None:
