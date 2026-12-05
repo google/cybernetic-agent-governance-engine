@@ -171,6 +171,13 @@ def test_finance_plugin_contributes_causal_tier_when_opted_in(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("CAGE_CAUSAL_TIER_ENABLED", "true")
+    monkeypatch.setenv("CAUSAL_GATEKEEPER_STRICT_MODE", "true")
+    monkeypatch.setenv("CAGE_TELEMETRY_PROVIDER", "remote")
+    monkeypatch.setenv("TELEMETRY_HOST", "https://telemetry.cage.test")
+    monkeypatch.setenv("TELEMETRY_PUBLIC_KEY", "test-gateway-telemetry-pub")
+    monkeypatch.setenv("TELEMETRY_SECRET_KEY", "test-gateway-telemetry-sec")
+    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
+    monkeypatch.delenv("LANGFUSE_SECRET_KEY", raising=False)
     governor = _assemble(FinanceCagePlugin())
     assert set(_domain_stage_names(governor)) == {
         "trade_confidence",

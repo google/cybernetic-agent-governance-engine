@@ -319,7 +319,9 @@ def test_bootstrap_registers_the_domain_overlays(
 ) -> None:
     from src.gateway.governance import constants
     from src.gateway.governance.governor.bootstrap import bootstrap_governor
+    from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
 
+    install_hermetic_enforcing_bootstrap(monkeypatch)
     monkeypatch.setattr(constants, "_OVERLAY_DIRS", [])
     governor = bootstrap_governor(opa=allow_opa(), stpa_validator=clean_stpa())
     expected = {
