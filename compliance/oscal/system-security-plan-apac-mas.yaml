@@ -3,13 +3,28 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (APAC_MAS — MAS FEAT / MAS Notice 655 / MAS TRM)
     published: '2026-06-15T00:00:00Z'
-    last-modified: '2026-11-21T02:11:35Z'
+    last-modified: '2026-12-05T01:16:47Z'
     version: 1.0.0-draft+stpa
     oscal-version: 1.0.4
-    remarks: 'This System Security Plan (SSP) documents the compliance controls implemented
-      for the Cybernetic AI Governance Engine (CAGE) deployed in the Monetary Authority
-      of Singapore (APAC_MAS) jurisdiction. This SSP covers MAS FEAT, MAS Notice 655,
-      and MAS TRM compliance postures applicable to CAGE_DEPLOYMENT_REGION=APAC_MAS.
+    remarks: 'REFERENCE-ARCHITECTURE DECLARATION (PERMANENT NON-OPERATING END STATE):
+      CAGE is a reference architecture, not an operating production service. It has
+      no production deployment, no live customer workload, and no pending MAS regulatory
+      notification or institutional certification. Every implementation-status value
+      in this SSP (`implemented`, `partially-implemented`, `partial`) describes verified
+      code, policy, and staging/hermetic mechanism behavior in this repository: controls
+      requiring ongoing operational evidence (real user traffic volumes such as A.5.2/A.5.3/A.9.2,
+      incident history, commercial Tier-3 ledger feeds, or adopter CRO/board sign-off)
+      are demonstrated in mechanism rather than continuously operating in production,
+      and resulting `partially-implemented` / `partial` states are declared architectural
+      end states rather than pending authorization remediation (see `POAM-2026-297`
+      in docs/POAM.md). Adopting organizations supply operational telemetry and obtain
+      their own regulatory assessment (see `assurance-posture`: `status: ILLUSTRATIVE_REFERENCE`,
+      `attestation_boundary: CODEBASE_SYNTHETIC_EVALUATION`).
+
+      This System Security Plan (SSP) documents the technical compliance control architecture
+      of the Cybernetic AI Governance Engine (CAGE) mapped for the Monetary Authority
+      of Singapore (APAC_MAS) jurisdiction (MAS FEAT, MAS Notice 655, and MAS TRM
+      for CAGE_DEPLOYMENT_REGION=APAC_MAS).
 
       CAGE_DEPLOYMENT_REGION: APAC_MAS
 
@@ -19,7 +34,7 @@ system-security-plan:
       MAS TRM Guidelines §6.3 — AI and Machine Learning Controls - MAS TRM Guidelines
       §4.2 — Data Residency (asia-southeast1)
 
-      Posture Scope: APAC_MAS deployments only (CAGE_DEPLOYMENT_REGION=APAC_MAS)
+      Posture Scope: APAC_MAS reference architecture (CAGE_DEPLOYMENT_REGION=APAC_MAS)
 
       US_FED SSP: compliance/oscal/system-security-plan.yaml EU_ECB SSP: compliance/oscal/system-security-plan-eu-ecb.yaml
 
@@ -44,7 +59,10 @@ system-security-plan:
     - name: data-residency-region
       value: asia-southeast1
     - name: authorization-status
-      value: DRAFT — MAS notification pending
+      value: REFERENCE_ARCHITECTURE — NO NOTIFICATION SOUGHT
+    - name: reference-architecture-posture
+      value: non-operating-end-state (operational-evidence controls permanently demonstrated;
+        POAM-2026-297)
     - name: mas-feat-classification
       value: High-Risk AI — financial services advisory
     - name: customer_responsibility_tier3_ledger_apis
@@ -111,9 +129,10 @@ system-security-plan:
       '
     security-sensitivity-level: high
     status:
-      state: under-development
-      remarks: APAC_MAS SSP draft. MAS notification and FEAT assessment completion
-        required before production deployment.
+      state: other
+      remarks: Reference architecture (non-operating end state; no production deployment
+        and no pending MAS notification). Operational-evidence controls remain permanently
+        demonstrated rather than continuously operating (`POAM-2026-297`).
     authorization-boundary:
       description: The APAC_MAS authorization boundary encompasses all CAGE components
         deployed within the governance-stack Kubernetes namespace on GKE in asia-southeast1.

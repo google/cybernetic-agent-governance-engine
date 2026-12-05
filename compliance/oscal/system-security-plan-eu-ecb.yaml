@@ -3,13 +3,27 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (EU_ECB — EU AI Act / GDPR / DORA)
     published: '2026-06-15T00:00:00Z'
-    last-modified: '2026-11-21T02:11:31Z'
+    last-modified: '2026-12-05T01:16:44Z'
     version: 1.0.0-draft+stpa
     oscal-version: 1.0.4
-    remarks: 'This System Security Plan (SSP) documents the compliance controls implemented
-      for the Cybernetic AI Governance Engine (CAGE) deployed in the European Central
-      Bank (EU_ECB) jurisdiction. This SSP covers EU AI Act, GDPR, and DORA compliance
-      postures applicable to CAGE_DEPLOYMENT_REGION=EU_ECB.
+    remarks: 'REFERENCE-ARCHITECTURE DECLARATION (PERMANENT NON-OPERATING END STATE):
+      CAGE is a reference architecture, not an operating production service. It has
+      no production deployment, no live customer workload, and no pending EU AI Office
+      registration or CE conformity filing. Every implementation-status value in this
+      SSP (`implemented`, `partially-implemented`, `partial`) describes verified code,
+      policy, and staging/hermetic mechanism behavior in this repository: controls
+      requiring ongoing operational evidence (real user traffic volumes such as A.5.2/A.5.3/A.9.2,
+      incident history, commercial Tier-3 ledger feeds, or adopter QMS/risk-officer
+      sign-off) are demonstrated in mechanism rather than continuously operating in
+      production, and resulting `partially-implemented` / `partial` states are declared
+      architectural end states rather than pending registration remediation (see `POAM-2026-297`
+      in docs/POAM.md). Adopting organizations supply operational telemetry and obtain
+      their own statutory assessment (see `assurance-posture`: `status: ILLUSTRATIVE_REFERENCE`,
+      `attestation_boundary: CODEBASE_SYNTHETIC_EVALUATION`).
+
+      This System Security Plan (SSP) documents the technical compliance control architecture
+      of the Cybernetic AI Governance Engine (CAGE) mapped for the European Central
+      Bank (EU_ECB) jurisdiction (EU AI Act, GDPR, and DORA for CAGE_DEPLOYMENT_REGION=EU_ECB).
 
       CAGE_DEPLOYMENT_REGION: EU_ECB
 
@@ -18,7 +32,7 @@ system-security-plan:
       (Regulation (EU) 2016/679) — Automated decision-making - DORA (Regulation (EU)
       2022/2554) — ICT operational resilience
 
-      Posture Scope: EU_ECB deployments only (CAGE_DEPLOYMENT_REGION=EU_ECB)
+      Posture Scope: EU_ECB reference architecture (CAGE_DEPLOYMENT_REGION=EU_ECB)
 
       US_FED SSP: compliance/oscal/system-security-plan.yaml APAC_MAS SSP: compliance/oscal/system-security-plan-apac-mas.yaml
 
@@ -44,7 +58,10 @@ system-security-plan:
     - name: data-residency-region
       value: europe-west1
     - name: authorization-status
-      value: DRAFT — EU AI Office registration pending
+      value: REFERENCE_ARCHITECTURE — NO REGISTRATION SOUGHT
+    - name: reference-architecture-posture
+      value: non-operating-end-state (operational-evidence controls permanently demonstrated;
+        POAM-2026-297)
     - name: high-risk-ai-classification
       value: EU AI Act Annex III §5(b) — financial services AI
     - name: customer_responsibility_tier3_ledger_apis
@@ -111,9 +128,10 @@ system-security-plan:
       '
     security-sensitivity-level: high
     status:
-      state: under-development
-      remarks: EU_ECB SSP draft. EU AI Office registration and DPIA completion required
-        before production deployment.
+      state: other
+      remarks: Reference architecture (non-operating end state; no production deployment
+        and no pending EU AI Office registration). Operational-evidence controls remain
+        permanently demonstrated rather than continuously operating (`POAM-2026-297`).
     authorization-boundary:
       description: The EU_ECB authorization boundary encompasses all CAGE components
         deployed within the governance-stack Kubernetes namespace on GKE in europe-west1.
