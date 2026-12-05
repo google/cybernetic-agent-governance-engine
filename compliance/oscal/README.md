@@ -53,12 +53,14 @@ The [`sp800-53-component-definition.yaml`](./sp800-53-component-definition.yaml)
 
 The [`component-definition.yaml`](./component-definition.yaml) covers these ISO 42001 Annex A controls:
 
-| Control | Title                      | Component                      | Status      |
-| ------- | -------------------------- | ------------------------------ | ----------- |
-| A.5.2   | Social Impact Assessment   | TypeScript Governance Gateway  | implemented |
-| A.5.3   | Logging and Monitoring     | TypeScript Governance Gateway  | implemented |
-| A.9.2   | Data Transfer to Suppliers | NeMo Guardrails + Presidio PII | implemented |
-| SC-4    | Fiscal Limits (custom)     | OPA Policy Engine              | partially-implemented |
+| Control | Title                      | Component                                 | Status                |
+| ------- | -------------------------- | ----------------------------------------- | --------------------- |
+| A.5.2   | Social Impact Assessment   | Python Governance Gateway                 | partially-implemented |
+| A.5.3   | Logging and Monitoring     | Python Governance Gateway                 | partially-implemented |
+| A.9.2   | Data Transfer to Suppliers | Deterministic PII Redaction (Presidio + regex) | partially-implemented |
+| SC-4    | Fiscal Limits (custom)     | OPA Policy Engine                         | partially-implemented |
+
+> **ISO 42001 `A.5.2` / `A.5.3` / `A.9.2` status note:** [`system-security-plan.yaml`](./system-security-plan.yaml) (`g7000016`, `g7000017`, `g7000019`) records all three as `partially-implemented` (`WEAKER` in [`evidence_claim_census.jsonl`](./evidence_claim_census.jsonl)); idle `cage-staging` (`inference_backend = "none"`) reports `insufficient_traffic` / `insufficient_sample` (`not-satisfied`) under [`POAM-2026-284`](../../docs/POAM.md) and [`POAM-2026-297`](../../docs/POAM.md#accepted-risks) (`lula-validation-a52.yaml` / `a53.yaml` / `a92.yaml`).
 
 ---
 
