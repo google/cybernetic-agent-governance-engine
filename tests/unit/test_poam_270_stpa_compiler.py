@@ -146,8 +146,9 @@ safety_constraints: []
 
 def _eval_generated_opa(rego: str, input_doc: dict[str, Any], tmp_path: Path) -> bool:
     opa_bin = shutil.which("opa")
-    if opa_bin is None:
-        pytest.skip("opa binary not installed in environment")
+    assert opa_bin is not None, (
+        "opa binary must be installed on PATH to evaluate compiled Rego policies (POAM-2026-263 / POAM-2026-301)"
+    )
     policy_path = tmp_path / "stpa_generated.rego"
     policy_path.write_text(rego, encoding="utf-8")
     proc = subprocess.run(
