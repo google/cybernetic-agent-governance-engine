@@ -3,21 +3,35 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (US_FED — NIST SP 800-53 Rev 5 HIGH)
     published: '2026-03-06T00:00:00Z'
-    last-modified: '2026-12-04T19:55:59Z'
+    last-modified: '2026-12-05T01:16:41Z'
     version: 1.0.1-draft+stpa
     oscal-version: 1.0.4
-    remarks: 'This System Security Plan (SSP) documents the security controls implemented
-      for the Cybernetic AI Governance Engine (CAGE), a HIGH-impact AI governance
-      platform for financial services deployed on Google Kubernetes Engine (GKE).
-      This document is a DRAFT pending Authorizing Official (AO) review and approval.
-      All TBD fields must be completed prior to submission for Authorization to Operate
-      (ATO).
+    remarks: 'REFERENCE-ARCHITECTURE DECLARATION (PERMANENT NON-OPERATING END STATE):
+      CAGE is a reference architecture, not an operating production service. It has
+      no production deployment, no live customer workload, and no pending Authorizing
+      Official (AO) Authorization to Operate (ATO). Every implementation-status value
+      in this SSP (`implemented`, `partially-implemented`, `partial`) describes verified
+      code, policy, and staging/hermetic mechanism behavior in this repository: controls
+      requiring ongoing operational evidence (real workload traffic volumes, incident
+      history, commercial Tier-3 ledger feeds, or organizational AO sign-off) are
+      demonstrated in mechanism rather than continuously operating in production,
+      and the resulting `partially-implemented` / `partial` (or zero-trace `not-satisfied`)
+      states are declared architectural end states rather than open deficiencies toward
+      an ATO (see `POAM-2026-297` in docs/POAM.md). Adopting organizations supply
+      their own operational telemetry and obtain independent ATO/assessment in their
+      deployment context (also carried in `assurance-posture` below: `status: ILLUSTRATIVE_REFERENCE`,
+      `attestation_boundary: CODEBASE_SYNTHETIC_EVALUATION`).
+
+      This System Security Plan (SSP) documents the technical security control architecture
+      of the Cybernetic AI Governance Engine (CAGE) mapped against NIST SP 800-53
+      Rev 5 HIGH for Google Kubernetes Engine (GKE). TBD organizational party fields
+      below mark adopter-supplied roles, not a pending ATO submission for this repository.
 
       CAGE_DEPLOYMENT_REGION: US_FED
 
       Compliance Framework: NIST SP 800-53 Rev 5 HIGH
 
-      Posture Scope: US Federal deployments only (CAGE_DEPLOYMENT_REGION=US_FED)
+      Posture Scope: US Federal reference architecture (CAGE_DEPLOYMENT_REGION=US_FED)
 
       EU_ECB SSP: compliance/oscal/system-security-plan-eu-ecb.yaml (active compiled
       regional SSP — EU AI Act + GDPR)
@@ -35,7 +49,10 @@ system-security-plan:
     - name: impact-level
       value: HIGH
     - name: authorization-status
-      value: PRE-AUTHORIZATION DRAFT
+      value: REFERENCE_ARCHITECTURE — NO ATO SOUGHT
+    - name: reference-architecture-posture
+      value: non-operating-end-state (operational-evidence controls permanently demonstrated;
+        POAM-2026-297)
     - name: poam-reference
       value: docs/POAM.md
     - name: fips199-reference
@@ -353,9 +370,11 @@ system-security-plan:
       security-objective-integrity: high
       security-objective-availability: high
     status:
-      state: operational
-      remarks: 'CAGE is deployed and operational in GKE governance-stack namespace.
-        Pre-authorization draft SSP; ATO pending assessment completion.
+      state: other
+      remarks: 'Reference architecture (non-operating end state; no production deployment
+        and no pending ATO). Staging GKE deployments demonstrate control mechanisms
+        only; operational-evidence controls remain permanently demonstrated rather
+        than continuously operating (`POAM-2026-297`).
 
         '
     authorization-boundary:
