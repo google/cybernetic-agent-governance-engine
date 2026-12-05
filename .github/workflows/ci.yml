@@ -209,6 +209,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends zsh
           zsh --version
+      - name: Install pinned Helm (v3.17.3)
+        run: bash scripts/install_pinned_helm.sh
       - name: Run Pytest (unit/local)
         env:
           CAGE_ENV: "test"
@@ -1025,6 +1027,8 @@ jobs:
           linkerd install --crds | kubectl apply -f -
           linkerd install --set proxy.defaultInboundPolicy=all-authenticated | kubectl apply -f -
           linkerd check
+      - name: Install pinned Helm (v3.17.3)
+        run: bash scripts/install_pinned_helm.sh
       - name: Provision cage-deployment ConfigMap and render gateway mesh-policy chart
         # Live runs read the session region from cage-deployment
         # (tests/fixtures/deployment_region.py; Terraform creates the same

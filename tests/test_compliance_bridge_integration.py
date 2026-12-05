@@ -1677,21 +1677,34 @@ class TestDeferQueueEndpoints:
     unreachable — check the Redis Sentinel deployment and REDIS_URL secret.
     """
 
+    @staticmethod
+    def _require_internal_auth_when_enforcing(endpoint: str) -> None:
+        assert (
+            not _ENFORCING_POSTURE
+            or os.environ.get("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "").strip()
+        ), (
+            f"COMPLIANCE_BRIDGE_INTERNAL_TOKEN must be set to test authenticated "
+            f"{endpoint} behavior in enforcing staging/prod posture"
+        )
+
+    def test_defer_pending_unauthenticated_returns_401_or_403(self):
+        """In enforcing out-of-mesh posture, unauthenticated GET /v1/defer/pending must return 401/403."""
+        if not _ENFORCING_POSTURE:
+            pytest.skip(
+                "Unauthenticated /v1/defer/pending refusal applies only in out-of-mesh enforcing posture"
+            )
+        r = requests.get(f"{BASE_URL}/v1/defer/pending", timeout=15)
+        assert r.status_code in (401, 403), (
+            f"Unauthenticated GET /v1/defer/pending must return 401 or 403 in staging/prod, got {r.status_code}"
+        )
+
     @pytest.mark.covers_exempt(
         reason="non-hermetic: live HTTP integration test against deployed compliance-bridge pod via requests (no in-process src/ coverage)"
     )
     def test_defer_pending_returns_200_or_503(self, session):
-        """The endpoint must respond — 200/503 when authenticated, 401/403 when unauthenticated in staging/prod."""
+        """Authenticated GET /v1/defer/pending must return 200 (queue open) or 503 (Redis unavailable)."""
+        self._require_internal_auth_when_enforcing("GET /v1/defer/pending")
         r = session.get(f"{BASE_URL}/v1/defer/pending", timeout=15)
-        if (
-            _ENFORCING_POSTURE
-            and not os.environ.get("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "").strip()
-            and not os.environ.get("CAGE_OPERATOR_OIDC_TOKEN", "").strip()
-        ):
-            assert r.status_code in (401, 403), (
-                f"Unauthenticated GET /v1/defer/pending must return 401 or 403 in staging/prod, got {r.status_code}"
-            )
-            return
         assert r.status_code in (200, 503), (
             f"/v1/defer/pending returned unexpected {r.status_code}. "
             "200 = queue accessible, 503 = Redis db=1 unavailable. "
@@ -1699,19 +1712,14 @@ class TestDeferQueueEndpoints:
         )
 
     def test_defer_pending_200_shape(self, session):
-        """When Redis is available, /v1/defer/pending must return {pending, count}."""
+        """When authenticated and Redis is available, /v1/defer/pending must return {pending, count}."""
+        self._require_internal_auth_when_enforcing("GET /v1/defer/pending")
         r = session.get(f"{BASE_URL}/v1/defer/pending", timeout=15)
         if r.status_code == 503:
             pytest.skip("Redis db=1 unavailable — skipping shape check")
-        if (
-            _ENFORCING_POSTURE
-            and not os.environ.get("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "").strip()
-            and not os.environ.get("CAGE_OPERATOR_OIDC_TOKEN", "").strip()
-        ):
-            assert r.status_code in (401, 403), (
-                f"Unauthenticated GET /v1/defer/pending must return 401 or 403 in staging/prod, got {r.status_code}"
-            )
-            return
+        assert r.status_code == 200, (
+            f"Expected 200 on authenticated GET /v1/defer/pending, got {r.status_code}"
+        )
         data = r.json()
         assert "pending" in data, "Response must have 'pending' list"
         assert "count" in data, "Response must have 'count' integer"
@@ -1722,24 +1730,37 @@ class TestDeferQueueEndpoints:
         )
 
     def test_defer_pending_respects_limit_param(self, session):
+        """Authenticated GET /v1/defer/pending?limit=1 returns at most 1 item."""
+        self._require_internal_auth_when_enforcing("GET /v1/defer/pending?limit=1")
         r = session.get(f"{BASE_URL}/v1/defer/pending?limit=1", timeout=15)
         if r.status_code == 503:
             pytest.skip("Redis db=1 unavailable")
-        if (
-            _ENFORCING_POSTURE
-            and not os.environ.get("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "").strip()
-            and not os.environ.get("CAGE_OPERATOR_OIDC_TOKEN", "").strip()
-        ):
-            assert r.status_code in (401, 403), (
-                f"Unauthenticated GET /v1/defer/pending must return 401 or 403 in staging/prod, got {r.status_code}"
-            )
-            return
+        assert r.status_code == 200, (
+            f"Expected 200 on authenticated GET /v1/defer/pending?limit=1, got {r.status_code}"
+        )
         data = r.json()
         assert len(data["pending"]) <= 1, (
             f"limit=1 must return at most 1 token, got {len(data['pending'])}"
         )
 
+    def test_defer_inject_unauthenticated_returns_401_or_403(self):
+        """In enforcing out-of-mesh posture, unauthenticated POST /v1/defer/{id}/inject must return 401/403."""
+        if not _ENFORCING_POSTURE:
+            pytest.skip(
+                "Unauthenticated /v1/defer/{id}/inject refusal applies only in out-of-mesh enforcing posture"
+            )
+        r = requests.post(
+            f"{BASE_URL}/v1/defer/definitely-not-real-{_uid()}/inject",
+            json={"injection_data": {"foo": "bar"}, "confidence_score": 0.95},
+            timeout=15,
+        )
+        assert r.status_code in (401, 403), (
+            f"Unauthenticated POST /v1/defer/{{id}}/inject must return 401 or 403 in staging/prod, got {r.status_code}"
+        )
+
     def test_defer_inject_unknown_id_returns_404(self, session):
+        """Authenticated POST /v1/defer/{unknown_id}/inject must return 404 DEFER_TOKEN_NOT_FOUND."""
+        self._require_internal_auth_when_enforcing("POST /v1/defer/{id}/inject")
         r = session.post(
             f"{BASE_URL}/v1/defer/definitely-not-real-{_uid()}/inject",
             json={"injection_data": {"foo": "bar"}, "confidence_score": 0.95},
@@ -1747,14 +1768,6 @@ class TestDeferQueueEndpoints:
         )
         if r.status_code == 503:
             pytest.skip("Redis db=1 unavailable — cannot test 404 path")
-        if (
-            _ENFORCING_POSTURE
-            and not os.environ.get("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "").strip()
-        ):
-            assert r.status_code in (401, 403), (
-                f"Unauthenticated POST /v1/defer/{{id}}/inject must return 401 or 403 in staging/prod, got {r.status_code}"
-            )
-            return
         assert r.status_code == 404, (
             f"Unknown defer_id must return 404, got {r.status_code}"
         )
@@ -1766,13 +1779,7 @@ class TestDeferQueueEndpoints:
     @pytest.mark.covers_exempt(
         reason="non-hermetic: live HTTP integration test against deployed compliance-bridge pod via requests (no in-process src/ coverage)"
     )
-    def test_defer_escalate_refuses_workload_svid_and_returns_404_for_human_oidc(
-        self, session
-    ):
-        import base64
-        import hashlib
-        import json
-
+    def test_defer_escalate_refuses_workload_svid(self, session):
         # POAM-2026-196 & POAM-2026-167: unproxied/workload l5d-client-id is refused (401/403)
         r_svid = session.post(
             f"{BASE_URL}/v1/defer/definitely-not-real-{_uid()}/escalate",
@@ -1786,9 +1793,27 @@ class TestDeferQueueEndpoints:
             f"Workload/unproxied l5d-client-id on /escalate must return 401 or 403, got {r_svid.status_code}"
         )
 
+    def test_defer_escalate_human_oidc_requires_webauthn_and_returns_404(self, session):
+        import base64
+        import hashlib
+        import json
+
         oidc_token = os.environ.get("CAGE_OPERATOR_OIDC_TOKEN", "").strip()
-        if not oidc_token:
-            return
+        assert oidc_token, (
+            "CAGE_OPERATOR_OIDC_TOKEN must be set to verify human OIDC + WebAuthn "
+            "POST /v1/defer/{id}/escalate (POAM-2026-196)"
+        )
+        raw_priv = os.environ.get("CAGE_E2E_WEBAUTHN_PRIVATE_KEYS_JSON", "").strip()
+        priv_file = os.environ.get("CAGE_E2E_WEBAUTHN_PRIVATE_KEYS_FILE", "").strip()
+        if not raw_priv and priv_file:
+            from pathlib import Path
+
+            raw_priv = Path(priv_file).read_text(encoding="utf-8")
+        assert raw_priv, (
+            "CAGE_E2E_WEBAUTHN_PRIVATE_KEYS_JSON or CAGE_E2E_WEBAUTHN_PRIVATE_KEYS_FILE "
+            "must be configured to verify signed escalate 404 check (POAM-2026-196 / POAM-2026-210)"
+        )
+
         probe_defer_id = f"definitely-not-real-{_uid()}"
         digest = hashlib.sha256(f"{probe_defer_id}:0".encode()).digest()
         challenge_b64 = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
@@ -1818,16 +1843,6 @@ class TestDeferQueueEndpoints:
         assert r_partial.status_code in (400, 404), (
             f"Unexpected status for partial escalate probe: {r_partial.status_code}"
         )
-        raw_priv = os.environ.get("CAGE_E2E_WEBAUTHN_PRIVATE_KEYS_JSON", "").strip()
-        priv_file = os.environ.get("CAGE_E2E_WEBAUTHN_PRIVATE_KEYS_FILE", "").strip()
-        if not raw_priv and priv_file:
-            from pathlib import Path
-
-            raw_priv = Path(priv_file).read_text(encoding="utf-8")
-        if not raw_priv:
-            pytest.skip(
-                "WebAuthn operator private key not configured — skipping signed escalate 404 check"
-            )
         from tests.e2e.run_gke_e2e_suite import build_webauthn_binding_payload
 
         parsed = json.loads(raw_priv)

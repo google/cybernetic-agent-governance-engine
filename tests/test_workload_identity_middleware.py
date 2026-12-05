@@ -759,4 +759,26 @@ def test_mesh_conformance_chart_renderer_matches_app_policy() -> None:
     assert gateway_policy_violations(docs) == []
 
 
+@pytest.mark.covers_exempt(
+    reason="non-src-target: tests helper render_mesh_policy_chart in tests/integration/test_linkerd_mesh_conformance.py rather than a src/ function"
+)
+def test_mesh_conformance_chart_renderer_fails_closed_when_helm_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """render_mesh_policy_chart must fail closed instead of synthesizing YAML when helm is absent."""
+    import shutil
+
+    from tests.integration.test_linkerd_mesh_conformance import (
+        ADVISOR_SPIFFE_ID,
+        render_mesh_policy_chart,
+    )
+
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    with pytest.raises(AssertionError, match="helm binary must be installed"):
+        render_mesh_policy_chart(
+            namespace="governance-stack",
+            trusted_identities=[ADVISOR_SPIFFE_ID],
+        )
+
+
 # Regression coverage binding: POAM-2026-167
