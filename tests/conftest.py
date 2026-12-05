@@ -1565,6 +1565,44 @@ def requires_port_forward(pytestconfig, backend_url: str) -> None:
         print(f"\n⚠️ [pytest bootstrap] Langfuse compliance bootstrapping failed: {e}")
 
 
+_LOOPBACK_NO_PROXY_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+def _merge_no_proxy_hosts(existing: str) -> str:
+    """Append loopback addresses to a comma-separated NO_PROXY list without duplicates."""
+    entries = [part.strip() for part in existing.split(",") if part.strip()]
+    seen = {part.lower() for part in entries}
+    for host in _LOOPBACK_NO_PROXY_HOSTS:
+        if host.lower() not in seen:
+            entries.append(host)
+            seen.add(host.lower())
+    return ",".join(entries)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def bypass_proxy_for_loopback():
+    """Ensure loopback addresses bypass HTTP(S)_PROXY for local test servers."""
+    previous_upper = os.environ.get("NO_PROXY")
+    previous_lower = os.environ.get("no_proxy")
+    merged_seed = ",".join(
+        val for val in (previous_upper, previous_lower) if val and val.strip()
+    )
+    updated = _merge_no_proxy_hosts(merged_seed)
+    os.environ["NO_PROXY"] = updated
+    os.environ["no_proxy"] = updated
+    try:
+        yield updated
+    finally:
+        if previous_upper is None:
+            os.environ.pop("NO_PROXY", None)
+        else:
+            os.environ["NO_PROXY"] = previous_upper
+        if previous_lower is None:
+            os.environ.pop("no_proxy", None)
+        else:
+            os.environ["no_proxy"] = previous_lower
+
+
 @pytest.fixture(scope="session", autouse=True)
 def assert_formal_tier_ordering_matches():
     """
