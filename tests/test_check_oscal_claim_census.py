@@ -549,3 +549,22 @@ def test_poam_2026_277_nonholding_oscal_claims_restated() -> None:
         oscal_text = extracted[cid]["text"]
         for phrase in stale_phrases:
             assert phrase not in oscal_text, f"{cid} retains stale phrase: {phrase}"
+
+
+def test_poam_2026_298_rollup_coverage_and_status_parity() -> None:
+    """POAM-2026-298: all 35 ROLLUP rows match status_written and SA11-SYSTEMIC bijection."""
+    repo_root = Path(__file__).resolve().parents[1]
+    oscal_dir = repo_root / "compliance" / "oscal"
+    rows = census_mod.load_census(oscal_dir / "evidence_claim_census.jsonl")
+    extracted = census_mod.extract_all_oscal_claims(oscal_dir)
+    assert census_mod.validate_census(rows, extracted, repo_root, oscal_dir) == []
+
+    rollups = [r for r in rows if r.get("verdict") == "ROLLUP"]
+    assert len(rollups) == 35
+    for r in rollups:
+        assert r["status_extracted"] == "partial"
+        assert r["status_written"] == "partial"
+        assert r["refs"] == ["SA11-SYSTEMIC"]
+
+    sa11 = next(r for r in rows if r["id"] == "SA11-SYSTEMIC")
+    assert set(sa11["cites"]) == {r["id"] for r in rollups}

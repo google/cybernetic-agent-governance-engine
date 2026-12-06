@@ -1011,7 +1011,12 @@ def validate_census(
         has_anchor = _validate_code_anchors(idx, rid, row, repo_root, errors)
         if has_anchor:
             anchored_row_count += 1
-        elif len(census_rows) >= 100 and verdict in {"HOLDS", "WEAKER", "NOT_IN_FORCE"}:
+        elif len(census_rows) >= 100 and verdict in {
+            "HOLDS",
+            "WEAKER",
+            "NOT_IN_FORCE",
+            "ROLLUP",
+        }:
             for req_code_path in ANCHOR_REQUIRED_CODE_PATHS:
                 if req_code_path in raw_row and req_code_path not in paths_missing_blob:
                     errors.append(
@@ -1036,6 +1041,7 @@ def validate_census(
         errors.append(f"Orphaned census entry not present in OSCAL files: {oid}")
 
     sa11_rollup_hashes: list[str] = []
+    rollup_ids: set[str] = set()
     for rid in sorted(census_oscal_ids & extracted_ids):
         row = by_id[rid]
         ext = extracted[rid]
@@ -1051,21 +1057,41 @@ def validate_census(
             errors.append(
                 f"{rid}: status drift (census={actual_status!r}, oscal={expected_status!r})"
             )
-        if row.get("verdict") == "ROLLUP" and row.get("control") == "sa-11":
+        if row.get("verdict") == "ROLLUP":
+            rollup_ids.add(rid)
             sa11_rollup_hashes.append(f"{rid}:{expected_sha}")
+            status_written = row.get("status_written")
+            if status_written != expected_status:
+                errors.append(
+                    f"{rid}: ROLLUP status_written ({status_written!r}) != status_extracted ({expected_status!r})"
+                )
+            if row.get("refs") != ["SA11-SYSTEMIC"]:
+                errors.append(
+                    f"{rid}: ROLLUP row must cite refs=['SA11-SYSTEMIC'], got {row.get('refs')!r}"
+                )
 
     if "SA11-SYSTEMIC" not in by_id:
         errors.append("Missing required synthetic rollup entry: SA11-SYSTEMIC")
     else:
+        sa11_row = by_id["SA11-SYSTEMIC"]
         expected_sa11_sha = hashlib.sha256(
             "\n".join(sorted(sa11_rollup_hashes)).encode("utf-8")
         ).hexdigest()
-        actual_sa11_sha = by_id["SA11-SYSTEMIC"].get("description_sha256")
+        actual_sa11_sha = sa11_row.get("description_sha256")
         if actual_sa11_sha != expected_sa11_sha:
             errors.append(
                 f"SA11-SYSTEMIC: rollup description_sha256 drift "
                 f"(census={actual_sa11_sha}, expected={expected_sa11_sha})"
             )
+        if len(census_rows) >= 100:
+            sa11_cites = set(sa11_row.get("cites") or [])
+            if sa11_cites != rollup_ids:
+                missing_cites = sorted(rollup_ids - sa11_cites)
+                extra_cites = sorted(sa11_cites - rollup_ids)
+                errors.append(
+                    f"SA11-SYSTEMIC: cites mismatch with ROLLUP rows "
+                    f"(missing={missing_cites}, extra={extra_cites})"
+                )
 
     return errors
 
@@ -1382,7 +1408,7 @@ def render_register_markdown(rows: list[dict[str, Any]]) -> str:
         lines.append("")
         if rollup_rows:
             r_items = [
-                f"`{str(r['id']).split('#')[-1]}` (`{r.get('control')}`)"
+                f"`{str(r['id']).split('#')[-1]}` (`{r.get('control')}`, `{r.get('status_written')}`)"
                 for r in rollup_rows
             ]
             lines.append(

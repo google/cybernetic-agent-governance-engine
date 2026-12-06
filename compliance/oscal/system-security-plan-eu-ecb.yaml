@@ -3,7 +3,7 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (EU_ECB — EU AI Act / GDPR / DORA)
     published: '2026-06-15T00:00:00Z'
-    last-modified: '2026-12-05T01:16:44Z'
+    last-modified: '2026-12-06T04:55:42Z'
     version: 1.0.0-draft+stpa
     oscal-version: 1.0.4
     remarks: 'REFERENCE-ARCHITECTURE DECLARATION (PERMANENT NON-OPERATING END STATE):
@@ -1083,7 +1083,7 @@ system-security-plan:
           UCA-2. Server-bound enforcing UCAs: UCA-2; advisory UCAs (not server-bound):
           none.'
         implementation-status:
-          state: implemented
+          state: partial
         links:
         - href: ../../config/stpa/core_system.yaml
           rel: reference
@@ -1150,7 +1150,7 @@ system-security-plan:
           covered: UCA-7. Server-bound enforcing UCAs: UCA-7; advisory UCAs (not server-bound):
           none.'
         implementation-status:
-          state: implemented
+          state: partial
         links:
         - href: ../../config/stpa/core_system.yaml
           rel: reference

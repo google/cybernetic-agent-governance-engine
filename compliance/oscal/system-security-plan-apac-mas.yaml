@@ -3,7 +3,7 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (APAC_MAS — MAS FEAT / MAS Notice 655 / MAS TRM)
     published: '2026-06-15T00:00:00Z'
-    last-modified: '2026-12-05T01:16:47Z'
+    last-modified: '2026-12-06T04:55:56Z'
     version: 1.0.0-draft+stpa
     oscal-version: 1.0.4
     remarks: 'REFERENCE-ARCHITECTURE DECLARATION (PERMANENT NON-OPERATING END STATE):
@@ -708,7 +708,7 @@ system-security-plan:
           validator). UCAs covered: UCA-2, UCA-7. Server-bound enforcing UCAs: UCA-2,
           UCA-7; advisory UCAs (not server-bound): none.'
         implementation-status:
-          state: implemented
+          state: partial
         links:
         - href: ../../config/stpa/core_system.yaml
           rel: reference
@@ -756,7 +756,7 @@ system-security-plan:
           validator). UCAs covered: UCA-5. Server-bound enforcing UCAs: UCA-5; advisory
           UCAs (not server-bound): none.'
         implementation-status:
-          state: implemented
+          state: partial
         links:
         - href: ../../config/stpa/core_system.yaml
           rel: reference

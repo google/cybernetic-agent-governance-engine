@@ -726,13 +726,13 @@ def _verify_uca_enforced_and_server_bound(
 def _rollup_state(states: list[str]) -> str:
     """Roll per-UCA states up to one OSCAL implementation state.
 
-    ``implemented`` only when every UCA enforces; ``planned`` when none
-    enforces or runs at all; ``partial`` otherwise (some UCA enforces, or an
-    advisory rule runs on caller-asserted inputs).
+    Returns ``partial`` whenever at least one mapped UCA is ``implemented`` or
+    ``partial``, and ``planned`` when none enforces or runs at all.
+    Server-bound input binding alone never emits ``implemented`` because
+    ``SA11-SYSTEMIC`` grades STPA-compiled rollups ``WEAKER`` under CAGE's
+    non-operating reference-architecture posture (POAM-2026-298).
     """
     unique = set(states)
-    if unique and unique <= {"implemented"}:
-        return "implemented"
     if unique & {"implemented", "partial"}:
         return "partial"
     return "planned"
@@ -1016,9 +1016,9 @@ def generate_ssp_patch(
         u for u in cs.unsafe_control_actions if uca_states[u.id] != "implemented"
     ]
 
-    # Build by-components entries — one per referenced control. A control is
-    # "implemented" only when every mapped UCA has live server-bound enforcement
-    # (_rollup_state); each row names which of its UCAs enforce and which do not.
+    # Build by-components entries — one per referenced control. Server-bound
+    # input binding alone rolls up to "partial" (never "implemented") via
+    # _rollup_state(); each row names which of its UCAs enforce and which do not.
     by_components = []
     for i, ctrl in enumerate(all_framework_controls):
         mapped_ctrl = [

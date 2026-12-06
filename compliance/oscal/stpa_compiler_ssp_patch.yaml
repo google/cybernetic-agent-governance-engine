@@ -1,5 +1,5 @@
 stpa-compiler-ssp-patch:
-  generated: '2026-11-15T04:48:19Z'
+  generated: '2026-12-06T04:54:45Z'
   source: config/stpa/
   system: CAGE Financial Advisor
   version: 1.1.0
@@ -107,7 +107,7 @@ stpa-compiler-ssp-patch:
         enforcing UCAs: UCA-1, UCA-13, UCA-5, UCA-6, UCA-7; advisory UCAs (not server-bound):
         none.'
       implementation-status:
-        state: implemented
+        state: partial
       links:
       - href: ../../config/stpa/core_system.yaml
         rel: reference
@@ -217,7 +217,7 @@ stpa-compiler-ssp-patch:
         UCA-7. Server-bound enforcing UCAs: UCA-6, UCA-7; advisory UCAs (not server-bound):
         none.'
       implementation-status:
-        state: implemented
+        state: partial
       links:
       - href: ../../config/stpa/core_system.yaml
         rel: reference
@@ -248,7 +248,7 @@ stpa-compiler-ssp-patch:
     - name: control-structure-input
       value: config/stpa/
     - name: last-compiled
-      value: '2026-11-15T04:48:19Z'
+      value: '2026-12-06T04:54:45Z'
     - name: uca-count
       value: '12'
     control-implementations:
@@ -309,6 +309,6 @@ stpa-compiler-ssp-patch:
           UCAs (not server-bound): none.'
         props:
         - name: implementation-status
-          value: implemented
+          value: partial
         remarks: Compiled by stpa_compiler.py; scripts/check_stpa_freshness.py fails
           CI when a generated artifact drifts from its YAML source.
