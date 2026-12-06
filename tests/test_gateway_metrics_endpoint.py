@@ -130,9 +130,12 @@ def test_record_loop_lag_clamps_negative_values() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_metrics_http_server_starts_on_ephemeral_port_and_serves_metrics() -> None:
+def test_metrics_http_server_starts_on_ephemeral_port_and_serves_metrics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CAGE_ENV", "dev")
     handle = start_metrics_http_server(port=0, addr="127.0.0.1")
-    # port=0 disables when passed directly; verify ephemeral port via start_http_server(0)
+    # port=0 disables when passed directly in dev posture; verify disabled return None
     assert handle is None
 
 
@@ -158,9 +161,18 @@ def test_metrics_http_server_serves_scrape_and_handles_port_conflict(
             assert resp.status == 200
             assert "cage_event_loop_lag_seconds" in body
 
-        # Starting a second server on the same port logs a warning and returns None instead of crashing
-        conflict_handle = start_metrics_http_server(port=free_port, addr="127.0.0.1")
-        assert conflict_handle is None
+        from src.gateway.governance.env_posture import is_enforcing
+
+        if is_enforcing():
+            # Enforcing postures fail closed on metrics port conflict
+            with pytest.raises(RuntimeError):
+                start_metrics_http_server(port=free_port, addr="127.0.0.1")
+        else:
+            # Starting a second server on the same port logs a warning and returns None instead of crashing
+            conflict_handle = start_metrics_http_server(
+                port=free_port, addr="127.0.0.1"
+            )
+            assert conflict_handle is None
     finally:
         handle.stop()
 

@@ -42,7 +42,11 @@ pytestmark = [pytest.mark.unit, pytest.mark.local]
     os.environ, {"PROVIDER_02_RESOLVER_URL": "https://resolver.example.com/api"}
 )
 @patch("src.compliance_bridge.main.get_compliance_metrics")
+@patch(
+    "src.compliance_bridge.main._verify_report_custody_if_required", return_value=None
+)
 def test_endpoint_emits_cer_links_when_resolver_configured(
+    _mock_custody: MagicMock,
     mock_get_metrics: MagicMock,
 ) -> None:
     """When PROVIDER_02_RESOLVER_URL is set, the endpoint injects a CER index
@@ -164,9 +168,13 @@ def test_endpoint_no_cer_links_without_resolver_configured(
     os.environ, {"PROVIDER_02_RESOLVER_URL": "https://resolver.example.com/api"}
 )
 @patch("src.compliance_bridge.main.get_compliance_metrics")
+@patch(
+    "src.compliance_bridge.main._verify_report_custody_if_required", return_value=None
+)
 @patch("src.compliance_bridge.main.logger")
 def test_endpoint_degrades_safely_on_index_construction_failure(
     mock_logger: MagicMock,
+    _mock_custody: MagicMock,
     mock_get_metrics: MagicMock,
 ) -> None:
     """If Provider02CERIndex construction raises, _build_cer_index() logs a warning

@@ -490,7 +490,16 @@ class _AsymmetricTestSigner:
 
 def _install_es256_signer(monkeypatch: pytest.MonkeyPatch) -> _AsymmetricTestSigner:
     signer = _AsymmetricTestSigner()
+    existing = jwks_mod._global_jwks
+    if existing is not None:
+        pem_bytes = signer._private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        existing.add_key(pem_bytes, kid=signer.kid)
+        signer.jwks = existing
     monkeypatch.setattr(kms_signer_mod, "get_governance_signer", lambda: signer)
+    monkeypatch.setattr(jwks_mod, "_global_jwks", signer.jwks)
     monkeypatch.setattr(jwks_mod, "get_jwks", lambda: signer.jwks)
     return signer
 

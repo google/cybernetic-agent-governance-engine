@@ -568,8 +568,20 @@ class TestExecuteToolEndpointWorkloadIdentity:
         monkeypatch.setenv("CAGE_TRUSTED_CLIENT_IDENTITIES", trusted_id)
         with patch.dict("sys.modules", _mcp_import_stubs()):
             sys.modules.pop("src.gateway.server.mcp_tool_server", None)
-            import src.gateway.server.mcp_tool_server as mod
+            import fakeredis.aioredis
 
+            import src.gateway.server.mcp_tool_server as mod
+            from tests.fixtures.enforcing_bootstrap import (
+                install_hermetic_enforcing_bootstrap,
+            )
+
+            install_hermetic_enforcing_bootstrap(monkeypatch)
+            fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+            mod.app.state.redis = fake_redis
+            monkeypatch.setattr(
+                "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+                fake_redis,
+            )
             mod._rate_limit_buckets = {}
             req = MagicMock()
             req.scope = {
@@ -604,8 +616,20 @@ class TestExecuteToolEndpointWorkloadIdentity:
         monkeypatch.setenv("CAGE_TRUSTED_CLIENT_IDENTITIES", trusted_id)
         with patch.dict("sys.modules", _mcp_import_stubs()):
             sys.modules.pop("src.gateway.server.mcp_tool_server", None)
-            import src.gateway.server.mcp_tool_server as mod
+            import fakeredis.aioredis
 
+            import src.gateway.server.mcp_tool_server as mod
+            from tests.fixtures.enforcing_bootstrap import (
+                install_hermetic_enforcing_bootstrap,
+            )
+
+            install_hermetic_enforcing_bootstrap(monkeypatch)
+            fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+            mod.app.state.redis = fake_redis
+            monkeypatch.setattr(
+                "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+                fake_redis,
+            )
             mod._rate_limit_buckets = {}
             gov = _mock_governor()
             gov.verify = AsyncMock(

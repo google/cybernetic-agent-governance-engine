@@ -388,10 +388,22 @@ def test_finance_plugin_contributes_rail_provider() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_gateway_tools_execute_reaches_plugin_registered_tool() -> None:
+def test_gateway_tools_execute_reaches_plugin_registered_tool(
+    monkeypatch: pytest.MonkeyPatch, connected_evidence_sink: Any
+) -> None:
+    import fakeredis.aioredis
     from fastapi.testclient import TestClient
 
     import src.gateway.server.mcp_tool_server as mod
+    from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
+
+    install_hermetic_enforcing_bootstrap(monkeypatch)
+    quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(mod.app.state, "redis", quarantine_redis, raising=False)
+    monkeypatch.setattr(
+        "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+        quarantine_redis,
+    )
 
     async def plugin_probe(x: int) -> str:
         return f"probe:{x}"

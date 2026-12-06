@@ -649,7 +649,12 @@ def test_cli_emit_cer_with_vertex_backend(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Verify `cage-skill-eval --eval-backend vertex --emit-cer ...` writes a signed `.cer` receipt."""
-    monkeypatch.setenv("KMS_PROVIDER", "ed25519")
+    from tests.fixtures.enforcing_bootstrap import HermeticECDSAP256KMSProvider
+
+    monkeypatch.setattr(
+        "src.integrations.gcp_eval.cer_publisher.build_kms_provider",
+        lambda **_kw: HermeticECDSAP256KMSProvider("cage-cli-test-kid"),
+    )
     skill_md = _write_valid_skill_md(tmp_path)
     cer_out = tmp_path / "gcp-deploy-skill.cer"
 

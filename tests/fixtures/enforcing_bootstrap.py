@@ -188,7 +188,27 @@ def install_hermetic_enforcing_bootstrap(
 
     tracer_provider = TracerProvider()
     tracer_provider.add_span_processor(SimpleSpanProcessor(InMemorySpanExporter()))
-    monkeypatch.setattr(otel_trace, "get_tracer", tracer_provider.get_tracer)
+
+    def _hermetic_get_tracer(
+        instrumenting_module_name: str,
+        instrumenting_library_version: str | None = None,
+        tracer_provider_override: Any = None,
+        schema_url: str | None = None,
+        attributes: Any = None,
+    ) -> Any:
+        target_provider = (
+            tracer_provider_override
+            if tracer_provider_override is not None
+            else tracer_provider
+        )
+        return target_provider.get_tracer(
+            instrumenting_module_name,
+            instrumenting_library_version=instrumenting_library_version,
+            schema_url=schema_url,
+            attributes=attributes,
+        )
+
+    monkeypatch.setattr(otel_trace, "get_tracer", _hermetic_get_tracer)
     monkeypatch.setattr(otel_trace, "get_tracer_provider", lambda: tracer_provider)
 
     server = redis_server if redis_server is not None else fakeredis.FakeServer()

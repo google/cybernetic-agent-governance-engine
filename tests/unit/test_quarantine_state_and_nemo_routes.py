@@ -47,6 +47,7 @@ from src.gateway.server.workload_identity import (
     IdentityPolicy,
     WorkloadIdentityMiddleware,
 )
+from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
 from tests.integrations.provider_02.state_commitment_support import (
     RecordingEvidenceSink,
 )
@@ -59,16 +60,7 @@ APPROVER_SVID = "bridge.cage.serviceaccount.identity.linkerd.cluster.local"
 
 @pytest.fixture(autouse=True)
 def _isolated_quarantine_state(monkeypatch: pytest.MonkeyPatch) -> Any:
-    priv = Ed25519PrivateKey.generate()
-    priv_pem = priv.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption(),
-    ).decode("ascii")
-    monkeypatch.setenv("CAGE_KMS_PROVIDER", "ed25519")
-    monkeypatch.setenv("CAGE_ED25519_PRIVATE_KEY_PEM", priv_pem)
-    monkeypatch.setenv("CAGE_ED25519_KEY_ID", "test-quarantine-guard-kid")
-    reset_governance_signer()
+    install_hermetic_enforcing_bootstrap(monkeypatch)
 
     prev_sink = es_mod._evidence_sink
     audit_sink = MagicMock(name="quarantine_audit_sink")

@@ -67,8 +67,11 @@ from types import MappingProxyType
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import fakeredis.aioredis
 import pytest
 from fastapi.testclient import TestClient
+
+from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
 
 os.environ.setdefault("CAGE_ENV", "test")
 os.environ.setdefault("ENVIRONMENT", "test")
@@ -111,6 +114,23 @@ def _mock_governor() -> MagicMock:
     from src.gateway.governance.governor.governor import SymbolicGovernor
 
     return MagicMock(spec=SymbolicGovernor)
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_enforcing_deps(monkeypatch: pytest.MonkeyPatch):
+    """Install hermetic ECDSA P-256 KMS signer and quarantine Redis for middleware tests."""
+    from src.gateway.server.governance_middleware import governance_app
+
+    install_hermetic_enforcing_bootstrap(monkeypatch)
+    quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    prev_redis = getattr(governance_app.state, "redis", None)
+    governance_app.state.redis = quarantine_redis
+    monkeypatch.setattr(
+        "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+        quarantine_redis,
+    )
+    yield
+    governance_app.state.redis = prev_redis
 
 
 @contextmanager

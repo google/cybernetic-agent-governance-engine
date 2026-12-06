@@ -119,14 +119,25 @@ def test_kms_sign_enqueues_record():
 
 
 @pytest.mark.asyncio
-async def test_batch_signer_start_stop():
+async def test_batch_signer_start_stop(monkeypatch: pytest.MonkeyPatch):
     """AsyncBatchSigner can start and stop cleanly."""
-    signer = AsyncBatchSigner(flush_interval_ms=50, max_batch_size=10)
-    await signer.start()
-    assert signer.is_running is True
+    from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
 
-    await signer.stop()
-    assert signer.is_running is False
+    boot = install_hermetic_enforcing_bootstrap(monkeypatch)
+    monkeypatch.setenv(
+        "EVIDENCE_KMS_KEY",
+        "projects/test-project/locations/us-central1/keyRings/test-ring/cryptoKeys/compliance-evidence/cryptoKeyVersions/1",
+    )
+    with patch(
+        "src.compliance_bridge.kms_batch_signer.build_evidence_signer",
+        return_value=boot.seal_signer,
+    ):
+        signer = AsyncBatchSigner(flush_interval_ms=50, max_batch_size=10)
+        await signer.start()
+        assert signer.is_running is True
+
+        await signer.stop()
+        assert signer.is_running is False
 
 
 @pytest.mark.asyncio

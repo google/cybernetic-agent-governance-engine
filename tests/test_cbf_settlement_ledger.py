@@ -49,10 +49,7 @@ import pytest
 from src.cage_finance.actuators.broker_actuator import BrokerActuator
 from src.cage_finance.ground_truth import SimulatedCashLedgerProvider
 from src.cage_finance.invariants import CashBarrier, finance_cost_resolver
-from src.gateway.governance.kms_signer import (
-    KMSGovernanceSigner,
-    SoftwareEd25519Provider,
-)
+from src.gateway.governance.kms_signer import KMSGovernanceSigner
 from src.gateway.governance.reconciliation import trust
 from src.gateway.governance.reconciliation.daemon import (
     FENCE_EPOCH_KEY,
@@ -82,6 +79,7 @@ from src.gateway.governance.seams.ground_truth import (
     RedisLedgerJournal,
     SimulatedSource,
 )
+from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
@@ -204,18 +202,31 @@ def _build_world(
     initial: float = INITIAL,
     pending_max_age_s: float = 600.0,
 ) -> World:
-    monkeypatch.setenv("CAGE_ENV", "development")
-    monkeypatch.delenv(trust.RECONCILER_KMS_KEY_ENV, raising=False)
-    monkeypatch.delenv(trust.GATEWAY_KMS_KEY_ENV, raising=False)
-    signer = KMSGovernanceSigner(
-        provider=SoftwareEd25519Provider(key_id=RECONCILER_KID)
-    )
-    verifier = trust.build_reconciler_verifier(
-        {RECONCILER_KID: signer.get_public_key_pem()}
-    )
+    from src.gateway.governance.env_posture import is_enforcing
+    from src.gateway.governance.kms_signer import SoftwareEd25519Provider
 
     server = fakeredis.FakeServer()
-    sync_redis = fakeredis.FakeRedis(server=server, decode_responses=True)
+    boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=server)
+    monkeypatch.setattr(
+        "src.gateway.governance.safety.cbf_engine.sync_redis_client",
+        boot.sync_redis,
+    )
+    if is_enforcing():
+        signer = boot.reconciler_signer
+        verifier = trust.build_reconciler_verifier(
+            {
+                boot.reconciler_provider.key_id: boot.reconciler_provider.get_public_key_pem()
+            }
+        )
+    else:
+        signer = KMSGovernanceSigner(
+            provider=SoftwareEd25519Provider(key_id=RECONCILER_KID)
+        )
+        verifier = trust.build_reconciler_verifier(
+            {RECONCILER_KID: signer.get_public_key_pem()}
+        )
+
+    sync_redis = boot.sync_redis
     async_redis = fakeredis.aioredis.FakeRedis(server=server, decode_responses=True)
     sync_redis.set(CashBarrier.state_key, repr(initial))
     sync_redis.set(FENCE_EPOCH_KEY, "0")
@@ -858,6 +869,8 @@ async def test_wait_timeout_rollback_removes_its_own_debit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = _build_world(monkeypatch, custodian_lag_s=3_600.0)
+    monkeypatch.setenv("CAGE_STRICT_REPLICATION", "true")
+    monkeypatch.setenv("CAGE_REDIS_WAIT_REPLICAS", "1")
     with (
         world.live(),
         patch("src.gateway.governance.safety.cbf_engine._STRICT_REPLICATION", True),
@@ -1054,13 +1067,9 @@ async def test_discrepancy_guard_tolerates_unsettled_debits_but_not_external_mov
 async def _clearance(
     amount: float, monkeypatch: pytest.MonkeyPatch
 ) -> ExecutionClearance:
-    import src.gateway.governance.jwks as jwks_mod
-    import src.gateway.governance.kms_signer as ks
     from src.gateway.governance.routing_seal import generate_seal, seal_digest
 
-    provider = ks.SoftwareEd25519Provider(key_id="cbf-ledger-test-k1")
-    monkeypatch.setattr(ks, "_signer", ks.KMSGovernanceSigner(provider=provider))
-    monkeypatch.setattr(jwks_mod, "_global_jwks", None)
+    install_hermetic_enforcing_bootstrap(monkeypatch)
     params = {
         "symbol": "AAPL",
         "amount": amount,

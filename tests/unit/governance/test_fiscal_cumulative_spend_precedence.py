@@ -33,6 +33,13 @@ from tests.fixtures.governor import default_classifier, make_governor
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
+
+@pytest.fixture(autouse=True)
+def _offline_eval_posture(monkeypatch: pytest.MonkeyPatch) -> None:
+    """POAM-2026-211: counterfactual shadow spend keys apply strictly in offline eval."""
+    monkeypatch.setenv("CAGE_ENV", "dev")
+
+
 _CAP = 500_000.0
 _TRADE = {"ticker": "AAPL", "action": "BUY", "shares": 10, "amount": 5_000.0}
 

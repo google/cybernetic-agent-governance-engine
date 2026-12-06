@@ -109,6 +109,7 @@ from src.gateway.observability import mcp_tracing
 from src.gateway.server import governance_middleware as gm
 from src.gateway.server import mcp_tool_server as mts
 from src.gateway.server import workload_identity as wid
+from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
@@ -122,12 +123,13 @@ _KEY_3 = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
 
 @pytest.fixture(autouse=True)
 def _test_seal_and_ingest(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
-    import src.gateway.governance.jwks as jwks_mod
-    import src.gateway.governance.kms_signer as ks
-
-    monkeypatch.setenv("CAGE_SEAL_STRICT_MODE", "false")
-    monkeypatch.setattr(ks, "_signer", ks.KMSGovernanceSigner(provider=None))
-    monkeypatch.setattr(jwks_mod, "_global_jwks", None)
+    install_hermetic_enforcing_bootstrap(monkeypatch)
+    quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(mts.app.state, "redis", quarantine_redis, raising=False)
+    monkeypatch.setattr(
+        "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+        quarantine_redis,
+    )
     stub = AsyncMock(return_value="msg-255")
     monkeypatch.setattr(exec_act, "ingest_actuation_receipt", stub)
     return stub
@@ -252,7 +254,15 @@ async def _call_mcp_wire(
 
 def _client_backed_by_mcp(server: FastMCP) -> GatewayMCPClient:
     """Build a ``GatewayMCPClient`` wired directly to ``server``'s wire CallTool handler."""
-    client = GatewayMCPClient("http://localhost:8080/mcp")
+    from src.gateway.governance import jwks as jwks_mod
+
+    global_jwks = jwks_mod._global_jwks
+    public_keys = (
+        {k["kid"]: k for k in global_jwks.to_dict()["keys"]}
+        if global_jwks is not None
+        else None
+    )
+    client = GatewayMCPClient("http://localhost:8080/mcp", public_keys=public_keys)
 
     async def _fake_call_at_most_once(
         name: str, arguments: dict[str, Any]

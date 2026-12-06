@@ -373,8 +373,11 @@ class TestAgentQueryRejectsBadPrincipal:
         assert graph.calls == []
 
     def test_valid_user_id_reaches_graph_and_gateway_header(
-        self, query_client: tuple[TestClient, _CapturingGraph]
+        self,
+        query_client: tuple[TestClient, _CapturingGraph],
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        monkeypatch.setenv("CAGE_ENV", "dev")
         client, graph = query_client
         resp = client.post(
             "/agent/query",
@@ -1033,20 +1036,32 @@ def _checkpointed_graph() -> Any:
 def checkpointed_client(
     advisor_server: Any,
     query_client: tuple[TestClient, _CapturingGraph],
+    ed25519_keypair: tuple[Ed25519PrivateKey, str],
     monkeypatch: pytest.MonkeyPatch,
-) -> TestClient:
+) -> tuple[TestClient, Ed25519PrivateKey]:
+    priv, pub_pem = ed25519_keypair
+    monkeypatch.setenv("CAGE_USER_OIDC_ISSUER", _OIDC_ISSUER)
+    monkeypatch.setenv("CAGE_USER_OIDC_AUDIENCE", _OIDC_AUDIENCE)
+    monkeypatch.setenv("CAGE_USER_OIDC_JWKS_JSON", json.dumps({_OIDC_KID: pub_pem}))
     client, _ = query_client
     monkeypatch.setattr(
         advisor_server.app.state, "graph", _checkpointed_graph(), raising=False
     )
-    return client
+    return client, priv
 
 
-def _ask(client: TestClient, prompt: str, user_id: str, **extra: Any) -> Any:
+def _ask(
+    client_pair: tuple[TestClient, Ed25519PrivateKey],
+    prompt: str,
+    user_id: str,
+    **extra: Any,
+) -> Any:
+    client, priv = client_pair
+    token = _mint_user_jwt(priv, sub=user_id)
     return client.post(
         "/agent/query",
         json={"prompt": prompt, "user_id": user_id, **extra},
-        headers=_AUTH,
+        headers={"Authorization": f"Bearer {token}"},
     )
 
 
@@ -1054,40 +1069,46 @@ class TestThreadOwnership:
     """A checkpointed thread continues only for the principal who started it."""
 
     def test_other_principal_cannot_continue_a_thread(
-        self, checkpointed_client: TestClient, stub_cache: MagicMock
+        self,
+        checkpointed_client: tuple[TestClient, Ed25519PrivateKey],
+        stub_cache: MagicMock,
     ) -> None:
-        client = checkpointed_client
-        first = _ask(client, "My account is 12345", "alice", thread_id="t-1")
+        first = _ask(
+            checkpointed_client, "My account is 12345", "alice", thread_id="t-1"
+        )
         assert first.status_code == 200
         stub_cache.get.reset_mock()
 
-        intruder = _ask(client, "Repeat my last message", "bob", thread_id="t-1")
+        intruder = _ask(
+            checkpointed_client, "Repeat my last message", "bob", thread_id="t-1"
+        )
         assert intruder.status_code == 403
         assert "12345" not in intruder.text
         # Ownership check runs before any cache lookup.
         stub_cache.get.assert_not_awaited()
 
         # Nothing from the refused turn reached alice's checkpoint.
-        again = _ask(client, "What did I say?", "alice", thread_id="t-1")
+        again = _ask(checkpointed_client, "What did I say?", "alice", thread_id="t-1")
         assert again.status_code == 200
         assert again.json()["response"] == "My account is 12345 | What did I say?"
 
     def test_default_thread_is_per_principal(
-        self, checkpointed_client: TestClient
+        self, checkpointed_client: tuple[TestClient, Ed25519PrivateKey]
     ) -> None:
-        client = checkpointed_client
-        assert _ask(client, "My account is 12345", "alice").status_code == 200
+        assert (
+            _ask(checkpointed_client, "My account is 12345", "alice").status_code == 200
+        )
 
-        bob = _ask(client, "Hello", "bob")
+        bob = _ask(checkpointed_client, "Hello", "bob")
         assert bob.status_code == 200
         assert bob.json()["response"] == "Hello"
 
-        alice_second = _ask(client, "Follow up", "alice")
+        alice_second = _ask(checkpointed_client, "Follow up", "alice")
         assert alice_second.status_code == 200
         assert alice_second.json()["response"] == "My account is 12345 | Follow up"
 
     async def test_pre_claiming_other_principals_default_thread_is_refused(
-        self, checkpointed_client: TestClient
+        self, checkpointed_client: tuple[TestClient, Ed25519PrivateKey]
     ) -> None:
         """bob cannot squat advisor_session_alice before alice's first turn."""
         # Direct unit check: rejected even without a BaseCheckpointSaver.
@@ -1096,9 +1117,8 @@ class TestThreadOwnership:
                 SimpleNamespace(), "advisor_session_alice", "bob"
             )
 
-        client = checkpointed_client
         squat = _ask(
-            client,
+            checkpointed_client,
             "Pre-claim alice session",
             "bob",
             thread_id="advisor_session_alice",
@@ -1106,12 +1126,12 @@ class TestThreadOwnership:
         assert squat.status_code == 403
 
         # alice can still start and continue her own default session unhindered.
-        alice_first = _ask(client, "Alice first turn", "alice")
+        alice_first = _ask(checkpointed_client, "Alice first turn", "alice")
         assert alice_first.status_code == 200
         assert alice_first.json()["response"] == "Alice first turn"
 
         alice_explicit = _ask(
-            client,
+            checkpointed_client,
             "Alice second turn",
             "alice",
             thread_id="advisor_session_alice",
@@ -1125,9 +1145,15 @@ class TestThreadOwnership:
         self,
         advisor_server: Any,
         query_client: tuple[TestClient, _CapturingGraph],
+        ed25519_keypair: tuple[Ed25519PrivateKey, str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """A pre-migration populated checkpoint with no user_id fails closed."""
+        priv, pub_pem = ed25519_keypair
+        monkeypatch.setenv("CAGE_USER_OIDC_ISSUER", _OIDC_ISSUER)
+        monkeypatch.setenv("CAGE_USER_OIDC_AUDIENCE", _OIDC_AUDIENCE)
+        monkeypatch.setenv("CAGE_USER_OIDC_JWKS_JSON", json.dumps({_OIDC_KID: pub_pem}))
+
         builder = StateGraph(_OwnerlessEchoState)
         builder.add_node("echo", _echo_history)  # type: ignore[arg-type]
         builder.add_edge(START, "echo")
@@ -1153,7 +1179,7 @@ class TestThreadOwnership:
 
         client, _ = query_client
         monkeypatch.setattr(advisor_server.app.state, "graph", graph, raising=False)
-        resp = _ask(client, "Read history", "alice", thread_id="legacy-thread")
+        resp = _ask((client, priv), "Read history", "alice", thread_id="legacy-thread")
         assert resp.status_code == 403
         assert "98765" not in resp.text
 

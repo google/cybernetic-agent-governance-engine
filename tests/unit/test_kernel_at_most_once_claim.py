@@ -97,6 +97,7 @@ from src.gateway.governance.seams.actuation import (
 from src.gateway.server import governance_middleware as gm
 from src.gateway.server import mcp_tool_server as mts
 from src.gateway.server import workload_identity as wid
+from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
 from tests.fixtures.trade_inputs import trade_governor
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
@@ -153,12 +154,7 @@ def _actuator(outcome: ActuationOutcome = ActuationOutcome.ACCEPTED) -> Any:
 
 @pytest.fixture(autouse=True)
 def _hmac_seals(monkeypatch: pytest.MonkeyPatch) -> None:
-    import src.gateway.governance.jwks as jwks_mod
-    import src.gateway.governance.kms_signer as ks
-
-    monkeypatch.setenv("CAGE_SEAL_STRICT_MODE", "false")
-    monkeypatch.setattr(ks, "_signer", ks.KMSGovernanceSigner(provider=None))
-    monkeypatch.setattr(jwks_mod, "_global_jwks", None)
+    install_hermetic_enforcing_bootstrap(monkeypatch)
 
 
 @pytest.fixture

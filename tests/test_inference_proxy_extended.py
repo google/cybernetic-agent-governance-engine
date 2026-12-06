@@ -30,6 +30,7 @@ from __future__ import annotations
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import fakeredis.aioredis
 import httpx
 import pytest
 
@@ -203,10 +204,13 @@ def proxy_deps(monkeypatch):
     monkeypatch.setattr(
         "src.gateway.governance.evidence.stream._evidence_sink", evidence_sink
     )
-    monkeypatch.setattr(_mod.inference_app.state, "redis", None, raising=False)
+    quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(
+        _mod.inference_app.state, "redis", quarantine_redis, raising=False
+    )
     monkeypatch.setattr(
         "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
-        None,
+        quarantine_redis,
     )
 
     yield {

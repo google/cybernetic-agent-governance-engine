@@ -54,6 +54,7 @@ from src.gateway.server.workload_identity import (
     IdentityPolicy,
     WorkloadIdentityMiddleware,
 )
+from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
@@ -101,8 +102,7 @@ def _read_stream_entries(
 async def _isolated_quarantine_and_app_state(monkeypatch: pytest.MonkeyPatch) -> Any:
     from src.gateway.governance.kms_signer import reset_governance_signer
 
-    monkeypatch.setenv("CAGE_KMS_PROVIDER", "ed25519")
-    reset_governance_signer()
+    install_hermetic_enforcing_bootstrap(monkeypatch)
     clear_local_quarantine_state()
     bind_quarantine_redis(None)
     iso_server = fakeredis.FakeServer()
@@ -1439,6 +1439,7 @@ async def test_redis_outage_kms_failure_and_scope_without_app(
     monkeypatch.setenv("CAGE_TRUSTED_CLIENT_IDENTITIES", f"{CLEAN_ID},{QUARANTINED_ID}")
 
     # 1. Request scope omitting 'app' does not raise KeyError: 'app' in refuse_if_quarantined()
+    bind_quarantine_redis(fakeredis.aioredis.FakeRedis(decode_responses=True))
     scope_no_app = {
         "type": "http",
         "method": "POST",
@@ -1447,14 +1448,17 @@ async def test_redis_outage_kms_failure_and_scope_without_app(
         "client": PROXY_PEER,
         "server": (POD_IP, 8080),
     }
-    assert (
-        await refuse_if_quarantined(
-            Request(scope_no_app),
-            action_id="verify_content_safety",
-            surface="mcp_tool_server",
+    try:
+        assert (
+            await refuse_if_quarantined(
+                Request(scope_no_app),
+                action_id="verify_content_safety",
+                surface="mcp_tool_server",
+            )
+            is None
         )
-        is None
-    )
+    finally:
+        bind_quarantine_redis(None)
 
     # 2. Redis connectivity outage across /validate-action, /policy-precheck, /tools/execute, and /mcp
     #    fails closed with 503 + GOVERNANCE_INFRASTRUCTURE_BLOCK (dependency='redis'), 0 KMS calls, 0 refusals

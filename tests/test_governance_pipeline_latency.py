@@ -238,6 +238,10 @@ def _nemo_input_patches(safe: bool = True):
             "src.integrations.presidio.redactor._presidio_analyzer",
             None,
         ),
+        patch(
+            "src.gateway.governance.langgraph_harness.nemo_node_factory._redact_pii",
+            lambda text: (text, []),
+        ),
     ]
 
 
@@ -261,6 +265,10 @@ def _nemo_output_patches():
         patch(
             "src.integrations.presidio.redactor._presidio_analyzer",
             None,
+        ),
+        patch(
+            "src.gateway.governance.langgraph_harness.nemo_node_factory._redact_pii",
+            lambda text: (text, []),
         ),
     ]
 

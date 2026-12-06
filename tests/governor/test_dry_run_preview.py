@@ -213,6 +213,8 @@ async def test_mutating_stage_without_preview_blocks_dry_run() -> None:
 # snapshotted before and after, so a write through any path (pipelines, Lua,
 # fence-epoch bookkeeping) shows up.
 
+import asyncio
+
 import fakeredis  # noqa: E402
 import fakeredis.aioredis  # noqa: E402
 
@@ -237,14 +239,27 @@ from src.gateway.governance.governor.reservation import ReservationScope  # noqa
 from src.gateway.governance.safety.cbf_engine import (
     ControlBarrierFunction,  # noqa: E402
 )
+from tests.fixtures.enforcing_bootstrap import (  # noqa: E402
+    HermeticEnforcingBootstrap,
+    _HermeticCashProvider,
+    install_hermetic_enforcing_bootstrap,
+)
 
 _FISCAL_CAP = 10_000.0
 _HEADROOM = 100_000.0  # every barrier state starts far from its threshold
 
 
 class _Backends:
-    def __init__(self) -> None:
-        self.barrier = fakeredis.aioredis.FakeRedis(decode_responses=False)
+    def __init__(
+        self,
+        server: fakeredis.FakeServer,
+        boot: HermeticEnforcingBootstrap,
+    ) -> None:
+        self.server = server
+        self.boot = boot
+        self.barrier = fakeredis.aioredis.FakeRedis(
+            server=server, decode_responses=False
+        )
         self.fiscal = fakeredis.aioredis.FakeRedis(decode_responses=True)
 
     async def snapshot(self) -> dict[str, dict[bytes, bytes | None]]:
@@ -262,13 +277,15 @@ class _Backends:
 
 @pytest.fixture
 async def backends(monkeypatch: pytest.MonkeyPatch) -> _Backends:
-    b = _Backends()
+    server = fakeredis.FakeServer()
+    boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=server)
+    b = _Backends(server, boot)
     raw = MagicMock()
     raw.get_raw_client.return_value = b.barrier
     monkeypatch.setattr("src.gateway.governance.safety.cbf_engine.redis_client", raw)
     monkeypatch.setattr(
         "src.gateway.governance.safety.cbf_engine.sync_redis_client",
-        fakeredis.FakeRedis(decode_responses=True),
+        boot.sync_redis,
     )
     return b
 
@@ -280,8 +297,27 @@ def _engine(invariant: Any, cost_resolver: Any) -> ControlBarrierFunction:
 
 
 async def _seeded(backends: _Backends, *engines: ControlBarrierFunction) -> None:
+    from src.gateway.governance.reconciliation.daemon import GroundTruthReconciler
+
+    def _write_snapshots() -> None:
+        backends.boot.sync_redis.set("safety:fence_epoch", "1")
+        backends.boot.sync_redis.set("safety:fence_epoch_hwm", "1")
+        for engine in engines:
+            inv_id = engine.invariant.invariant_id
+            provider = _HermeticCashProvider(_HEADROOM)
+            provider.invariant_id = inv_id
+            reconciler = GroundTruthReconciler(
+                provider=provider,
+                redis_client=backends.boot.sync_redis,
+                account_id="hermetic-test-desk",
+                signer=backends.boot.reconciler_signer,
+            )
+            snap = reconciler.reconcile(inv_id)
+            assert snap.is_valid, f"Failed seeding {inv_id}: {snap.error}"
+
     for engine in engines:
         await backends.barrier.set(engine.redis_key, str(_HEADROOM))
+    await asyncio.to_thread(_write_snapshots)
 
 
 #: Every phase-2 tier a plugin registers, with an action it claims and params

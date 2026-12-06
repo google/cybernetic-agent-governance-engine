@@ -82,7 +82,7 @@ def _clearance(thread_id: str = "t-attempt") -> ExecutionClearance:
 async def _claim_for(
     clearance: ExecutionClearance, ledger: ExecutionLedger | None = None
 ) -> Claim:
-    target = ledger or ExecutionLedger(None)
+    target = ledger or ExecutionLedger(fakeredis.aioredis.FakeRedis())
     claimed = await target.claim(clearance.action, SHARED_CALLER, clearance.thread_id)
     assert isinstance(claimed, Claim)
     return claimed
@@ -272,7 +272,7 @@ async def test_a_later_rejected_receipt_never_hides_an_earlier_dispatch(
     second: ActuationOutcome,
     final: ExecutionStatus,
 ) -> None:
-    ledger = ExecutionLedger(None)
+    ledger = ExecutionLedger(fakeredis.aioredis.FakeRedis())
     c1, c2 = _clearance("t-first"), _clearance("t-second")
     with actuation_attempt_scope() as attempt:
         await _claim_for(c1, ledger)
@@ -294,7 +294,7 @@ async def test_the_record_stays_unknown_while_any_dispatch_is_in_flight(
             await release.wait()
             return await super().actuate(clearance)
 
-    ledger = ExecutionLedger(None)
+    ledger = ExecutionLedger(fakeredis.aioredis.FakeRedis())
     c1, c2 = _clearance("t-waiting"), _clearance("t-second")
     with actuation_attempt_scope() as attempt:
         await _claim_for(c1, ledger)
@@ -471,9 +471,15 @@ async def test_after_a_rejected_receipt_errors_keep_their_type_mapping(
 def _ledgers() -> list[Any]:
     return [
         pytest.param(
-            lambda: ExecutionLedger(fakeredis.aioredis.FakeRedis()), id="redis"
+            lambda _mp=None: ExecutionLedger(fakeredis.aioredis.FakeRedis()), id="redis"
         ),
-        pytest.param(lambda: ExecutionLedger(None), id="local"),
+        pytest.param(
+            lambda mp=None: (
+                mp.setenv("CAGE_ENV", "dev") if mp is not None else None,
+                ExecutionLedger(None),
+            )[1],
+            id="local",
+        ),
     ]
 
 
@@ -492,8 +498,9 @@ async def test_release_after_dispatch_keeps_the_key_and_records_the_attempt(
     make_ledger: Any,
     outcome: ActuationOutcome,
     recorded: ExecutionStatus,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    ledger = make_ledger()
+    ledger = make_ledger(monkeypatch)
     clr = _clearance("k-1")
     with actuation_attempt_scope():
         claim = await ledger.claim(clr.action, "caller", clr.thread_id)
@@ -509,8 +516,10 @@ async def test_release_after_dispatch_keeps_the_key_and_records_the_attempt(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("make_ledger", _ledgers())
-async def test_release_before_dispatch_frees_the_key(make_ledger: Any) -> None:
-    ledger = make_ledger()
+async def test_release_before_dispatch_frees_the_key(
+    make_ledger: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ledger = make_ledger(monkeypatch)
     claim = await ledger.claim("governed_action", "caller", "k-2")
     assert isinstance(claim, Claim)
     with actuation_attempt_scope():
@@ -520,8 +529,10 @@ async def test_release_before_dispatch_frees_the_key(make_ledger: Any) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("make_ledger", _ledgers())
-async def test_release_outside_a_scope_frees_the_key(make_ledger: Any) -> None:
-    ledger = make_ledger()
+async def test_release_outside_a_scope_frees_the_key(
+    make_ledger: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ledger = make_ledger(monkeypatch)
     claim = await ledger.claim("governed_action", "caller", "k-3")
     assert isinstance(claim, Claim)
     assert await ledger.release_unexecuted(claim) is True

@@ -78,6 +78,7 @@ from src.gateway.governance.seams.actuation import (
 from src.gateway.server import governance_middleware as gm
 from src.gateway.server import mcp_tool_server as mts
 from src.gateway.server import workload_identity as wid
+from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
 from tests.fixtures.trade_inputs import sealed_governance, trade_governor
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
@@ -163,6 +164,13 @@ class _ScopeObserver:
 
 @pytest.fixture(autouse=True)
 def _ingest(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    install_hermetic_enforcing_bootstrap(monkeypatch)
+    quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(mts.app.state, "redis", quarantine_redis, raising=False)
+    monkeypatch.setattr(
+        "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+        quarantine_redis,
+    )
     stub = AsyncMock(return_value="msg-252")
     monkeypatch.setattr(exec_act, "ingest_actuation_receipt", stub)
     return stub
@@ -279,7 +287,9 @@ def _dispatch_then_raise(
 
     async def _tool(**_kwargs: Any) -> Any:
         clr = _clearance()
-        await ExecutionLedger(None).claim(clr.action, SHARED_CALLER, clr.thread_id)
+        await ExecutionLedger(fakeredis.aioredis.FakeRedis()).claim(
+            clr.action, SHARED_CALLER, clr.thread_id
+        )
         await dispatch_actuation(_ScopeObserver(outcome), clr)
         raise error()
 
@@ -471,7 +481,9 @@ async def test_tools_execute_reads_the_record_a_sync_tool_dispatched_under() -> 
     def _sync_tool(**_kwargs: Any) -> Any:
         async def _run() -> None:
             clr = _clearance()
-            await ExecutionLedger(None).claim(clr.action, SHARED_CALLER, clr.thread_id)
+            await ExecutionLedger(fakeredis.aioredis.FakeRedis()).claim(
+                clr.action, SHARED_CALLER, clr.thread_id
+            )
             await dispatch_actuation(_ScopeObserver(_UNKNOWN), clr)
 
         asyncio.run(_run())
@@ -578,7 +590,9 @@ async def test_finance_dispatches_inside_a_scope_on_the_mcp_path(
 def _clinical_pipeline(actuator: Any) -> Iterator[MagicMock]:
     """Seal-issuing governance, a no-op seal check and ``actuator`` for doses."""
     governor = MagicMock(settle=AsyncMock(return_value=[]))
-    governor.components.execution_ledger = ExecutionLedger(None)
+    governor.components.execution_ledger = ExecutionLedger(
+        fakeredis.aioredis.FakeRedis()
+    )
     evaluated = {**DoseOrder(**_DOSE).model_dump(), "confidence": 0.99}
     with ExitStack() as stack:
         stack.enter_context(

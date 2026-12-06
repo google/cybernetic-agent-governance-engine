@@ -44,15 +44,17 @@ async def redis_client():
 
 
 @pytest.fixture
-async def uca_logger(redis_client):
+async def uca_logger(redis_client, monkeypatch: pytest.MonkeyPatch):
     from src.gateway.governance.uca_logger import UCALogger
+    from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
 
+    boot = install_hermetic_enforcing_bootstrap(monkeypatch)
     return UCALogger(
-        signer=None,
+        signer=boot.seal_signer,
         redis_client=redis_client,
         bucket="test-bucket",
         pii_sanitizer=PIISanitizer(),
-        test_mode=True,
+        test_mode=False,
     )
 
 
@@ -92,9 +94,21 @@ async def test_uca_record_schema_conformance(uca_logger):
 
 @pytest.mark.asyncio
 @pytest.mark.local
-async def test_hmac_stub_signing_in_test_mode(uca_logger):
-    """test_mode=True produces 0xSTUB_ prefixed signature."""
-    record = await uca_logger._build_uca_record(
+async def test_hmac_stub_signing_in_test_mode(
+    redis_client, monkeypatch: pytest.MonkeyPatch
+):
+    """test_mode=True produces 0xSTUB_ prefixed signature in dev posture."""
+    from src.gateway.governance.uca_logger import UCALogger
+
+    monkeypatch.setenv("CAGE_ENV", "dev")
+    dev_logger = UCALogger(
+        signer=None,
+        redis_client=redis_client,
+        bucket="test-bucket",
+        pii_sanitizer=PIISanitizer(),
+        test_mode=True,
+    )
+    record = await dev_logger._build_uca_record(
         uca_type="quota_exceeded",
         agent_id="test-agent",
         quota_result=_mock_quota_result(),
@@ -118,6 +132,7 @@ def test_region_bucket_us_fed():
     with patch.dict(
         os.environ,
         {
+            "CAGE_ENV": "dev",
             "CAGE_DEPLOYMENT_REGION": "US_FED",
             "OSCAL_S3_BUCKET_US_FED": "us-fed-bucket",
         },
@@ -140,6 +155,7 @@ def test_region_bucket_eu_ecb():
     with patch.dict(
         os.environ,
         {
+            "CAGE_ENV": "dev",
             "CAGE_DEPLOYMENT_REGION": "EU_ECB",
             "OSCAL_S3_BUCKET_EU_ECB": "eu-ecb-bucket",
         },
@@ -162,6 +178,7 @@ def test_region_bucket_apac_mas():
     with patch.dict(
         os.environ,
         {
+            "CAGE_ENV": "dev",
             "CAGE_DEPLOYMENT_REGION": "APAC_MAS",
             "OSCAL_S3_BUCKET_APAC_MAS": "apac-mas-bucket",
         },
@@ -301,7 +318,8 @@ def test_uca_logger_from_env_and_singleton():
 
 
 @pytest.mark.local
-def test_get_worm_bucket_regional_routing(uca_logger):
+def test_get_worm_bucket_regional_routing(uca_logger, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("CAGE_ENV", "dev")
     with patch.dict(
         os.environ,
         {

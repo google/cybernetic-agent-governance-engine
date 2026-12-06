@@ -570,7 +570,7 @@ class TestMinimumSampleSizeFloor:
         assert healthy_age_s is not None and healthy_age_s < 60.0
 
     def test_infra_events_records_insufficient_sample_and_fails_closed_on_non_statistical(
-        self,
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         fake_server = fakeredis.FakeServer()
         chain = InfraEvidenceChain(
@@ -580,6 +580,19 @@ class TestMinimumSampleSizeFloor:
         bridge_main.app.state.infra_evidence_chain = chain
         mock_notifier = MagicMock()
         mock_notifier.send_critical_alert = AsyncMock()
+        mock_custodian = MagicMock()
+        mock_custodian.run_forever = AsyncMock()
+        mock_custodian.aclose = AsyncMock()
+        mock_custodian.flush_once = AsyncMock(return_value=MagicMock(entries=1))
+        mock_verifier = MagicMock()
+        mock_verifier.run_forever = AsyncMock()
+        mock_verifier.aclose = AsyncMock()
+        monkeypatch.setenv("EVIDENCE_STREAM_ENABLED", "true")
+        monkeypatch.setenv(
+            "CAGE_TRUSTED_OPERATOR_IDENTITIES", "reviewer:compliance@example.com"
+        )
+        monkeypatch.delenv("REDIS_URL", raising=False)
+        monkeypatch.delenv("EVIDENCE_STREAM_REDIS_URL", raising=False)
         l5d_client = "cage-lula-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local"
         pod_ip = "10.0.0.42"
         client_ctx = TestClient(
@@ -590,6 +603,16 @@ class TestMinimumSampleSizeFloor:
         )
 
         with (
+            patch("src.compliance_bridge.main.validate_langfuse_credentials"),
+            patch("src.compliance_bridge.main.validate_notifier_config"),
+            patch(
+                "src.compliance_bridge.evidence_custodian.EvidenceCustodian.from_env",
+                return_value=mock_custodian,
+            ),
+            patch(
+                "src.compliance_bridge.evidence_verifier.CustodyVerifier.from_env",
+                return_value=mock_verifier,
+            ),
             patch("src.compliance_bridge.main.Langfuse", return_value=MagicMock()),
             patch(
                 "src.compliance_bridge.main.create_notifier",
@@ -735,32 +758,64 @@ class TestColdStoreReadCachingAndPooling:
         assert len(store.get_calls) == first_gets  # 0 extra GETs on warm batch cache
 
     def test_tampered_batch_raises_integrity_error_and_is_never_cached(self) -> None:
+        from src.gateway.governance.kms_signer import KMSGovernanceSigner
+        from tests.fixtures.enforcing_bootstrap import HermeticECDSAP256KMSProvider
+
         invalidate_compliance_metrics_cache(None)
         now = datetime.now(tz=timezone.utc)
         day_prefix = f"evidence-stream/{now.strftime('%Y/%m/%d')}/chain-tamper"
         rec_line = json.dumps(_gov_pass_record("A.5.3", seq=2)).encode("utf-8")
         ndjson_key = f"{day_prefix}/000000000002-000000000002.ndjson"
         att_key = f"{day_prefix}/000000000002-000000000002.attestation.json"
-        bad_att = _signed_v2_attestation("0" * 64)
+        ev_kid = "projects/test/locations/global/keyRings/r/cryptoKeys/evidence-seal/cryptoKeyVersions/1"
+        ev_provider = HermeticECDSAP256KMSProvider(ev_kid)
+        ev_signer = KMSGovernanceSigner(
+            provider=ev_provider,
+            key_version_name=ev_kid,
+            public_key_pem=ev_provider.get_public_key_pem(),
+        )
+        body = {
+            "schema": "cage-evidence-batch/2",
+            "signature_status": "SIGNED",
+            "evidentiary": True,
+            "deployment_posture": "staging",
+            "data_key": ndjson_key,
+            "content_sha256": "0" * 64,
+        }
+        signed = ev_signer.sign_decision(body)
+        bad_att = json.dumps(
+            {
+                **body,
+                "signature": {
+                    "algorithm": signed.algorithm,
+                    "key_id": signed.kid,
+                    "value": signed.signature,
+                },
+            }
+        ).encode("utf-8")
         store = _FakeWormColdStore({ndjson_key: rec_line, att_key: bad_att})
 
-        with pytest.raises(EvidenceCustodyIntegrityError):
-            asyncio.run(
-                _read_cold_store_records_async(
-                    store,  # type: ignore[arg-type]
-                    now - timedelta(hours=1),
-                    now,
+        with patch(
+            "src.compliance_bridge.evidence_verifier.load_evidence_trust_anchors",
+            return_value={ev_kid: ev_provider.get_public_key_pem()},
+        ):
+            with pytest.raises(EvidenceCustodyIntegrityError):
+                asyncio.run(
+                    _read_cold_store_records_async(
+                        store,  # type: ignore[arg-type]
+                        now - timedelta(hours=1),
+                        now,
+                    )
                 )
-            )
-        # Re-read MUST still fail closed (never poisoned cache entry)
-        with pytest.raises(EvidenceCustodyIntegrityError):
-            asyncio.run(
-                _read_cold_store_records_async(
-                    store,  # type: ignore[arg-type]
-                    now - timedelta(hours=1),
-                    now,
+            # Re-read MUST still fail closed (never poisoned cache entry)
+            with pytest.raises(EvidenceCustodyIntegrityError):
+                asyncio.run(
+                    _read_cold_store_records_async(
+                        store,  # type: ignore[arg-type]
+                        now - timedelta(hours=1),
+                        now,
+                    )
                 )
-            )
         assert len(store.get_calls) == 4
 
     def test_resolve_metrics_cold_store_reuses_client_and_updates_on_bucket_change(

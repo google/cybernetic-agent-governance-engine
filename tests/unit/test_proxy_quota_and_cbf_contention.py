@@ -39,6 +39,7 @@ import asyncio
 import hashlib
 import json
 from contextlib import asynccontextmanager
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -89,6 +90,10 @@ from src.gateway.governance.token_quota_proxy import TokenQuotaProxy
 from src.gateway.infrastructure.privacy import scrub_pii
 from src.gateway.server import governance_middleware, inference_proxy
 from src.gateway.server.workload_identity import _serving
+from tests.fixtures.enforcing_bootstrap import (
+    install_hermetic_webauthn_credentials,
+    sign_webauthn_approval_fields,
+)
 from tests.fixtures.governor import make_governor
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
@@ -170,11 +175,13 @@ def governed_proxy_env(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         "src.gateway.governance.evidence.stream.is_evidence_chain_blocking",
         lambda: False,
     )
+    quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr(
-        inference_proxy.inference_app.state, "redis", None, raising=False
+        inference_proxy.inference_app.state, "redis", quarantine_redis, raising=False
     )
     monkeypatch.setattr(
-        "src.gateway.governance.quarantine_actuator._default_quarantine_redis", None
+        "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+        quarantine_redis,
     )
 
     default_completion = {
@@ -961,7 +968,18 @@ def _trade_resolver() -> TradeInputResolver:
     )
 
 
-async def _park_resolved_approval(queue: DeferQueue, amount: float = 1_000.0) -> str:
+async def _park_resolved_approval(
+    queue: DeferQueue,
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    amount: float = 1_000.0,
+) -> str:
+    creds = install_hermetic_webauthn_credentials(
+        monkeypatch,
+        tmp_path,
+        operator_urns=("urn:cage:reviewer:officer-1", "urn:cage:reviewer:officer-2"),
+    )
     snap: dict[str, Any] = {
         "action": "execute_trade",
         "params": {
@@ -986,6 +1004,7 @@ async def _park_resolved_approval(queue: DeferQueue, amount: float = 1_000.0) ->
     )
     for idx in (1, 2):
         urn = f"urn:cage:reviewer:officer-{idx}"
+        cred_id, priv_key = creds[urn]
         status, _ = await queue.approve(
             defer_id,
             ApprovalRecord(
@@ -993,6 +1012,9 @@ async def _park_resolved_approval(queue: DeferQueue, amount: float = 1_000.0) ->
                 approved_at_utc=f"2026-11-21T12:00:0{idx}Z",
                 auth_method="OIDC",
                 auth_principal_hash=hashlib.sha256(urn.encode()).hexdigest(),
+                **sign_webauthn_approval_fields(
+                    defer_id, urn, cred_id=cred_id, priv_key=priv_key
+                ),
             ),
         )
     assert status is ApprovalStatus.QUORUM_REACHED
@@ -1168,6 +1190,7 @@ class TestKG03CBFContentionAndReplicationClassification:
     async def test_post_hitl_approval_preserved_and_execution_ledger_released_on_contention_or_wait_timeout(
         self,
         monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
         failure_mode: str,
     ) -> None:
         sink = _CapturingEvidenceSink()
@@ -1239,7 +1262,9 @@ class TestKG03CBFContentionAndReplicationClassification:
 
         raw_db1 = fakeredis.aioredis.FakeRedis(decode_responses=True)
         queue = DeferQueue(redis_client=raw_db1)
-        deferred_id = await _park_resolved_approval(queue, amount=1_000.0)
+        deferred_id = await _park_resolved_approval(
+            queue, monkeypatch=monkeypatch, tmp_path=tmp_path, amount=1_000.0
+        )
 
         @asynccontextmanager
         async def _open_q() -> Any:

@@ -60,11 +60,26 @@ import pytest
 
 from src.gateway.governance.commit_outcome import CommitOutcome, CommitStatus
 from src.gateway.governance.decisions import GovernanceDecision
+from src.gateway.governance.execution_idempotency import ExecutionLedger
 from src.gateway.governance.governor.sealing import SealedAction
 from src.gateway.governance.narrow_receipt import narrow_receipt_key
+from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
 from tests.fixtures.trade_inputs import sealed_governance, trade_governor
 
 pytestmark = [pytest.mark.usefixtures("connected_evidence_sink")]
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_enforcing_bootstrap(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_hermetic_enforcing_bootstrap(monkeypatch)
+
+
+def _governor() -> Any:
+    import fakeredis.aioredis
+
+    gov = trade_governor()
+    gov.components.execution_ledger = ExecutionLedger(fakeredis.aioredis.FakeRedis())
+    return gov
 
 
 def _receipt(seal: str, narrowed_params: dict[str, Any], **extra: Any) -> str:
@@ -121,7 +136,7 @@ async def test_mcp_server_fetches_and_burns_receipt():
                 mock_verify,
             ):
                 result = await execute_trade_action(
-                    governor=trade_governor(),
+                    governor=_governor(),
                     idempotency_key=str(uuid.uuid4()),
                     symbol="AAPL",  # Original params (the seal names the narrowed)
                     amount=100.0,
@@ -168,7 +183,7 @@ async def test_expired_receipt_rejected():
             # verification refuses the trade.
 
             result = await execute_trade_action(
-                governor=trade_governor(),
+                governor=_governor(),
                 idempotency_key=str(uuid.uuid4()),
                 symbol="AAPL",
                 amount=50.0,
@@ -217,7 +232,7 @@ async def test_forged_receipt_rejected():
             "src.cage_finance.tools.tool_provider.enforce_governance", mock_enforce
         ):
             result = await execute_trade_action(
-                governor=trade_governor(),
+                governor=_governor(),
                 idempotency_key=str(uuid.uuid4()),
                 symbol="AAPL",
                 amount=100.0,
@@ -271,7 +286,7 @@ async def test_narrowed_params_applied_to_trade():
                 mock_verify,
             ):
                 result = await execute_trade_action(
-                    governor=trade_governor(),
+                    governor=_governor(),
                     idempotency_key=str(uuid.uuid4()),
                     symbol="AAPL",  # Original
                     amount=500.0,  # Original (the seal names the narrowed amount)
@@ -336,7 +351,7 @@ async def test_seal_computed_over_narrowed_params():
                 mock_verify,
             ):
                 await execute_trade_action(
-                    governor=trade_governor(),
+                    governor=_governor(),
                     idempotency_key=str(uuid.uuid4()),
                     symbol="AAPL",
                     amount=1000.0,
@@ -366,7 +381,7 @@ async def test_narrow_disabled_uses_original_params():
 
     with patch("src.cage_finance.tools.tool_provider.enforce_governance", mock_enforce):
         result = await execute_trade_action(
-            governor=trade_governor(),
+            governor=_governor(),
             idempotency_key=str(uuid.uuid4()),
             symbol="AAPL",
             amount=100.0,
@@ -423,7 +438,7 @@ async def test_receipt_replay_blocked():
             ):
                 # First execution should succeed
                 result1 = await execute_trade_action(
-                    governor=trade_governor(),
+                    governor=_governor(),
                     idempotency_key=str(uuid.uuid4()),
                     symbol="AAPL",
                     amount=100.0,
@@ -435,7 +450,7 @@ async def test_receipt_replay_blocked():
                 # Second execution with the same seal finds no receipt
                 # (no receipt found = ALLOW path, not NARROW)
                 result2 = await execute_trade_action(
-                    governor=trade_governor(),
+                    governor=_governor(),
                     idempotency_key=str(uuid.uuid4()),
                     symbol="AAPL",
                     amount=100.0,
@@ -481,7 +496,7 @@ async def test_receipt_naming_other_params_than_the_sealed_params_is_refused():
     mock_redis.get.return_value = _receipt(seal, {**sealed_params, "amount": 2500.0})
     verify = AsyncMock()
     actuate = AsyncMock()
-    governor = trade_governor()
+    governor = _governor()
 
     with (
         patch("src.gateway.infrastructure.redis_client.redis_client", mock_redis),
@@ -557,7 +572,7 @@ async def test_matching_receipt_is_burned_and_the_sealed_params_are_actuated():
             outcome=ActuationOutcome.ACCEPTED,
         )
     )
-    governor = trade_governor()
+    governor = _governor()
 
     with (
         patch("src.gateway.infrastructure.redis_client.redis_client", mock_redis),
@@ -607,7 +622,7 @@ async def test_missing_narrow_receipt_refuses_narrowed_trade():
     mock_redis.get.return_value = None
     verify = AsyncMock()
     actuate = AsyncMock()
-    governor = trade_governor()
+    governor = _governor()
 
     with (
         patch("src.gateway.infrastructure.redis_client.redis_client", mock_redis),
@@ -663,7 +678,7 @@ async def test_corrupt_narrow_receipt_refuses_trade():
     mock_redis.get.return_value = "{not-valid-json"
     verify = AsyncMock()
     actuate = AsyncMock()
-    governor = trade_governor()
+    governor = _governor()
 
     with (
         patch("src.gateway.infrastructure.redis_client.redis_client", mock_redis),
@@ -720,7 +735,11 @@ async def test_narrow_receipt_store_outage_raises_infrastructure_block_no_refusa
     mock_redis.get.side_effect = ConnectionError("redis unreachable")
     verify = AsyncMock()
     actuate = AsyncMock()
-    governor = trade_governor()
+    import fakeredis.aioredis
+
+    from src.gateway.governance.execution_idempotency import ExecutionLedger
+
+    governor = _governor()
 
     with (
         patch("src.gateway.infrastructure.redis_client.redis_client", mock_redis),
@@ -794,7 +813,7 @@ async def test_jcs_canonical_equivalence_accepts_int_float_narrow_receipt():
             outcome=ActuationOutcome.ACCEPTED,
         )
     )
-    governor = trade_governor()
+    governor = _governor()
 
     with (
         patch("src.gateway.infrastructure.redis_client.redis_client", mock_redis),

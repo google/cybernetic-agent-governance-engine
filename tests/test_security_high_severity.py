@@ -69,10 +69,12 @@ class TestH08PolicyIntegrity:
         with pytest.raises(PolicyIntegrityError, match="SHA-256 mismatch"):
             _verify_policy_integrity(policy, tampered)
 
-    def test_missing_digest_file_warns_but_passes(self, tmp_path, caplog):
+    def test_missing_digest_file_warns_but_passes(self, tmp_path, caplog, monkeypatch):
         import logging
 
         from src.gateway.governance.normative_provider import _verify_policy_integrity
+
+        monkeypatch.setenv("CAGE_ENV", "dev")
 
         content = b'{"controls": []}'
         policy = self._make_policy_file(tmp_path, content)

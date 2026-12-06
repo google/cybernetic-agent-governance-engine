@@ -37,6 +37,11 @@ pytest.importorskip("fakeredis", reason="fakeredis required for CBF chaos tests"
 import fakeredis
 import fakeredis.aioredis  # type: ignore[import]
 
+from tests.fixtures.enforcing_bootstrap import (
+    install_hermetic_enforcing_bootstrap,
+    seed_signed_cash_snapshot,
+)
+
 pytestmark = pytest.mark.local
 
 # ---------------------------------------------------------------------------
@@ -78,11 +83,14 @@ def _make_cbf(fake_redis: fakeredis.aioredis.FakeRedis):
 
 
 @pytest.mark.local
-def test_cbf_redis_unavailable_at_commit_time():
+def test_cbf_redis_unavailable_at_commit_time(monkeypatch: pytest.MonkeyPatch):
     """CBF atomic_verify_and_commit raises when pipeline.execute raises ConnectionError."""
     import redis
 
-    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+    server = fakeredis.FakeServer()
+    boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=server)
+    seed_signed_cash_snapshot(boot, cash_balance=_SAFE_BALANCE)
+    fake_redis = fakeredis.aioredis.FakeRedis(server=server, decode_responses=False)
     cbf, mock_redis_module = _make_cbf(fake_redis)
 
     # Patch evalsha to simulate ConnectionError on first (only) call
@@ -92,16 +100,19 @@ def test_cbf_redis_unavailable_at_commit_time():
     fake_redis.evalsha = _raise_connection_error  # type: ignore[method-assign]
     fake_redis.script_load = AsyncMock(return_value="deadbeef")  # type: ignore[method-assign]
 
-    with patch(
+    monkeypatch.setattr(
         "src.gateway.governance.safety.cbf_engine.redis_client", mock_redis_module
-    ):
-        with pytest.raises((redis.ConnectionError, RuntimeError)):
-            asyncio.run(
-                cbf.atomic_verify_and_commit(
-                    action_name="execute_trade",
-                    payload={"amount": 1000.0},
-                )
+    )
+    monkeypatch.setattr(
+        "src.gateway.governance.safety.cbf_engine.sync_redis_client", boot.sync_redis
+    )
+    with pytest.raises((redis.ConnectionError, RuntimeError)):
+        asyncio.run(
+            cbf.atomic_verify_and_commit(
+                action_name="execute_trade",
+                payload={"amount": 1000.0},
             )
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -110,11 +121,14 @@ def test_cbf_redis_unavailable_at_commit_time():
 
 
 @pytest.mark.local
-def test_cbf_redis_timeout_at_commit_time():
+def test_cbf_redis_timeout_at_commit_time(monkeypatch: pytest.MonkeyPatch):
     """CBF atomic_verify_and_commit raises when evalsha raises TimeoutError."""
     import redis
 
-    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+    server = fakeredis.FakeServer()
+    boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=server)
+    seed_signed_cash_snapshot(boot, cash_balance=_SAFE_BALANCE)
+    fake_redis = fakeredis.aioredis.FakeRedis(server=server, decode_responses=False)
     cbf, mock_redis_module = _make_cbf(fake_redis)
 
     async def _raise_timeout(*args, **kwargs):
@@ -123,16 +137,19 @@ def test_cbf_redis_timeout_at_commit_time():
     fake_redis.evalsha = _raise_timeout  # type: ignore[method-assign]
     fake_redis.script_load = AsyncMock(return_value="deadbeef")  # type: ignore[method-assign]
 
-    with patch(
+    monkeypatch.setattr(
         "src.gateway.governance.safety.cbf_engine.redis_client", mock_redis_module
-    ):
-        with pytest.raises((redis.TimeoutError, RuntimeError)):
-            asyncio.run(
-                cbf.atomic_verify_and_commit(
-                    action_name="execute_trade",
-                    payload={"amount": 500.0},
-                )
+    )
+    monkeypatch.setattr(
+        "src.gateway.governance.safety.cbf_engine.sync_redis_client", boot.sync_redis
+    )
+    with pytest.raises((redis.TimeoutError, RuntimeError)):
+        asyncio.run(
+            cbf.atomic_verify_and_commit(
+                action_name="execute_trade",
+                payload={"amount": 500.0},
             )
+        )
 
 
 # ---------------------------------------------------------------------------

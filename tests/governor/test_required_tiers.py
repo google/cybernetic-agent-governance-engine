@@ -209,6 +209,7 @@ def test_finance_causal_tier_opts_in_when_enabled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("CAGE_CAUSAL_TIER_ENABLED", "true")
+    monkeypatch.setenv("CAGE_TELEMETRY_PROVIDER", "null")
     assert is_causal_tier_enabled() is True
     contribution = FinanceCagePlugin().contribute()
     assert {t.tier_name for t in contribution.tiers} == (

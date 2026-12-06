@@ -86,7 +86,10 @@ def test_plugin_contributes_the_execute_trade_resolver() -> None:
     assert set(contribution.server_inputs) <= set(contribution.registered_actions)
 
 
-async def test_resolver_measures_nothing_without_a_symbol() -> None:
+async def test_resolver_measures_nothing_without_a_symbol(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CAGE_ENV", "dev")
     resolver = trade_server_inputs()["execute_trade"]
 
     # Only the trader binding (junior: no identity, permissive test posture).

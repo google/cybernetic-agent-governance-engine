@@ -34,6 +34,7 @@ Covers:
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -633,30 +634,31 @@ class TestPoam210DeferEndpointsAndWebAuthn:
             .rstrip("=")
         )
 
-        for bad_sig, bad_auth_data in (
-            (None, None),
-            ("", "dGVzdC1hdXRoLWRhdGE"),
-            ("   ", "dGVzdC1hdXRoLWRhdGE"),
-            ("dGVzdC1zaWduYXR1cmU", ""),
-            ("dGVzdC1zaWduYXR1cmU", "   "),
-            ("dGVzdC1zaWduYXR1cmU", "dGVzdC1hdXRoLWRhdGE"),
-        ):
-            forged = ApprovalRecord(
-                approver_urn="alice@example.com",
-                approved_at_utc="2026-11-13T00:00:00Z",
-                auth_method="WEBAUTHN",
-                auth_principal_hash="a" * 64,
-                credential_id="Y3JlZC1hbGljZS0x",
-                client_data_json=client_json_b64,
-                challenge_binding=challenge_bytes.hex(),
-                signature=bad_sig,
-                authenticator_data=bad_auth_data,
-            )
-            assert forged.verify_webauthn_challenge() is False
+        with patch.dict(os.environ, {"CAGE_ENV": "dev"}, clear=False):
+            for bad_sig, bad_auth_data in (
+                (None, None),
+                ("", "dGVzdC1hdXRoLWRhdGE"),
+                ("   ", "dGVzdC1hdXRoLWRhdGE"),
+                ("dGVzdC1zaWduYXR1cmU", ""),
+                ("dGVzdC1zaWduYXR1cmU", "   "),
+                ("dGVzdC1zaWduYXR1cmU", "dGVzdC1hdXRoLWRhdGE"),
+            ):
+                forged = ApprovalRecord(
+                    approver_urn="alice@example.com",
+                    approved_at_utc="2026-11-13T00:00:00Z",
+                    auth_method="WEBAUTHN",
+                    auth_principal_hash="a" * 64,
+                    credential_id="Y3JlZC1hbGljZS0x",
+                    client_data_json=client_json_b64,
+                    challenge_binding=challenge_bytes.hex(),
+                    signature=bad_sig,
+                    authenticator_data=bad_auth_data,
+                )
+                assert forged.verify_webauthn_challenge() is False
 
-            queue = DeferQueue(AsyncMock())
-            with pytest.raises(ValueError, match="WebAuthn|CAGE_WEBAUTHN"):
-                await queue.approve("defer-webauthn-210", forged)
+                queue = DeferQueue(AsyncMock())
+                with pytest.raises(ValueError, match="WebAuthn|CAGE_WEBAUTHN"):
+                    await queue.approve("defer-webauthn-210", forged)
 
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import ec
@@ -770,17 +772,22 @@ class TestPoam211OnlinePreviewShadowStateIsolation:
     async def test_online_validate_action_and_govern_ignore_shadow_and_headroom_spoofing(
         self, monkeypatch: pytest.MonkeyPatch, connected_evidence_sink: Any
     ) -> None:
+        from tests.fixtures.enforcing_bootstrap import (
+            install_hermetic_enforcing_bootstrap,
+            seed_signed_cash_snapshot,
+        )
+
         server = fakeredis.FakeServer()
+        boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=server)
+        await asyncio.to_thread(seed_signed_cash_snapshot, boot, cash_balance=1200.0)
         async_barrier_redis = fakeredis.aioredis.FakeRedis(
             server=server, decode_responses=False
         )
-        sync_barrier_redis = fakeredis.FakeRedis(server=server, decode_responses=True)
         fiscal_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
 
         # Authoritative Redis state has $1,200 cash (floor $1,000 -> h=200, gamma=0.5 -> max $100)
         # and $990 spent out of $1,000 daily fiscal cap ($10 remaining).
         await async_barrier_redis.set("safety:current_cash", "1200.0")
-        await async_barrier_redis.set("safety:fence_epoch", "0")
         raw_redis_mod = MagicMock()
         raw_redis_mod.get_raw_client.return_value = async_barrier_redis
         monkeypatch.setattr(
@@ -788,7 +795,7 @@ class TestPoam211OnlinePreviewShadowStateIsolation:
         )
         monkeypatch.setattr(
             "src.gateway.governance.safety.cbf_engine.sync_redis_client",
-            sync_barrier_redis,
+            boot.sync_redis,
         )
 
         cbf = ControlBarrierFunction(
@@ -831,6 +838,7 @@ class TestPoam211OnlinePreviewShadowStateIsolation:
         # 2. If CBF cash is raised to $100,000 so only HITL + Fiscal preview run,
         #    barrier_preview MUST be FAIL ($5,000 > $10 authoritative fiscal headroom), NOT PASS!
         await async_barrier_redis.set("safety:current_cash", "100000.0")
+        await asyncio.to_thread(seed_signed_cash_snapshot, boot, cash_balance=100000.0)
         parked_tokens: list[DeferToken] = []
 
         class _CaptureDeferQueue:
@@ -858,8 +866,18 @@ class TestPoam211OnlinePreviewShadowStateIsolation:
             0
         ].opa_input_snapshot.get("params", {})
 
-        # 3. Direct tier.evaluate() in staging/production also ignores shadow/headroom keys
-        await async_barrier_redis.set("safety:current_cash", "1200.0")
+        # 3. Direct tier.evaluate() in staging/production without signed snapshot ignores shadow/headroom keys
+        unseeded_server = fakeredis.FakeServer()
+        unseeded_async = fakeredis.aioredis.FakeRedis(
+            server=unseeded_server, decode_responses=False
+        )
+        await unseeded_async.set("safety:current_cash", "1200.0")
+        await unseeded_async.set("safety:fence_epoch", "1")
+        raw_redis_mod.get_raw_client.return_value = unseeded_async
+        monkeypatch.setattr(
+            "src.gateway.governance.safety.cbf_engine.sync_redis_client",
+            fakeredis.FakeRedis(server=unseeded_server, decode_responses=True),
+        )
         with patch.dict(os.environ, {"CAGE_ENV": "staging"}, clear=False):
             cbf_violations = await CBFTierPlugin(cbf).evaluate(
                 "execute_trade", dict(spoofed_params)
@@ -875,6 +893,7 @@ class TestPoam211OnlinePreviewShadowStateIsolation:
 
         # 4. Offline FoundationModelEvalHarness (preview_action in non-enforcing posture)
         #    continues to honor initial_shadow_state cleanly without touching live Redis!
+        monkeypatch.setenv("CAGE_ENV", "dev")
         offline_gov = make_governor(
             core_stages=(),
             classifier=default_classifier(),

@@ -113,6 +113,7 @@ from src.gateway.governance.seams.actuation import (
 )
 from src.gateway.server import governance_middleware, workload_identity
 from src.governed_financial_advisor.graph.governance.tool_guard import COMMIT_OUTCOMES
+from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
 from tests.fixtures.trade_inputs import sealed_governance, trade_governor
 
 pytestmark = [
@@ -120,6 +121,22 @@ pytestmark = [
     pytest.mark.local,
     pytest.mark.usefixtures("connected_evidence_sink"),
 ]
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_enforcing_bootstrap(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_hermetic_enforcing_bootstrap(monkeypatch)
+    quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(
+        "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+        quarantine_redis,
+    )
+    from src.gateway.server import mcp_tool_server
+
+    monkeypatch.setattr(
+        mcp_tool_server.app.state, "redis", quarantine_redis, raising=False
+    )
+
 
 _TOOL_PROVIDER = "src.cage_finance.tools.tool_provider"
 _HEALTHCARE_PROVIDER = "src.cage_healthcare.tools.tool_provider"
@@ -537,7 +554,9 @@ async def _endpoint_on_post_dispatch_infra_error() -> object:
 
     async def tool(**_kw: Any) -> Any:
         clr = _probe_clearance()
-        await ExecutionLedger(None).claim(clr.action, SHARED_CALLER, clr.thread_id)
+        await ExecutionLedger(fakeredis.aioredis.FakeRedis()).claim(
+            clr.action, SHARED_CALLER, clr.thread_id
+        )
         await exec_actuator.dispatch_actuation(
             _probe_actuator(ActuationOutcome.UNKNOWN), clr
         )
@@ -606,7 +625,7 @@ async def _later_rejected_in_same_scope() -> object:
         ),
         actuation_attempt_scope() as attempt,
     ):
-        ledger = ExecutionLedger(None)
+        ledger = ExecutionLedger(fakeredis.aioredis.FakeRedis())
         c1, c2 = _probe_clearance("t-da-14a"), _probe_clearance("t-da-14b")
         await ledger.claim(c1.action, SHARED_CALLER, c1.thread_id)
         await exec_actuator.dispatch_actuation(
@@ -630,7 +649,9 @@ async def _nested_scope_merge_on_exit() -> object:
     ):
         clr = _probe_clearance("t-da-15")
         with actuation_attempt_scope():
-            await ExecutionLedger(None).claim(clr.action, SHARED_CALLER, clr.thread_id)
+            await ExecutionLedger(fakeredis.aioredis.FakeRedis()).claim(
+                clr.action, SHARED_CALLER, clr.thread_id
+            )
             await exec_actuator.dispatch_actuation(
                 _probe_actuator(ActuationOutcome.UNKNOWN), clr
             )
@@ -642,7 +663,9 @@ async def _healthcare_on_unknown_dispatch() -> object:
     clinical_tools = importlib.import_module(_HEALTHCARE_PROVIDER)
     exec_actuator = importlib.import_module(_EXECUTION_ACTUATOR)
     governor = MagicMock(settle=AsyncMock(return_value=[]))
-    governor.components.execution_ledger = ExecutionLedger(None)
+    governor.components.execution_ledger = ExecutionLedger(
+        fakeredis.aioredis.FakeRedis()
+    )
     dose = {
         "patient_id": "P-101",
         "medication": "vancomycin",

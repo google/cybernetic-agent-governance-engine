@@ -312,13 +312,23 @@ async def test_execute_trade_action_traverses_actuator():
                     mock_redis.get = AsyncMock(return_value=None)
 
                     # Execute a trade action
+                    import fakeredis.aioredis
+
+                    from src.gateway.governance.execution_idempotency import (
+                        ExecutionLedger,
+                    )
+
+                    gov = trade_governor()
+                    gov.components.execution_ledger = ExecutionLedger(
+                        fakeredis.aioredis.FakeRedis()
+                    )
                     result = await execute_trade_action(
                         symbol="AAPL",
                         amount=10.0,
                         currency="USD",
                         confidence=0.95,
                         idempotency_key=str(uuid.uuid4()),
-                        governor=trade_governor(),
+                        governor=gov,
                     )
 
     # Assert the actuate spy was called
@@ -432,9 +442,19 @@ async def test_validate_action_returns_canonical_envelope(monkeypatch):
         Invoke POST /validate-action on governance_app and assert the response
         contains the required canonical envelope structure.
     """
+    import fakeredis.aioredis
     from httpx import ASGITransport, AsyncClient
 
     from src.gateway.server.governance_middleware import governance_app
+    from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
+
+    install_hermetic_enforcing_bootstrap(monkeypatch)
+    quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(governance_app.state, "redis", quarantine_redis, raising=False)
+    monkeypatch.setattr(
+        "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+        quarantine_redis,
+    )
 
     # Prepare a minimal validate-action request
     request_body = {
