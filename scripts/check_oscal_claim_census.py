@@ -1406,6 +1406,151 @@ def render_register_markdown(rows: list[dict[str, Any]]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _parse_markdown_table_under_heading(
+    text: str, heading: str
+) -> list[dict[str, str]]:
+    """Parse the first GFM table appearing under ``## <heading>``."""
+    lines = text.splitlines()
+    in_section = False
+    headers: list[str] | None = None
+    rows: list[dict[str, str]] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("## "):
+            if in_section:
+                break
+            in_section = stripped == f"## {heading}"
+            continue
+        if not in_section:
+            continue
+        if not stripped.startswith("|"):
+            if headers is not None and stripped:
+                break
+            continue
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if headers is None:
+            headers = cells
+            continue
+        if all(set(cell) <= {"-", ":"} for cell in cells):
+            continue
+        if len(cells) != len(headers):
+            continue
+        rows.append(dict(zip(headers, cells)))
+    return rows
+
+
+def _normalize_readme_status(raw_status: str) -> str:
+    """Strip parenthetical annotations such as ``partial (see POAM)``."""
+    return re.sub(r"\s*\([^)]*\)\s*$", "", raw_status).strip().lower()
+
+
+def validate_oscal_readme_parity(
+    readme_path: Path,
+    oscal_dir: Path,
+) -> list[str]:
+    """Verify ``compliance/oscal/README.md`` control status tables match OSCAL YAMLs."""
+    errors: list[str] = []
+    if not readme_path.exists():
+        return [f"OSCAL README not found: {readme_path}"]
+
+    text = readme_path.read_text(encoding="utf-8")
+
+    sp800_path = oscal_dir / "sp800-53-component-definition.yaml"
+    if sp800_path.exists():
+        sp800_doc = yaml.safe_load(sp800_path.read_text(encoding="utf-8")) or {}
+        cd_statuses: dict[tuple[str, str], set[str]] = {}
+        for comp in sp800_doc.get("component-definition", {}).get("components", []):
+            comp_title = str(comp.get("title", "")).strip()
+            for ci in comp.get("control-implementations", []) or []:
+                for req in ci.get("implemented-requirements", []) or []:
+                    cid = str(req.get("control-id", "")).strip().lower()
+                    props = {
+                        str(p.get("name", "")): str(p.get("value", "")).strip().lower()
+                        for p in (req.get("props", []) or [])
+                    }
+                    status = props.get("implementation-status", "")
+                    if cid and comp_title and status:
+                        cd_statuses.setdefault((cid, comp_title), set()).add(status)
+
+        sp_rows = _parse_markdown_table_under_heading(text, "SP 800-53 Controls Mapped")
+        if not sp_rows:
+            errors.append(
+                f"{readme_path}: missing or empty 'SP 800-53 Controls Mapped' table"
+            )
+        for row in sp_rows:
+            cid = row.get("Control", "").strip().lower()
+            comp_cell = row.get("Component", "").strip()
+            status_norm = _normalize_readme_status(row.get("Status", ""))
+            components = [c.strip() for c in comp_cell.split(" + ") if c.strip()]
+            combined_statuses: set[str] = set()
+            for comp_name in components:
+                found = cd_statuses.get((cid, comp_name))
+                if not found:
+                    errors.append(
+                        f"{readme_path}: SP 800-53 row ({cid.upper()}, {comp_name!r}) "
+                        "not found in sp800-53-component-definition.yaml"
+                    )
+                else:
+                    combined_statuses.update(found)
+            if combined_statuses:
+                if "partial" in combined_statuses:
+                    allowed = {"partial"}
+                elif "partially-implemented" in combined_statuses:
+                    allowed = {"partially-implemented"}
+                else:
+                    allowed = combined_statuses
+                if status_norm not in allowed:
+                    errors.append(
+                        f"{readme_path}: SP 800-53 row {cid.upper()} ({comp_cell}) "
+                        f"claims status {status_norm!r}, expected {sorted(allowed)} "
+                        "from sp800-53-component-definition.yaml"
+                    )
+
+    ssp_path = oscal_dir / "system-security-plan.yaml"
+    if ssp_path.exists():
+        ssp_doc = yaml.safe_load(ssp_path.read_text(encoding="utf-8")) or {}
+        ssp_statuses: dict[str, set[str]] = {}
+        for req in (
+            ssp_doc.get("system-security-plan", {})
+            .get("control-implementation", {})
+            .get("implemented-requirements", [])
+            or []
+        ):
+            cid = str(req.get("control-id", "")).strip().lower()
+            props = {
+                str(p.get("name", "")): str(p.get("value", "")).strip().lower()
+                for p in (req.get("props", []) or [])
+            }
+            status = props.get("implementation-status", "")
+            if cid and status:
+                ssp_statuses.setdefault(cid, set()).add(status)
+
+        iso_rows = _parse_markdown_table_under_heading(
+            text, "ISO 42001 Controls Mapped"
+        )
+        if not iso_rows:
+            errors.append(
+                f"{readme_path}: missing or empty 'ISO 42001 Controls Mapped' table"
+            )
+        for row in iso_rows:
+            cid = row.get("Control", "").strip().lower()
+            status_norm = _normalize_readme_status(row.get("Status", ""))
+            expected = ssp_statuses.get(cid)
+            if not expected:
+                errors.append(
+                    f"{readme_path}: ISO 42001 row {cid.upper()} not found in "
+                    "system-security-plan.yaml"
+                )
+            elif status_norm not in expected:
+                errors.append(
+                    f"{readme_path}: ISO 42001 row {cid.upper()} claims status "
+                    f"{status_norm!r}, expected {sorted(expected)} from "
+                    "system-security-plan.yaml"
+                )
+
+    return errors
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Validate the OSCAL evidence-claim census and render the markdown register."
@@ -1459,6 +1604,14 @@ def main(argv: list[str] | None = None) -> int:
         for err in errors:
             print(f"FAIL: {err}", file=sys.stderr)
         return 1
+
+    readme_path = args.oscal_dir / "README.md"
+    if readme_path.exists():
+        readme_errors = validate_oscal_readme_parity(readme_path, args.oscal_dir)
+        if readme_errors:
+            for err in readme_errors:
+                print(f"FAIL: {err}", file=sys.stderr)
+            return 1
 
     rendered_md = render_register_markdown(rows)
     if args.render is not None:

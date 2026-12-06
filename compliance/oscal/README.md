@@ -20,32 +20,32 @@ OSCAL provides a standardized, machine-readable framework for documenting and as
 | File                                                                         | Standard             | Purpose                                                                                                       | Status    |
 | ---------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------- | --------- |
 | [`component-definition.yaml`](./component-definition.yaml)                   | ISO/IEC 42001:2023   | Maps ISO 42001 Annex A controls (A.5.2, A.5.3, A.9.2, SC-4) to gateway, OPA, and NeMo components              | ✅ Active |
-| [`sp800-53-component-definition.yaml`](./sp800-53-component-definition.yaml) | NIST SP 800-53 Rev 5 | Maps 15 HIGH-baseline SP 800-53 controls across 6 system components (see table below)                         | ✅ Active |
+| [`sp800-53-component-definition.yaml`](./sp800-53-component-definition.yaml) | NIST SP 800-53 Rev 5 | Maps 15 HIGH-baseline SP 800-53 controls across 7 system components (see table below)                         | ✅ Active |
 | [`information-type-registry.yaml`](./information-type-registry.yaml)         | NIST SP 800-60       | Defines information types processed by the system with confidentiality/integrity/availability categorizations | ✅ Active |
 
 ---
 
 ## SP 800-53 Controls Mapped
 
-The [`sp800-53-component-definition.yaml`](./sp800-53-component-definition.yaml) covers these 15 HIGH-baseline controls across 6 components:
+The [`sp800-53-component-definition.yaml`](./sp800-53-component-definition.yaml) covers these 15 HIGH-baseline controls across 7 components (statuses kept in sync with [`sp800-53-component-definition.yaml`](./sp800-53-component-definition.yaml) and [`evidence_claim_census.jsonl`](./evidence_claim_census.jsonl) via [`scripts/check_oscal_claim_census.py`](../../scripts/check_oscal_claim_census.py)):
 
-| Control | Title                                      | Component                | Status             |
-| ------- | ------------------------------------------ | ------------------------ | ------------------ |
-| AC-3    | Access Enforcement                         | Governance Gateway + OPA | implemented        |
-| AC-6    | Least Privilege                            | OPA Policy Engine        | implemented        |
-| AU-9    | Protection of Audit Information            | Compliance Bridge        | partial (see POAM) |
-| AU-12   | Audit Record Generation                    | Governance Gateway       | implemented        |
-| CA-7    | Continuous Monitoring                      | Compliance Bridge        | implemented        |
-| IA-2    | Identification and Authentication          | GCP/GKE (inherited)      | inherited          |
-| IA-3    | Device Identification and Authentication   | OPA Policy Engine        | implemented        |
-| IR-6    | Incident Reporting                         | Compliance Bridge        | implemented        |
-| RA-3    | Risk Assessment                            | STPA Safety Validator    | implemented        |
-| SC-7    | Boundary Protection                        | GCP/GKE (inherited)      | inherited          |
-| SC-8    | Transmission Confidentiality and Integrity | GCP/GKE (inherited)      | inherited          |
-| SC-12   | Cryptographic Key Establishment            | Governance Gateway       | implemented        |
-| SI-3    | Malicious Code Protection                  | NeMo Guardrails          | implemented        |
-| SI-4    | System Monitoring                          | STPA Safety Validator    | implemented        |
-| SI-10   | Information Input Validation               | NeMo Guardrails          | implemented        |
+| Control | Title                                      | Component                                        | Status             |
+| ------- | ------------------------------------------ | ------------------------------------------------ | ------------------ |
+| AC-3    | Access Enforcement                         | Governance Gateway + OPA Policy Engine           | partial            |
+| AC-6    | Least Privilege                            | OPA Policy Engine                                | partial            |
+| AU-9    | Protection of Audit Information            | Compliance Bridge                                | partial (see POAM) |
+| AU-12   | Audit Record Generation                    | Governance Gateway                               | partial            |
+| CA-7    | Continuous Monitoring                      | Compliance Bridge                                | partial            |
+| IA-2    | Identification and Authentication          | GCP/GKE Infrastructure                           | partial            |
+| IA-3    | Device Identification and Authentication   | OPA Policy Engine                                | partial            |
+| IR-6    | Incident Reporting                         | Compliance Bridge                                | partial            |
+| RA-3    | Risk Assessment                            | STPA Safety Validator                            | partial            |
+| SC-7    | Boundary Protection                        | GCP/GKE Infrastructure                           | partial            |
+| SC-8    | Transmission Confidentiality and Integrity | GCP/GKE Infrastructure                           | partial            |
+| SC-12   | Cryptographic Key Establishment            | Governance Gateway                               | implemented        |
+| SI-3    | Malicious Code Protection                  | Deterministic Input Screening and PII Redaction  | partial            |
+| SI-4    | System Monitoring                          | STPA Safety Validator                            | partial            |
+| SI-10   | Information Input Validation               | Deterministic Input Screening and PII Redaction  | partial            |
 
 ---
 
