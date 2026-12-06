@@ -1475,8 +1475,9 @@ class TestServerBoundAndAdvisoryOscalExport:
             "UCA-9",
             "UCA-12",
         }
-        # SI-3 maps only UCA-6 and UCA-7, both bound server-side.
-        assert by_ctrl["si-3"]["implementation-status"]["state"] == "implemented"
+        # SI-3 maps only UCA-6 and UCA-7, both bound server-side; under
+        # POAM-2026-298 server-bound input binding alone rolls up to "partial".
+        assert by_ctrl["si-3"]["implementation-status"]["state"] == "partial"
         assert props["implementation-status"] == "partial"
 
     def test_control_with_one_enforcing_and_one_advisory_uca_is_partial(self) -> None:
@@ -1486,7 +1487,7 @@ class TestServerBoundAndAdvisoryOscalExport:
 
         assert _rollup_state(["implemented", "partial"]) == "partial"
         assert _rollup_state(["implemented", "planned"]) == "partial"
-        assert _rollup_state(["implemented", "implemented"]) == "implemented"
+        assert _rollup_state(["implemented", "implemented"]) == "partial"
         assert _rollup_state(["planned"]) == "planned"
         assert _rollup_state([]) == "planned"
 
@@ -1508,7 +1509,8 @@ class TestServerBoundAndAdvisoryOscalExport:
         self, minimal_cs: ControlStructureModel, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Once ``assemble_governor()`` registers a ``ServerInputResolver`` owning the
-        ``server_bound: true`` parameter, the exporter credits ``implemented``."""
+        ``server_bound: true`` parameter, the UCA enforces server-side and rolls up
+        to ``partial`` (never ``implemented`` — POAM-2026-298)."""
         import importlib.metadata
         from collections.abc import Mapping
         from typing import Any
@@ -1552,9 +1554,9 @@ class TestServerBoundAndAdvisoryOscalExport:
         props = {p["name"]: p["value"] for p in block["props"]}
         assert props["enforcing-uca-count"] == "1"
         assert props["advisory-uca-count"] == "0"
-        assert props["implementation-status"] == "implemented"
+        assert props["implementation-status"] == "partial"
         for bc in block["by-components"]:
-            assert bc["implementation-status"]["state"] == "implemented"
+            assert bc["implementation-status"]["state"] == "partial"
 
 
 class TestNarrativeSources:
