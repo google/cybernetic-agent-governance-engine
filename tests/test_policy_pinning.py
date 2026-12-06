@@ -156,6 +156,24 @@ def _installed_governor():
         del governance_app.state.governor
 
 
+@pytest.fixture(autouse=True)
+def _hermetic_enforcing_middleware(monkeypatch: pytest.MonkeyPatch):
+    import fakeredis.aioredis
+
+    from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
+
+    install_hermetic_enforcing_bootstrap(monkeypatch)
+    quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    prev_redis = getattr(governance_app.state, "redis", None)
+    governance_app.state.redis = quarantine_redis
+    monkeypatch.setattr(
+        "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+        quarantine_redis,
+    )
+    yield
+    governance_app.state.redis = prev_redis
+
+
 def test_middleware_validate_action_version_matching(registry):
     """FastAPI validate-action endpoint should pass when correct version_id is provided."""
     client = TestClient(governance_app, raise_server_exceptions=False)

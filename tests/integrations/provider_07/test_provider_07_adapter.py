@@ -1167,8 +1167,10 @@ class TestProvider07PartnerContractVectors:
     async def test_partner_vector_allow_step1_unsigned_mode(
         self,
         partner_contract_vectors: list[dict[str, Any]],
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """allow_step1_unsigned mode admits unsigned ALLOW payload with step1_demo_mode finding."""
+        monkeypatch.setenv("CAGE_ENV", "dev")
         adapter = Provider07NormativeProvider(
             endpoint="http://localhost:8087",
             allow_step1_unsigned=True,

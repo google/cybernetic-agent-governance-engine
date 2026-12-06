@@ -422,3 +422,23 @@ def test_committed_enforcing_baseline_artifact_and_diff_contract(
     assert len(sighup_records) == 1
     assert sighup_records[0].bucket == BUCKET_HARNESS
     assert sighup_records[0].rule == "harness_inherited_sighup"
+
+    planted_290_xml = tmp_path / "planted_290.xml"
+    planted_290_xml.write_text(
+        """<?xml version="1.0" encoding="utf-8"?>
+<testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0">
+  <testcase classname="tests.test_advisor_trade_preview_e2e" name="test_normal_buy_clears_both_previews_and_executes_once[US_FED]">
+    <failure message="AssertionError: {'safety_status': 'GATEWAY_ERROR'}&#10;assert 'GATEWAY_ERROR' == 'APPROVED'">tests/test_advisor_trade_preview_e2e.py:239: in test_normal_buy_clears_both_previews_and_executes_once
+    assert safety["safety_status"] == "APPROVED", safety
+E   AssertionError: {'safety_status': 'GATEWAY_ERROR'}
+E   assert 'GATEWAY_ERROR' == 'APPROVED'
+ERROR CBF_RECONCILIATION_UNAVAILABLE: Ground truth verification failed (self_reported)</failure>
+  </testcase>
+</testsuite>
+""",
+        encoding="utf-8",
+    )
+    _, planted_records = parse_junit_xml(planted_290_xml)
+    assert len(planted_records) == 1
+    assert planted_records[0].bucket == BUCKET_GAP
+    assert planted_records[0].rule == "gap_runtime_uncategorized"

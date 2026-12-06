@@ -1696,9 +1696,13 @@ jobs:
           fi
 
   enforcing-posture:
-    # POAM-2026-291 Criterion 3 curated subset (140 kernel/startup/auth/CBF tests
-    # out of ~13,800 full suite tests; 264 runtime-tail enforcing gaps stay Open).
-    name: "Enforcing Posture Subset — Kernel & Startup (CAGE_ENV=staging)"
+    # POAM-2026-291 Criterion 3 closed (enforcing_posture_gap: 0 across 13,641 local/unit tests):
+    # executes a 66-file, 1,499-test subset of the 13,641 local/unit suite under
+    # CAGE_ENV=staging --run-enforcing-posture (kernel + runtime proxy/middleware/ledger/verifier/
+    # consensus/domain paths; remaining un-run files in the 13,641 sweep are classified in
+    # tests/fixtures/poam_291_enforcing_baseline.json as 209 permanent dev-fallback + 366
+    # harness/setup omissions).
+    name: "Enforcing Posture Subset (1,499 of 13,641 local/unit) — CAGE_ENV=staging"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1733,17 +1737,70 @@ jobs:
         run: |
           uv run --no-sync pytest \
             -p no:langsmith -p no:langsmith_plugin \
-            --run-enforcing-posture -n 4 --no-cov -v \
-            tests/integration/test_advisor_proxy_e2e_invariants.py \
-            tests/governor/test_warrant_reliance_e2e.py \
+            --run-enforcing-posture -n 4 --no-cov -q \
+            tests/cage_finance/test_cbf_amount_validation.py \
+            tests/cage_finance/test_consensus_gate.py \
+            tests/cage_finance/test_trade_server_inputs.py \
+            tests/cage_healthcare/test_clinical_actuator_and_barrier.py \
+            tests/governor/test_cbf_preview_purity.py \
+            tests/governor/test_commit_receipts.py \
             tests/governor/test_composition_root.py \
+            tests/governor/test_domain_tier_wiring.py \
+            tests/governor/test_dry_run_preview.py \
+            tests/governor/test_required_tiers.py \
             tests/governor/test_startup_posture.py \
-            tests/governor/test_domain_tier_wiring.py::test_finance_plugin_contributes_causal_tier_when_opted_in \
-            tests/test_asserted_principal.py::TestQuerySpanCarriesNoIdentityOrContent \
-            tests/test_cbf_negative_paths.py::test_read_cbf_state_falls_back_when_kms_verify_raises \
-            tests/test_cbf_negative_paths.py::test_read_cbf_state_raises_integrity_error_when_kms_verify_raises_in_enforcing \
-            tests/test_cbf_negative_paths.py::test_read_cbf_state_falls_back_when_reconciliation_raises \
-            tests/test_cbf_negative_paths.py::test_read_cbf_state_raises_unavailable_when_reconciliation_raises_in_enforcing \
-            tests/test_fence_epoch.py::TestFenceEpochRegressionDetection \
+            tests/governor/test_warrant_reliance_e2e.py \
+            tests/integration/test_advisor_proxy_e2e_invariants.py \
+            tests/integrations/provider_06/test_provider_06_verify_release.py \
+            tests/integrations/provider_07/test_provider_07_adapter.py \
+            tests/test_advisor_kernel_boundary.py \
+            tests/test_advisor_trade_preview_e2e.py \
+            tests/test_architectural_invariants.py \
+            tests/test_asserted_principal.py \
+            tests/test_cbf_chaos.py \
+            tests/test_cbf_negative_paths.py \
+            tests/test_cbf_settlement_ledger.py \
+            tests/test_consensus_config_failclosed.py \
+            tests/test_defer_dual_control_auth.py \
+            tests/test_defer_polling_endpoint.py \
+            tests/test_fence_epoch.py \
+            tests/test_gateway_compliance_bridge_contract.py \
+            tests/test_gateway_metrics_endpoint.py \
+            tests/test_gateway_server_mcp_tool_server.py \
+            tests/test_governance_boundary_bypasses.py \
+            tests/test_governance_contracts.py \
+            tests/test_governance_contracts_runtime.py \
+            tests/test_governance_middleware.py \
+            tests/test_governance_pipeline_latency.py \
+            tests/test_inference_proxy_extended.py \
+            tests/test_ingress_quarantine_enforcement.py \
+            tests/test_kms_evidence_signing.py \
+            tests/test_narrow_transport.py \
+            tests/test_opa_uds_sidecar.py \
+            tests/test_oscal_endpoint_cer_wiring.py \
+            tests/test_policy_pinning.py \
+            tests/test_security_high_severity.py \
+            tests/test_shared_quarantine_and_proposals.py \
+            tests/test_state_commitment_api.py \
+            tests/test_symbolic_governor_cbf_atomicity.py \
+            tests/test_trade_governance_e2e.py \
+            tests/test_uca_logger.py \
+            tests/unit/governance/test_eval_harness.py \
+            tests/unit/governance/test_fiscal_cumulative_spend_precedence.py \
+            tests/unit/governance/test_gcp_eval_plugin.py \
+            tests/unit/test_actuation_attempt_record.py \
+            tests/unit/test_advisor_sdk_checkpointer_e2e.py \
+            tests/unit/test_attempt_state_boundaries.py \
+            tests/unit/test_compliance_self_eval_and_cache.py \
+            tests/unit/test_gateway_refusal_ratio_metrics.py \
+            tests/unit/test_healthcare_commit_outcome.py \
+            tests/unit/test_inference_proxy_egress_allowlist.py \
+            tests/unit/test_kernel_at_most_once_claim.py \
+            tests/unit/test_opa_unavailability_fail_closed.py \
             tests/unit/test_poam_291_cbf_optout_guard.py \
-            tests/unit/test_poam_291_enforcing_harness.py
+            tests/unit/test_poam_291_enforcing_harness.py \
+            tests/unit/test_post_execution_sanitizer.py \
+            tests/unit/test_proxy_quota_and_cbf_contention.py \
+            tests/unit/test_quarantine_state_and_nemo_routes.py \
+            tests/unit/test_unknown_actuation_mutants.py \
+            tests/unit/test_wave1a_server_hardening.py

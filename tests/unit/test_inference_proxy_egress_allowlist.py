@@ -43,6 +43,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+import fakeredis.aioredis
 import httpx
 import pytest
 
@@ -121,11 +122,13 @@ def proxy(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         "src.gateway.governance.evidence.stream.is_evidence_chain_blocking",
         lambda: False,
     )
+    quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr(
-        inference_proxy.inference_app.state, "redis", None, raising=False
+        inference_proxy.inference_app.state, "redis", quarantine_redis, raising=False
     )
     monkeypatch.setattr(
-        "src.gateway.governance.quarantine_actuator._default_quarantine_redis", None
+        "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+        quarantine_redis,
     )
 
     def upstream_json(payload: dict[str, Any]) -> MagicMock:

@@ -103,11 +103,15 @@ async def test_get_token_returns_token_when_exists(mock_defer_queue, mock_redis_
 # ---------------------------------------------------------------------------
 
 
+_DEFER_READ_HEADERS = {"X-Cage-Internal-Token": "test-defer-read-token"}
+
+
 @pytest.fixture
-def compliance_bridge_client():
-    """FastAPI test client for compliance-bridge."""
+def compliance_bridge_client(monkeypatch: pytest.MonkeyPatch):
+    """FastAPI test client for compliance-bridge with internal caller token."""
     from src.compliance_bridge.main import app
 
+    monkeypatch.setenv("CAGE_INTERNAL_TOKEN", "test-defer-read-token")
     return TestClient(app)
 
 
@@ -122,7 +126,9 @@ def test_get_defer_status_returns_404_on_unknown_token(compliance_bridge_client)
             mock_client.aclose = AsyncMock()
             mock_from_url.return_value = mock_client
 
-            response = compliance_bridge_client.get("/v1/defer/unknown-defer-id-999")
+            response = compliance_bridge_client.get(
+                "/v1/defer/unknown-defer-id-999", headers=_DEFER_READ_HEADERS
+            )
 
             assert response.status_code == 404
             data = response.json()
@@ -163,7 +169,9 @@ def test_get_defer_status_returns_200_with_parked_status(compliance_bridge_clien
             mock_client.aclose = AsyncMock()
             mock_from_url.return_value = mock_client
 
-            response = compliance_bridge_client.get("/v1/defer/parked-token-001")
+            response = compliance_bridge_client.get(
+                "/v1/defer/parked-token-001", headers=_DEFER_READ_HEADERS
+            )
 
             assert response.status_code == 200
             data = response.json()
@@ -209,7 +217,9 @@ def test_get_defer_status_includes_routing_seal_when_resolved(compliance_bridge_
             mock_client.aclose = AsyncMock()
             mock_from_url.return_value = mock_client
 
-            response = compliance_bridge_client.get("/v1/defer/resolved-token-002")
+            response = compliance_bridge_client.get(
+                "/v1/defer/resolved-token-002", headers=_DEFER_READ_HEADERS
+            )
 
             assert response.status_code == 200
             data = response.json()
@@ -235,7 +245,9 @@ def test_get_defer_status_handles_redis_unavailable(compliance_bridge_client):
         ) as mock_from_url:
             mock_from_url.side_effect = ConnectionError("Connect call failed")
 
-            response = compliance_bridge_client.get("/v1/defer/any-defer-id")
+            response = compliance_bridge_client.get(
+                "/v1/defer/any-defer-id", headers=_DEFER_READ_HEADERS
+            )
 
             assert response.status_code == 503
             data = response.json()
@@ -274,7 +286,9 @@ def test_get_defer_status_with_partially_approved_status(compliance_bridge_clien
             mock_client.aclose = AsyncMock()
             mock_from_url.return_value = mock_client
 
-            response = compliance_bridge_client.get("/v1/defer/partial-token-003")
+            response = compliance_bridge_client.get(
+                "/v1/defer/partial-token-003", headers=_DEFER_READ_HEADERS
+            )
 
             assert response.status_code == 200
             data = response.json()
@@ -288,14 +302,15 @@ def test_get_defer_status_with_partially_approved_status(compliance_bridge_clien
 @pytest.mark.covers(
     "src.compliance_bridge.main:get_defer_status#REDIS_URL_NOT_CONFIGURED"
 )
-def test_get_defer_status_handles_missing_redis_url():
+def test_get_defer_status_handles_missing_redis_url(monkeypatch: pytest.MonkeyPatch):
     """Verify endpoint returns HTTP 503 when REDIS_URL is not configured."""
     from src.compliance_bridge.main import app
 
+    monkeypatch.setenv("CAGE_INTERNAL_TOKEN", "test-defer-read-token")
     client = TestClient(app)
 
     with patch.dict(os.environ, {"REDIS_URL": ""}, clear=False):
-        response = client.get("/v1/defer/any-defer-id")
+        response = client.get("/v1/defer/any-defer-id", headers=_DEFER_READ_HEADERS)
 
         assert response.status_code == 503
         data = response.json()

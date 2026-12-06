@@ -46,18 +46,15 @@ from src.gateway.governance.seams.actuation import (
     ActuationOutcome,
     ExecutionClearance,
 )
+from src.gateway.server import workload_identity as wid  # unused check below
+from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 
 @pytest.fixture(autouse=True)
 def _allow_hmac_test_seals(monkeypatch: pytest.MonkeyPatch) -> None:
-    import src.gateway.governance.jwks as jwks_mod
-    import src.gateway.governance.kms_signer as ks
-
-    monkeypatch.setenv("CAGE_SEAL_STRICT_MODE", "false")
-    monkeypatch.setattr(ks, "_signer", ks.KMSGovernanceSigner(provider=None))
-    monkeypatch.setattr(jwks_mod, "_global_jwks", None)
+    install_hermetic_enforcing_bootstrap(monkeypatch)
 
 
 async def _make_clinical_clearance(
@@ -241,9 +238,13 @@ class TestClinicalDoseActuatorSecurity:
         assert receipt.outcome is ActuationOutcome.UNKNOWN
         assert receipt.findings[0]["code"] == "ASSAY_JOURNAL_FAILED"
 
+        import fakeredis.aioredis
+
         governor = MagicMock()
         governor.settle = AsyncMock(return_value=[])
-        governor.components.execution_ledger = ExecutionLedger(None)
+        governor.components.execution_ledger = ExecutionLedger(
+            fakeredis.aioredis.FakeRedis()
+        )
         dose_key = str(uuid.uuid4())
         params = {
             **DoseOrder(
@@ -337,8 +338,12 @@ class TestAdministerDoseActuatesTheSealedParams:
         enforce = AsyncMock(
             return_value=SealedAction("administer_dose", seal, evaluated)
         )
+        import fakeredis.aioredis
+
         governor = MagicMock(settle=AsyncMock(return_value=[]))
-        governor.components.execution_ledger = ExecutionLedger(None)
+        governor.components.execution_ledger = ExecutionLedger(
+            fakeredis.aioredis.FakeRedis()
+        )
 
         with (
             patch(
@@ -387,8 +392,12 @@ class TestAdministerDoseActuatesTheSealedParams:
         from src.gateway.governance.routing_seal import SymbolicGovernorViolation
 
         evaluated = {**self._caller_params(), "renal_clearance_ml_min": 85.0}
+        import fakeredis.aioredis
+
         governor = MagicMock(settle=AsyncMock(return_value=[]))
-        governor.components.execution_ledger = ExecutionLedger(None)
+        governor.components.execution_ledger = ExecutionLedger(
+            fakeredis.aioredis.FakeRedis()
+        )
 
         with (
             patch(
@@ -438,10 +447,14 @@ class TestAdministerDoseActuatesTheSealedParams:
     async def test_a_result_without_seal_and_params_fails_closed(
         self, governed: Any
     ) -> None:
+        import fakeredis.aioredis
+
         from src.gateway.governance.routing_seal import SymbolicGovernorViolation
 
         governor = MagicMock(settle=AsyncMock(return_value=[]))
-        governor.components.execution_ledger = ExecutionLedger(None)
+        governor.components.execution_ledger = ExecutionLedger(
+            fakeredis.aioredis.FakeRedis()
+        )
         verify = AsyncMock(return_value=None)
 
         with (

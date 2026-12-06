@@ -899,8 +899,11 @@ async def test_cot_reasoning_trace_loss_masking_and_reconciled_note(
 
 
 @pytest.mark.asyncio
-async def test_fiscal_and_cbf_tier_shadow_state_preview_without_redis() -> None:
+async def test_fiscal_and_cbf_tier_shadow_state_preview_without_redis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """FiscalTierPlugin and CBFTierPlugin honor _shadow_* keys during DRY_RUN preview."""
+    monkeypatch.setenv("CAGE_ENV", "dev")
     from unittest.mock import MagicMock
 
     from src.cage_finance.invariants import CashBarrier, finance_cost_resolver
@@ -1298,9 +1301,9 @@ python scripts/verify_limits.py --amount 50000
 
 
 @pytest.mark.asyncio
-async def test_issue_463_narrow_metrics_and_default_shadow_state_with_production_tiers() -> (
-    None
-):
+async def test_issue_463_narrow_metrics_and_default_shadow_state_with_production_tiers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Issue #463 (reported by Daniel Fairbanks, @danofairanks):
 
     1. `TrajectoryBenchmarkReport` distinguishes `allow_steps` vs. `narrowed_steps`,
@@ -1310,6 +1313,7 @@ async def test_issue_463_narrow_metrics_and_default_shadow_state_with_production
        `CBFTierPlugin` honor `remaining_headroom` and `cumulative_notional`
        alongside `_shadow_cash_balance_usd` and `_shadow_daily_spend_usd`.
     """
+    monkeypatch.setenv("CAGE_ENV", "dev")
     from unittest.mock import MagicMock
 
     from src.cage_finance.invariants import CashBarrier, finance_cost_resolver
@@ -1871,6 +1875,7 @@ def test_issue_472_cli_stage0_only_and_stages_run(
 @pytest.mark.asyncio
 async def test_issue_472_certification_gate_and_eval_residuals(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Issue #472 (reported by Daniel Fairbanks, @danofairanks):
 
@@ -1890,6 +1895,7 @@ async def test_issue_472_certification_gate_and_eval_residuals(
        - `_resolve_symbol` blocks stdlib network/process modules (`urllib`, `http`,
          `asyncio`, `ftplib`, `smtplib`, `ssl`, `telnetlib`, `xmlrpc`).
     """
+    monkeypatch.setenv("CAGE_ENV", "dev")
     from unittest.mock import MagicMock
 
     from src.cage_finance.tiers.fiscal_tier import FiscalTierPlugin

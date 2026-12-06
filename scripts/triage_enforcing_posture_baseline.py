@@ -195,8 +195,6 @@ def _classify_fields(
         or "assert 'execution_ledger' ==" in combined
         or "EvidenceChainUnavailableError: Evidence chain unavailable: Redis"
         in combined
-        or '"dependency":"redis"' in combined
-        or "assert 'GATEWAY_ERROR' ==" in combined
     ):
         return (BUCKET_HARNESS, "harness_missing_fake_redis")
     if "ApprovalRecord" in combined and "ValidationError" in combined:

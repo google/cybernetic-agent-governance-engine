@@ -34,6 +34,10 @@ pytest.importorskip("fakeredis", reason="fakeredis required for CBF atomicity te
 import fakeredis.aioredis  # type: ignore[import]
 
 from src.gateway.governance.safety.cbf_engine import ControlBarrierFunction
+from tests.fixtures.enforcing_bootstrap import (
+    install_hermetic_enforcing_bootstrap,
+    seed_signed_cash_snapshot,
+)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -103,6 +107,26 @@ async def _seed_balance(
     await fake_redis.set("safety:current_cash", str(balance))
 
 
+async def _setup_hermetic_cbf(
+    monkeypatch: pytest.MonkeyPatch, balance: float
+) -> tuple[fakeredis.aioredis.FakeRedis, ControlBarrierFunction, MagicMock]:
+    cbf_server = fakeredis.FakeServer()
+    boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=cbf_server)
+    await asyncio.to_thread(seed_signed_cash_snapshot, boot, cash_balance=balance)
+    fake_redis = fakeredis.aioredis.FakeRedis(server=cbf_server, decode_responses=False)
+    await _seed_balance(fake_redis, balance)
+    cbf = _make_cbf_with_fakeredis(fake_redis)
+    mock_redis_module = MagicMock()
+    mock_redis_module.get_raw_client.return_value = fake_redis
+    monkeypatch.setattr(
+        "src.gateway.governance.safety.cbf_engine.redis_client", mock_redis_module
+    )
+    monkeypatch.setattr(
+        "src.gateway.governance.safety.cbf_engine.sync_redis_client", boot.sync_redis
+    )
+    return fake_redis, cbf, mock_redis_module
+
+
 # ---------------------------------------------------------------------------
 # Test 1: Sequential baseline — first call commits, second is blocked
 # ---------------------------------------------------------------------------
@@ -110,30 +134,21 @@ async def _seed_balance(
 
 @pytest.mark.local
 @pytest.mark.asyncio
-async def test_sequential_atomic_verify_second_blocked() -> None:
+async def test_sequential_atomic_verify_second_blocked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """First trade commits atomically; second trade is blocked because the new
     balance after the first deduction no longer satisfies the CBF envelope."""
-    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
-    await _seed_balance(fake_redis, _INITIAL_BALANCE)
+    _, cbf, _ = await _setup_hermetic_cbf(monkeypatch, _INITIAL_BALANCE)
 
-    cbf = _make_cbf_with_fakeredis(fake_redis)
-
-    mock_redis_module = MagicMock()
-    mock_redis_module.get_raw_client.return_value = fake_redis
-
-    with pytest.MonkeyPatch().context() as mp:
-        mp.setattr(
-            "src.gateway.governance.safety.cbf_engine.redis_client", mock_redis_module
-        )
-
-        committed1, reason1, _ = await cbf.atomic_verify_and_commit(
-            action_name="execute_trade",
-            payload={"amount": _TRADE_AMOUNT},
-        )
-        committed2, reason2, _ = await cbf.atomic_verify_and_commit(
-            action_name="execute_trade",
-            payload={"amount": _TRADE_AMOUNT},
-        )
+    committed1, reason1, _ = await cbf.atomic_verify_and_commit(
+        action_name="execute_trade",
+        payload={"amount": _TRADE_AMOUNT},
+    )
+    committed2, reason2, _ = await cbf.atomic_verify_and_commit(
+        action_name="execute_trade",
+        payload={"amount": _TRADE_AMOUNT},
+    )
 
     assert committed1 is True, f"First trade should commit; got reason: {reason1}"
     assert committed2 is False, (
@@ -161,7 +176,9 @@ async def test_sequential_atomic_verify_second_blocked() -> None:
 
 @pytest.mark.local
 @pytest.mark.asyncio
-async def test_concurrent_atomic_verify_exactly_one_commits() -> None:
+async def test_concurrent_atomic_verify_exactly_one_commits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """TOCTOU property: two concurrent atomic_verify_and_commit() calls for
     amounts that jointly exceed the balance must result in exactly one commit
     and one UNSAFE rejection — never both committed.
@@ -169,30 +186,19 @@ async def test_concurrent_atomic_verify_exactly_one_commits() -> None:
     This directly verifies the CBF Invariance Theorem atomicity premise
     described in CAGE_ARXIV.MD §5.1 and §5.2.
     """
-    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
-    await _seed_balance(fake_redis, _INITIAL_BALANCE)
+    _, cbf, _ = await _setup_hermetic_cbf(monkeypatch, _INITIAL_BALANCE)
 
-    cbf = _make_cbf_with_fakeredis(fake_redis)
-
-    mock_redis_module = MagicMock()
-    mock_redis_module.get_raw_client.return_value = fake_redis
-
-    with pytest.MonkeyPatch().context() as mp:
-        mp.setattr(
-            "src.gateway.governance.safety.cbf_engine.redis_client", mock_redis_module
-        )
-
-        results = await asyncio.gather(
-            cbf.atomic_verify_and_commit(
-                action_name="execute_trade",
-                payload={"amount": _TRADE_AMOUNT},
-            ),
-            cbf.atomic_verify_and_commit(
-                action_name="execute_trade",
-                payload={"amount": _TRADE_AMOUNT},
-            ),
-            return_exceptions=True,
-        )
+    results = await asyncio.gather(
+        cbf.atomic_verify_and_commit(
+            action_name="execute_trade",
+            payload={"amount": _TRADE_AMOUNT},
+        ),
+        cbf.atomic_verify_and_commit(
+            action_name="execute_trade",
+            payload={"amount": _TRADE_AMOUNT},
+        ),
+        return_exceptions=True,
+    )
 
     committed_results = [r for r in results if not isinstance(r, BaseException)]
     assert len(committed_results) == 2, (
@@ -221,26 +227,15 @@ async def test_concurrent_atomic_verify_exactly_one_commits() -> None:
 
 @pytest.mark.local
 @pytest.mark.asyncio
-async def test_non_trade_action_not_debited() -> None:
+async def test_non_trade_action_not_debited(monkeypatch: pytest.MonkeyPatch) -> None:
     """atomic_verify_and_commit() passes cost=0 for non-execute_trade actions,
     so the balance is unchanged and the call always returns COMMITTED."""
-    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
-    await _seed_balance(fake_redis, _INITIAL_BALANCE)
+    fake_redis, cbf, _ = await _setup_hermetic_cbf(monkeypatch, _INITIAL_BALANCE)
 
-    cbf = _make_cbf_with_fakeredis(fake_redis)
-
-    mock_redis_module = MagicMock()
-    mock_redis_module.get_raw_client.return_value = fake_redis
-
-    with pytest.MonkeyPatch().context() as mp:
-        mp.setattr(
-            "src.gateway.governance.safety.cbf_engine.redis_client", mock_redis_module
-        )
-
-        committed, reason, _ = await cbf.atomic_verify_and_commit(
-            action_name="market_analysis",
-            payload={"symbol": "AAPL"},
-        )
+    committed, reason, _ = await cbf.atomic_verify_and_commit(
+        action_name="market_analysis",
+        payload={"symbol": "AAPL"},
+    )
 
     assert committed is True, (
         f"Non-trade action with zero cost must commit; got: {reason!r}"
@@ -262,27 +257,17 @@ async def test_non_trade_action_not_debited() -> None:
 
 @pytest.mark.local
 @pytest.mark.asyncio
-async def test_balance_at_minimum_blocks_any_trade() -> None:
+async def test_balance_at_minimum_blocks_any_trade(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """When cash equals min_cash_balance, h(t)=0 and any positive trade must
     be blocked because h(t+1) < 0."""
-    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+    _, cbf, _ = await _setup_hermetic_cbf(monkeypatch, 0.0)
 
-    cbf = _make_cbf_with_fakeredis(fake_redis)
-    # Set balance exactly at threshold_value (0.0 in our override)
-    await _seed_balance(fake_redis, cbf.threshold_value)
-
-    mock_redis_module = MagicMock()
-    mock_redis_module.get_raw_client.return_value = fake_redis
-
-    with pytest.MonkeyPatch().context() as mp:
-        mp.setattr(
-            "src.gateway.governance.safety.cbf_engine.redis_client", mock_redis_module
-        )
-
-        committed, reason, _ = await cbf.atomic_verify_and_commit(
-            action_name="execute_trade",
-            payload={"amount": 1.0},  # any positive trade
-        )
+    committed, reason, _ = await cbf.atomic_verify_and_commit(
+        action_name="execute_trade",
+        payload={"amount": 1.0},  # any positive trade
+    )
 
     assert committed is False, (
         "A trade when balance == min_cash_balance must be blocked."

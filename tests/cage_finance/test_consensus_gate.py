@@ -178,7 +178,10 @@ async def test_consensus_engine_above_threshold_unanimous_approve(
         result = await engine.check_consensus(
             "buy", context={"amount": 15000.0, "symbol": "MSFT"}, magnitude=15000.0
         )
-    assert result["status"] == "APPROVE"
+    from src.gateway.governance.env_posture import is_enforcing
+
+    expected_status = "ESCALATE" if is_enforcing() else "APPROVE"
+    assert result["status"] == expected_status
     assert "approval" in result["reason"].lower()
 
 

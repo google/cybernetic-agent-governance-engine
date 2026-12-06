@@ -25,8 +25,9 @@ state exactly once.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -47,6 +48,10 @@ from src.gateway.governance.governor.stages.domain_tiers import (
 )
 from src.gateway.governance.safety.cbf_engine import (
     ControlBarrierFunction,  # noqa: E402
+)
+from tests.fixtures.enforcing_bootstrap import (  # noqa: E402
+    install_hermetic_enforcing_bootstrap,
+    seed_signed_cash_snapshot,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
@@ -91,19 +96,19 @@ async def _redis_image(client: Any) -> dict[str, Any]:
 
 
 @pytest.fixture
-async def redis() -> Any:
-    client = fakeredis.aioredis.FakeRedis(decode_responses=True)
+async def redis(monkeypatch: pytest.MonkeyPatch) -> Any:
+    cbf_server = fakeredis.FakeServer()
+    boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=cbf_server)
+    await asyncio.to_thread(seed_signed_cash_snapshot, boot, cash_balance=_BALANCE)
+    client = fakeredis.aioredis.FakeRedis(server=cbf_server, decode_responses=True)
     await client.set(_CASH_KEY, str(_BALANCE))
     module = MagicMock()
     module.get_raw_client = MagicMock(return_value=client)
-    with (
-        patch("src.gateway.governance.safety.cbf_engine.redis_client", module),
-        # No reconciled snapshot: the engine reads the self-reported balance.
-        patch(
-            "src.gateway.governance.safety.cbf_engine.asyncio.to_thread",
-            AsyncMock(return_value=None),
-        ),
-    ):
+    monkeypatch.setattr(
+        "src.gateway.governance.safety.cbf_engine.sync_redis_client",
+        boot.sync_redis,
+    )
+    with patch("src.gateway.governance.safety.cbf_engine.redis_client", module):
         yield client
     await client.aclose()
 
@@ -111,6 +116,7 @@ async def redis() -> Any:
 @pytest.mark.asyncio
 async def test_n_previews_leave_engine_and_redis_byte_identical(redis: Any) -> None:
     cbf = _engine()
+    cbf._last_seen_epoch = 1
     engine_before = dict(vars(cbf))
     redis_before = await _redis_image(redis)
 
@@ -151,6 +157,7 @@ async def test_pending_approval_previews_through_the_pipeline_change_nothing(
 ) -> None:
     """The path a REQUIRE_APPROVAL takes: DRY_RUN previews of the cbf tier."""
     cbf = _engine()
+    cbf._last_seen_epoch = 1
     stages = order_stages([CBFTierPlugin(cbf)])
     engine_before = dict(vars(cbf))
     redis_before = await _redis_image(redis)
@@ -171,6 +178,7 @@ async def test_pending_approval_previews_through_the_pipeline_change_nothing(
 async def test_committing_run_still_debits_once_after_previews(redis: Any) -> None:
     """Guard against over-correction: the commit path must still spend headroom."""
     cbf = _engine()
+    cbf._last_seen_epoch = 1
     stages = order_stages([CBFTierPlugin(cbf)])
     for _ in range(_PREVIEWS):
         ctx = StageContext(

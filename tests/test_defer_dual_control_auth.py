@@ -31,6 +31,7 @@ Spec: plans/cage_internal_blockers_implementation_plan.md §2.6
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -38,6 +39,10 @@ from fastapi import HTTPException
 
 from src.compliance_bridge.auth import OperatorPrincipal, require_operator_identity
 from src.gateway.governance.defer_queue import ApprovalRecord, DeferReason, DeferToken
+from tests.fixtures.enforcing_bootstrap import (
+    install_hermetic_webauthn_credentials,
+    sign_webauthn_approval_fields,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
@@ -192,6 +197,7 @@ class TestOperatorIdentityProvenance:
         from src.compliance_bridge import auth
 
         monkeypatch.setattr(auth, "_CAGE_ENV", "dev")
+        monkeypatch.setenv("CAGE_ENV", "dev")
         monkeypatch.setenv("CAGE_OPERATOR_IDENTITY_ALLOW_DEV_SYNTHETIC", "true")
 
         mock_request = MagicMock()
@@ -215,6 +221,7 @@ class TestOperatorIdentityProvenance:
         from src.compliance_bridge import auth
 
         monkeypatch.setattr(auth, "_CAGE_ENV", "dev")
+        monkeypatch.setenv("CAGE_ENV", "dev")
         monkeypatch.setenv("CAGE_OPERATOR_IDENTITY_ALLOW_DEV_SYNTHETIC", "true")
 
         mock_request = MagicMock()
@@ -451,16 +458,42 @@ class TestDualControlQuorumIntegrity:
         assert token.required_quorum == 2
 
     @pytest.mark.asyncio
-    async def test_distinct_operator_enforcement_rejects_duplicate(self):
+    async def test_distinct_operator_enforcement_rejects_duplicate(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
         """Verify DeferQueue.approve() rejects duplicate operator approvals."""
         from src.gateway.governance.defer_queue import ApprovalStatus, DeferQueue
 
-        # Mock Redis client with different returns for "token" and "status" fields
-        token_json = (
-            '{"thread_id": "test-thread-3", "correlation_id": "test-corr-id", "defer_reason": "EXTERNAL_VALIDATION", "approvals": [{"approver_urn": "spiffe://cage.example/operator/alice", "approved_at_utc": "2026-09-07T12:00:00Z", "auth_method": "SVID", "auth_principal_hash": "'
-            + ("a" * 64)
-            + '"}], "required_quorum": 3, "deferred_at_utc": "2026-09-07T12:00:00Z"}'
+        urn = "reviewer:alice@example.com"
+        keys = install_hermetic_webauthn_credentials(
+            monkeypatch, tmp_path, operator_urns=(urn,)
         )
+        cred_id, priv_key = keys[urn]
+        token = DeferToken(
+            defer_id="test-defer-id",
+            thread_id="test-thread-3",
+            correlation_id="test-corr-id",
+            defer_reason=DeferReason.EXTERNAL_VALIDATION,
+            approvals=[],
+            required_quorum=3,
+            deferred_at_utc="2026-09-07T12:00:00Z",
+        )
+        prior_fields = sign_webauthn_approval_fields(
+            token.defer_id, urn, cred_id=cred_id, priv_key=priv_key
+        )
+        dup_fields = sign_webauthn_approval_fields(
+            token.defer_id, urn, cred_id=cred_id, priv_key=priv_key
+        )
+        prior_approval = ApprovalRecord(
+            approver_urn=urn,
+            approved_at_utc="2026-09-07T12:00:00Z",
+            auth_method="SVID",
+            auth_principal_hash="a" * 64,
+            **prior_fields,
+        )
+        token_json = token.model_copy(
+            update={"approvals": [prior_approval]}
+        ).model_dump_json()
 
         mock_redis = AsyncMock()
         # hmget is called expecting a 3-tuple: (token, status, rev)
@@ -472,10 +505,11 @@ class TestDualControlQuorumIntegrity:
 
         # Attempt duplicate approval from alice
         duplicate_approval = ApprovalRecord(
-            approver_urn="spiffe://cage.example/operator/alice",
+            approver_urn=urn,
             approved_at_utc="2026-09-07T12:05:00Z",
             auth_method="SVID",
             auth_principal_hash="a" * 64,
+            **dup_fields,
         )
 
         status, _ = await queue.approve("test-defer-id", duplicate_approval)
@@ -490,7 +524,9 @@ class TestDeferInjectBypassProtection:
     """
 
     @pytest.mark.asyncio
-    async def test_inject_rejects_quorum_3_defer_reasons(self):
+    async def test_inject_rejects_quorum_3_defer_reasons(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
         """Verify defer_inject rejects tokens with quorum-3 defer_reason.
 
         Test 1: Full Approval Path - Simulates 3-of-3 multi-party quorum.
@@ -503,12 +539,23 @@ class TestDeferInjectBypassProtection:
             DeferToken,
         )
 
+        urns = (
+            "reviewer:risk-officer@example.com",
+            "reviewer:compliance-officer@example.com",
+            "reviewer:security-officer@example.com",
+        )
+        keys = install_hermetic_webauthn_credentials(
+            monkeypatch, tmp_path, operator_urns=urns
+        )
+        defer_id = "test-defer-id-quorum3"
+
         # Create in-memory mock Redis client with deterministic responses
         mock_redis = AsyncMock()
         queue = DeferQueue(mock_redis)
 
         # Create token with FTRA_IRREVERSIBLE_TERMINAL (quorum-3 reason)
         token_base = DeferToken(
+            defer_id=defer_id,
             thread_id="test-thread-quorum-3",
             defer_reason=DeferReason.FTRA_IRREVERSIBLE_TERMINAL,
             confidence_score=0.82,
@@ -519,10 +566,13 @@ class TestDeferInjectBypassProtection:
 
         # --- Phase 1: First Signature (Risk Officer) ---
         approval_1 = ApprovalRecord(
-            approver_urn="spiffe://cage.example/operator/risk-officer",
+            approver_urn=urns[0],
             approved_at_utc="2026-09-13T12:00:00Z",
             auth_method="SVID",
             auth_principal_hash=hashlib.sha256(b"risk-officer").hexdigest(),
+            **sign_webauthn_approval_fields(
+                defer_id, urns[0], cred_id=keys[urns[0]][0], priv_key=keys[urns[0]][1]
+            ),
         )
 
         # Mock Redis: token with NO approvals yet
@@ -532,9 +582,7 @@ class TestDeferInjectBypassProtection:
         mock_redis.unwatch = AsyncMock()
         mock_redis.pipeline = MagicMock(return_value=_make_mock_pipe())
 
-        status_1, updated_token_1 = await queue.approve(
-            "test-defer-id-quorum3", approval_1
-        )
+        status_1, updated_token_1 = await queue.approve(defer_id, approval_1)
 
         # Verify state remains PENDING_QUORUM (PARTIALLY_APPROVED)
         assert status_1 == ApprovalStatus.PARTIAL_QUORUM
@@ -542,14 +590,18 @@ class TestDeferInjectBypassProtection:
 
         # --- Phase 2: Second Signature (Compliance Officer) ---
         approval_2 = ApprovalRecord(
-            approver_urn="spiffe://cage.example/operator/compliance-officer",
+            approver_urn=urns[1],
             approved_at_utc="2026-09-13T12:05:00Z",
             auth_method="SVID",
             auth_principal_hash=hashlib.sha256(b"compliance-officer").hexdigest(),
+            **sign_webauthn_approval_fields(
+                defer_id, urns[1], cred_id=keys[urns[1]][0], priv_key=keys[urns[1]][1]
+            ),
         )
 
         # Mock Redis: token with 1 approval (from phase 1)
         token_with_1_approval = DeferToken(
+            defer_id=defer_id,
             thread_id="test-thread-quorum-3",
             defer_reason=DeferReason.FTRA_IRREVERSIBLE_TERMINAL,
             confidence_score=0.82,
@@ -563,9 +615,7 @@ class TestDeferInjectBypassProtection:
         mock_redis.unwatch = AsyncMock()
         mock_redis.pipeline = MagicMock(return_value=_make_mock_pipe())
 
-        status_2, updated_token_2 = await queue.approve(
-            "test-defer-id-quorum3", approval_2
-        )
+        status_2, updated_token_2 = await queue.approve(defer_id, approval_2)
 
         # Verify state still PARTIAL_QUORUM (need 3 approvals)
         assert status_2 == ApprovalStatus.PARTIAL_QUORUM
@@ -573,14 +623,18 @@ class TestDeferInjectBypassProtection:
 
         # --- Phase 3: Third Signature (Security Officer) ---
         approval_3 = ApprovalRecord(
-            approver_urn="spiffe://cage.example/operator/security-officer",
+            approver_urn=urns[2],
             approved_at_utc="2026-09-13T12:10:00Z",
             auth_method="SVID",
             auth_principal_hash=hashlib.sha256(b"security-officer").hexdigest(),
+            **sign_webauthn_approval_fields(
+                defer_id, urns[2], cred_id=keys[urns[2]][0], priv_key=keys[urns[2]][1]
+            ),
         )
 
         # Mock Redis: token with 2 approvals (from phases 1 and 2)
         token_with_2_approvals = DeferToken(
+            defer_id=defer_id,
             thread_id="test-thread-quorum-3",
             defer_reason=DeferReason.FTRA_IRREVERSIBLE_TERMINAL,
             confidence_score=0.82,
@@ -594,9 +648,7 @@ class TestDeferInjectBypassProtection:
         mock_redis.unwatch = AsyncMock()
         mock_redis.pipeline = MagicMock(return_value=_make_mock_pipe())
 
-        status_3, updated_token_3 = await queue.approve(
-            "test-defer-id-quorum3", approval_3
-        )
+        status_3, updated_token_3 = await queue.approve(defer_id, approval_3)
 
         # Verify state transitions atomically to APPROVED (QUORUM_REACHED)
         assert status_3 == ApprovalStatus.QUORUM_REACHED
@@ -616,7 +668,9 @@ class TestDeferInjectBypassProtection:
         assert get_required_quorum(token_base.defer_reason) == 3
 
     @pytest.mark.asyncio
-    async def test_inject_rejects_partially_approved_tokens(self):
+    async def test_inject_rejects_partially_approved_tokens(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
         """Verify defer_inject rejects tokens with incomplete quorum approvals.
 
         Test 2: Dual-Control Denial & Tamper Rejection - Validates fail-closed
@@ -645,11 +699,21 @@ class TestDeferInjectBypassProtection:
         # In dual-control systems, explicit rejection should fail-closed
         # (This test validates the token cannot reach APPROVED state)
 
+        alice_urn = "reviewer:alice@example.com"
+        keys = install_hermetic_webauthn_credentials(
+            monkeypatch, tmp_path, operator_urns=(alice_urn,)
+        )
         approval_alice = ApprovalRecord(
-            approver_urn="spiffe://cage.example/operator/alice",
+            approver_urn=alice_urn,
             approved_at_utc="2026-09-13T12:00:00Z",
             auth_method="SVID",
             auth_principal_hash=hashlib.sha256(b"alice").hexdigest(),
+            **sign_webauthn_approval_fields(
+                "test-defer-partial",
+                alice_urn,
+                cred_id=keys[alice_urn][0],
+                priv_key=keys[alice_urn][1],
+            ),
         )
 
         # Add first valid approval
@@ -676,15 +740,19 @@ class TestDeferInjectBypassProtection:
         mock_redis.unwatch = AsyncMock()
 
         duplicate_approval = ApprovalRecord(
-            approver_urn="spiffe://cage.example/operator/alice",  # Same URN
+            approver_urn=alice_urn,  # Same URN
             approved_at_utc="2026-09-13T12:05:00Z",
             auth_method="SVID",
             auth_principal_hash=hashlib.sha256(b"alice").hexdigest(),
+            **sign_webauthn_approval_fields(
+                token.defer_id,
+                alice_urn,
+                cred_id=keys[alice_urn][0],
+                priv_key=keys[alice_urn][1],
+            ),
         )
 
-        status, updated_token = await queue.approve(
-            "test-defer-id-denial", duplicate_approval
-        )
+        status, updated_token = await queue.approve(token.defer_id, duplicate_approval)
 
         # Verify state machine transitions fail-closed to REJECTED
         # (ALREADY_APPROVED status prevents resurrection)
@@ -717,10 +785,12 @@ class TestBreakingChangeCompatibility:
 class TestApprovalRecordIntegrity:
     """Test ApprovalRecord construction from verified OperatorPrincipal."""
 
-    def test_approval_record_from_svid_principal(self):
-        """Verify ApprovalRecord correctly maps SVID provenance."""
+    def test_approval_record_from_svid_principal(self, monkeypatch: pytest.MonkeyPatch):
+        """Verify ApprovalRecord correctly maps SVID provenance (permissive non-WebAuthn path)."""
+        monkeypatch.setenv("CAGE_ENV", "dev")
+        urn = "spiffe://cage.example/operator/bob"
         principal = OperatorPrincipal(
-            operator_urn="spiffe://cage.example/operator/bob",
+            operator_urn=urn,
             channel_provenance="SVID",
             auth_principal_hash=hashlib.sha256(
                 b"spiffe://cage.example/operator/bob"
@@ -738,8 +808,11 @@ class TestApprovalRecordIntegrity:
         assert approval.auth_method == "SVID"
         assert len(approval.auth_principal_hash) == 64
 
-    def test_approval_record_from_dev_synthetic_principal(self):
+    def test_approval_record_from_dev_synthetic_principal(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
         """Verify ApprovalRecord correctly maps dev-synthetic provenance."""
+        monkeypatch.setenv("CAGE_ENV", "dev")
         principal = OperatorPrincipal(
             operator_urn="urn:cage:dev:test-operator-1",
             channel_provenance="DEV_SYNTHETIC",
@@ -759,10 +832,22 @@ class TestApprovalRecordIntegrity:
         assert approval.auth_method == "DEV_SYNTHETIC"
 
     @pytest.mark.asyncio
-    async def test_defer_queue_approve_enforces_webauthn_challenge(self):
+    async def test_defer_queue_approve_enforces_webauthn_challenge(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
         """GHSA-529c-23c8-3m42: DeferQueue.approve() must invoke verify_webauthn_challenge() when auth_method == WEBAUTHN."""
         from src.gateway.governance.defer_queue import DeferQueue
 
+        urn = "urn:cage:webauthn:alice"
+        keys = install_hermetic_webauthn_credentials(
+            monkeypatch, tmp_path, operator_urns=(urn,)
+        )
+        fields = sign_webauthn_approval_fields(
+            "test-defer-webauthn",
+            urn,
+            cred_id=keys[urn][0],
+            priv_key=keys[urn][1],
+        )
         token = DeferToken(
             thread_id="test-thread-webauthn",
             defer_reason=DeferReason.CONFIDENCE_BELOW_THRESHOLD,
@@ -775,12 +860,12 @@ class TestApprovalRecordIntegrity:
         mock_redis.unwatch = AsyncMock()
 
         queue = DeferQueue(mock_redis)
-        invalid_webauthn_record = ApprovalRecord(
-            approver_urn="urn:cage:webauthn:alice",
+        invalid_webauthn_record = ApprovalRecord.model_construct(
+            approver_urn=urn,
             approved_at_utc="2026-09-07T12:00:00Z",
             auth_method="WEBAUTHN",
             auth_principal_hash="a" * 64,
-            client_data_json=None,
+            **{**fields, "client_data_json": "aW52YWxpZA"},
         )
 
         with pytest.raises(
@@ -790,14 +875,21 @@ class TestApprovalRecordIntegrity:
         mock_redis.hmget.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_defer_queue_approve_rejects_self_approval_by_initiator(self):
+    async def test_defer_queue_approve_rejects_self_approval_by_initiator(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
         """Initiator of a deferred token cannot approve their own token (separation of duties)."""
         from src.gateway.governance.defer_queue import DeferQueue
 
+        urn = "reviewer:alice@example.com"
+        keys = install_hermetic_webauthn_credentials(
+            monkeypatch, tmp_path, operator_urns=(urn,)
+        )
         token = DeferToken(
+            defer_id="test-defer-sod",
             thread_id="test-thread-sod",
             defer_reason=DeferReason.CONFIDENCE_BELOW_THRESHOLD,
-            initiator_urn="spiffe://cluster.local/ns/governance-stack/sa/operator-alice",
+            initiator_urn=urn,
         )
         mock_redis = AsyncMock()
         mock_redis.hmget = AsyncMock(
@@ -805,10 +897,13 @@ class TestApprovalRecordIntegrity:
         )
         queue = DeferQueue(mock_redis)
         self_approval = ApprovalRecord(
-            approver_urn="spiffe://cluster.local/ns/governance-stack/sa/operator-alice",
+            approver_urn=urn,
             approved_at_utc="2026-10-14T12:00:00Z",
             auth_method="SVID",
             auth_principal_hash="b" * 64,
+            **sign_webauthn_approval_fields(
+                "test-defer-sod", urn, cred_id=keys[urn][0], priv_key=keys[urn][1]
+            ),
         )
 
         with pytest.raises(ValueError, match="Separation-of-duties violation"):

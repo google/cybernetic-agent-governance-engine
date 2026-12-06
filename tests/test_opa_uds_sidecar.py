@@ -581,6 +581,8 @@ class TestServerBoundPolicyPrecheckEndpoint:
     @pytest.mark.asyncio
     async def test_policy_precheck_binds_missing_trader_role_and_overrides_spoofed_senior(
         self,
+        monkeypatch: pytest.MonkeyPatch,
+        connected_evidence_sink: Any,
     ) -> None:
         """F-100: (a) honest caller omitting trader_role gets server-bound 'junior'
         and ALLOW on $1,000; (b) compromised caller spoofing trader_role='senior',
@@ -633,7 +635,21 @@ class TestServerBoundPolicyPrecheckEndpoint:
                 gov.validate_action = AsyncMock()
                 app = _build_identity_gated_governance_app()
 
+                import fakeredis.aioredis
+
+                from src.gateway.server.governance_middleware import governance_app
+                from tests.fixtures.enforcing_bootstrap import (
+                    install_hermetic_enforcing_bootstrap,
+                )
+
+                install_hermetic_enforcing_bootstrap(monkeypatch)
+                quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+                monkeypatch.setattr(
+                    "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+                    quarantine_redis,
+                )
                 with _installed_governor(gov):
+                    governance_app.state.redis = quarantine_redis
                     try:
                         # 1. Unauthenticated caller -> 403 before governor runs
                         async with httpx.AsyncClient(
@@ -774,6 +790,8 @@ class TestServerBoundPolicyPrecheckEndpoint:
     @pytest.mark.asyncio
     async def test_policy_precheck_validation_rate_limit_and_fail_closed_matrix(
         self,
+        monkeypatch: pytest.MonkeyPatch,
+        connected_evidence_sink: Any,
     ) -> None:
         from src.gateway.governance.governor.governor import SymbolicGovernor
         from src.gateway.server.governance_middleware import PolicyPrecheckRequest
@@ -793,7 +811,21 @@ class TestServerBoundPolicyPrecheckEndpoint:
         gov.components = SimpleNamespace(opa=failing_opa)
         app = _build_identity_gated_governance_app()
 
+        import fakeredis.aioredis
+
+        from src.gateway.server.governance_middleware import governance_app
+        from tests.fixtures.enforcing_bootstrap import (
+            install_hermetic_enforcing_bootstrap,
+        )
+
+        install_hermetic_enforcing_bootstrap(monkeypatch)
+        quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+        monkeypatch.setattr(
+            "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+            quarantine_redis,
+        )
         with _installed_governor(gov):
+            governance_app.state.redis = quarantine_redis
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app, client=(POD_IP, 50000)),
                 base_url=POD_BASE_URL,

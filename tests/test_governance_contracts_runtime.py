@@ -36,21 +36,28 @@ Marks
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+import fakeredis
 import fakeredis.aioredis
 import httpx
 import pytest
 
+from tests.fixtures.enforcing_bootstrap import (
+    install_hermetic_enforcing_bootstrap,
+    seed_signed_cash_snapshot,
+)
+
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 
-def _make_real_cbf():
+def _make_real_cbf(server: fakeredis.FakeServer | None = None):
     from src.cage_finance.invariants import CashBarrier, finance_cost_resolver
     from src.gateway.governance.safety.cbf_engine import ControlBarrierFunction
 
-    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+    fake_redis = fakeredis.aioredis.FakeRedis(server=server, decode_responses=False)
     cbf = ControlBarrierFunction(
         invariant=CashBarrier(gamma=0.5),
         cost_resolver=finance_cost_resolver,
@@ -68,18 +75,40 @@ class TestSafetyFilterRuntimeBehavior:
     """Runtime tests for real ControlBarrierFunction implementing SafetyFilter."""
 
     @pytest.mark.asyncio
-    async def test_verify_action_returns_safe_within_balance(self) -> None:
-        cbf, fake_redis = _make_real_cbf()
+    async def test_verify_action_returns_safe_within_balance(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        server = fakeredis.FakeServer()
+        boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=server)
+        await asyncio.to_thread(seed_signed_cash_snapshot, boot, cash_balance=5_000.0)
+        cbf, fake_redis = _make_real_cbf(server=server)
         await _seed_cbf_redis(fake_redis, 5_000.0)
-        with patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis):
+        with (
+            patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis),
+            patch(
+                "src.gateway.governance.safety.cbf_engine.sync_redis_client",
+                boot.sync_redis,
+            ),
+        ):
             result = await cbf.verify_action("execute_trade", {"amount": 1_000.0})
         assert result == "SAFE"
 
     @pytest.mark.asyncio
-    async def test_verify_action_returns_unsafe_over_balance(self) -> None:
-        cbf, fake_redis = _make_real_cbf()
+    async def test_verify_action_returns_unsafe_over_balance(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        server = fakeredis.FakeServer()
+        boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=server)
+        await asyncio.to_thread(seed_signed_cash_snapshot, boot, cash_balance=100.0)
+        cbf, fake_redis = _make_real_cbf(server=server)
         await _seed_cbf_redis(fake_redis, 100.0)
-        with patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis):
+        with (
+            patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis),
+            patch(
+                "src.gateway.governance.safety.cbf_engine.sync_redis_client",
+                boot.sync_redis,
+            ),
+        ):
             result = await cbf.verify_action("execute_trade", {"amount": 5_000.0})
         assert isinstance(result, str)
         assert result != "SAFE"

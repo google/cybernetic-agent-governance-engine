@@ -35,6 +35,7 @@ import inspect
 import json
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -64,6 +65,10 @@ from src.governed_financial_advisor.graph.subgraphs import (
     governed_trader_graph as trader_mod,
 )
 from src.governed_financial_advisor.infrastructure.gateway_client import GatewayClient
+from tests.fixtures.enforcing_bootstrap import (
+    install_hermetic_webauthn_credentials,
+    sign_webauthn_approval_fields,
+)
 from tests.fixtures.signed_gateway import SignedGatewayStub
 from tests.test_advisor_trade_preview_e2e import _install_es256_signer
 from tests.test_trade_governance_e2e import (  # noqa: F401
@@ -193,6 +198,7 @@ async def real_advisor_env(
 async def test_advisor_trader_graph_checkpointer_defer_interrupt_redeem_replay_e2e(
     real_advisor_env: tuple[Gateway, _TraderGatewayTransport],
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     """Full DEFER -> checkpoint -> interrupt -> premature re-park -> redeem -> CONSUMED replay E2E."""
     gateway, transport = real_advisor_env
@@ -280,11 +286,19 @@ async def test_advisor_trader_graph_checkpointer_defer_interrupt_redeem_replay_e
     gateway.actuate.assert_not_awaited()
 
     # 3. Record approvals in the gateway's real DeferQueue (quorum=2), then resume -> single-use EXECUTED.
+    reviewers = ("reviewer:compliance1@example.com", "reviewer:compliance2@example.com")
+    priv_keys = install_hermetic_webauthn_credentials(
+        monkeypatch, tmp_path=tmp_path, operator_urns=reviewers
+    )
     queue = DeferQueue(gateway.defer_redis)
-    for idx, approver in enumerate(
-        ("reviewer:compliance1@example.com", "reviewer:compliance2@example.com"),
-        start=1,
-    ):
+    for idx, approver in enumerate(reviewers, start=1):
+        cred_id, priv_key = priv_keys[approver]
+        webauthn_fields = sign_webauthn_approval_fields(
+            ticket_id,
+            approver,
+            cred_id=cred_id,
+            priv_key=priv_key,
+        )
         status, _ = await queue.approve(
             ticket_id,
             ApprovalRecord(
@@ -292,6 +306,7 @@ async def test_advisor_trader_graph_checkpointer_defer_interrupt_redeem_replay_e
                 approved_at_utc=datetime.now(timezone.utc).isoformat(),
                 auth_method="OIDC",
                 auth_principal_hash=f"sha256:reviewer-hash-{idx}",
+                **webauthn_fields,
             ),
         )
     assert status is ApprovalStatus.QUORUM_REACHED

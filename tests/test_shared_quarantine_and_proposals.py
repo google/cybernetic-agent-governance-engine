@@ -179,6 +179,9 @@ async def test_inference_proxy_rejects_quarantined_workload_via_app_state_redis(
     monkeypatch,
 ):
     """Inference proxy on Replica B rejects a thread quarantined on Replica A via app.state.redis."""
+    from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
+
+    install_hermetic_enforcing_bootstrap(monkeypatch)
     trusted_id = (
         "cage-advisor-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local"
     )

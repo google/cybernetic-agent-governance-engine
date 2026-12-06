@@ -131,6 +131,7 @@ from src.gateway.governance.seams.actuation import (
 from src.gateway.infrastructure.mcp_client import GatewayMCPClient
 from src.gateway.observability import mcp_tracing
 from src.gateway.server import mcp_tool_server, workload_identity
+from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
 from tests.fixtures.trade_inputs import committing_trade_governor
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
@@ -142,10 +143,16 @@ _TRUSTED_CALLER = (
 
 @pytest.fixture(autouse=True)
 def _hermetic_hmac_test_posture(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Allow real HMAC v2 routing seals to verify inside hermetic test posture."""
-    monkeypatch.setenv("CAGE_POSTURE", "test")
-    monkeypatch.setenv("CAGE_SEAL_STRICT_MODE", "false")
-    monkeypatch.setattr(routing_seal, "_SEAL_STRICT_MODE", False)
+    """Install hermetic ECDSA P-256 KMS bootstrap and quarantine Redis."""
+    install_hermetic_enforcing_bootstrap(monkeypatch)
+    quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(
+        mcp_tool_server.app.state, "redis", quarantine_redis, raising=False
+    )
+    monkeypatch.setattr(
+        "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+        quarantine_redis,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -454,7 +461,9 @@ async def _make_attempt(status: ExecutionStatus | None) -> ActuationAttempt | No
         return None
     key = str(uuid.uuid4())
     with actuation_attempt_scope() as attempt:
-        await ExecutionLedger(None).claim("san_probe", "_shared", key)
+        await ExecutionLedger(fakeredis.aioredis.FakeRedis()).claim(
+            "san_probe", "_shared", key
+        )
         if status is ExecutionStatus.EXECUTED:
             marked = mark_dispatch(action="san_probe", idempotency_key=key)
             settle_dispatch(marked, ExecutionStatus.EXECUTED)
@@ -691,7 +700,6 @@ class TestReproduction1PartnerReceiptExecuted:
     async def test_repro1_executed_partner_receipt_and_same_key_replay_tools_execute(
         self, connected_evidence_sink: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("CAGE_POSTURE", "test")
         governor, stage = _real_settlement_governor()
         registry = CollectorRegistry()
         recorder = _SpanRecorder()
@@ -850,7 +858,6 @@ class TestReproduction1PartnerReceiptExecuted:
         monkeypatch: pytest.MonkeyPatch,
         convert_result: bool,
     ) -> None:
-        monkeypatch.setenv("CAGE_POSTURE", "test")
         governor, stage = _real_settlement_governor()
         recorder = _SpanRecorder()
 
@@ -924,7 +931,17 @@ class TestReproduction1PartnerReceiptExecuted:
             assert len(stage.confirmed) == 1
 
             # Verify GatewayMCPClient.call_commit_tool() decodes it without raising.
-            client = GatewayMCPClient("http://test-gateway/mcp")
+            from src.gateway.governance import jwks as jwks_mod
+
+            global_jwks = jwks_mod._global_jwks
+            public_keys = (
+                {k["kid"]: k for k in global_jwks.to_dict()["keys"]}
+                if global_jwks is not None
+                else None
+            )
+            client = GatewayMCPClient(
+                "http://test-gateway/mcp", public_keys=public_keys
+            )
             with patch.object(client, "_traced_call", AsyncMock(return_value=res1)):
                 client_outcome = await client.call_commit_tool(
                     "execute_trade_action", args
@@ -978,7 +995,6 @@ class TestReproduction2RealBrokerIndeterminate:
         bad_header_line: bytes,
         expected_pattern: str,
     ) -> None:
-        monkeypatch.setenv("CAGE_POSTURE", "test")
         monkeypatch.setenv("USE_MOCK_BROKER", "false")
         monkeypatch.setenv("BROKER_API_KEY", "test-broker-key")
         monkeypatch.setenv("BROKER_API_SECRET", "test-broker-secret")
@@ -1102,7 +1118,6 @@ class TestReproduction2RealBrokerIndeterminate:
     async def test_repro2_clean_malformed_broker_control_remains_unredacted(
         self, connected_evidence_sink: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("CAGE_POSTURE", "test")
         monkeypatch.setenv("USE_MOCK_BROKER", "false")
         monkeypatch.setenv("BROKER_API_KEY", "test-broker-key")
         monkeypatch.setenv("BROKER_API_SECRET", "test-broker-secret")
@@ -1164,7 +1179,6 @@ class TestReproduction2RealBrokerIndeterminate:
         monkeypatch: pytest.MonkeyPatch,
         convert_result: bool,
     ) -> None:
-        monkeypatch.setenv("CAGE_POSTURE", "test")
         monkeypatch.setenv("USE_MOCK_BROKER", "false")
         monkeypatch.setenv("BROKER_API_KEY", "test-broker-key")
         monkeypatch.setenv("BROKER_API_SECRET", "test-broker-secret")
@@ -1273,7 +1287,6 @@ class TestReproduction3HealthcareComposition:
     async def test_repro3_healthcare_composition_tools_execute(
         self, connected_evidence_sink: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("CAGE_POSTURE", "test")
         governor, stage = _real_settlement_governor()
         registry = CollectorRegistry()
         recorder = _SpanRecorder()
@@ -1351,7 +1364,6 @@ class TestReproduction3HealthcareComposition:
         monkeypatch: pytest.MonkeyPatch,
         convert_result: bool,
     ) -> None:
-        monkeypatch.setenv("CAGE_POSTURE", "test")
         governor, stage = _real_settlement_governor()
         recorder = _SpanRecorder()
         mcp_srv = _build_fresh_mcp(governor, register_healthcare=True)
@@ -1485,7 +1497,9 @@ class TestBlockingPreservedWhenNotProtected:
                 ),
             )
             clr = _probe_clearance()
-            await ExecutionLedger(None).claim(clr.action, "_shared", clr.thread_id)
+            await ExecutionLedger(fakeredis.aioredis.FakeRedis()).claim(
+                clr.action, "_shared", clr.thread_id
+            )
             await execution_actuator.dispatch_actuation(rej_actuator, clr)
             o = CommitOutcome(CommitStatus.REFUSED, f"Actuation rejected: {poison}")
             return CallToolResult(
@@ -1587,7 +1601,9 @@ async def _scenario_tools_execute_post_exec_hit() -> object:
 
     async def _poisoned_executed(**_kw: Any) -> CallToolResult:
         key = str(uuid.uuid4())
-        await ExecutionLedger(None).claim("san_mutant_tool", "_shared", key)
+        await ExecutionLedger(fakeredis.aioredis.FakeRedis()).claim(
+            "san_mutant_tool", "_shared", key
+        )
         marked = mark_dispatch(action="san_mutant_tool", idempotency_key=key)
         settle_dispatch(marked, ExecutionStatus.EXECUTED)
         o = CommitOutcome(
@@ -1622,7 +1638,9 @@ async def _scenario_mcp_post_exec_hit() -> object:
 
     async def _poisoned_executed(*_args: Any, **_kw: Any) -> CallToolResult:
         key = str(uuid.uuid4())
-        await ExecutionLedger(None).claim("san_mutant_tool", "_shared", key)
+        await ExecutionLedger(fakeredis.aioredis.FakeRedis()).claim(
+            "san_mutant_tool", "_shared", key
+        )
         marked = mark_dispatch(action="san_mutant_tool", idempotency_key=key)
         settle_dispatch(marked, ExecutionStatus.EXECUTED)
         o = CommitOutcome(

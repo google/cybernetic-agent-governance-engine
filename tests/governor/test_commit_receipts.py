@@ -247,13 +247,23 @@ async def test_kinematic_without_engine_mutates_nothing() -> None:
 
 
 @pytest.mark.asyncio
-async def test_engine_reports_the_magnitude_it_deducted() -> None:
+async def test_engine_reports_the_magnitude_it_deducted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The receipt magnitude comes from the engine, and equals the balance delta."""
+    raw_fakeredis = pytest.importorskip("fakeredis")
     fakeredis = pytest.importorskip("fakeredis.aioredis")
     from src.cage_finance.invariants import CashBarrier, finance_cost_resolver
     from src.gateway.governance.safety.cbf_engine import ControlBarrierFunction
+    from tests.fixtures.enforcing_bootstrap import (
+        install_hermetic_enforcing_bootstrap,
+        seed_signed_cash_snapshot,
+    )
 
-    fake = fakeredis.FakeRedis(decode_responses=False)
+    server = raw_fakeredis.FakeServer()
+    boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=server)
+    await asyncio.to_thread(seed_signed_cash_snapshot, boot, cash_balance=1000.0)
+    fake = fakeredis.FakeRedis(server=server, decode_responses=False)
     await fake.set("safety:current_cash", "1000.0")
     cbf = ControlBarrierFunction(
         invariant=CashBarrier(gamma=0.5),
@@ -264,16 +274,18 @@ async def test_engine_reports_the_magnitude_it_deducted() -> None:
     redis_module = MagicMock()
     redis_module.get_raw_client.return_value = fake
 
-    with pytest.MonkeyPatch().context() as mp:
-        mp.setattr(
-            "src.gateway.governance.safety.cbf_engine.redis_client", redis_module
-        )
-        ok, _, applied = await cbf.atomic_verify_and_commit(
-            "execute_trade", {"amount": 250.0}
-        )
-        refused, _, refused_applied = await cbf.atomic_verify_and_commit(
-            "execute_trade", {"amount": 5_000.0}
-        )
+    monkeypatch.setattr(
+        "src.gateway.governance.safety.cbf_engine.redis_client", redis_module
+    )
+    monkeypatch.setattr(
+        "src.gateway.governance.safety.cbf_engine.sync_redis_client", boot.sync_redis
+    )
+    ok, _, applied = await cbf.atomic_verify_and_commit(
+        "execute_trade", {"amount": 250.0}
+    )
+    refused, _, refused_applied = await cbf.atomic_verify_and_commit(
+        "execute_trade", {"amount": 5_000.0}
+    )
 
     balance = float(await fake.get("safety:current_cash"))
     assert ok is True and applied == 250.0 == 1000.0 - balance

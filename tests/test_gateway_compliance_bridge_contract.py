@@ -406,26 +406,64 @@ class TestSafetyFilterProtocol:
         )
 
     @pytest.mark.asyncio
-    async def test_verify_action_returns_safe(self) -> None:
+    async def test_verify_action_returns_safe(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import asyncio
+
+        import fakeredis
         import fakeredis.aioredis
 
-        fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+        from tests.fixtures.enforcing_bootstrap import (
+            install_hermetic_enforcing_bootstrap,
+            seed_signed_cash_snapshot,
+        )
+
+        server = fakeredis.FakeServer()
+        boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=server)
+        await asyncio.to_thread(seed_signed_cash_snapshot, boot, cash_balance=10000.0)
+        fake_redis = fakeredis.aioredis.FakeRedis(server=server, decode_responses=False)
         await fake_redis.set("safety:current_cash", "10000.0")
         await fake_redis.set("safety:fence_epoch", "1")
         sf = self._make_real()
-        with patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis):
+        with (
+            patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis),
+            patch(
+                "src.gateway.governance.safety.cbf_engine.sync_redis_client",
+                boot.sync_redis,
+            ),
+        ):
             result = await sf.verify_action("execute_trade", {"amount": 100.0})
         assert result == "SAFE"
 
     @pytest.mark.asyncio
-    async def test_verify_action_returns_unsafe_string_when_over_budget(self) -> None:
+    async def test_verify_action_returns_unsafe_string_when_over_budget(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import asyncio
+
+        import fakeredis
         import fakeredis.aioredis
 
-        fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+        from tests.fixtures.enforcing_bootstrap import (
+            install_hermetic_enforcing_bootstrap,
+            seed_signed_cash_snapshot,
+        )
+
+        server = fakeredis.FakeServer()
+        boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=server)
+        await asyncio.to_thread(seed_signed_cash_snapshot, boot, cash_balance=50.0)
+        fake_redis = fakeredis.aioredis.FakeRedis(server=server, decode_responses=False)
         await fake_redis.set("safety:current_cash", "50.0")
         await fake_redis.set("safety:fence_epoch", "1")
         sf = self._make_real()
-        with patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis):
+        with (
+            patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis),
+            patch(
+                "src.gateway.governance.safety.cbf_engine.sync_redis_client",
+                boot.sync_redis,
+            ),
+        ):
             result = await sf.verify_action("execute_trade", {"amount": 5000.0})
         assert isinstance(result, str)
         assert result != "SAFE"

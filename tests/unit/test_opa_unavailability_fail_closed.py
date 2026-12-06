@@ -740,17 +740,29 @@ async def test_revalidate_post_hitl_preserves_approval_when_opa_unavailable() ->
 @pytest.mark.covers(
     "src.gateway.server.mcp_tool_server:execute_tool_endpoint#Governance infrastructure unavailable during /tools/execute"
 )
-async def test_mcp_execute_tool_returns_503_on_governance_infrastructure_error() -> (
-    None
-):
+async def test_mcp_execute_tool_returns_503_on_governance_infrastructure_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """MCP /tools/execute returns HTTP 503 ERROR without proof_hash when GovernanceInfrastructureError is raised."""
     import json
     from types import SimpleNamespace
 
+    import fakeredis.aioredis
     from starlette.requests import Request
 
     from src.gateway.server import mcp_tool_server
     from src.gateway.server.rate_limit import RateLimitVerdict
+    from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
+
+    install_hermetic_enforcing_bootstrap(monkeypatch)
+    quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(
+        mcp_tool_server.app.state, "redis", quarantine_redis, raising=False
+    )
+    monkeypatch.setattr(
+        "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+        quarantine_redis,
+    )
 
     async def _infra_failing_tool(**_kwargs: Any) -> str:
         raise _gov_errors.GovernanceInfrastructureError(

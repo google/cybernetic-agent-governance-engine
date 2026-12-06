@@ -100,12 +100,25 @@ def test_consensus_provider_protocol_has_check_consensus():
 
 
 @pytest.mark.asyncio
-async def test_concrete_safety_filter_satisfies_protocol():
+async def test_concrete_safety_filter_satisfies_protocol(
+    monkeypatch: pytest.MonkeyPatch,
+):
     """Real ControlBarrierFunction satisfies SafetyFilter behavior against FakeRedis."""
+    import asyncio
+
+    import fakeredis
+
     from src.cage_finance.invariants import CashBarrier, finance_cost_resolver
     from src.gateway.governance.safety.cbf_engine import ControlBarrierFunction
+    from tests.fixtures.enforcing_bootstrap import (
+        install_hermetic_enforcing_bootstrap,
+        seed_signed_cash_snapshot,
+    )
 
-    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+    server = fakeredis.FakeServer()
+    boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=server)
+    await asyncio.to_thread(seed_signed_cash_snapshot, boot, cash_balance=10_000.0)
+    fake_redis = fakeredis.aioredis.FakeRedis(server=server, decode_responses=False)
     await fake_redis.set("safety:current_cash", "10000.0")
     await fake_redis.set("safety:fence_epoch", "1")
 
@@ -118,18 +131,37 @@ async def test_concrete_safety_filter_satisfies_protocol():
     assert callable(cbf.atomic_verify_and_commit)
     assert callable(cbf.rollback_state)
 
-    with patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis):
+    with (
+        patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis),
+        patch(
+            "src.gateway.governance.safety.cbf_engine.sync_redis_client",
+            boot.sync_redis,
+        ),
+    ):
         result = await cbf.verify_action("execute_trade", {"amount": 100.0})
     assert result == "SAFE"
 
 
 @pytest.mark.asyncio
-async def test_concrete_safety_filter_unsafe_response():
+async def test_concrete_safety_filter_unsafe_response(
+    monkeypatch: pytest.MonkeyPatch,
+):
     """Real ControlBarrierFunction verify_action returning UNSAFE starts with 'UNSAFE'."""
+    import asyncio
+
+    import fakeredis
+
     from src.cage_finance.invariants import CashBarrier, finance_cost_resolver
     from src.gateway.governance.safety.cbf_engine import ControlBarrierFunction
+    from tests.fixtures.enforcing_bootstrap import (
+        install_hermetic_enforcing_bootstrap,
+        seed_signed_cash_snapshot,
+    )
 
-    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+    server = fakeredis.FakeServer()
+    boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=server)
+    await asyncio.to_thread(seed_signed_cash_snapshot, boot, cash_balance=500.0)
+    fake_redis = fakeredis.aioredis.FakeRedis(server=server, decode_responses=False)
     await fake_redis.set("safety:current_cash", "500.0")
     await fake_redis.set("safety:fence_epoch", "1")
 
@@ -138,7 +170,13 @@ async def test_concrete_safety_filter_unsafe_response():
         cost_resolver=finance_cost_resolver,
         skip_epoch_seed=True,
     )
-    with patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis):
+    with (
+        patch("src.gateway.governance.safety.cbf_engine.redis_client", fake_redis),
+        patch(
+            "src.gateway.governance.safety.cbf_engine.sync_redis_client",
+            boot.sync_redis,
+        ),
+    ):
         result = await cbf.verify_action("execute_trade", {"amount": 99_999.0})
     assert result != "SAFE"
     assert "Safety Violation" in result and "h(next)=" in result

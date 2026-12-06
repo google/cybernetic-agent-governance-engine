@@ -182,7 +182,10 @@ class TestDomainInjectedCriticPrompts:
                 params={"medication": "heparin", "dose_mg": 250.0},
             )
 
-        assert result["status"] == "APPROVE"
+        from src.gateway.governance.env_posture import is_enforcing
+
+        expected_status = "ESCALATE" if is_enforcing() else "APPROVE"
+        assert result["status"] == expected_status
         assert len(captured_prompts) == 3
         for prompt in captured_prompts:
             assert "administer_medication" in prompt

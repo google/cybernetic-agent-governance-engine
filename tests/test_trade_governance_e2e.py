@@ -46,6 +46,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -93,6 +94,7 @@ from src.gateway.governance.decisions import GovernanceDecision
 from src.gateway.governance.defer_queue import ApprovalRecord, DeferQueue
 from src.gateway.governance.evidence import stream as evidence_stream
 from src.gateway.governance.execution_actuator import ActuatorRegistry
+from src.gateway.governance.execution_idempotency import ExecutionLedger
 from src.gateway.governance.governance_envelope import (
     envelope_action_hash,
     unwrap_governance_envelope,
@@ -113,6 +115,13 @@ from src.gateway.server.workload_identity import (
     _serving,
 )
 from tests.fixtures.approval import granted_approval
+from tests.fixtures.enforcing_bootstrap import (
+    HermeticEnforcingBootstrap,
+    install_hermetic_enforcing_bootstrap,
+    install_hermetic_webauthn_credentials,
+    seed_signed_cash_snapshot,
+    sign_webauthn_approval_fields,
+)
 from tests.fixtures.governor import make_governor
 from tests.fixtures.trade_inputs import trade_server_inputs
 
@@ -232,6 +241,8 @@ class Gateway:
     # The gateway's STPA input sources (in limit until a test injects a fault).
     market_feed: SimulatedMarketQuoteFeed
     nav_source: SimulatedPortfolioNavSource
+    webauthn_creds: dict[str, tuple[str, Any]]
+    boot: HermeticEnforcingBootstrap
 
     async def validate(
         self,
@@ -250,6 +261,12 @@ class Gateway:
     async def cash(self) -> float:
         return float(await self.cbf_redis.get(_CASH_KEY))
 
+    async def set_cash(self, cash: float) -> None:
+        await self.cbf_redis.set(_CASH_KEY, str(cash))
+        await asyncio.to_thread(
+            seed_signed_cash_snapshot, self.boot, cash_balance=float(cash)
+        )
+
     async def parked_tokens(self) -> list[str]:
         return [
             k
@@ -260,6 +277,7 @@ class Gateway:
     async def approve(self, deferred_id: str, *approvers: str) -> None:
         queue = DeferQueue(self.defer_redis)
         for urn in approvers:
+            cred_id, priv_key = self.webauthn_creds[urn]
             await queue.approve(
                 deferred_id,
                 ApprovalRecord(
@@ -267,6 +285,9 @@ class Gateway:
                     approved_at_utc=datetime.now(timezone.utc).isoformat(),
                     auth_method="OIDC",
                     auth_principal_hash=hashlib.sha256(urn.encode()).hexdigest(),
+                    **sign_webauthn_approval_fields(
+                        deferred_id, urn, cred_id=cred_id, priv_key=priv_key
+                    ),
                 ),
             )
 
@@ -344,14 +365,28 @@ def _build_governor(
         safety_filter=cbf,
         magnitude_extractor=extract_field_magnitude("amount"),
         server_inputs=server_inputs or trade_server_inputs(traders=TRADER_BINDINGS),
+        execution_ledger=ExecutionLedger(fakeredis.aioredis.FakeRedis()),
     )
 
 
 @pytest.fixture
-async def gw(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Gateway]:
-    # Dev posture: HMAC seals (KMS JWS + kid verification is the live suite's job).
-    monkeypatch.setenv("CAGE_SEAL_STRICT_MODE", "false")
-    cbf_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
+async def gw(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator[Gateway]:
+    cbf_server = fakeredis.FakeServer()
+    boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=cbf_server)
+    await asyncio.to_thread(seed_signed_cash_snapshot, boot, cash_balance=OPENING_CASH)
+    webauthn_creds = install_hermetic_webauthn_credentials(
+        monkeypatch,
+        tmp_path,
+        operator_urns=("urn:op:alice", "urn:op:bob", "urn:op:mallory"),
+    )
+    quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    prev_gov_redis = getattr(governance_app.state, "redis", None)
+    governance_app.state.redis = quarantine_redis
+    monkeypatch.setattr(
+        "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+        quarantine_redis,
+    )
+    cbf_redis = fakeredis.aioredis.FakeRedis(server=cbf_server, decode_responses=False)
     fiscal_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     defer_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     seal_redis = fakeredis.aioredis.FakeRedis(decode_responses=False)
@@ -362,10 +397,9 @@ async def gw(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Gateway]:
     monkeypatch.setattr(
         "src.gateway.governance.safety.cbf_engine.redis_client", raw_cbf_client
     )
-    # No reconciler runs here: the verified-state store is empty, not unreachable.
     monkeypatch.setattr(
         "src.gateway.governance.safety.cbf_engine.sync_redis_client",
-        fakeredis.FakeRedis(decode_responses=True),
+        boot.sync_redis,
     )
     monkeypatch.setattr(
         "src.gateway.infrastructure.redis_client.redis_client", seal_redis
@@ -464,9 +498,12 @@ async def gw(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Gateway]:
                 http=http,
                 market_feed=market_feed,
                 nav_source=nav_source,
+                webauthn_creds=webauthn_creds,
+                boot=boot,
             )
     finally:
         governance_app.state.governor = None
+        governance_app.state.redis = prev_gov_redis
         await sink.stop()
 
 
@@ -726,7 +763,7 @@ async def test_s6_barrier_drift_after_approval_is_refused_as_context_drift(
     params = trade(20_000.0)
     deferred_id = await _require_approval(gw, params)  # barrier preview: PASS
     await gw.approve(deferred_id, "urn:op:alice", "urn:op:bob")
-    await gw.cbf_redis.set(_CASH_KEY, "5000.0")  # the cash barrier now refuses 20k
+    await gw.set_cash(5000.0)  # the cash barrier now refuses 20k
 
     result = await gw.execute(params, deferred_id)
 
@@ -761,6 +798,7 @@ async def test_approve_stamps_the_token_snapshot_over_a_client_supplied_binding(
 ) -> None:
     deferred_id = await _require_approval(gw, trade(20_000.0))
     queue = DeferQueue(gw.defer_redis)
+    cred_id, priv_key = gw.webauthn_creds["urn:op:mallory"]
     await queue.approve(
         deferred_id,
         ApprovalRecord(
@@ -769,6 +807,9 @@ async def test_approve_stamps_the_token_snapshot_over_a_client_supplied_binding(
             auth_method="OIDC",
             auth_principal_hash=hashlib.sha256(b"urn:op:mallory").hexdigest(),
             approved_barrier_preview="FAIL",  # forged: the server decides this
+            **sign_webauthn_approval_fields(
+                deferred_id, "urn:op:mallory", cred_id=cred_id, priv_key=priv_key
+            ),
         ),
     )
 
@@ -996,7 +1037,7 @@ async def test_s12_unregistered_action_names_its_provenance(gw: Gateway) -> None
 
 
 async def test_s13_bounded_trade_is_claimed_by_the_cash_barrier(gw: Gateway) -> None:
-    await gw.cbf_redis.set(_CASH_KEY, "1000.0")
+    await gw.set_cash(1000.0)
     resp = await gw.validate(trade(3_000.0), action="execute_trade_bounded")
     assert any("cbf" in str(v).lower() for v in _body(resp).get("violations", []))
 

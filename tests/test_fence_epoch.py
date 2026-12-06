@@ -24,6 +24,7 @@ if a replica hasn't replicated the latest epoch, reads from that replica
 will return a regressed epoch, which we detect and reject (fail-closed).
 """
 
+import asyncio
 import json
 import os
 import subprocess
@@ -181,9 +182,20 @@ class TestFenceEpochIncrements:
 
     @pytest.mark.asyncio
     async def test_fence_epoch_increments_on_atomic_verify_and_commit(
-        self, cbf_instance, mock_redis_client
+        self, cbf_instance, mock_redis_client, monkeypatch: pytest.MonkeyPatch
     ):
         """R-05: Fence epoch must increment on atomic_verify_and_commit() call."""
+        from tests.fixtures.enforcing_bootstrap import (
+            install_hermetic_enforcing_bootstrap,
+            seed_signed_cash_snapshot,
+        )
+
+        boot = install_hermetic_enforcing_bootstrap(monkeypatch)
+        await asyncio.to_thread(seed_signed_cash_snapshot, boot, cash_balance=100_000.0)
+        monkeypatch.setattr(
+            "src.gateway.governance.safety.cbf_engine.sync_redis_client",
+            boot.sync_redis,
+        )
         with patch(
             "src.gateway.governance.safety.cbf_engine.redis_client", mock_redis_client
         ):
@@ -382,9 +394,10 @@ class TestFenceEpochDisabledByDefault:
 
     @pytest.mark.asyncio
     async def test_epoch_tracked_but_not_validated_when_disabled(
-        self, cbf_instance, mock_redis_client
+        self, cbf_instance, mock_redis_client, monkeypatch: pytest.MonkeyPatch
     ):
         """R-05: When disabled, epoch is tracked but not validated."""
+        monkeypatch.setenv("CAGE_ENV", "dev")
         with (
             patch(
                 "src.gateway.governance.safety.cbf_engine.redis_client",
@@ -697,9 +710,21 @@ class TestWaitCommandSupport:
 
     @pytest.mark.asyncio
     async def test_wait_integration_with_atomic_verify_and_commit(
-        self, cbf_instance, mock_redis_client
+        self, cbf_instance, mock_redis_client, monkeypatch: pytest.MonkeyPatch
     ):
         """Phase 4.3: atomic_verify_and_commit calls _sync_to_replicas when configured."""
+        from tests.fixtures.enforcing_bootstrap import (
+            install_hermetic_enforcing_bootstrap,
+            seed_signed_cash_snapshot,
+        )
+
+        boot = install_hermetic_enforcing_bootstrap(monkeypatch)
+        await asyncio.to_thread(seed_signed_cash_snapshot, boot, cash_balance=100_000.0)
+        monkeypatch.setattr(
+            "src.gateway.governance.safety.cbf_engine.sync_redis_client",
+            boot.sync_redis,
+        )
+        monkeypatch.setenv("CAGE_REDIS_WAIT_REPLICAS", "1")
         with (
             patch(
                 "src.gateway.governance.safety.cbf_engine.redis_client",

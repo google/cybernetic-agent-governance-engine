@@ -397,12 +397,26 @@ class TestInBandHttp200RefusalHooks:
     ) -> None:
         from types import SimpleNamespace
 
+        import fakeredis.aioredis
+
         from src.gateway.governance.governor.metrics import (
             track_gated_request,
             was_request_refused,
         )
         from src.gateway.server import mcp_tool_server
+        from tests.fixtures.enforcing_bootstrap import (
+            install_hermetic_enforcing_bootstrap,
+        )
 
+        install_hermetic_enforcing_bootstrap(monkeypatch)
+        quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+        monkeypatch.setattr(
+            mcp_tool_server.app.state, "redis", quarantine_redis, raising=False
+        )
+        monkeypatch.setattr(
+            "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+            quarantine_redis,
+        )
         monkeypatch.setenv("CAGE_TRUSTED_CLIENT_IDENTITIES", ADVISOR)
         monkeypatch.setattr(
             mcp_tool_server,

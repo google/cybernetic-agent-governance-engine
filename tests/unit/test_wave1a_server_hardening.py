@@ -101,6 +101,7 @@ from src.gateway.server.workload_identity import (
     IdentityPolicy,
     WorkloadIdentityMiddleware,
 )
+from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
 from tests.fixtures.telemetry_canary import CanaryCapture, leaks
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
@@ -163,11 +164,13 @@ def _setup_proxy_env(
         "src.gateway.governance.evidence.stream.is_evidence_chain_blocking",
         lambda: False,
     )
+    quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr(
-        inference_proxy.inference_app.state, "redis", None, raising=False
+        inference_proxy.inference_app.state, "redis", quarantine_redis, raising=False
     )
     monkeypatch.setattr(
-        "src.gateway.governance.quarantine_actuator._default_quarantine_redis", None
+        "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+        quarantine_redis,
     )
     return {
         "app": inference_proxy.inference_app,
@@ -792,7 +795,16 @@ class TestKC06McpSanitizerWiring:
     ) -> None:
         from starlette.requests import Request
 
+        install_hermetic_enforcing_bootstrap(monkeypatch)
         monkeypatch.setenv("CAGE_TRUSTED_CLIENT_IDENTITIES", ADVISOR_ID)
+        quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+        monkeypatch.setattr(
+            mcp_tool_server.app.state, "redis", quarantine_redis, raising=False
+        )
+        monkeypatch.setattr(
+            "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+            quarantine_redis,
+        )
         get_shared_rate_limiter().clear()
 
         async def _poisoned_tool(**_kwargs: Any) -> str:
@@ -854,7 +866,16 @@ class TestKC06McpSanitizerWiring:
             GovernanceBlockedError,
         )
 
+        install_hermetic_enforcing_bootstrap(monkeypatch)
         monkeypatch.setenv("CAGE_TRUSTED_CLIENT_IDENTITIES", ADVISOR_ID)
+        quarantine_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+        monkeypatch.setattr(
+            mcp_tool_server.app.state, "redis", quarantine_redis, raising=False
+        )
+        monkeypatch.setattr(
+            "src.gateway.governance.quarantine_actuator._default_quarantine_redis",
+            quarantine_redis,
+        )
         get_shared_rate_limiter().clear()
 
         scope = {

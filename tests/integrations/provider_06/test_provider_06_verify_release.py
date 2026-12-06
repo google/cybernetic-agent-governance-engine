@@ -455,6 +455,7 @@ async def test_verify_release_fails_closed_on_tampered_released_bytes(
         key_manifest_url=str(manifest_path),
         authority_keys={"cage-manifest-authority-2026-04": authority_pub_b64u},
         transport=httpx.MockTransport(handler),
+        hmac_secret=b"test-only-hmac-secret-length-32!!",
         use_verify_release=True,
     )
 
@@ -520,6 +521,7 @@ async def test_verify_release_preserves_signed_refusal_on_release_refused(
         key_manifest_url=str(manifest_path),
         authority_keys={"cage-manifest-authority-2026-04": authority_pub_b64u},
         transport=httpx.MockTransport(handler),
+        hmac_secret=b"test-only-hmac-secret-length-32!!",
         use_verify_release=True,
     )
 
@@ -581,6 +583,7 @@ async def test_verify_release_fails_closed_on_technical_error_response(
         key_manifest_url=str(manifest_path),
         authority_keys={"cage-manifest-authority-2026-04": authority_pub_b64u},
         transport=httpx.MockTransport(handler),
+        hmac_secret=b"test-only-hmac-secret-length-32!!",
         use_verify_release=True,
     )
 
@@ -719,7 +722,11 @@ async def test_verify_release_malformed_response_denies_after_wire_repair(
 
 
 @pytest.mark.asyncio
-async def test_verify_release_unsigned_adapter_branch_denies() -> None:
+async def test_verify_release_unsigned_adapter_branch_denies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CAGE_ENV", "dev")
+
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.headers["Content-Type"] == "application/json"
         assert request.headers["Accept"] == "application/json"
