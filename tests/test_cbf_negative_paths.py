@@ -205,7 +205,12 @@ async def test_read_cbf_state_falls_back_when_kms_sig_invalid(make_cbf):
 
 @pytest.mark.asyncio
 async def test_read_cbf_state_falls_back_when_kms_verify_raises(make_cbf):
-    """When KMS.verify() raises, falls back to self-reported balance."""
+    """When KMS.verify() raises, fails closed in strict mode or falls back in dev mode."""
+    from src.gateway.governance.safety.cbf_engine import (
+        GroundTruthIntegrityError,
+        _is_cbf_strict_mode,
+    )
+
     fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     await _seed_balance(fake_redis, _SAFE_BALANCE)
 
@@ -242,9 +247,12 @@ async def test_read_cbf_state_falls_back_when_kms_verify_raises(make_cbf):
             return_value=mock_signer,
         ),
     ):
-        state = await cbf._read_cbf_state_atomic()
-
-    assert state["source"] == "self_reported"
+        if _is_cbf_strict_mode():
+            with pytest.raises(GroundTruthIntegrityError):
+                await cbf._read_cbf_state_atomic()
+        else:
+            state = await cbf._read_cbf_state_atomic()
+            assert state["source"] == "self_reported"
 
 
 # ---------------------------------------------------------------------------
@@ -407,7 +415,12 @@ async def test_read_cbf_state_rejects_sequence_regression_and_strict_self_report
 
 @pytest.mark.asyncio
 async def test_read_cbf_state_falls_back_when_reconciliation_raises(make_cbf):
-    """When asyncio.to_thread(read_verified_balance) raises, falls back to self-reported."""
+    """When asyncio.to_thread(read_verified_balance) raises, fails closed in strict mode or falls back in dev mode."""
+    from src.gateway.governance.safety.cbf_engine import (
+        GroundTruthUnavailableError,
+        _is_cbf_strict_mode,
+    )
+
     fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     await _seed_balance(fake_redis, _SAFE_BALANCE)
 
@@ -424,10 +437,13 @@ async def test_read_cbf_state_falls_back_when_reconciliation_raises(make_cbf):
             AsyncMock(side_effect=ConnectionError("Redis unavailable")),
         ),
     ):
-        state = await cbf._read_cbf_state_atomic()
-
-    assert state["source"] == "self_reported"
-    assert state["current_cash"] == _SAFE_BALANCE
+        if _is_cbf_strict_mode():
+            with pytest.raises(GroundTruthUnavailableError):
+                await cbf._read_cbf_state_atomic()
+        else:
+            state = await cbf._read_cbf_state_atomic()
+            assert state["source"] == "self_reported"
+            assert state["current_cash"] == _SAFE_BALANCE
 
 
 # ---------------------------------------------------------------------------

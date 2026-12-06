@@ -275,16 +275,25 @@ class TestFenceEpochRegressionDetection:
             mock_redis_client.get_raw_client = MagicMock(return_value=mock_redis_client)
             mock_redis_client.pipeline = MagicMock(return_value=pipeline_mock)
 
-            # Mock reconciliation to fail so we hit self-reported path
+            # Mock reconciliation to fail so we hit self-reported path in dev mode
+            # or fail closed with GroundTruthUnavailableError in strict mode.
+            from src.gateway.governance.safety.cbf_engine import (
+                GroundTruthUnavailableError,
+                _is_cbf_strict_mode,
+            )
+
             with patch(
                 "src.gateway.governance.safety.cbf_engine.asyncio.to_thread",
                 side_effect=Exception("mock reconciliation failure"),
             ):
-                state = await cbf_instance._read_cbf_state_atomic()
-
-            assert state["current_cash"] is None
-            assert state["source"] == "epoch_regression"
-            assert state["fence_epoch"] == 50
+                if _is_cbf_strict_mode():
+                    with pytest.raises(GroundTruthUnavailableError):
+                        await cbf_instance._read_cbf_state_atomic()
+                else:
+                    state = await cbf_instance._read_cbf_state_atomic()
+                    assert state["current_cash"] is None
+                    assert state["source"] == "epoch_regression"
+                    assert state["fence_epoch"] == 50
 
     @pytest.mark.asyncio
     async def test_verify_action_rejects_on_epoch_regression(
