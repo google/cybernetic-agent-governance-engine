@@ -1697,11 +1697,12 @@ jobs:
 
   enforcing-posture:
     # POAM-2026-291 Criterion 3 closed (enforcing_posture_gap: 0 across 13,641 local/unit tests):
-    # executes all 66 enforcing-hardened kernel, proxy, middleware, ledger, verifier, consensus, and
-    # domain suites under CAGE_ENV=staging --run-enforcing-posture (remaining un-run modules in the full
-    # 13,641 sweep are classified in tests/fixtures/poam_291_enforcing_baseline.json as 209 permanent
-    # dev-fallback + 366 harness/setup omissions).
-    name: "Enforcing Posture Suite — Kernel & Runtime (CAGE_ENV=staging)"
+    # executes a 66-file, 1,499-test subset of the 13,641 local/unit suite under
+    # CAGE_ENV=staging --run-enforcing-posture (kernel + runtime proxy/middleware/ledger/verifier/
+    # consensus/domain paths; remaining un-run files in the 13,641 sweep are classified in
+    # tests/fixtures/poam_291_enforcing_baseline.json as 209 permanent dev-fallback + 366
+    # harness/setup omissions).
+    name: "Enforcing Posture Subset (1,499 of 13,641 local/unit) — CAGE_ENV=staging"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
