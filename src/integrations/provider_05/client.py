@@ -46,6 +46,7 @@ from src.gateway.governance.warrant.trust_anchor import (
     VerifiedKeyManifest,
     WarrantTrustAnchor,
 )
+from src.integrations.trust.key_manifest import require_secure_trust_anchor_url
 
 logger = logging.getLogger("cage.integrations.provider_05.client")
 
@@ -63,11 +64,18 @@ _NUMERIC_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
 
 
 def _validate_endpoint_scheme(endpoint: str) -> None:
+    """Reject an endpoint CAGE cannot fetch signed v0.3 artefacts from.
+
+    The endpoint also serves ``PROVIDER_05_KEY_MANIFEST_V03_PATH``, the
+    out-of-band manifest holding the keys those signatures are verified
+    against, so an enforcing posture refuses a plaintext ``http://`` origin.
+    """
     if not endpoint.startswith(("https://", "http://")):
         raise ValueError(
             f"Unsupported endpoint URL scheme for {endpoint!r}; "
             "must start with 'https://' or 'http://'"
         )
+    require_secure_trust_anchor_url(endpoint, label="Provider 05 attestation endpoint")
 
 
 def _parse_numeric_limit(raw: str) -> float | None:
