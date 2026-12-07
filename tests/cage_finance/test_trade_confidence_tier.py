@@ -225,7 +225,7 @@ def _contribution_under(region: str, monkeypatch: pytest.MonkeyPatch) -> Any:
 
 @pytest.mark.parametrize(
     ("region", "floor", "gamma"),
-    [("US_FED", 0.95, 0.5), ("EU_ECB", 0.97, 0.6), ("APAC_MAS", 0.96, 0.55)],
+    [("US_FED", 0.95, 0.5), ("EU_ECB", 0.97, 0.5), ("APAC_MAS", 0.96, 0.5)],
 )
 def test_plugin_wires_the_effective_floor_and_gamma(
     region: str, floor: float, gamma: float, monkeypatch: pytest.MonkeyPatch

@@ -24,7 +24,7 @@
 # What changes automatically vs US_FED (no code changes required):
 #   - Confidence threshold: 0.96 (vs 0.95 US) — MAS FEAT F1 reliability
 #   - Drawdown limit: 4.5% (vs 5% US) — MAS ICAAP calibration
-#   - CBF gamma: 0.55 (vs 0.5 US) — intermediate safety filter
+#   - CBF gamma: 0.5 (aligned with US baseline under POAM-2026-304)
 #   - Consensus threshold: $8,500 (vs $10,000 US) — MAS FEAT A1 human oversight
 #   - UCA-5 drawdown block: 4.0% (vs 4.5% US)
 #   - UCA-6 max order volume: 0.8% daily vol (vs 1% US) — SGX Securities Act

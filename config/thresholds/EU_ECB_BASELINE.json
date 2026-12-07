@@ -17,8 +17,8 @@
     "finance": {
       "_comment": "Regional overlay of domains.finance in config/governance_thresholds.json, deep-merged at threshold load for CAGE_DEPLOYMENT_REGION=EU_ECB (src/gateway/governance/schemas/regional_overlay.py) and validated by the finance schema (src/cage_finance/thresholds.py) at governor assembly. Keys omitted here inherit the global value.",
       "cbf": {
-        "gamma": 0.6,
-        "_comment": "Gamma elevated to 0.6 from US baseline 0.5. EU prudential requirements under CRD VI and EBA SREP Guidelines mandate more conservative capital buffer maintenance. Higher gamma = more aggressive safety filter intervention."
+        "gamma": 0.5,
+        "_comment": "Aligned with the US/global baseline 0.5 under POAM-2026-304 (earlier 0.6 inverted barrier direction and consumed more remaining margin per commit than 0.5; lower gamma = stricter step limit). No regulatory basis supports a regional differential yet."
       },
       "drawdown": {
         "limit": 0.04,

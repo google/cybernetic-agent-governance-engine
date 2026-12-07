@@ -31,8 +31,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from src.cage_finance.thresholds import FinanceThresholds
+from src.gateway.governance.constants import SUPPORTED_REGIONS
 from src.gateway.governance.contracts import PluginContribution
 from src.gateway.governance.env_posture import DeploymentPosture
 from src.gateway.governance.governor.assembly import (
@@ -178,7 +180,7 @@ _EXPECTED: dict[str, dict[str, float | bool | str]] = {
         "confidence.min_trade_confidence.value": 0.97,
         "confidence.min_trade_confidence.requires_warrant": True,
         "confidence.min_trade_confidence.governing_version": "cage-policy-2.1.0",
-        "cbf.gamma": 0.6,
+        "cbf.gamma": 0.5,
         "cbf.min_cash_balance": 1000.0,
         "drawdown.limit": 0.04,
         "consensus.threshold_usd": 7500.0,
@@ -190,7 +192,7 @@ _EXPECTED: dict[str, dict[str, float | bool | str]] = {
     "APAC_MAS": {
         "confidence.min_trade_confidence.value": 0.96,
         "confidence.min_trade_confidence.requires_warrant": False,
-        "cbf.gamma": 0.55,
+        "cbf.gamma": 0.5,
         "cbf.min_cash_balance": 1000.0,
         "drawdown.limit": 0.045,
         "consensus.threshold_usd": 8500.0,
@@ -373,3 +375,113 @@ def test_default_jurisdiction_matches_pinned_region(each_region: str) -> None:
     assert thresholds_module.THRESHOLDS.region == each_region
     governor = _assemble()
     assert governor.components.jurisdiction.region == each_region
+
+
+# ── Direction gate: regional cbf.gamma may never relax the global baseline ────
+
+_SSP_BY_REGION = {
+    "EU_ECB": (
+        "system-security-plan-eu-ecb.yaml",
+        "eu-ecb-comp-0005-4000-8000-000000000005",
+    ),
+    "APAC_MAS": (
+        "system-security-plan-apac-mas.yaml",
+        "apac-mas-comp-0004-4000-8000-000000000004",
+    ),
+}
+
+
+def _repo_root() -> Path:
+    return Path(thresholds_module.__file__).resolve().parents[4]
+
+
+def _assert_regional_cbf_gamma_does_not_relax_global(
+    regions: tuple[str, ...],
+) -> None:
+    """Fail if any region sets a looser (larger) domains.finance.cbf.gamma than global.
+
+    The CBF engine admits a commit iff ``h_next >= (1 - gamma) * h_t``, so one
+    commit may consume up to ``gamma * h_t`` of remaining margin above the floor.
+    Larger ``gamma`` therefore relaxes the safety barrier.
+    """
+    raw = json.loads(
+        (_repo_root() / "config" / "governance_thresholds.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    global_finance = overlay_domains(raw["domains"], {})["finance"]
+    global_gamma = float(global_finance["cbf"]["gamma"])
+
+    violations: list[str] = []
+    for region in regions:
+        load_and_validate_thresholds.cache_clear()
+        effective = load_and_validate_thresholds(region=region)
+        regional_gamma = float(effective.resolve("domains.finance.cbf.gamma"))
+        if regional_gamma > global_gamma:
+            violations.append(
+                f"{region}: effective domains.finance.cbf.gamma={regional_gamma} "
+                f"> global={global_gamma} (larger gamma relaxes per-step CBF bound)"
+            )
+    if violations:
+        raise AssertionError(
+            "Regional cbf.gamma relaxes global baseline:\n" + "\n".join(violations)
+        )
+
+
+def test_regional_cbf_gamma_never_relaxes_global_baseline() -> None:
+    """POAM-2026-304 gate: every supported region's effective cbf.gamma <= global."""
+    assert set(REGIONS) == set(SUPPORTED_REGIONS)
+    try:
+        _assert_regional_cbf_gamma_does_not_relax_global(
+            tuple(sorted(SUPPORTED_REGIONS))
+        )
+    finally:
+        load_and_validate_thresholds.cache_clear()
+
+
+def test_planted_cbf_gamma_relaxation_fails_direction_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Prove the direction gate fails when any region sets cbf.gamma above global."""
+    for path in REGIONAL_THRESHOLDS_DIR.glob("*_BASELINE.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if path.name == "EU_ECB_BASELINE.json":
+            data["domains"]["finance"]["cbf"]["gamma"] = 0.6
+        elif path.name == "APAC_MAS_BASELINE.json":
+            data["domains"]["finance"]["cbf"]["gamma"] = 0.55
+        (tmp_path / path.name).write_text(json.dumps(data), encoding="utf-8")
+
+    monkeypatch.setattr(
+        thresholds_module,
+        "load_regional_domains",
+        lambda region: load_regional_domains(region, directory=tmp_path),
+    )
+    load_and_validate_thresholds.cache_clear()
+    try:
+        with pytest.raises(AssertionError, match="relaxes global baseline") as exc:
+            _assert_regional_cbf_gamma_does_not_relax_global(
+                tuple(sorted(SUPPORTED_REGIONS))
+            )
+    finally:
+        load_and_validate_thresholds.cache_clear()
+
+    msg = str(exc.value)
+    assert "EU_ECB" in msg and "0.6" in msg
+    assert "APAC_MAS" in msg and "0.55" in msg
+
+
+@pytest.mark.parametrize(("region", "ssp_target"), sorted(_SSP_BY_REGION.items()))
+def test_regional_ssp_cbf_gamma_matches_effective_threshold(
+    region: str, ssp_target: tuple[str, str]
+) -> None:
+    """Keep regional SSP cbf-gamma component props in sync with runtime baselines."""
+    ssp_name, comp_uuid = ssp_target
+    ssp_path = _repo_root() / "compliance" / "oscal" / ssp_name
+    doc = yaml.safe_load(ssp_path.read_text(encoding="utf-8"))
+    components = doc["system-security-plan"]["system-implementation"]["components"]
+    comp = next(c for c in components if c.get("uuid") == comp_uuid)
+    prop = next(p for p in comp["props"] if p.get("name") == "cbf-gamma")
+    effective_gamma = float(
+        load_and_validate_thresholds(region=region).resolve("domains.finance.cbf.gamma")
+    )
+    assert float(prop["value"]) == effective_gamma

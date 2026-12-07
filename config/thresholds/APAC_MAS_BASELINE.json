@@ -16,8 +16,8 @@
     "finance": {
       "_comment": "Regional overlay of domains.finance in config/governance_thresholds.json, deep-merged at threshold load for CAGE_DEPLOYMENT_REGION=APAC_MAS (src/gateway/governance/schemas/regional_overlay.py) and validated by the finance schema (src/cage_finance/thresholds.py) at governor assembly. Keys omitted here inherit the global value.",
       "cbf": {
-        "gamma": 0.55,
-        "_comment": "Gamma set to 0.55, intermediate between US (0.5) and EU (0.6). MAS capital adequacy requirements under MAS Notice 637 (CAR) are generally aligned with Basel III but with Singapore-specific calibrations."
+        "gamma": 0.5,
+        "_comment": "Aligned with the US/global baseline 0.5 under POAM-2026-304 (earlier 0.55 inverted barrier direction and consumed more remaining margin per commit than 0.5; lower gamma = stricter step limit). No regulatory basis supports a regional differential yet."
       },
       "drawdown": {
         "limit": 0.045,

@@ -192,7 +192,7 @@ What the region changes at runtime, for the finance domain:
 |---|---|---|---|
 | Minimum trade confidence | 0.95 | 0.97, warranted | 0.96 |
 | Consensus escalation threshold | 10,000 | 7,500 | 8,500 |
-| Barrier decay `γ` | 0.5 | 0.6 | 0.55 |
+| Barrier decay `γ` | 0.5 | 0.5 | 0.5 |
 | Drawdown limit (UCA-5) | 4.5% | 3.5% | 4.0% |
 | Order share of daily volume (UCA-6) | 1% | 0.5% | 0.8% |
 | Extra tier | none | `fria` (EU AI Act Art. 27) | none |

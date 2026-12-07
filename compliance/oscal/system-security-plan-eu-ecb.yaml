@@ -3,7 +3,7 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (EU_ECB — EU AI Act / GDPR / DORA)
     published: '2026-06-15T00:00:00Z'
-    last-modified: '2026-12-05T01:16:44Z'
+    last-modified: '2026-12-07T14:55:33Z'
     version: 1.0.0-draft+stpa
     oscal-version: 1.0.4
     remarks: 'REFERENCE-ARCHITECTURE DECLARATION (PERMANENT NON-OPERATING END STATE):
@@ -327,7 +327,7 @@ system-security-plan:
       - name: min-trade-confidence-governing-version
         value: cage-policy-2.1.0
       - name: cbf-gamma
-        value: '0.6'
+        value: '0.5'
       - name: drawdown-limit
         value: '0.04'
       - name: consensus-threshold-usd
@@ -691,11 +691,11 @@ system-security-plan:
     - uuid: eu-ecb-req-0005-4000-8000-000000000005
       control-id: cm-6
       description: 'Configuration settings (NIST SP 800-53 CM-6). The effective EU_ECB
-        domains.finance values, enforced since commit ecca70b9, are: CBF gamma 0.6
-        (CashBarrier(gamma=...) in src/cage_finance/plugin.py); drawdown.limit 0.04
-        (bounding contract B2, src/cage_finance/safety/bounding/contracts.py); consensus.threshold_usd
-        7500.0 (deterministic HITL escalation NOTIONAL_THRESHOLD_ESCALATION by default,
-        or multi-model critic consensus when CAGE_CONSENSUS_CRITICS_ENABLED=true,
+        domains.finance values (configured since commit ecca70b9; CBF gamma aligned
+        to 0.5 under POAM-2026-304) are: CBF gamma 0.5 (CashBarrier(gamma=...) in
+        src/cage_finance/plugin.py); drawdown.limit 0.04 (bounding contract B2, src/cage_finance/safety/bounding/contracts.py);
+        consensus.threshold_usd 7500.0 (deterministic HITL escalation NOTIONAL_THRESHOLD_ESCALATION
+        by default, or multi-model critic consensus when CAGE_CONSENSUS_CRITICS_ENABLED=true,
         src/cage_finance/tiers/consensus_tier.py); STPA UCA-5 drawdown 3.5%, UCA-6
         order-volume fraction 0.005 and FIN-2 / UCA-2 latency 150 ms (src/cage_finance/stpa/uca_rules.py).
         The gateway supplies both inputs itself, never from the caller (src/cage_finance/tools/trade_inputs.py):
