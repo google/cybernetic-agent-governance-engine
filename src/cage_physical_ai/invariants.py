@@ -45,31 +45,31 @@ class SpatialSeparationBarrier:
 
 @dataclass(frozen=True)
 class KinematicVelocityBarrier:
-    """Kinematic velocity barrier: h(v) = max_admissible_velocity - current_velocity.
+    """Kinematic velocity upper-bound invariant: h(v) = max_velocity - current_velocity.
 
-    Clamps peak end-effector and mobile base velocity in shared human workspaces.
+    Enforces peak end-effector and mobile base velocity limits in shared human workspaces.
     """
 
     invariant_id: str = "physical_ai.kinematic_velocity"
     state_key: str = "safety:end_effector_velocity_mm_s"
     threshold_key: str = "domains.physical_ai.max_velocity_mm_s"
     gamma: float = 0.4
-    initial_state: float = 700.0
+    initial_state: float = 0.0
     requires_external_ground_truth: bool = True
 
 
 @dataclass(frozen=True)
 class TorqueSaturationBarrier:
-    """Torque saturation barrier: h(tau) = max_permissible_torque - current_torque.
+    """Torque saturation upper-bound invariant: h(tau) = max_torque - current_torque.
 
-    Prevents motor over-torque conditions, mechanical damage, and crushing hazards.
+    Enforces peak motor torque ceilings to prevent over-torque and crushing hazards.
     """
 
     invariant_id: str = "physical_ai.torque_saturation"
     state_key: str = "safety:joint_torque_nm"
     threshold_key: str = "domains.physical_ai.max_joint_torque_nm"
     gamma: float = 0.3
-    initial_state: float = 150.0
+    initial_state: float = 0.0
     requires_external_ground_truth: bool = True
 
 
@@ -86,7 +86,9 @@ def _extract_non_negative_float(
         if key in payload and payload[key] is not None:
             raw = payload[key]
             break
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+    if isinstance(raw, bool):
+        raise ValueError(f"invalid {label} {raw!r} — boolean is not numeric")
+    if not isinstance(raw, (int, float)):
         try:
             value = float(raw)
         except (TypeError, ValueError) as exc:

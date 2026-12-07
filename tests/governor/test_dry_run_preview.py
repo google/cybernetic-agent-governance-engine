@@ -228,12 +228,11 @@ from src.cage_physical_ai.invariants import (  # noqa: E402
     SpatialSeparationBarrier,
     TorqueSaturationBarrier,
     spatial_cost_resolver,
-    torque_cost_resolver,
-    velocity_cost_resolver,
 )
 from src.cage_physical_ai.tiers.kinematic_barrier_tier import (
     KinematicBarrierTier,  # noqa: E402
 )
+from src.cage_physical_ai.upper_bound_guard import UpperBoundEnvelopeGuard  # noqa: E402
 from src.gateway.governance.governor.pipeline import BarrierPreview  # noqa: E402
 from src.gateway.governance.governor.reservation import ReservationScope  # noqa: E402
 from src.gateway.governance.safety.cbf_engine import (
@@ -296,15 +295,29 @@ def _engine(invariant: Any, cost_resolver: Any) -> ControlBarrierFunction:
     )
 
 
-async def _seeded(backends: _Backends, *engines: ControlBarrierFunction) -> None:
+async def _seeded(
+    backends: _Backends,
+    *engines: Any,
+    scalar_overrides: dict[str, float] | None = None,
+) -> None:
     from src.gateway.governance.reconciliation.daemon import GroundTruthReconciler
+
+    overrides = scalar_overrides or {}
+
+    def _seed_scalar(engine: Any) -> float:
+        inv_id = engine.invariant.invariant_id
+        if inv_id in overrides:
+            return overrides[inv_id]
+        if isinstance(engine, UpperBoundEnvelopeGuard):
+            return 0.0
+        return _HEADROOM
 
     def _write_snapshots() -> None:
         backends.boot.sync_redis.set("safety:fence_epoch", "1")
         backends.boot.sync_redis.set("safety:fence_epoch_hwm", "1")
         for engine in engines:
             inv_id = engine.invariant.invariant_id
-            provider = _HermeticCashProvider(_HEADROOM)
+            provider = _HermeticCashProvider(_seed_scalar(engine))
             provider.invariant_id = inv_id
             reconciler = GroundTruthReconciler(
                 provider=provider,
@@ -316,7 +329,7 @@ async def _seeded(backends: _Backends, *engines: ControlBarrierFunction) -> None
             assert snap.is_valid, f"Failed seeding {inv_id}: {snap.error}"
 
     for engine in engines:
-        await backends.barrier.set(engine.redis_key, str(_HEADROOM))
+        await backends.barrier.set(engine.redis_key, str(_seed_scalar(engine)))
     await asyncio.to_thread(_write_snapshots)
 
 
@@ -328,8 +341,8 @@ async def _phase2_cases(backends: _Backends) -> list[tuple[Any, str, dict[str, A
     serum = _engine(SerumConcentrationBarrier(), healthcare_cost_resolver)
     kinematic = (
         _engine(SpatialSeparationBarrier(), spatial_cost_resolver),
-        _engine(KinematicVelocityBarrier(), velocity_cost_resolver),
-        _engine(TorqueSaturationBarrier(), torque_cost_resolver),
+        UpperBoundEnvelopeGuard(invariant=KinematicVelocityBarrier()),
+        UpperBoundEnvelopeGuard(invariant=TorqueSaturationBarrier()),
     )
     await _seeded(backends, cash, serum, *kinematic)
     fiscal = FiscalLimitGuard(backends.fiscal, daily_cap_usd=_FISCAL_CAP)
@@ -507,3 +520,50 @@ async def test_evaluate_after_commit_leaves_barrier_state_unchanged(
     for _ in range(3):
         assert await tier.evaluate(action, params) == []
     assert await backends.snapshot() == committed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "breached_invariant_id",
+    ["physical_ai.kinematic_velocity", "physical_ai.torque_saturation"],
+)
+async def test_upper_bound_headroom_seed_fails_closed_in_preview(
+    backends: _Backends,
+    breached_invariant_id: str,
+) -> None:
+    """Seeding _HEADROOM (100_000.0) on velocity or torque now fails preview closed."""
+    kinematic = (
+        _engine(SpatialSeparationBarrier(), spatial_cost_resolver),
+        UpperBoundEnvelopeGuard(invariant=KinematicVelocityBarrier()),
+        UpperBoundEnvelopeGuard(invariant=TorqueSaturationBarrier()),
+    )
+    await _seeded(
+        backends,
+        *kinematic,
+        scalar_overrides={breached_invariant_id: _HEADROOM},
+    )
+    before = await backends.snapshot()
+
+    ctx = StageContext(
+        action="move_arm",
+        params={
+            "approach_distance_mm": 1.0,
+            "target_velocity_mm_s": 1.0,
+            "target_torque_nm": 1.0,
+        },
+        profile=Profile.FULL,
+    )
+    async with ReservationScope() as scope:
+        result = await run_pipeline(
+            [_PendingApproval(), *order_stages([KinematicBarrierTier(kinematic)])],
+            ctx,
+            profile=Profile.FULL,
+            scope=scope,
+        )
+
+    assert result.barrier_preview == BarrierPreview.FAIL
+    assert any(
+        v.code == "KINEMATIC_BARRIER_VIOLATED" for v in result.preview_violations
+    )
+    assert result.commits == ()
+    assert await backends.snapshot() == before

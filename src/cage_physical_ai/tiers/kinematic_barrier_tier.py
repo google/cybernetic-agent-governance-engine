@@ -39,8 +39,8 @@ _CLAIMED_PHYSICAL_ACTIONS = PHYSICAL_AI_GOVERNED_ACTIONS | frozenset(
 class KinematicBarrierTier(MutatingTier):
     """Kinematic barrier tier for physical AI (phase 2, order 3).
 
-    Delegates state-space evaluation to the kernel's ControlBarrierFunction engine.
-    Ensures that commanded actions cannot deplete spatial, velocity, or torque margins.
+    Delegates spatial separation evaluation to ``ControlBarrierFunction`` and
+    instantaneous velocity/torque ceiling checks to ``UpperBoundEnvelopeGuard``.
     """
 
     def __init__(self, cbf: Any = None) -> None:
