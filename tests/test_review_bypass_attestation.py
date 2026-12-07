@@ -30,7 +30,9 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import re
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1139,3 +1141,233 @@ def test_the_recorded_ruleset_requires_the_check() -> None:
         check["context"] for check in rule["parameters"]["required_status_checks"]
     ]
     assert rules_mod.REVIEW_BYPASS_CHECK in contexts
+
+
+def test_the_ledger_retries_pr_lookup_with_backoff_and_fails_closed(
+    tmp_path: Path,
+) -> None:
+    ledger_job = _only_job(LEDGER_WORKFLOW)
+    _, merge_step = _step(LEDGER_WORKFLOW, "merge")
+
+    shims = tmp_path / "bin"
+    shims.mkdir()
+    clock_file = tmp_path / "clock.txt"
+    sleep_log = tmp_path / "sleeps.txt"
+    commit_json = _write(tmp_path, "commit.json", _commit())
+    pull = _pull(number=1019)
+    pull_json = _write(tmp_path, "pull.json", pull)
+    pr_list_json = _write(tmp_path, "pulls-hit.json", [pull])
+
+    # Simulated clock: `sleep N` advances virtual elapsed seconds in CLOCK_FILE
+    # without burning real wall-clock time, so we can test 77s+ settle delays.
+    (shims / "sleep").write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        "now=0\n"
+        'if [ -f "${CLOCK_FILE}" ]; then\n'
+        '  read -r now < "${CLOCK_FILE}"\n'
+        "fi\n"
+        "now=$((now + $1))\n"
+        'printf \'%s\\n\' "${now}" > "${CLOCK_FILE}"\n'
+        'printf \'%s\\n\' "$1" >> "${SLEEP_LOG}"\n',
+        encoding="utf-8",
+    )
+    (shims / "gh").write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        'endpoint="$2"\n'
+        'case "${endpoint}" in\n'
+        "  repos/*/commits/*/pulls)\n"
+        "    now=0\n"
+        '    if [ -f "${CLOCK_FILE}" ]; then\n'
+        '      read -r now < "${CLOCK_FILE}"\n'
+        "    fi\n"
+        '    if [ "${SCENARIO}" = "lookup_fails" ] || { [ "${SCENARIO}" = "retry_once" ] && [ "${now}" -eq 0 ]; }; then\n'
+        "      exit 1\n"
+        "    fi\n"
+        '    if [ "${now}" -ge "${SETTLE_AFTER_SECONDS}" ]; then\n'
+        '      cat "${PR_LIST_JSON}"\n'
+        "    else\n"
+        "      printf '[]\\n'\n"
+        "    fi\n"
+        "    ;;\n"
+        "  repos/*/commits/*)\n"
+        '    cat "${COMMIT_JSON}"\n'
+        "    ;;\n"
+        "  repos/*/pulls/*)\n"
+        '    cat "${PULL_JSON}"\n'
+        "    ;;\n"
+        "  *)\n"
+        '    echo "unexpected gh args: $*" >&2\n'
+        "    exit 99\n"
+        "    ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    for shim in shims.iterdir():
+        shim.chmod(0o755)
+
+    def _run_script(
+        script: str, scenario: str, settle_after_seconds: int
+    ) -> tuple[int, str, str, str, list[int], int]:
+        runner_tmp = (
+            tmp_path
+            / f"run-{abs(hash(script)) % 10000}-{scenario}-{settle_after_seconds}"
+        )
+        runner_tmp.mkdir(parents=True, exist_ok=True)
+        gh_out = runner_tmp / "outputs.txt"
+        summary_file = runner_tmp / "summary.md"
+        gh_out.write_text("", encoding="utf-8")
+        summary_file.write_text("", encoding="utf-8")
+        clock_file.write_text("0\n", encoding="utf-8")
+        sleep_log.write_text("", encoding="utf-8")
+        env = {
+            "PATH": f"{shims}:{os.environ.get('PATH', '')}",
+            "GH_TOKEN": "planted",
+            "GITHUB_REPOSITORY": REPO,
+            "GITHUB_SHA": MERGE,
+            "GITHUB_RUN_ID": "46924692979",
+            "BEFORE_SHA": BEFORE,
+            "GITHUB_OUTPUT": str(gh_out),
+            "GITHUB_STEP_SUMMARY": str(summary_file),
+            "RUNNER_TEMP": str(runner_tmp),
+            "CLOCK_FILE": str(clock_file),
+            "SLEEP_LOG": str(sleep_log),
+            "COMMIT_JSON": str(commit_json),
+            "PULL_JSON": str(pull_json),
+            "PR_LIST_JSON": str(pr_list_json),
+            "SCENARIO": scenario,
+            "SETTLE_AFTER_SECONDS": str(settle_after_seconds),
+        }
+        proc = subprocess.run(
+            ["bash", "-c", script],
+            cwd=REPO_ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        sleeps = [
+            int(line)
+            for line in sleep_log.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        final_clock = int(clock_file.read_text(encoding="utf-8").strip())
+        return (
+            proc.returncode,
+            proc.stdout,
+            summary_file.read_text(encoding="utf-8"),
+            gh_out.read_text(encoding="utf-8"),
+            sleeps,
+            final_clock,
+        )
+
+    # Planted pre-fix reproduction: the old 5-attempt linear retry loop (5..25s)
+    # exits at 75s after its 5th lookup at t=50s, losing any >77s settle delay.
+    pre_fix_script = (
+        "set -euo pipefail\n"
+        'work="${RUNNER_TEMP}/review-bypass"\n'
+        'mkdir -p "${work}"\n'
+        'gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}" > "${work}/commit.json"\n'
+        'pr=""\n'
+        "for attempt in 1 2 3 4 5; do\n"
+        '  gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" > "${work}/pulls.json"\n'
+        '  if pr="$(python3 scripts/review_bypass_attestation.py merged-pr '
+        '--repo "${GITHUB_REPOSITORY}" --merge-sha "${GITHUB_SHA}" '
+        '--pulls "${work}/pulls.json")"; then\n'
+        "    break\n"
+        "  fi\n"
+        '  pr=""\n'
+        '  sleep "$((attempt * 5))"\n'
+        "done\n"
+        'if [ -z "${pr}" ]; then\n'
+        '  echo "::error title=No merged pull request::missing"\n'
+        "  exit 1\n"
+        "fi\n"
+        'echo "pr=${pr}" >> "${GITHUB_OUTPUT}"\n'
+    )
+    rc, stdout, _, outputs, old_sleeps, old_clock = _run_script(
+        pre_fix_script, "delayed", settle_after_seconds=90
+    )
+    assert rc != 0
+    assert outputs == ""
+    assert old_sleeps == [5, 10, 15, 20, 25]
+    assert old_clock == 75 < 90
+    assert "title=No merged pull request" in stdout
+
+    # Current workflow recovers past that exact 90s delay (t=155s) and even a
+    # 240s (>4m) association lag matching 98d34b01 (t=275s).
+    rc, _, _, outputs, sleeps, clock = _run_script(
+        merge_step["run"], "delayed", settle_after_seconds=90
+    )
+    assert rc == 0
+    assert "pr=1019\n" in outputs
+    assert sleeps == [5, 10, 20, 40, 80]
+    assert clock == 155 >= 90
+
+    rc, _, _, outputs, sleeps, clock = _run_script(
+        merge_step["run"], "delayed", settle_after_seconds=240
+    )
+    assert rc == 0
+    assert "pr=1019\n" in outputs
+    assert sleeps == [5, 10, 20, 40, 80, 120]
+    assert clock == 275 >= 240
+
+    # Transient lookup failure at t=0s still recovers on retry once settled.
+    rc, _, _, outputs, sleeps, clock = _run_script(
+        merge_step["run"], "retry_once", settle_after_seconds=5
+    )
+    assert rc == 0
+    assert "pr=1019\n" in outputs
+    assert sleeps == [5]
+    assert clock == 5
+
+    # Unreachable settlement fails closed without sleeping after the final attempt,
+    # and names the incomplete-ledger state and rerun recovery command.
+    rc, stdout, summary, outputs, all_sleeps, all_clock = _run_script(
+        merge_step["run"], "delayed", settle_after_seconds=9999
+    )
+    assert rc != 0
+    assert outputs == ""
+    assert "title=No merged pull request" in stdout
+    assert "ledger is incomplete" in stdout
+    assert "gh run rerun 46924692979 --failed" in stdout
+    assert "ledger is incomplete" in summary
+    assert "gh run rerun 46924692979 --failed" in summary
+    assert all_sleeps == [5, 10, 20, 40, 80, 120, 120, 120]
+    assert all_clock == sum(all_sleeps) == 515
+
+    # Job timeout leaves >=10m headroom above the lookup deadline for inner
+    # `gh api` retries/stalls plus premerge verify, attest, and ledger verify.
+    deadline_match = re.search(r"lookup_deadline_seconds=(\d+)", merge_step["run"])
+    assert deadline_match is not None
+    lookup_deadline = int(deadline_match.group(1))
+    assert lookup_deadline >= all_clock
+    assert int(ledger_job["timeout-minutes"]) * 60 >= lookup_deadline + 600
+
+    # Permanent lookup failure fails closed with an explicit error and remedy.
+    rc, stdout, summary, outputs, err_sleeps, _ = _run_script(
+        merge_step["run"], "lookup_fails", settle_after_seconds=9999
+    )
+    assert rc != 0
+    assert outputs == ""
+    assert "title=Pull request lookup failed" in stdout
+    assert "ledger is incomplete" in stdout
+    assert "gh run rerun 46924692979 --failed" in stdout
+    assert "ledger is incomplete" in summary
+    assert err_sleeps == all_sleeps
+
+    # Wall-clock lookup deadline breaks cleanly before sleeping or hitting timeout.
+    at_deadline = merge_step["run"].replace(
+        "SECONDS=0", f"SECONDS={lookup_deadline}", 1
+    )
+    assert at_deadline != merge_step["run"]
+    rc, stdout, summary, outputs, deadline_sleeps, _ = _run_script(
+        at_deadline, "delayed", settle_after_seconds=9999
+    )
+    assert rc != 0
+    assert outputs == ""
+    assert "title=No merged pull request" in stdout
+    assert "gh run rerun 46924692979 --failed" in stdout
+    assert "gh run rerun 46924692979 --failed" in summary
+    assert deadline_sleeps == []

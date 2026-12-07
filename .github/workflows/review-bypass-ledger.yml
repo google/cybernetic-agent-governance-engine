@@ -52,7 +52,7 @@ jobs:
   ledger:
     name: Record an unreviewed merge
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     permissions:
       contents: read # check out the decision script
       pull-requests: read # read the merged pull request and its reviews
@@ -74,20 +74,56 @@ jobs:
           work="${RUNNER_TEMP}/review-bypass"
           mkdir -p "${work}"
           gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}" > "${work}/commit.json"
-          # The commit's association with its pull request can trail the push.
+          # The commit's association with its pull request can trail a squash merge
+          # by several minutes (observed >4m on #1019 / 98d34b01). Retry with
+          # capped exponential backoff (~8.5m across 9 attempts), enforce an 11m
+          # lookup wall-clock deadline so inner `gh api` delays/retries cannot
+          # outrun jobs.ledger.timeout-minutes (25m), avoid sleeping after the
+          # final failed attempt, and fail closed cleanly if unresolved.
           pr=""
-          for attempt in 1 2 3 4 5; do
-            gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" > "${work}/pulls.json"
-            if pr="$(python3 scripts/review_bypass_attestation.py merged-pr \
+          last_error=""
+          lookup_deadline_seconds=660
+          SECONDS=0
+          for delay in 5 10 20 40 80 120 120 120 ""; do
+            if ! gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" > "${work}/pulls.json"; then
+              last_error="api_error"
+            elif pr="$(python3 scripts/review_bypass_attestation.py merged-pr \
                 --repo "${GITHUB_REPOSITORY}" --merge-sha "${GITHUB_SHA}" \
                 --pulls "${work}/pulls.json")"; then
+              last_error=""
               break
+            else
+              last_error="no_merged_pr"
+              pr=""
             fi
-            pr=""
-            sleep "$((attempt * 5))"
+            if [ -n "${delay}" ]; then
+              if [ "$((SECONDS + delay))" -gt "${lookup_deadline_seconds}" ]; then
+                break
+              fi
+              sleep "${delay}"
+            fi
           done
           if [ -z "${pr}" ]; then
-            echo "::error title=No merged pull request::${GITHUB_SHA} reached main without being the squash merge of one pull request, so neither a review nor a record covers it."
+            run_id="${GITHUB_RUN_ID:-<run-id>}"
+            if [ "${last_error}" = "api_error" ]; then
+              summary_heading="### Unrecorded merge: pull request lookup failed (ledger incomplete)"
+              summary_detail="GitHub API lookups for \`commits/${GITHUB_SHA}/pulls\` failed across retries (${SECONDS}s)."
+              echo "::error title=Pull request lookup failed::Could not fetch merged pull requests for ${GITHUB_SHA} within ${SECONDS}s; no bypass record was created, so the ledger is incomplete until recovered. Re-run with: gh run rerun ${run_id} --failed"
+            else
+              summary_heading="### Unrecorded merge: no resolved pull request (ledger incomplete)"
+              summary_detail="No single squash-merged pull request resolved from \`commits/${GITHUB_SHA}/pulls\` within ${SECONDS}s."
+              echo "::error title=No merged pull request::${GITHUB_SHA} resolved no squash-merged pull request within ${SECONDS}s; no bypass record was created, so the ledger is incomplete until resolved. If GitHub commit-to-PR association settled late, confirm via 'gh api repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls' and re-run 'gh run rerun ${run_id} --failed' to backfill the record."
+            fi
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo "${summary_heading}"
+                echo
+                echo "${summary_detail} The post-merge bypass ledger is incomplete until resolved."
+                echo
+                echo "- Commit: \`${GITHUB_SHA}\`"
+                echo "- Remedy (delayed squash-merge association or transient API failure): once \`gh api repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls\` returns \`[PR]\`, re-run \`gh run rerun ${run_id} --failed\` to record the bypass."
+              } >> "${GITHUB_STEP_SUMMARY}"
+            fi
             exit 1
           fi
           gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" > "${work}/pull.json"
