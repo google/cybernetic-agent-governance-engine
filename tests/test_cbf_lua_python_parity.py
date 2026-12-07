@@ -97,7 +97,7 @@ async def _setup_parity_engine(
         )
     else:
         monkeypatch.setenv("CAGE_ENV", "development")
-        monkeypatch.setenv("CAGE_CBF_STRICT_MODE", "false")
+        monkeypatch.delenv("CAGE_CBF_STRICT_MODE", raising=False)
         monkeypatch.setenv("CAGE_REDIS_WAIT_REPLICAS", "0")
         monkeypatch.setenv("CAGE_STRICT_REPLICATION", "false")
         sync_redis = fakeredis.FakeRedis(server=server, decode_responses=True)
@@ -106,10 +106,10 @@ async def _setup_parity_engine(
         await async_redis.set("safety:fence_epoch", "1")
         await async_redis.set("safety:fence_epoch_hwm", "1")
         monkeypatch.setattr(
-            "src.gateway.governance.safety.cbf_engine._CBF_STRICT_MODE", False
+            "src.gateway.governance.safety.cbf_engine._CBF_STRICT_MODE", None
         )
         monkeypatch.setattr(
-            "src.gateway.governance.safety.cbf_engine._IS_PRODUCTION", False
+            "src.gateway.governance.safety.cbf_engine._IS_PRODUCTION", None
         )
 
     monkeypatch.setattr("src.gateway.governance.safety.cbf_engine._WAIT_REPLICAS", 0)
@@ -132,11 +132,11 @@ async def _setup_parity_engine(
     cbf = ControlBarrierFunction(
         invariant=replace(CashBarrier(gamma=0.5), gamma=gamma),
         cost_resolver=finance_cost_resolver,
-        skip_epoch_seed=True,
+        skip_epoch_seed=False,
     )
     cbf.threshold_value = threshold
     cbf.tracer = None
-    cbf._last_seen_epoch = 1
+    assert cbf._last_seen_epoch == 1
 
     if mode == "reconciled" and prior_debits > 0.0:
         await async_redis.set(cbf._debit_ledger.DEBITS_TOTAL_KEY, repr(prior_debits))
