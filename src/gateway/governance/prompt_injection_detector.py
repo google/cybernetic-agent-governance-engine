@@ -118,17 +118,30 @@ def get_injection_citation(region: str | None = None) -> str:
                 ``resolve_deployment_region()``.
 
     Returns:
-        The regulatory authority citation string for the active region (or the
-        ISO 42001 A.9.2 citation if an explicit ``region`` argument is not in
-        ``INJECTION_CITATION``).
-    """
-    from src.gateway.governance.constants import (
-        INJECTION_CITATION,
-        INJECTION_CITATION_DEFAULT,
-    )
+        The regulatory authority citation string for the active region.
 
-    active_region = (region or _get_region()).strip().upper()
-    return INJECTION_CITATION.get(active_region, INJECTION_CITATION_DEFAULT)
+    Raises:
+        DeploymentRegionError: If the resolved or supplied region is invalid or unset.
+        RuntimeError: If no loaded citation exists for a supported region.
+    """
+    from src.gateway.governance.constants import INJECTION_CITATION
+    from src.gateway.governance.env_posture import SUPPORTED_REGIONS
+
+    active_region = region.strip().upper() if region is not None else _get_region()
+    if active_region not in SUPPORTED_REGIONS:
+        raise DeploymentRegionError(
+            f"get_injection_citation: {active_region!r} is not a supported region; "
+            f"expected one of {sorted(SUPPORTED_REGIONS)}"
+        )
+    if active_region not in INJECTION_CITATION:
+        logger.error(
+            "INJECTION_CITATION has no loaded entry for supported region %r",
+            active_region,
+        )
+        raise RuntimeError(
+            f"INJECTION_CITATION has no loaded entry for region {active_region!r}"
+        )
+    return INJECTION_CITATION[active_region]
 
 
 def _citation_for_log() -> str:

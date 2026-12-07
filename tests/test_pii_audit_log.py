@@ -188,5 +188,28 @@ class TestPiiAuditLogJurisdictionalRetentionAuthority:
         )
         assert "GDPR" in record["retention_authority"]
 
+    def test_missing_loaded_authority_or_bad_explicit_region_fails_closed(
+        self, monkeypatch
+    ):
+        from src.gateway.governance import constants as const_mod
+        from src.gateway.governance.env_posture import DeploymentRegionError
+
+        with pytest.raises(DeploymentRegionError, match="not a supported region"):
+            pii_audit_log(
+                trace_id="trace-bad",
+                entity_types=["SSN"],
+                redacted=True,
+                region="UNKNOWN",
+            )
+
+        monkeypatch.delitem(const_mod.PII_RETENTION_AUTHORITY, "APAC_MAS")
+        with pytest.raises(RuntimeError, match="APAC_MAS"):
+            pii_audit_log(
+                trace_id="trace-missing",
+                entity_types=["SSN"],
+                redacted=True,
+                region="APAC_MAS",
+            )
+
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
