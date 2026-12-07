@@ -1,0 +1,2100 @@
+{
+ "args": {
+  "gate_jobs": 6,
+  "online": false,
+  "rerun_timeout": 900,
+  "restricted_workers": 12,
+  "rev": "6047cd3776f90482a9e7e1d8f50b740c24bad8d6",
+  "suite_timeout": 2400.0,
+  "test_paths": [],
+  "validate_artifact": "compliance_baseline",
+  "workers": 22
+ },
+ "artifacts": [
+  {
+   "key": "thresholds_baseline",
+   "legacy": "config/thresholds/APAC_MAS_BASELINE.json",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/thresholds/APAC_MAS_BASELINE.json"
+  },
+  {
+   "key": "compliance_baseline",
+   "legacy": "config/compliance/APAC_MAS_BASELINE.json",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/compliance/APAC_MAS_BASELINE.json"
+  },
+  {
+   "key": "framework_mapping",
+   "legacy": "config/oscal/framework_mappings/MAS_FEAT.json",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/framework_mappings/MAS_FEAT.json"
+  },
+  {
+   "key": "oscal_profile",
+   "legacy": "compliance/oscal/mas-feat-profile.yaml",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/mas-feat-profile.yaml"
+  },
+  {
+   "key": "oscal_ssp",
+   "legacy": "compliance/oscal/system-security-plan-apac-mas.yaml",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/system-security-plan-apac-mas.yaml"
+  },
+  {
+   "key": "lula_mas_feat",
+   "legacy": "compliance/lula/lula-validation-mas-feat.yaml",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/lula/lula-validation-mas-feat.yaml"
+  },
+  {
+   "key": "lula_mas_notice655",
+   "legacy": "compliance/lula/lula-validation-mas-notice655.yaml",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/lula/lula-validation-mas-notice655.yaml"
+  },
+  {
+   "key": "lula_mas_trm_s6",
+   "legacy": "compliance/lula/lula-validation-mas-trm-s6.yaml",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/lula/lula-validation-mas-trm-s6.yaml"
+  }
+ ],
+ "citation_probe": {
+  "relocated": {
+   "rc": 0,
+   "values": {
+    "APAC_MAS": {
+     "hitl_sla_hours_entry": null,
+     "injection_citation": "ISO 42001 A.9.2 (data transfer to suppliers \u2014 input validation)",
+     "pii_retention_authority": "ISO 42001 A.9.2"
+    },
+    "EU_ECB": {
+     "hitl_sla_hours_entry": 8.0,
+     "injection_citation": "EU AI Act Article 15 (accuracy, robustness and cybersecurity)",
+     "pii_retention_authority": "GDPR Art. 5(1)(e)"
+    },
+    "US_FED": {
+     "hitl_sla_hours_entry": 4.0,
+     "injection_citation": "AI 600-1 \u00a73.2.1 (input validation and prompt injection defense)",
+     "pii_retention_authority": "FISMA AU-11"
+    }
+   }
+  },
+  "untouched": {
+   "rc": 0,
+   "values": {
+    "APAC_MAS": {
+     "hitl_sla_hours_entry": 12.0,
+     "injection_citation": "MAS FEAT \u00a74.2 (robustness of AI systems)",
+     "pii_retention_authority": "MAS Notice 655 \u00a74.3"
+    },
+    "EU_ECB": {
+     "hitl_sla_hours_entry": 8.0,
+     "injection_citation": "EU AI Act Article 15 (accuracy, robustness and cybersecurity)",
+     "pii_retention_authority": "GDPR Art. 5(1)(e)"
+    },
+    "US_FED": {
+     "hitl_sla_hours_entry": 4.0,
+     "injection_citation": "AI 600-1 \u00a73.2.1 (input validation and prompt injection defense)",
+     "pii_retention_authority": "FISMA AU-11"
+    }
+   }
+  }
+ },
+ "collect": {
+  "relocated": {
+   "files": 625,
+   "ids": 14078,
+   "rc": 0
+  },
+  "untouched": {
+   "files": 625,
+   "ids": 14081,
+   "rc": 0
+  }
+ },
+ "comparison": {
+  "appeared": [],
+  "buckets": {
+   "gate-self-test": 8,
+   "kernel-loader": 149,
+   "kernel-loader-then-skip": 2,
+   "lula-discovery": 8,
+   "test-legacy-path": 14
+  },
+  "collected": {
+   "relocated": 14078,
+   "untouched": 14081
+  },
+  "details": {
+   "APAC workflow Lula-structure step on the live repo": 1,
+   "ControlRegistry cannot find the compliance baseline": 8,
+   "FrameworkRouter / SSP exporter cannot find the framework mapping": 8,
+   "Lula manifest discovery/count (globs compliance/lula only)": 8,
+   "OSCAL claim census gate on the live repo": 3,
+   "POA&M/Lula divergence gate on the live repo": 1,
+   "policy-drift gate on the live repo": 2,
+   "regional overlay cannot read the thresholds baseline (ThresholdsConfigurationError)": 132,
+   "runtime citation silently falls back to ISO 42001 A.9.2": 3,
+   "standards-citation ratchet gate on the live repo": 1,
+   "test opens or lists a moved file by its legacy path": 14
+  },
+  "effective_outcomes": {
+   "relocated": {
+    "errors": 121,
+    "failed": 61,
+    "junit_rows_not_collected": 0,
+    "passed": 13615,
+    "skipped": 281,
+    "total": 14078
+   },
+   "untouched": {
+    "errors": 0,
+    "failed": 1,
+    "junit_rows_not_collected": 2,
+    "passed": 13799,
+    "skipped": 281,
+    "total": 14081
+   }
+  },
+  "files_naming_a_moved_file": 7,
+  "files_with_new_failures": 34,
+  "fixed": [],
+  "known_flakes": [
+   "tests/infrastructure/test_gke_load_test_script.py::test_hangup_restores_the_original_count"
+  ],
+  "new_failure_outcomes": {
+   "errors": 121,
+   "failed": 60
+  },
+  "new_failures": 181,
+  "newly_skipped": [],
+  "outcomes": {
+   "relocated": {
+    "errors": 121,
+    "failed": 63,
+    "junit_rows_not_collected": 0,
+    "passed": 13613,
+    "skipped": 281,
+    "total": 14078
+   },
+   "untouched": {
+    "errors": 1,
+    "failed": 2,
+    "junit_rows_not_collected": 2,
+    "passed": 13797,
+    "skipped": 281,
+    "total": 14081
+   }
+  },
+  "per_file": [
+   {
+    "file": "tests/cage_finance/test_fin1_sell_fraction.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 31
+   },
+   {
+    "file": "tests/cage_finance/test_trade_stpa_inputs.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 24
+   },
+   {
+    "file": "tests/cage_finance/test_bounded_trade_server_inputs.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 21
+   },
+   {
+    "file": "tests/cage_finance/test_trade_tool_sell_inputs.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 17
+   },
+   {
+    "file": "tests/test_advisor_trade_preview_e2e.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 11
+   },
+   {
+    "file": "tests/test_framework_router.py",
+    "mechanisms": [
+     "kernel-loader",
+     "test-legacy-path"
+    ],
+    "names_moved_file": false,
+    "new_failures": 9
+   },
+   {
+    "file": "tests/governor/test_regional_overlay.py",
+    "mechanisms": [
+     "kernel-loader",
+     "test-legacy-path"
+    ],
+    "names_moved_file": false,
+    "new_failures": 7
+   },
+   {
+    "file": "tests/cage_finance/test_trade_uca6_inputs.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 6
+   },
+   {
+    "file": "tests/test_regional_hitl_constants.py",
+    "mechanisms": [
+     "test-legacy-path"
+    ],
+    "names_moved_file": true,
+    "new_failures": 6
+   },
+   {
+    "file": "tests/cage_finance/test_trade_confidence_tier.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 5
+   },
+   {
+    "file": "tests/infrastructure/test_data_residency_apac_mas.py",
+    "mechanisms": [
+     "kernel-loader",
+     "kernel-loader-then-skip"
+    ],
+    "names_moved_file": true,
+    "new_failures": 5
+   },
+   {
+    "file": "tests/test_oscal_ssp_exporter.py",
+    "mechanisms": [
+     "kernel-loader",
+     "test-legacy-path"
+    ],
+    "names_moved_file": true,
+    "new_failures": 5
+   },
+   {
+    "file": "tests/unit/test_check_lula_stub_count.py",
+    "mechanisms": [
+     "lula-discovery"
+    ],
+    "names_moved_file": true,
+    "new_failures": 4
+   },
+   {
+    "file": "tests/test_ci_gate_effectiveness.py",
+    "mechanisms": [
+     "gate-self-test",
+     "lula-discovery"
+    ],
+    "names_moved_file": true,
+    "new_failures": 3
+   },
+   {
+    "file": "tests/governor/test_warrant_reliance_gate.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 2
+   },
+   {
+    "file": "tests/test_check_oscal_claim_census.py",
+    "mechanisms": [
+     "gate-self-test"
+    ],
+    "names_moved_file": false,
+    "new_failures": 2
+   },
+   {
+    "file": "tests/test_deployment_region.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 2
+   },
+   {
+    "file": "tests/test_kernel_control_profile_contract.py",
+    "mechanisms": [
+     "kernel-loader",
+     "test-legacy-path"
+    ],
+    "names_moved_file": false,
+    "new_failures": 2
+   },
+   {
+    "file": "tests/test_regional_overlay_merge.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 2
+   },
+   {
+    "file": "tests/test_rego_policy_drift.py",
+    "mechanisms": [
+     "gate-self-test"
+    ],
+    "names_moved_file": false,
+    "new_failures": 2
+   },
+   {
+    "file": "tests/unit/test_gateway_url_guard.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 2
+   },
+   {
+    "file": "tests/governor/test_jurisdiction_wiring.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 1
+   },
+   {
+    "file": "tests/governor/test_warrant_evidence_binding.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 1
+   },
+   {
+    "file": "tests/governor/test_warrant_reliance_e2e.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 1
+   },
+   {
+    "file": "tests/infrastructure/test_data_residency_us_fed.py",
+    "mechanisms": [
+     "test-legacy-path"
+    ],
+    "names_moved_file": true,
+    "new_failures": 1
+   },
+   {
+    "file": "tests/test_check_poam_lula_divergence.py",
+    "mechanisms": [
+     "gate-self-test"
+    ],
+    "names_moved_file": false,
+    "new_failures": 1
+   },
+   {
+    "file": "tests/test_governance_thresholds_pii_retention.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 1
+   },
+   {
+    "file": "tests/test_lula_v0160_schema.py",
+    "mechanisms": [
+     "lula-discovery"
+    ],
+    "names_moved_file": false,
+    "new_failures": 1
+   },
+   {
+    "file": "tests/test_pii_audit_log.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 1
+   },
+   {
+    "file": "tests/test_prompt_injection_detector.py",
+    "mechanisms": [
+     "kernel-loader"
+    ],
+    "names_moved_file": false,
+    "new_failures": 1
+   },
+   {
+    "file": "tests/unit/test_check_standard_citations.py",
+    "mechanisms": [
+     "gate-self-test"
+    ],
+    "names_moved_file": false,
+    "new_failures": 1
+   },
+   {
+    "file": "tests/unit/test_control_attribution_parity.py",
+    "mechanisms": [
+     "test-legacy-path"
+    ],
+    "names_moved_file": true,
+    "new_failures": 1
+   },
+   {
+    "file": "tests/unit/test_lula_rating_breakdown.py",
+    "mechanisms": [
+     "lula-discovery"
+    ],
+    "names_moved_file": false,
+    "new_failures": 1
+   },
+   {
+    "file": "tests/unit/test_oscal_idle_trace_remarks.py",
+    "mechanisms": [
+     "lula-discovery"
+    ],
+    "names_moved_file": false,
+    "new_failures": 1
+   }
+  ],
+  "serial_notes": [
+   {
+    "nodeid": "tests/infrastructure/test_gke_load_test_script.py::test_hangup_restores_the_original_count",
+    "relocated_parallel": "failure",
+    "relocated_serial": "failure",
+    "untouched_parallel": "failure",
+    "untouched_serial": "failure",
+    "verdict": "fails in both trees"
+   },
+   {
+    "nodeid": "tests/infrastructure/test_workload_boot_contract.py::test_gateway_canary_runtime_boot_contract_in_enforcing_posture",
+    "relocated_parallel": "failure",
+    "relocated_serial": "passed",
+    "untouched_parallel": "failure",
+    "untouched_serial": "passed",
+    "verdict": "flake (agrees when re-run serially)"
+   },
+   {
+    "nodeid": "tests/test_actuator_03_live_contract.py::test_mutant_m4_require_live_fails_closed_when_endpoint_missing_and_passes_when_set",
+    "relocated_parallel": "failure",
+    "relocated_serial": "passed",
+    "untouched_parallel": "passed",
+    "untouched_serial": "passed",
+    "verdict": "flake (agrees when re-run serially)"
+   },
+   {
+    "nodeid": "tests/test_check_poam_lula_divergence.py::test_live_repository_passes_all_four_checks",
+    "relocated_parallel": "failure",
+    "relocated_serial": "failure",
+    "untouched_parallel": "error",
+    "untouched_serial": "passed",
+    "verdict": "regression"
+   }
+  ],
+  "serial_reruns": 184,
+  "vanished": [
+   "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-mas-feat.yaml]",
+   "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-mas-notice655.yaml]",
+   "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-mas-trm-s6.yaml]"
+  ]
+ },
+ "gate_inventory": {
+  "covered": 37,
+  "in_ci_yml": 37,
+  "not_covered": 0,
+  "not_in_ci_yml": 0
+ },
+ "gates": [
+  {
+   "expected_rc": 0,
+   "gate": "check_advisory_traces",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_agents_size",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_ai600_lula_manifests",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_apac_mas_posture",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "lula_mas_feat",
+    "lula_mas_notice655",
+    "lula_mas_trm_s6",
+    "thresholds_baseline"
+   ],
+   "output_changed": true,
+   "rc_relocated": 1,
+   "rc_untouched": 0,
+   "verdict": "fails after the move"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_client_sdk_sync",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_command_payload_hygiene",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_conformance_sync",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_daemon_lifespans",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_doc_references",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "compliance_baseline",
+    "framework_mapping",
+    "lula_mas_feat",
+    "lula_mas_notice655",
+    "lula_mas_trm_s6",
+    "oscal_profile",
+    "oscal_ssp"
+   ],
+   "output_changed": true,
+   "rc_relocated": 1,
+   "rc_untouched": 0,
+   "verdict": "fails after the move"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_domain_literals",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_eu_ecb_posture",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_fail_closed_coverage",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_ftra_registry_staleness",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "compliance_baseline"
+   ],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "passes with reduced coverage"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_import_boundaries",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_k8s_terraform_parity",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_lula_rbac_parity",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "lula_mas_feat",
+    "lula_mas_notice655",
+    "lula_mas_trm_s6"
+   ],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "passes with reduced coverage"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_lula_stub_count",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "lula_mas_feat",
+    "lula_mas_notice655",
+    "lula_mas_trm_s6",
+    "oscal_ssp"
+   ],
+   "output_changed": true,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "passes with reduced coverage"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_mechanism_references",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "lula_mas_feat",
+    "lula_mas_notice655",
+    "lula_mas_trm_s6",
+    "oscal_profile",
+    "oscal_ssp"
+   ],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "passes with reduced coverage"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_model_free_install",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_oscal_claim_census",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "oscal_profile",
+    "oscal_ssp",
+    "thresholds_baseline"
+   ],
+   "output_changed": true,
+   "rc_relocated": 1,
+   "rc_untouched": 0,
+   "verdict": "fails after the move"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_partner_headers",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_poam_lula_divergence",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "lula_mas_trm_s6",
+    "oscal_profile",
+    "oscal_ssp",
+    "thresholds_baseline"
+   ],
+   "output_changed": true,
+   "rc_relocated": 1,
+   "rc_untouched": 0,
+   "verdict": "fails after the move"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_poam_sha_citations",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_policy_drift",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "compliance_baseline"
+   ],
+   "output_changed": true,
+   "rc_relocated": 2,
+   "rc_untouched": 0,
+   "verdict": "fails after the move"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_posture_guard_integrity",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_producer_consumer_keys",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_project_id_hygiene",
+   "moved_read_relocated": [
+    "compliance_baseline",
+    "framework_mapping",
+    "lula_mas_feat",
+    "lula_mas_notice655",
+    "lula_mas_trm_s6",
+    "oscal_profile",
+    "oscal_ssp",
+    "thresholds_baseline"
+   ],
+   "moved_read_untouched": [
+    "compliance_baseline",
+    "framework_mapping",
+    "lula_mas_feat",
+    "lula_mas_notice655",
+    "lula_mas_trm_s6",
+    "oscal_profile",
+    "oscal_ssp",
+    "thresholds_baseline"
+   ],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_scan_normalization",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_standard_citations",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "framework_mapping",
+    "lula_mas_feat",
+    "lula_mas_notice655",
+    "lula_mas_trm_s6",
+    "oscal_profile",
+    "oscal_ssp"
+   ],
+   "output_changed": true,
+   "rc_relocated": 1,
+   "rc_untouched": 0,
+   "verdict": "fails after the move"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_stpa_freshness",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "compliance_baseline"
+   ],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "passes with reduced coverage"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_telemetry_literals",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 1,
+   "gate": "check_trace_conformance_bad_stream",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 1,
+   "rc_untouched": 1,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_trace_conformance_good_stream",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_vendor_brands",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_violation_quarantine_ledger",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_write_only_state",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "check_yaml_unique_keys",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "lula_mas_feat",
+    "lula_mas_notice655",
+    "lula_mas_trm_s6",
+    "oscal_profile",
+    "oscal_ssp"
+   ],
+   "output_changed": true,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "passes with reduced coverage"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "ci_inline_lula_readme_count",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "lula_mas_feat",
+    "lula_mas_notice655",
+    "lula_mas_trm_s6"
+   ],
+   "output_changed": true,
+   "rc_relocated": 1,
+   "rc_untouched": 0,
+   "verdict": "fails after the move"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "exporter_check_APAC_MAS",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "compliance_baseline",
+    "framework_mapping",
+    "oscal_ssp",
+    "thresholds_baseline"
+   ],
+   "output_changed": true,
+   "rc_relocated": 1,
+   "rc_untouched": 0,
+   "verdict": "fails after the move"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "exporter_check_EU_ECB",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "compliance_baseline"
+   ],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "passes with reduced coverage"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "exporter_check_US_FED",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "compliance_baseline"
+   ],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "passes with reduced coverage"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "exporter_check_apac_ssp_step",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "compliance_baseline",
+    "framework_mapping",
+    "oscal_ssp",
+    "thresholds_baseline"
+   ],
+   "output_changed": true,
+   "rc_relocated": 1,
+   "rc_untouched": 0,
+   "verdict": "fails after the move"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "generate_agent_state_schema",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [],
+   "output_changed": false,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "unchanged"
+  },
+  {
+   "expected_rc": 0,
+   "gate": "runtime_citation_probe",
+   "moved_read_relocated": [],
+   "moved_read_untouched": [
+    "compliance_baseline"
+   ],
+   "output_changed": true,
+   "rc_relocated": 0,
+   "rc_untouched": 0,
+   "verdict": "passes with reduced coverage"
+  }
+ ],
+ "host": {
+  "cpu_count": 24,
+  "machine": "x86_64",
+  "system": "Linux"
+ },
+ "masking_check": {
+  "artifact": "compliance_baseline",
+  "attributed_minus_whole_suite": [],
+  "attributed_untouched_detectors": [
+   "tests/test_governance_architecture.py::test_governance_control_enum_covers_all_registry_keys",
+   "tests/unit/test_control_attribution_parity.py::test_every_baseline_and_enum_control_maps_in_compliance_aggregator"
+  ],
+  "confirmed_escapes": [],
+  "escapes_from_candidates": [],
+  "run": {
+   "elapsed_s": 503.3,
+   "rc": 1,
+   "summary": "5 failed, 13797 passed, 281 skipped, 6 subtests passed in 494.39s (0:08:14)"
+  },
+  "whole_suite_detectors": [
+   "tests/test_ci_gate_effectiveness.py::test_gate_oscal_claim_census_rejects_drifted_hash_and_stale_register",
+   "tests/test_governance_architecture.py::test_governance_control_enum_covers_all_registry_keys",
+   "tests/unit/test_control_attribution_parity.py::test_every_baseline_and_enum_control_maps_in_compliance_aggregator"
+  ],
+  "whole_suite_minus_attributed": [
+   "tests/test_ci_gate_effectiveness.py::test_gate_oscal_claim_census_rejects_drifted_hash_and_stale_register"
+  ]
+ },
+ "mutations": [
+  {
+   "artifact": "thresholds_baseline",
+   "flaky_unconfirmed": {
+    "relocated": [],
+    "untouched": []
+   },
+   "gates": [
+    {
+     "category": "lost: already failing in the relocated tree",
+     "gate": "exporter_check_APAC_MAS",
+     "relocated_rc": [
+      1,
+      1
+     ],
+     "untouched_rc": [
+      0,
+      1
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "gate": "exporter_check_apac_ssp_step",
+     "relocated_rc": [
+      1,
+      1
+     ],
+     "untouched_rc": [
+      0,
+      1
+     ]
+    }
+   ],
+   "intended_check": "finance threshold schema (`extra=\"forbid\"`, src/cage_finance/thresholds.py) at governor assembly",
+   "legacy": "config/thresholds/APAC_MAS_BASELINE.json",
+   "mutation": "Misspelt regional override key: `domains.finance.stpa.max_sell_portfolio_fraction` -> `max_sell_portfolo_fraction`",
+   "probe_output_changed": {
+    "relocated": false,
+    "untouched": false
+   },
+   "rationale": "A misspelt key in a deep-merged regional overlay would silently inherit the global FIN-1 sell limit instead of the MAS 9% limit; the finance schema forbids unknown keys precisely so that a misspelt regional override fails.",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/thresholds/APAC_MAS_BASELINE.json",
+   "tests": [
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_b2_limit_is_the_regional_limit[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_caller_zero_drawdown_cannot_pass_b2_over_the_limit[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_every_consumer_of_an_owned_key_has_a_resolver[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_every_tier_declares_the_owned_keys_it_names[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_every_trade_action_gets_the_trade_resolver[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_nav_fault_refuses_with_b2[APAC_MAS-future_timestamp]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_nav_fault_refuses_with_b2[APAC_MAS-malformed_payload]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_nav_fault_refuses_with_b2[APAC_MAS-nan_value]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_nav_fault_refuses_with_b2[APAC_MAS-negative_value]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_nav_fault_refuses_with_b2[APAC_MAS-stale_timestamp]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_nav_fault_refuses_with_b2[APAC_MAS-unverified_source]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_nav_outage_raises_server_input_unavailable[APAC_MAS-connection_error]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_nav_outage_raises_server_input_unavailable[APAC_MAS-timeout]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_no_nav_source_raises_server_input_unavailable[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_server_drawdown_under_the_limit_passes_b2[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_the_guard_catches_an_action_without_a_resolver[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_the_guard_sees_the_bounded_tier_and_the_stpa_rules[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_validate_action_does_not_raise_b2_under_the_limit[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_validate_action_refuses_a_caller_drawdown_over_the_limit[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_validate_action_refuses_when_the_nav_source_faults[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_bounded_trade_server_inputs.py::test_verify_preview_binds_the_bounded_drawdown[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "error"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_fin1_sell_fraction.py::test_numeric_strings_are_parsed[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_fin1_sell_fraction.py::test_regional_fraction_is_the_effective_threshold[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_fin1_sell_fraction.py::test_rule_is_contributed_to_the_kernel_stpa_stage[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_fin1_sell_fraction.py::test_sell_above_the_limit_is_a_hard_violation[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_fin1_sell_fraction.py::test_validator_reports_uca_13_among_generated_checks[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_trade_confidence_tier.py::test_plugin_wires_the_effective_floor_and_gamma[APAC_MAS-0.96-0.55]",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_trade_confidence_tier.py::test_regional_floor_matrix[APAC_MAS-0.69-expected10]",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_trade_confidence_tier.py::test_regional_floor_matrix[APAC_MAS-0.955-expected3]",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_trade_confidence_tier.py::test_regional_floor_matrix[APAC_MAS-0.96-expected4]",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_trade_confidence_tier.py::test_regional_floor_verdicts[APAC_MAS-0.955-REQUIRE_APPROVAL]",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/cage_finance/test_trade_tool_sell_inputs.py::test_limit_tracks_current_nav_not_opening_nav[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/governor/test_jurisdiction_wiring.py::test_non_eu_governor_has_no_fria_tier[APAC_MAS]",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/governor/test_regional_overlay.py::test_default_jurisdiction_matches_pinned_region[APAC_MAS]",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/governor/test_regional_overlay.py::test_effective_finance_values_per_region[APAC_MAS]",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/governor/test_regional_overlay.py::test_matching_explicit_region_assembles[APAC_MAS]",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/governor/test_warrant_evidence_binding.py::test_unwarranted_regions_produce_no_reliance_record[APAC_MAS]",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/governor/test_warrant_reliance_e2e.py::test_apac_floor_live_below_096_without_consulting_a_warrant",
+     "relocated": [
+      "error",
+      "error"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/governor/test_warrant_reliance_gate.py::test_other_regions_do_not_require_a_warrant[APAC_MAS]",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/governor/test_warrant_reliance_gate.py::test_unwarranted_regions_assemble_without_source[APAC_MAS]",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    }
+   ],
+   "verdict": "detection lost by the move"
+  },
+  {
+   "artifact": "compliance_baseline",
+   "flaky_unconfirmed": {
+    "relocated": [],
+    "untouched": []
+   },
+   "gates": [],
+   "intended_check": "control-registry/enum parity tests (every regional `CTRL_*` key must have a `GovernanceControl` member)",
+   "legacy": "config/compliance/APAC_MAS_BASELINE.json",
+   "mutation": "Orphan control key `CTRL_BOGUS_999` (no `GovernanceControl` member)",
+   "probe_output_changed": {
+    "relocated": false,
+    "untouched": false
+   },
+   "rationale": "A regional profile entry that no code can reference: the classic drift between a jurisdiction's control profile and the kernel's control enum.",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/compliance/APAC_MAS_BASELINE.json",
+   "tests": [
+    {
+     "category": "lost: still passes in the relocated tree",
+     "nodeid": "tests/test_governance_architecture.py::test_governance_control_enum_covers_all_registry_keys",
+     "relocated": [
+      "passed",
+      "passed"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/unit/test_control_attribution_parity.py::test_every_baseline_and_enum_control_maps_in_compliance_aggregator",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    }
+   ],
+   "verdict": "detection lost by the move"
+  },
+  {
+   "artifact": "framework_mapping",
+   "flaky_unconfirmed": {
+    "relocated": [],
+    "untouched": []
+   },
+   "gates": [
+    {
+     "category": "lost: already failing in the relocated tree",
+     "gate": "exporter_check_APAC_MAS",
+     "relocated_rc": [
+      1,
+      1
+     ],
+     "untouched_rc": [
+      0,
+      1
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "gate": "exporter_check_apac_ssp_step",
+     "relocated_rc": [
+      1,
+      1
+     ],
+     "untouched_rc": [
+      0,
+      1
+     ]
+    }
+   ],
+   "intended_check": "FrameworkRouter mapping tests (every referenced principle has a control description)",
+   "legacy": "config/oscal/framework_mappings/MAS_FEAT.json",
+   "mutation": "UCA-13 routed to an undefined principle (`Accountability A3` -> `Accountability A4`)",
+   "probe_output_changed": {
+    "relocated": false,
+    "untouched": false
+   },
+   "rationale": "A typo in a UCA-to-principle route makes the SSP narrative cite a principle the mapping does not define.",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/framework_mappings/MAS_FEAT.json",
+   "tests": [
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/test_framework_router.py::test_all_referenced_controls_have_descriptions[MAS_FEAT]",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/test_oscal_ssp_exporter.py::TestRegionalSspExportAndCheck::test_committed_regional_ssps_carry_stpa_impl_uuid_and_pass_check",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/test_oscal_ssp_exporter.py::TestRegionalSspExportAndCheck::test_planted_divergence_in_apac_mas_ssp_detected_by_export_check",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    }
+   ],
+   "verdict": "detection lost by the move"
+  },
+  {
+   "artifact": "oscal_profile",
+   "flaky_unconfirmed": {
+    "relocated": [],
+    "untouched": []
+   },
+   "gates": [
+    {
+     "category": "lost: already failing in the relocated tree",
+     "gate": "check_doc_references",
+     "relocated_rc": [
+      1,
+      1
+     ],
+     "untouched_rc": [
+      0,
+      1
+     ]
+    },
+    {
+     "category": "lost: still passes in the relocated tree",
+     "gate": "check_yaml_unique_keys",
+     "relocated_rc": [
+      0,
+      0
+     ],
+     "untouched_rc": [
+      0,
+      1
+     ]
+    }
+   ],
+   "intended_check": "scripts/check_yaml_unique_keys.py (duplicate-key rejection)",
+   "legacy": "compliance/oscal/mas-feat-profile.yaml",
+   "mutation": "Duplicate YAML mapping key (`metadata.version` declared twice)",
+   "probe_output_changed": {
+    "relocated": false,
+    "untouched": false
+   },
+   "rationale": "PyYAML's SafeLoader silently keeps the last duplicate key; the YAML unique-key gate exists to reject exactly this in compliance artifacts.",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/mas-feat-profile.yaml",
+   "tests": [
+    {
+     "category": "lost: still passes in the relocated tree",
+     "nodeid": "tests/unit/test_yaml_unique_keys.py::test_live_repository_yaml_scan_passes_with_zero_violations",
+     "relocated": [
+      "passed",
+      "passed"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    }
+   ],
+   "verdict": "detection lost by the move"
+  },
+  {
+   "artifact": "oscal_ssp",
+   "flaky_unconfirmed": {
+    "relocated": [],
+    "untouched": []
+   },
+   "gates": [
+    {
+     "category": "lost: already failing in the relocated tree",
+     "gate": "exporter_check_APAC_MAS",
+     "relocated_rc": [
+      1,
+      1
+     ],
+     "untouched_rc": [
+      0,
+      1
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "gate": "exporter_check_apac_ssp_step",
+     "relocated_rc": [
+      1,
+      1
+     ],
+     "untouched_rc": [
+      0,
+      1
+     ]
+    }
+   ],
+   "intended_check": "SSP drift checks (exporter `--check`, OSCAL claim census, committed-SSP tests, standards-citation gate)",
+   "legacy": "compliance/oscal/system-security-plan-apac-mas.yaml",
+   "mutation": "Control-id typo in the APAC_MAS SSP (`sa-11` -> `sa-999`)",
+   "probe_output_changed": {
+    "relocated": false,
+    "untouched": false
+   },
+   "rationale": "The same edit ci.yml plants in the US_FED SSP as its red-before-green canary, applied to the APAC_MAS SSP: a hand-edited SSP citing a control that does not exist.",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/system-security-plan-apac-mas.yaml",
+   "tests": [
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/test_oscal_ssp_exporter.py::TestRegionalSspExportAndCheck::test_committed_regional_ssps_carry_stpa_impl_uuid_and_pass_check",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/test_oscal_ssp_exporter.py::TestRegionalSspExportAndCheck::test_planted_divergence_in_apac_mas_ssp_detected_by_export_check",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    }
+   ],
+   "verdict": "detection lost by the move"
+  },
+  {
+   "artifact": "lula_mas_feat",
+   "flaky_unconfirmed": {
+    "relocated": [],
+    "untouched": []
+   },
+   "gates": [],
+   "intended_check": "Lula manifest tests (every manifest targets a `kubernetes` or `api` domain; Lula v0.16.0 schema)",
+   "legacy": "compliance/lula/lula-validation-mas-feat.yaml",
+   "mutation": "Lula domain type Gate W cannot evaluate (`type: api` -> `type: file`)",
+   "probe_output_changed": {
+    "relocated": false,
+    "untouched": false
+   },
+   "rationale": "A manifest whose domain cannot read a live deployment never produces evidence in Gate W; the Lula tests pin the domain types and the schema.",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/lula/lula-validation-mas-feat.yaml",
+   "tests": [
+    {
+     "category": "lost: still passes in the relocated tree",
+     "nodeid": "tests/test_ci_gate_effectiveness.py::test_retired_compliance_matrix_folded_into_staging_lifecycle_gate_w",
+     "relocated": [
+      "passed",
+      "passed"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: no longer collected in the relocated tree",
+     "nodeid": "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-mas-feat.yaml]",
+     "relocated": [
+      null,
+      null
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    }
+   ],
+   "verdict": "detection lost by the move"
+  },
+  {
+   "artifact": "lula_mas_notice655",
+   "flaky_unconfirmed": {
+    "relocated": [],
+    "untouched": []
+   },
+   "gates": [
+    {
+     "category": "lost: still passes in the relocated tree",
+     "gate": "check_lula_stub_count",
+     "relocated_rc": [
+      0,
+      0
+     ],
+     "untouched_rc": [
+      0,
+      1
+     ]
+    }
+   ],
+   "intended_check": "Lula Rego invariants (no bare `validate := true`, exactly one `validate if {...}`) and scripts/check_lula_stub_count.py (stub ratchet)",
+   "legacy": "compliance/lula/lula-validation-mas-notice655.yaml",
+   "mutation": "Rego `validate` rule replaced by a bare `validate := true` stub",
+   "probe_output_changed": {
+    "relocated": false,
+    "untouched": false
+   },
+   "rationale": "Short-circuiting a validation to always pass is the stub pattern the Lula invariant test and the downward-only stub ratchet exist to refuse.",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/lula/lula-validation-mas-notice655.yaml",
+   "tests": [
+    {
+     "category": "lost: no longer collected in the relocated tree",
+     "nodeid": "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-mas-notice655.yaml]",
+     "relocated": [
+      null,
+      null
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: still passes in the relocated tree",
+     "nodeid": "tests/unit/test_check_lula_stub_count.py::TestLiveRepositoryStubGate::test_live_baseline_file_is_five_and_all_stubs_resolve_poam_ids",
+     "relocated": [
+      "passed",
+      "passed"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/unit/test_check_lula_stub_count.py::TestLiveRepositoryStubGate::test_live_corpus_extracts_33_domains_and_33_rego_bodies",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    },
+    {
+     "category": "lost: already failing in the relocated tree",
+     "nodeid": "tests/unit/test_check_lula_stub_count.py::TestLiveRepositoryStubGate::test_live_repo_gate_passes_with_exact_5_ai600_stubs",
+     "relocated": [
+      "failure",
+      "failure"
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    }
+   ],
+   "verdict": "detection lost by the move"
+  },
+  {
+   "artifact": "lula_mas_trm_s6",
+   "flaky_unconfirmed": {
+    "relocated": [],
+    "untouched": []
+   },
+   "gates": [],
+   "intended_check": "Lula Rego invariant test (every declared request asserts `count(input.<request>) > 0`)",
+   "legacy": "compliance/lula/lula-validation-mas-trm-s6.yaml",
+   "mutation": "Non-empty-evidence guard `count(input.mas_trm_s6_status) > 0` removed",
+   "probe_output_changed": {
+    "relocated": false,
+    "untouched": false
+   },
+   "rationale": "Dropping the explicit guard removes the refusal of an empty evidence payload; the Lula invariant test requires the guard for every declared request.",
+   "relocated": "packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/lula/lula-validation-mas-trm-s6.yaml",
+   "tests": [
+    {
+     "category": "lost: no longer collected in the relocated tree",
+     "nodeid": "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-mas-trm-s6.yaml]",
+     "relocated": [
+      null,
+      null
+     ],
+     "untouched": [
+      "passed",
+      "failure"
+     ]
+    }
+   ],
+   "verdict": "detection lost by the move"
+  }
+ ],
+ "mutations_combined": {
+  "candidate_gates": [
+   "check_doc_references",
+   "check_lula_stub_count",
+   "check_policy_drift",
+   "check_yaml_unique_keys",
+   "exporter_check_APAC_MAS",
+   "exporter_check_apac_ssp_step"
+  ],
+  "candidate_tests": 58,
+  "summaries": {
+   "relocated": {
+    "errors": 121,
+    "failed": 61,
+    "passed": 13615,
+    "skipped": 281,
+    "total": 14078
+   },
+   "untouched": {
+    "errors": 23,
+    "failed": 33,
+    "passed": 13744,
+    "skipped": 281,
+    "total": 14081
+   }
+  }
+ },
+ "phases": {
+  "collect": 121.5,
+  "compare and classify": 0.5,
+  "gates": 133.4,
+  "mutations: all defects combined, whole suite + gates": 974.9,
+  "mutations: compliance_baseline alone": 412.5,
+  "mutations: framework_mapping alone": 325.2,
+  "mutations: lula_mas_feat alone": 326.1,
+  "mutations: lula_mas_notice655 alone": 280.7,
+  "mutations: lula_mas_trm_s6 alone": 381.7,
+  "mutations: masking check (compliance_baseline, whole suite)": 503.6,
+  "mutations: oscal_profile alone": 288.8,
+  "mutations: oscal_ssp alone": 383.0,
+  "mutations: thresholds_baseline alone": 290.9,
+  "mutations: unmutated reference over the candidates": 147.8,
+  "preflight": 0.2,
+  "serial re-run of differing tests": 312.7,
+  "trees": 5.0,
+  "virtualenvs": 91.7,
+  "whole suite": 1132.3
+ },
+ "python": {
+  "relocated": "Python 3.12.16",
+  "untouched": "Python 3.12.16"
+ },
+ "revision": {
+  "rev": "6047cd3776f90482a9e7e1d8f50b740c24bad8d6",
+  "sha": "6047cd3776f90482a9e7e1d8f50b740c24bad8d6",
+  "subject": "test(poam-291): resolve 264 enforcing gaps and close POAM-2026-291 (#1055)"
+ },
+ "started_utc": "2026-12-07T02:22:33Z",
+ "suite": {
+  "lost": {
+   "files": [
+    "tests/infrastructure/test_staging_lifecycle.py",
+    "tests/test_check_oscal_claim_census.py",
+    "tests/test_ci_gate_effectiveness.py"
+   ],
+   "unreported": 49
+  },
+  "relocated": {
+   "elapsed_s": 400.0,
+   "rc": 1,
+   "summary": "63 failed, 13613 passed, 281 skipped, 121 errors, 6 subtests passed in 390.65s (0:06:30)"
+  },
+  "untouched": {
+   "elapsed_s": 414.5,
+   "rc": 3,
+   "summary": "3 failed, 13749 passed, 281 skipped, 6 subtests passed in 404.19s (0:06:44)"
+  }
+ },
+ "toolchain": {
+  "git": "2.56.1",
+  "helm": "3.17.3",
+  "jq": "1.8.2",
+  "lula": "0.16.0",
+  "opa": "0.70.0",
+  "terraform": "1.15.8",
+  "uv": "0.13.13"
+ },
+ "total_elapsed_s": 6112.9,
+ "warnings": [
+  "suite: 49 collected tests unreported in 3 files; re-running those files"
+ ]
+}
