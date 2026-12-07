@@ -76,6 +76,7 @@ import copy
 import hashlib
 import json
 import logging
+import math
 import os
 import threading
 from enum import Enum
@@ -687,90 +688,173 @@ class ControlRegistry:
 # These constants are defined here (in constants.py, which is excluded from
 # the architecture guardrail scan) so that executable source files in
 # src/gateway/governance/ can import stable identifiers rather than embedding
-# volatile regulatory citation strings directly.
-#
-# Pattern: import the dict from constants and call .get(region, DEFAULT_*).
+# Note: volatile regulatory citation strings MUST NOT be imported or embedded
+# directly in downstream modules — use ControlRegistry, pii_audit_log(),
+# get_injection_citation(), or _resolve_pii_retention(), all of which fail closed
+# when any supported region's baseline or _hitl entry is missing (POAM-2026-306).
 # ---------------------------------------------------------------------------
+
+_HITL_REQUIRED_STR_KEYS: tuple[str, ...] = (
+    "citation",
+    "pii_retention_authority",
+    "injection_citation",
+)
 
 # HITL SLA citations — jurisdiction-specific escalation authority
 # PR B T-B5: These are now loaded from regional baseline JSONs (_hitl section)
 # instead of being imported from domain plugin constants.
 HITL_CITATIONS: dict[str, str] = {}
+# Deprecated dormant fallback retained for doc/harness backwards compatibility only.
 HITL_CITATION_DEFAULT: str = "ISO 42001 A.8.4 (AI system operation controls)"
 
 # FINDING-09 — HITL SLA hours, keyed identically to HITL_CITATIONS above.
 HITL_SLA_HOURS: dict[str, float] = {}
-HITL_SLA_HOURS_DEFAULT: float = 4.0  # ISO 42001 §A.8.4 fallback
+HITL_SLA_HOURS_DEFAULT: float = 4.0  # Deprecated dormant fallback; unused in runtime.
 
 # PII audit retention authority — jurisdiction-specific data retention law
 PII_RETENTION_AUTHORITY: dict[str, str] = {}
+# Deprecated fallback retained for baseline relocation harness script compatibility only;
+# runtime consumers (_resolve_pii_retention, pii_audit_log) fail closed instead.
 PII_RETENTION_AUTHORITY_DEFAULT: str = "ISO 42001 A.9.2"
 
 # Prompt injection detection citation — jurisdiction-specific robustness authority
 INJECTION_CITATION: dict[str, str] = {}
+# Offline scan log fallback used solely when CAGE_DEPLOYMENT_REGION is unset and
+# raises DeploymentRegionError in _citation_for_log(); never used for a supported region.
 INJECTION_CITATION_DEFAULT: str = (
     "ISO 42001 A.9.2 (data transfer to suppliers — input validation)"
 )
 
 
-def _load_hitl_constants_from_baselines() -> None:
-    """Load HITL regulatory constants from regional baseline JSONs.
+def _load_hitl_constants_from_baselines(compliance_dir: Path | None = None) -> None:
+    """Load HITL regulatory constants from regional baseline JSONs fail-closed.
 
     Called at module import time to populate HITL_CITATIONS, HITL_SLA_HOURS,
     PII_RETENTION_AUTHORITY, and INJECTION_CITATION from the _hitl section
     of each regional baseline JSON file.
 
-    These are regulatory constants (not domain-specific), so they belong in
-    the regional baselines rather than in a domain plugin (PR B, T-B5).
+    Raises RuntimeError (and logs at ERROR level) if any baseline file for a
+    region in SUPPORTED_REGIONS is missing, malformed, missing '_hitl', or
+    missing/invalid for any required key.
     """
-    global HITL_CITATIONS, HITL_SLA_HOURS, PII_RETENTION_AUTHORITY, INJECTION_CITATION
+    if compliance_dir is None:
+        # Path(__file__) = src/gateway/governance/constants.py
+        repo_root = Path(__file__).parent.parent.parent.parent
+        target_dir = repo_root / "config" / "compliance"
+    else:
+        target_dir = Path(compliance_dir)
 
-    # Path(__file__) = src/gateway/governance/constants.py
-    # .parent = src/gateway/governance/
-    # .parent = src/gateway/
-    # .parent = src/
-    # .parent = repo_root
-    repo_root = Path(__file__).parent.parent.parent.parent
-    compliance_dir = repo_root / "config" / "compliance"
+    logger.debug("Loading HITL constants from %s", target_dir)
 
-    logger.debug(f"Loading HITL constants from {compliance_dir}")
+    loaded_citations: dict[str, str] = {}
+    loaded_sla_hours: dict[str, float] = {}
+    loaded_pii_retention: dict[str, str] = {}
+    loaded_injection: dict[str, str] = {}
 
-    for region in SUPPORTED_REGIONS:
-        baseline_path = compliance_dir / f"{region}_BASELINE.json"
+    for region in sorted(SUPPORTED_REGIONS):
+        baseline_path = target_dir / f"{region}_BASELINE.json"
         if not baseline_path.exists():
-            logger.debug(f"Baseline not found: {baseline_path}")
-            continue
-
-        try:
-            with open(baseline_path) as fh:
-                baseline = json.load(fh)
-
-            hitl = baseline.get("_hitl", {})
-            if hitl:
-                logger.debug(f"Found _hitl section for {region}: {hitl}")
-                if "citation" in hitl:
-                    HITL_CITATIONS[region] = hitl["citation"]
-                if "sla_hours" in hitl:
-                    HITL_SLA_HOURS[region] = float(hitl["sla_hours"])
-                if "pii_retention_authority" in hitl:
-                    PII_RETENTION_AUTHORITY[region] = hitl["pii_retention_authority"]
-                if "injection_citation" in hitl:
-                    INJECTION_CITATION[region] = hitl["injection_citation"]
-            else:
-                logger.debug(f"No _hitl section found for {region}")
-        except Exception as e:
-            logger.warning(
-                "Failed to load HITL constants from %s: %s",
+            logger.error(
+                "HITL constants loader: missing baseline file for region %r at %s",
+                region,
                 baseline_path,
-                e,
+            )
+            raise RuntimeError(
+                f"HITL constants loader: baseline file not found for region {region!r} at {baseline_path}"
             )
 
-    logger.debug(f"Loaded INJECTION_CITATION: {INJECTION_CITATION}")
-    logger.debug(f"Loaded HITL_CITATIONS: {HITL_CITATIONS}")
+        try:
+            with open(baseline_path, encoding="utf-8") as fh:
+                baseline = json.load(fh)
+        except (OSError, ValueError) as exc:
+            logger.error(
+                "HITL constants loader: failed to parse baseline JSON for region %r at %s: %s",
+                region,
+                baseline_path,
+                exc,
+            )
+            raise RuntimeError(
+                f"HITL constants loader: malformed baseline file for region {region!r} at {baseline_path}: {exc}"
+            ) from exc
+
+        if not isinstance(baseline, dict):
+            logger.error(
+                "HITL constants loader: expected JSON object for region %r in %s (got %s)",
+                region,
+                baseline_path,
+                type(baseline).__name__,
+            )
+            raise RuntimeError(
+                f"HITL constants loader: expected JSON object in {baseline_path} for region {region!r}"
+            )
+
+        hitl = baseline.get("_hitl")
+        if not isinstance(hitl, dict) or not hitl:
+            logger.error(
+                "HITL constants loader: missing or invalid '_hitl' section for region %r in %s",
+                region,
+                baseline_path,
+            )
+            raise RuntimeError(
+                f"HITL constants loader: missing or invalid '_hitl' section for region {region!r} in {baseline_path}"
+            )
+
+        for key in _HITL_REQUIRED_STR_KEYS:
+            value = hitl.get(key)
+            if not isinstance(value, str) or not value.strip():
+                logger.error(
+                    "HITL constants loader: missing or empty '_hitl.%s' for region %r in %s",
+                    key,
+                    region,
+                    baseline_path,
+                )
+                raise RuntimeError(
+                    f"HITL constants loader: missing or empty '_hitl.{key}' for region {region!r} in {baseline_path}"
+                )
+
+        raw_sla = hitl.get("sla_hours")
+        if (
+            raw_sla is None
+            or isinstance(raw_sla, bool)
+            or not isinstance(raw_sla, (int, float))
+        ):
+            logger.error(
+                "HITL constants loader: missing or invalid numeric '_hitl.sla_hours' for region %r in %s",
+                region,
+                baseline_path,
+            )
+            raise RuntimeError(
+                f"HITL constants loader: missing or invalid '_hitl.sla_hours' for region {region!r} in {baseline_path}"
+            )
+        sla_hours = float(raw_sla)
+        if not math.isfinite(sla_hours) or sla_hours <= 0:
+            logger.error(
+                "HITL constants loader: non-positive or non-finite '_hitl.sla_hours' (%r) for region %r in %s",
+                raw_sla,
+                region,
+                baseline_path,
+            )
+            raise RuntimeError(
+                f"HITL constants loader: '_hitl.sla_hours' must be finite and > 0 for region {region!r} in {baseline_path}"
+            )
+
+        loaded_citations[region] = hitl["citation"]
+        loaded_sla_hours[region] = sla_hours
+        loaded_pii_retention[region] = hitl["pii_retention_authority"]
+        loaded_injection[region] = hitl["injection_citation"]
+
+    HITL_CITATIONS.clear()
+    HITL_CITATIONS.update(loaded_citations)
+    HITL_SLA_HOURS.clear()
+    HITL_SLA_HOURS.update(loaded_sla_hours)
+    PII_RETENTION_AUTHORITY.clear()
+    PII_RETENTION_AUTHORITY.update(loaded_pii_retention)
+    INJECTION_CITATION.clear()
+    INJECTION_CITATION.update(loaded_injection)
+
+    logger.debug("Loaded INJECTION_CITATION: %s", INJECTION_CITATION)
+    logger.debug("Loaded HITL_CITATIONS: %s", HITL_CITATIONS)
 
 
 # Load HITL constants at module import time
 _load_hitl_constants_from_baselines()
-
-# PII audit retention authority field default for Pydantic schema
-PII_AUDIT_RETENTION_AUTHORITY_FIELD_DEFAULT: str = "ISO 42001 A.9.2"

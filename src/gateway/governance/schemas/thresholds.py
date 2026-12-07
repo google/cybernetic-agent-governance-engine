@@ -83,16 +83,20 @@ def _resolve_pii_retention() -> tuple[int, str]:
     Reads CAGE_DEPLOYMENT_REGION at call time (not import time) so tests can
     monkeypatch the env var and observe the correct resolution. The citation
     map is sourced from constants.py (PII_RETENTION_AUTHORITY) to keep this
-    module free of hardcoded regulatory strings.
+    module free of hardcoded regulatory strings, and fails closed if absent.
     """
-    from src.gateway.governance.constants import (
-        PII_RETENTION_AUTHORITY,
-        PII_RETENTION_AUTHORITY_DEFAULT,
-    )
+    from src.gateway.governance.constants import PII_RETENTION_AUTHORITY
 
     region = resolve_deployment_region()
-    authority = PII_RETENTION_AUTHORITY.get(region, PII_RETENTION_AUTHORITY_DEFAULT)
-    return _PII_RETENTION_DAYS_DEFAULT, authority
+    if region not in PII_RETENTION_AUTHORITY:
+        logger.error(
+            "PII_RETENTION_AUTHORITY has no loaded entry for supported region %r",
+            region,
+        )
+        raise RuntimeError(
+            f"PII_RETENTION_AUTHORITY has no loaded entry for region {region!r}"
+        )
+    return _PII_RETENTION_DAYS_DEFAULT, PII_RETENTION_AUTHORITY[region]
 
 
 # ---------------------------------------------------------------------------

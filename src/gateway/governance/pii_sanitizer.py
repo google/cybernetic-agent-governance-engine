@@ -52,7 +52,11 @@ from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from urllib.parse import unquote
 
-from src.gateway.governance.env_posture import resolve_deployment_region
+from src.gateway.governance.env_posture import (
+    SUPPORTED_REGIONS,
+    DeploymentRegionError,
+    resolve_deployment_region,
+)
 from src.gateway.governance.scan_normalization import scan_projections
 
 # ---------------------------------------------------------------------------
@@ -945,15 +949,23 @@ def pii_audit_log(
             "A redaction event must identify at least one PII entity type."
         )
 
-    from src.gateway.governance.constants import (
-        PII_RETENTION_AUTHORITY,
-        PII_RETENTION_AUTHORITY_DEFAULT,
-    )
+    from src.gateway.governance.constants import PII_RETENTION_AUTHORITY
 
-    active_region = region if region is not None else _get_region()
-    retention_authority = PII_RETENTION_AUTHORITY.get(
-        active_region, PII_RETENTION_AUTHORITY_DEFAULT
-    )
+    active_region = region.strip().upper() if region is not None else _get_region()
+    if active_region not in SUPPORTED_REGIONS:
+        raise DeploymentRegionError(
+            f"pii_audit_log: {active_region!r} is not a supported region; expected "
+            f"one of {sorted(SUPPORTED_REGIONS)}"
+        )
+    if active_region not in PII_RETENTION_AUTHORITY:
+        logger.error(
+            "PII_RETENTION_AUTHORITY has no loaded entry for supported region %r",
+            active_region,
+        )
+        raise RuntimeError(
+            f"PII_RETENTION_AUTHORITY has no loaded entry for region {active_region!r}"
+        )
+    retention_authority = PII_RETENTION_AUTHORITY[active_region]
 
     timestamp = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z"
 

@@ -69,6 +69,16 @@ class TestResolvePiiRetention:
         with pytest.raises(DeploymentRegionError, match="not a supported region"):
             _resolve_pii_retention()
 
+    def test_missing_loaded_authority_for_supported_region_fails_closed(
+        self, monkeypatch
+    ):
+        from src.gateway.governance import constants as const_mod
+
+        monkeypatch.setenv("CAGE_DEPLOYMENT_REGION", "APAC_MAS")
+        monkeypatch.delitem(const_mod.PII_RETENTION_AUTHORITY, "APAC_MAS")
+        with pytest.raises(RuntimeError, match="APAC_MAS"):
+            _resolve_pii_retention()
+
 
 class TestGovernanceThresholdsPiiFieldsRegionAware:
     """GovernanceThresholds model must expose region-derived PII fields

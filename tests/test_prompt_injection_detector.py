@@ -248,6 +248,23 @@ class TestGetInjectionCitation:
         citation = get_injection_citation(region="EU_ECB")
         assert "EU AI Act" in citation
 
+    @pytest.mark.covers(
+        "src.gateway.governance.prompt_injection_detector:get_injection_citation#is not a supported region",
+        "src.gateway.governance.prompt_injection_detector:get_injection_citation#INJECTION_CITATION has no loaded entry for region",
+    )
+    def test_missing_loaded_citation_or_bad_explicit_region_fails_closed(
+        self, monkeypatch
+    ):
+        from src.gateway.governance import constants as const_mod
+        from src.gateway.governance.env_posture import DeploymentRegionError
+
+        with pytest.raises(DeploymentRegionError, match="not a supported region"):
+            get_injection_citation(region="UNKNOWN")
+
+        monkeypatch.delitem(const_mod.INJECTION_CITATION, "APAC_MAS")
+        with pytest.raises(RuntimeError, match="APAC_MAS"):
+            get_injection_citation(region="APAC_MAS")
+
 
 class TestSystemPromptExtraction:
     """New system_prompt_extraction patterns must detect INJ-002-class attacks."""
