@@ -1,0 +1,45 @@
+gate	rc_untouched	rc_relocated	expected_rc	moved_read_untouched	moved_read_relocated	output_changed	verdict
+check_advisory_traces	0	0	0			False	unchanged
+check_agents_size	0	0	0			False	unchanged
+check_ai600_lula_manifests	0	0	0			False	unchanged
+check_apac_mas_posture	0	1	0	lula_mas_feat,lula_mas_notice655,lula_mas_trm_s6,thresholds_baseline		True	fails after the move
+check_client_sdk_sync	0	0	0			False	unchanged
+check_command_payload_hygiene	0	0	0			False	unchanged
+check_conformance_sync	0	0	0			False	unchanged
+check_daemon_lifespans	0	0	0			False	unchanged
+check_doc_references	0	1	0	compliance_baseline,framework_mapping,lula_mas_feat,lula_mas_notice655,lula_mas_trm_s6,oscal_profile,oscal_ssp		True	fails after the move
+check_domain_literals	0	0	0			False	unchanged
+check_eu_ecb_posture	0	0	0			False	unchanged
+check_fail_closed_coverage	0	0	0			False	unchanged
+check_ftra_registry_staleness	0	0	0	compliance_baseline		False	passes with reduced coverage
+check_import_boundaries	0	0	0			False	unchanged
+check_k8s_terraform_parity	0	0	0			False	unchanged
+check_lula_rbac_parity	0	0	0	lula_mas_feat,lula_mas_notice655,lula_mas_trm_s6		False	passes with reduced coverage
+check_lula_stub_count	0	0	0	lula_mas_feat,lula_mas_notice655,lula_mas_trm_s6,oscal_ssp		True	passes with reduced coverage
+check_mechanism_references	0	0	0	lula_mas_feat,lula_mas_notice655,lula_mas_trm_s6,oscal_profile,oscal_ssp		False	passes with reduced coverage
+check_model_free_install	0	0	0			False	unchanged
+check_oscal_claim_census	0	1	0	oscal_profile,oscal_ssp,thresholds_baseline		True	fails after the move
+check_partner_headers	0	0	0			False	unchanged
+check_poam_lula_divergence	0	1	0	lula_mas_trm_s6,oscal_profile,oscal_ssp,thresholds_baseline		True	fails after the move
+check_poam_sha_citations	0	0	0			False	unchanged
+check_policy_drift	0	2	0	compliance_baseline		True	fails after the move
+check_posture_guard_integrity	0	0	0			False	unchanged
+check_producer_consumer_keys	0	0	0			False	unchanged
+check_project_id_hygiene	0	0	0	compliance_baseline,framework_mapping,lula_mas_feat,lula_mas_notice655,lula_mas_trm_s6,oscal_profile,oscal_ssp,thresholds_baseline	compliance_baseline,framework_mapping,lula_mas_feat,lula_mas_notice655,lula_mas_trm_s6,oscal_profile,oscal_ssp,thresholds_baseline	False	unchanged
+check_scan_normalization	0	0	0			False	unchanged
+check_standard_citations	0	1	0	framework_mapping,lula_mas_feat,lula_mas_notice655,lula_mas_trm_s6,oscal_profile,oscal_ssp		True	fails after the move
+check_stpa_freshness	0	0	0	compliance_baseline		False	passes with reduced coverage
+check_telemetry_literals	0	0	0			False	unchanged
+check_trace_conformance_bad_stream	1	1	1			False	unchanged
+check_trace_conformance_good_stream	0	0	0			False	unchanged
+check_vendor_brands	0	0	0			False	unchanged
+check_violation_quarantine_ledger	0	0	0			False	unchanged
+check_write_only_state	0	0	0			False	unchanged
+check_yaml_unique_keys	0	0	0	lula_mas_feat,lula_mas_notice655,lula_mas_trm_s6,oscal_profile,oscal_ssp		True	passes with reduced coverage
+ci_inline_lula_readme_count	0	1	0	lula_mas_feat,lula_mas_notice655,lula_mas_trm_s6		True	fails after the move
+exporter_check_APAC_MAS	0	1	0	compliance_baseline,framework_mapping,oscal_ssp,thresholds_baseline		True	fails after the move
+exporter_check_EU_ECB	0	0	0	compliance_baseline		False	passes with reduced coverage
+exporter_check_US_FED	0	0	0	compliance_baseline		False	passes with reduced coverage
+exporter_check_apac_ssp_step	0	1	0	compliance_baseline,framework_mapping,oscal_ssp,thresholds_baseline		True	fails after the move
+generate_agent_state_schema	0	0	0			False	unchanged
+runtime_citation_probe	0	0	0	compliance_baseline		True	passes with reduced coverage
