@@ -24,7 +24,7 @@
 # What changes automatically vs US_FED (no code changes required):
 #   - Confidence threshold: 0.97 (vs 0.95 US) — EU AI Act Art. 9 High-Risk AI
 #   - Drawdown limit: 4% (vs 5% US) — EBA adverse scenario calibration
-#   - CBF gamma: 0.6 (vs 0.5 US) — more aggressive safety filter
+#   - CBF gamma: 0.5 (aligned with US baseline under POAM-2026-304)
 #   - Consensus threshold: $7,500 (vs $10,000 US) — GDPR Art. 22 human oversight
 #   - UCA-5 drawdown block: 3.5% (vs 4.5% US) — EBA cushion requirement
 #   - UCA-6 max order volume: 0.5% daily vol (vs 1% US) — MiFID II MAR Art. 12

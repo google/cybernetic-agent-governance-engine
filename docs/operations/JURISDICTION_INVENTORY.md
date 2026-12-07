@@ -41,7 +41,7 @@ All values verified by loading them through the threshold loader, `ControlRegist
 | | US_FED | EU_ECB | APAC_MAS |
 |---|---|---|---|
 | Consensus threshold (USD) | 10,000 | 7,500 | 8,500 |
-| CBF gamma / drawdown limit | 0.5 / 0.05 | 0.6 / 0.04 | 0.55 / 0.045 |
+| CBF gamma / drawdown limit | 0.5 / 0.05 | 0.5 / 0.04 | 0.5 / 0.045 |
 | STPA: UCA-5 drawdown % / UCA-6 max order fraction | 4.5 / 0.01 | 3.5 / 0.005 | 4.0 / 0.008 |
 | Min trade confidence | 0.95 | 0.97, warrant required | 0.96 |
 | Jurisdiction tiers | none | `fria` (CTRL_FRIA_006); refuses an enforcing start on the stub provider | none |
