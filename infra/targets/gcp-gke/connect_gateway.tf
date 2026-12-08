@@ -46,8 +46,7 @@ locals {
     local.connect_gateway_enabled || local.connect_gateway_requested
   )
   connect_gateway_membership_active = (
-    (local.connect_gateway_enabled && !var.bootstrap_without_cluster) ||
-    local.connect_gateway_requested
+    local.connect_gateway_enabled || local.connect_gateway_requested
   )
   connect_gateway_verifier_iam_active = (
     local.connect_gateway_enabled || local.connect_gateway_requested

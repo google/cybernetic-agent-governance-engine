@@ -292,6 +292,14 @@ def test_bootstrap_enables_all_21_required_apis_and_creates_foundational_resourc
         "--role=roles/networkconnectivity.consumerNetworkAdmin"
     ) in calls
 
+    # POAM-2026-307: Non-prod deployer SA granted Connect Gateway roles for Stage 2 Terraform.
+    for cg_role in ("roles/gkehub.gatewayAdmin", "roles/gkehub.viewer"):
+        assert (
+            "gcloud projects add-iam-policy-binding clean-proj-01 "
+            "--member=serviceAccount:sa-cage-deployer@clean-proj-01.iam.gserviceaccount.com "
+            f"--role={cg_role}"
+        ) in calls
+
     # EF8a: Google-managed service agents materialized before CMEK / sink IAM bindings.
     for svc in (
         "sqladmin.googleapis.com",
@@ -790,6 +798,7 @@ def test_bootstrap_enables_connect_gateway_apis_only_in_non_prod(
             "--project=prod-cgw-proj",
             "--env=prod",
             "--region=us-central1",
+            "--deployer-sa=sa-cage-deployer@prod-cgw-proj.iam.gserviceaccount.com",
         ],
         env={**os.environ, "PATH": f"{prod_bin}:{os.environ.get('PATH', '')}"},
         capture_output=True,
@@ -801,6 +810,8 @@ def test_bootstrap_enables_connect_gateway_apis_only_in_non_prod(
     for api in connect_gw_apis:
         assert api not in prod_calls
     assert "services identity create --service=gkehub.googleapis.com" not in prod_calls
+    assert "roles/gkehub.gatewayAdmin" not in prod_calls
+    assert "roles/gkehub.viewer" not in prod_calls
 
 
 # Regression coverage binding: POAM-2026-165, POAM-2026-187, POAM-2026-206, POAM-2026-307
