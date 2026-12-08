@@ -60,7 +60,7 @@ In accordance with the CAGE Five-Plane Reference Architecture:
 
 ## 3. Declarative Barriers and Invariants
 
-Barriers are declarative rather than procedural ([`invariants.py`](../../src/cage_physical_ai/invariants.py)). Each is a frozen dataclass naming `(invariant_id, state_key, threshold_key, gamma)`; the kernel's invariant-parametric `ControlBarrierFunction` ([`cbf_engine.py`](../../src/gateway/governance/safety/cbf_engine.py)) evaluates it atomically in Redis. The plugin builds one CBF per barrier, each with its own cost resolver from [`ground_truth.py`](../../src/cage_physical_ai/ground_truth.py):
+Barriers are declarative rather than procedural ([`invariants.py`](../../src/cage_physical_ai/invariants.py)). Each is a frozen dataclass naming `(invariant_id, state_key, threshold_key, gamma)`; [`SpatialSeparationBarrier`](../../src/cage_physical_ai/invariants.py) compiles into the kernel's invariant-parametric `ControlBarrierFunction` ([`cbf_engine.py`](../../src/gateway/governance/safety/cbf_engine.py)) and evaluates atomically in Redis, while instantaneous velocity and joint-torque ceilings compile into [`UpperBoundEnvelopeGuard`](../../src/cage_physical_ai/upper_bound_guard.py) (`h(x) = max_limit - x`, checking both measured telemetry `<= max_limit` and requested setpoint/delta `<= max_limit` without depleting Redis state):
 
 - **`SpatialSeparationBarrier` (`CTRL_PHYS_001`)**:
   - Invariant ID: `physical_ai.spatial_separation`
@@ -72,13 +72,15 @@ Barriers are declarative rather than procedural ([`invariants.py`](../../src/cag
 - **`KinematicVelocityBarrier` (`CTRL_PHYS_002`)**:
   - Invariant ID: `physical_ai.kinematic_velocity`
   - State Key: `safety:end_effector_velocity_mm_s`
-  - Threshold: `domains.physical_ai.max_velocity_mm_s` (\( \gamma = 0.4 \))
+  - Threshold: `domains.physical_ai.max_velocity_mm_s`
+  - Algebra: \( h(v) = v_{\max} - v \ge 0 \) with both measured and commanded velocity constrained below \( v_{\max} \) via [`UpperBoundEnvelopeGuard`](../../src/cage_physical_ai/upper_bound_guard.py).
   - Clamps velocity trajectories to prevent hazardous kinetic energy transfer.
 
 - **`TorqueSaturationBarrier` (`CTRL_PHYS_003`)**:
   - Invariant ID: `physical_ai.torque_saturation`
   - State Key: `safety:joint_torque_nm`
-  - Threshold: `domains.physical_ai.max_joint_torque_nm` (\( \gamma = 0.3 \))
+  - Threshold: `domains.physical_ai.max_joint_torque_nm`
+  - Algebra: \( h(\tau) = \tau_{\max} - \tau \ge 0 \) with both measured and commanded torque constrained below \( \tau_{\max} \) via [`UpperBoundEnvelopeGuard`](../../src/cage_physical_ai/upper_bound_guard.py).
   - Prevents motor over-torque, actuator strain, and mechanical crush hazards.
 
 **Thresholds.** The plugin contributes the `physical_ai` threshold section. `assemble_governor()` validates `domains.physical_ai` in [`config/governance_thresholds.json`](../../config/governance_thresholds.json) against [`PhysicalAIThresholds`](../../src/cage_physical_ai/thresholds.py) and refuses startup if the section is missing or invalid. The shipped values (500 mm separation, 250 mm/s velocity, 50 N·m torque) are **reference-only**; adopters must derive real limits from a cell-specific ISO/TS 15066 risk assessment.
@@ -93,7 +95,7 @@ Barriers are declarative rather than procedural ([`invariants.py`](../../src/cag
 
 1. **`KinematicBarrierTier`** (`phase=2, order=3`, [`kinematic_barrier_tier.py`](../../src/cage_physical_ai/tiers/kinematic_barrier_tier.py)):
    - Claims every action in `PHYSICAL_AI_GOVERNED_ACTIONS` plus `move_arm` and `move_effector`.
-   - Commits against the spatial, velocity, and torque CBFs in turn and rolls back earlier commits if a later barrier is violated.
+   - Evaluates against the spatial CBF and the velocity and torque upper-bound guards in turn and rolls back earlier commits if a later barrier is violated.
    - If built without a CBF, it returns a HARD `KINEMATIC_BARRIER_UNCONFIGURED` violation (fail closed).
 
 2. **`PhysicalSafetyConsensusTier`** (`phase=1, order=5`, [`physical_consensus_tier.py`](../../src/cage_physical_ai/tiers/physical_consensus_tier.py)):

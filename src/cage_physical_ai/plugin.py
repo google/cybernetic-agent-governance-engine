@@ -31,8 +31,6 @@ from src.cage_physical_ai.ground_truth import (
     SimulatedTorqueSensorProvider,
     SimulatedVelocitySensorProvider,
     spatial_cost_resolver,
-    torque_cost_resolver,
-    velocity_cost_resolver,
 )
 from src.cage_physical_ai.invariants import (
     KinematicVelocityBarrier,
@@ -44,6 +42,7 @@ from src.cage_physical_ai.tiers.physical_consensus_tier import (
     build_physical_consensus_contribution,
 )
 from src.cage_physical_ai.tools.tool_provider import PhysicalAIToolProvider
+from src.cage_physical_ai.upper_bound_guard import UpperBoundEnvelopeGuard
 from src.gateway.governance.consensus.engine import extract_field_magnitude
 from src.gateway.governance.contracts import (
     CagePlugin,
@@ -78,15 +77,11 @@ class PhysicalAICagePlugin(CagePlugin):
             invariant=spatial_barrier,
             skip_epoch_seed=True,
         )
-        velocity_cbf = ControlBarrierFunction(
-            cost_resolver=velocity_cost_resolver,
+        velocity_guard = UpperBoundEnvelopeGuard(
             invariant=velocity_barrier,
-            skip_epoch_seed=True,
         )
-        torque_cbf = ControlBarrierFunction(
-            cost_resolver=torque_cost_resolver,
+        torque_guard = UpperBoundEnvelopeGuard(
             invariant=torque_barrier,
-            skip_epoch_seed=True,
         )
 
         spatial_provider = SimulatedSpatialSensorProvider()
@@ -97,7 +92,7 @@ class PhysicalAICagePlugin(CagePlugin):
             domain=self.name,
             maturity=self.maturity,
             tiers=create_physical_ai_tiers(
-                cbf=(spatial_cbf, velocity_cbf, torque_cbf),
+                cbf=(spatial_cbf, velocity_guard, torque_guard),
             ),
             invariants=(spatial_barrier, velocity_barrier, torque_barrier),
             magnitude_extractor=extract_field_magnitude("velocity_m_s"),

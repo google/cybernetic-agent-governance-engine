@@ -113,13 +113,13 @@ class SimulatedSpatialSensorProvider(_SimulatedPhysicalSensorProvider):
 
 
 class SimulatedVelocitySensorProvider(_SimulatedPhysicalSensorProvider):
-    """Simulated velocity-margin sensor for ``KinematicVelocityBarrier``."""
+    """Simulated velocity sensor for ``KinematicVelocityBarrier``."""
 
     def __init__(
         self,
         *,
-        initial_scalar: float = 700.0,
-        barrier_floor: float = 250.0,
+        initial_scalar: float = 0.0,
+        barrier_floor: float = 0.0,
         drift_sigma: float = 0.0,
         seed: int | None = None,
         source: SimulatedSource | None = None,
@@ -137,13 +137,13 @@ class SimulatedVelocitySensorProvider(_SimulatedPhysicalSensorProvider):
 
 
 class SimulatedTorqueSensorProvider(_SimulatedPhysicalSensorProvider):
-    """Simulated joint-torque margin sensor for ``TorqueSaturationBarrier``."""
+    """Simulated joint-torque sensor for ``TorqueSaturationBarrier``."""
 
     def __init__(
         self,
         *,
-        initial_scalar: float = 150.0,
-        barrier_floor: float = 45.0,
+        initial_scalar: float = 0.0,
+        barrier_floor: float = 0.0,
         drift_sigma: float = 0.0,
         seed: int | None = None,
         source: SimulatedSource | None = None,

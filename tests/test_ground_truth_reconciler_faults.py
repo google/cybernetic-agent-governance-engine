@@ -491,3 +491,83 @@ def test_ground_truth_provider_without_declared_source_id_fails_closed(
     assert (
         read_verified_state(sync_redis, "finance.cash_balance", signer=signer) is None
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault_mode", ALL_TEN_FAULT_MODES)
+@pytest.mark.parametrize(
+    ("provider_factory", "invariant", "action", "params"),
+    [
+        (
+            lambda: SimulatedVelocitySensorProvider(seed=42),
+            KinematicVelocityBarrier(),
+            "dispatch_trajectory",
+            {"target_velocity_mm_s": 25.0},
+        ),
+        (
+            lambda: SimulatedTorqueSensorProvider(seed=42),
+            TorqueSaturationBarrier(),
+            "actuate_joint",
+            {"torque_nm": 5.0},
+        ),
+    ],
+    ids=["physical_ai_velocity", "physical_ai_torque"],
+)
+async def test_upper_bound_guard_fails_closed_across_all_ten_fault_modes(
+    monkeypatch: pytest.MonkeyPatch,
+    fault_mode: FaultMode,
+    provider_factory: Any,
+    invariant: Any,
+    action: str,
+    params: dict[str, Any],
+) -> None:
+    """UpperBoundEnvelopeGuard fails closed on every fault mode in enforcing posture."""
+    import asyncio
+
+    fakeredis_aioredis = pytest.importorskip("fakeredis.aioredis")
+
+    from src.cage_physical_ai.upper_bound_guard import UpperBoundEnvelopeGuard
+    from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
+
+    monkeypatch.setenv("CAGE_ENV", "staging")
+    server = fakeredis.FakeServer()
+    boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=server)
+    async_redis = fakeredis_aioredis.FakeRedis(server=server, decode_responses=True)
+    raw_mod = MagicMock()
+    raw_mod.get_raw_client.return_value = async_redis
+    monkeypatch.setattr(
+        "src.gateway.governance.safety.cbf_engine.redis_client", raw_mod
+    )
+    monkeypatch.setattr(
+        "src.gateway.governance.safety.cbf_engine.sync_redis_client",
+        boot.sync_redis,
+    )
+
+    provider = provider_factory()
+    boot.sync_redis.set(invariant.state_key, str(provider.source.initial_scalar))
+    boot.sync_redis.set(FENCE_EPOCH_KEY, "0")
+
+    reconciler = GroundTruthReconciler(
+        provider=provider,
+        redis_client=boot.sync_redis,
+        signer=boot.reconciler_signer,
+    )
+    assert (
+        await asyncio.to_thread(reconciler.reconcile_once, invariant.invariant_id)
+        is not None
+    )
+
+    provider.inject_fault(fault_mode)
+    assert (
+        await asyncio.to_thread(reconciler.reconcile_once, invariant.invariant_id)
+        is None
+    )
+
+    guard = UpperBoundEnvelopeGuard(invariant=invariant)
+    result = await guard.commit_barrier_checked(action, dict(params))
+    assert result.committed is False
+    assert (
+        "RECONCILIATION" in result.message
+        or "Ground truth" in result.message
+        or "R-05" in result.message
+    )
