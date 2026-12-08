@@ -120,8 +120,8 @@
     "description": "FTRA reachability gate"
   },
   "_hitl": {
-    "citation": "DORA Art. 10",
-    "sla_hours": 8.0,
+    "citation": "EU AI Act Art. 14 / GDPR Art. 22(3) (human oversight & intervention — 4h internal SLA matching DeferQueue._DEFAULT_TTL)",
+    "sla_hours": 4.0,
     "pii_retention_authority": "GDPR Art. 5(1)(e)",
     "injection_citation": "EU AI Act Article 15 (accuracy, robustness and cybersecurity)"
   }

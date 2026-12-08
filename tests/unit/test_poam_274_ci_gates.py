@@ -217,7 +217,9 @@ def test_lint_and_precommit_wire_all_security_gates() -> None:
 def test_regional_posture_scripts_fail_closed_on_half_sentinel_and_missing_configs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """APAC/EU posture scripts must fail closed on half SR 26-2 sentinels, missing tfvars, or missing manifests."""
+    """APAC/EU posture scripts must enforce structured SR 26-2 sentinels, tfvars, manifests, and --skip-universal."""
+    import json
+
     monkeypatch.chdir(tmp_path)
     (tmp_path / "config" / "thresholds").mkdir(parents=True)
     (tmp_path / "compliance" / "lula").mkdir(parents=True)
@@ -235,6 +237,78 @@ def test_regional_posture_scripts_fail_closed_on_half_sentinel_and_missing_confi
     eu_sr_errors = check_eu_ecb_posture.check_sr262_sentinel()
     assert len(apac_sr_errors) == 1
     assert len(eu_sr_errors) == 1
+
+    # Planted comment-only regression: both phrases present in prose without SR_26_2_SENTINEL must fail.
+    comment_only = json.dumps({"_comment": "SR 26-2 has no legal force outside US_FED"})
+    (tmp_path / "config" / "thresholds" / "APAC_MAS_BASELINE.json").write_text(
+        comment_only, encoding="utf-8"
+    )
+    (tmp_path / "config" / "thresholds" / "EU_ECB_BASELINE.json").write_text(
+        comment_only, encoding="utf-8"
+    )
+    assert check_apac_mas_posture.check_sr262_sentinel()
+    assert check_eu_ecb_posture.check_sr262_sentinel()
+
+    # Planted split-phrase / unquarantined regression: top-level governance_controls or disclaimer outside description must fail.
+    unquarantined = json.dumps(
+        {
+            "governance_controls": {
+                "SR_26_2_SENTINEL": {
+                    "control_id": "SR_26_2_SENTINEL",
+                    "sentinel_ref": "SR 26-2",
+                    "status": "ACKNOWLEDGED",
+                    "description": "Telemetry suppression sentinel — SR 26-2 has no legal force.",
+                }
+            }
+        }
+    )
+    split_disclaimer = json.dumps(
+        {
+            "_comment": "This carries no legal force.",
+            "_documentation": {
+                "governance_controls": {
+                    "SR_26_2_SENTINEL": {
+                        "control_id": "SR_26_2_SENTINEL",
+                        "sentinel_ref": "SR 26-2",
+                        "status": "ACKNOWLEDGED",
+                        "description": "Telemetry suppression sentinel — SR 26-2 only.",
+                    }
+                }
+            },
+        }
+    )
+    (tmp_path / "config" / "thresholds" / "APAC_MAS_BASELINE.json").write_text(
+        unquarantined, encoding="utf-8"
+    )
+    (tmp_path / "config" / "thresholds" / "EU_ECB_BASELINE.json").write_text(
+        split_disclaimer, encoding="utf-8"
+    )
+    assert check_apac_mas_posture.check_sr262_sentinel()
+    assert check_eu_ecb_posture.check_sr262_sentinel()
+
+    # Valid structured _documentation.governance_controls.SR_26_2_SENTINEL passes.
+    valid_sentinel = json.dumps(
+        {
+            "_documentation": {
+                "governance_controls": {
+                    "SR_26_2_SENTINEL": {
+                        "control_id": "SR_26_2_SENTINEL",
+                        "sentinel_ref": "SR 26-2",
+                        "status": "ACKNOWLEDGED",
+                        "description": "SR 26-2 acknowledgment. This sentinel carries no legal force.",
+                    }
+                }
+            }
+        }
+    )
+    (tmp_path / "config" / "thresholds" / "APAC_MAS_BASELINE.json").write_text(
+        valid_sentinel, encoding="utf-8"
+    )
+    (tmp_path / "config" / "thresholds" / "EU_ECB_BASELINE.json").write_text(
+        valid_sentinel, encoding="utf-8"
+    )
+    assert check_apac_mas_posture.check_sr262_sentinel() == []
+    assert check_eu_ecb_posture.check_sr262_sentinel() == []
 
     # Missing logging / manifest files must produce non-empty error lists.
     assert check_apac_mas_posture.check_mas_feat_manifests()
@@ -256,6 +330,32 @@ def test_regional_posture_scripts_fail_closed_on_half_sentinel_and_missing_confi
     assert any(
         "enable_audit_logging" in e for e in check_eu_ecb_posture.check_dora_logging()
     )
+
+    # --skip-universal omits universal ISO 42001 manifest checks, while default runs them.
+    (tmp_path / "compliance" / "lula" / "lula-validation-mas-feat.yaml").write_text(
+        "component-definition: {}\n", encoding="utf-8"
+    )
+    (
+        tmp_path / "compliance" / "lula" / "lula-validation-eu-ai-act-art9.yaml"
+    ).write_text("component-definition: {}\n", encoding="utf-8")
+    (tmp_path / "infra" / "targets" / "gcp-gke" / "apac-prod.tfvars").write_text(
+        'region = "asia-southeast1"\ncage_deployment_region = "APAC_MAS"\nenvironment = "prod"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "infra" / "targets" / "gcp-gke" / "eu-prod.tfvars").write_text(
+        'region = "europe-west1"\ncage_deployment_region = "EU_ECB"\nenvironment = "prod"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "infra" / "targets" / "gcp-gke" / "apac-dev.tfvars").write_text(
+        "enforce_in_dev = true\nenable_audit_logging = true\n", encoding="utf-8"
+    )
+    (tmp_path / "infra" / "targets" / "gcp-gke" / "eu-dev.tfvars").write_text(
+        "enforce_in_dev = true\nenable_audit_logging = true\n", encoding="utf-8"
+    )
+    assert check_apac_mas_posture.main(["--skip-universal"]) == 0
+    assert check_eu_ecb_posture.main(["--skip-universal"]) == 0
+    assert check_apac_mas_posture.main([]) == 1
+    assert check_eu_ecb_posture.main([]) == 1
 
 
 @pytest.mark.allow_hermetic_gcloud

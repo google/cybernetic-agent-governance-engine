@@ -102,9 +102,9 @@
     "description": "FTRA reachability gate"
   },
   "_hitl": {
-    "citation": "MAS FEAT §3.4",
-    "sla_hours": 12.0,
+    "citation": "MAS FEAT Principles 7, 10-11 (Accountability — internal approval & external review — 4h internal SLA matching DeferQueue._DEFAULT_TTL)",
+    "sla_hours": 4.0,
     "pii_retention_authority": "MAS Notice 655 §4.3",
-    "injection_citation": "MAS FEAT §4.2 (robustness of AI systems)"
+    "injection_citation": "MAS FEAT Principle 4 (AIDA decisions behave as designed)"
   }
 }

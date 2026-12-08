@@ -249,20 +249,16 @@ in the DeferQueue.
 
 ## 7. Regional HITL SLA Requirements
 
-CAGE defines region-specific HITL resolution SLAs based on the active deployment region
-(`CAGE_DEPLOYMENT_REGION`) via `HITL_SLA_HOURS` and `HITL_CITATIONS` in
-`src/gateway/governance/constants.py` (with `HITL_SLA_HOURS_DEFAULT` and
-`HITL_CITATION_DEFAULT` as fallbacks):
+CAGE uses a unified **4.0-hour internal operational SLA** matching `DeferQueue._DEFAULT_TTL` (`14,400` s) across all three jurisdictions while retaining distinct legal bases in `config/compliance/*_BASELINE.json` (loaded into `HITL_SLA_HOURS` and `HITL_CITATIONS` in `src/gateway/governance/constants.py`; `HITL_SLA_HOURS_DEFAULT` and `HITL_CITATION_DEFAULT` are dormant fallbacks per `POAM-2026-129`):
 
-| Region | SLA | Regulatory Authority |
+| Region | Internal SLA | Governing Legal Basis (No Statutory Hour Deadline) |
 |---|---|---|
-| `US_FED` | **4 hours** | SR 26-2 §3.2 |
-| `EU_ECB` | **2 hours** | DORA Art. 10 |
-| `APAC_MAS` | **1 hour** | MAS FEAT §3.2 |
-| *(default/unset)* | **4 hours** | ISO 42001 §A.8.4 fallback |
+| `US_FED` | **4.0 hours** (matches `_DEFAULT_TTL`) | **NIST AI 600-1 §2.7** (`SR 26-2` Footnote 3 excludes agentic AI) |
+| `EU_ECB` | **4.0 hours** (matches `_DEFAULT_TTL`) | **EU AI Act Art. 14** / **GDPR Art. 22(3)** |
+| `APAC_MAS` | **4.0 hours** (matches `_DEFAULT_TTL`) | **MAS FEAT Principle 7**, **MAS FEAT Principle 10**, **MAS FEAT Principle 11** |
+| *(default/unset)* | **4.0 hours** | **ISO/IEC 42001 §A.8.4** dormant fallback |
 
-SLA constants are loaded at startup in `src/gateway/governance/constants.py` (`HITL_SLA_HOURS`, `HITL_CITATIONS`).
-SR 26-2 §3.2 (4-hour SLA) has no legal force outside `US_FED` deployments.
+`HITL_SLA_HOURS` and `HITL_CITATIONS` are loaded at startup in `src/gateway/governance/constants.py`; runtime ticket expiry in `DeferQueue` is uniformly `4.0` hours (`_DEFAULT_TTL = 3600 * 4`).
 
 ---
 

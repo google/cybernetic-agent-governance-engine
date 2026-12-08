@@ -99,3 +99,50 @@ run "development_posture_allows_empty_gateway_telemetry_keys" {
     error_message = "development posture must allow empty gateway telemetry keys"
   }
 }
+
+run "aws_region_maps_strictly_for_supported_jurisdictions" {
+  command = plan
+
+  assert {
+    condition     = nonsensitive(kubernetes_secret.gcs_credentials.data["AWS_REGION"]) == "us-east-1"
+    error_message = "US_FED must map AWS_REGION strictly to us-east-1"
+  }
+}
+
+run "eu_ecb_maps_aws_region_to_eu_west_1" {
+  command = plan
+
+  variables {
+    cage_deployment_region = "EU_ECB"
+  }
+
+  assert {
+    condition     = nonsensitive(kubernetes_secret.gcs_credentials.data["AWS_REGION"]) == "eu-west-1"
+    error_message = "EU_ECB must map AWS_REGION strictly to eu-west-1"
+  }
+}
+
+run "apac_mas_maps_aws_region_to_ap_southeast_1" {
+  command = plan
+
+  variables {
+    cage_deployment_region = "APAC_MAS"
+  }
+
+  assert {
+    condition     = nonsensitive(kubernetes_secret.gcs_credentials.data["AWS_REGION"]) == "ap-southeast-1"
+    error_message = "APAC_MAS must map AWS_REGION strictly to ap-southeast-1"
+  }
+}
+
+run "unknown_jurisdiction_refused_without_us_east_1_fallback" {
+  command = plan
+
+  variables {
+    cage_deployment_region = "AU_ASIC"
+  }
+
+  expect_failures = [
+    var.cage_deployment_region,
+  ]
+}

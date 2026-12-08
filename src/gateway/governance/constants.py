@@ -700,14 +700,17 @@ _HITL_REQUIRED_STR_KEYS: tuple[str, ...] = (
     "injection_citation",
 )
 
-# HITL SLA citations — jurisdiction-specific escalation authority
-# PR B T-B5: These are now loaded from regional baseline JSONs (_hitl section)
-# instead of being imported from domain plugin constants.
+# HITL SLA citations — jurisdiction-specific legal bases for human oversight
+# (POAM-2026-129). Loaded at import time from config/compliance/*_BASELINE.json.
+# Note: active src/ code no longer calls HITL_CITATIONS or HITL_SLA_HOURS after
+# e050dde3 (#673); DeferQueue enforces a uniform 4.0h internal _DEFAULT_TTL.
 HITL_CITATIONS: dict[str, str] = {}
 # Deprecated dormant fallback retained for doc/harness backwards compatibility only.
 HITL_CITATION_DEFAULT: str = "ISO 42001 A.8.4 (AI system operation controls)"
 
-# FINDING-09 — HITL SLA hours, keyed identically to HITL_CITATIONS above.
+# FINDING-09 — HITL internal operational SLA hours (4.0h unified across regions
+# matching DeferQueue._DEFAULT_TTL under POAM-2026-129; no jurisdiction mandates
+# a numeric AI-HITL hour deadline).
 HITL_SLA_HOURS: dict[str, float] = {}
 HITL_SLA_HOURS_DEFAULT: float = 4.0  # Deprecated dormant fallback; unused in runtime.
 

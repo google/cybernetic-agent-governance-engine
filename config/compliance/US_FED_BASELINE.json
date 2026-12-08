@@ -104,9 +104,9 @@
     "description": "FTRA reachability gate"
   },
   "_hitl": {
-    "citation": "SR 26-2 §IV.D",
+    "citation": "NIST AI 600-1 §2.7 (Human-AI Configuration — 4h internal SLA matching DeferQueue._DEFAULT_TTL; SR 26-2 Footnote 3 excludes agentic AI)",
     "sla_hours": 4.0,
     "pii_retention_authority": "FISMA AU-11",
-    "injection_citation": "AI 600-1 §3.2.1 (input validation and prompt injection defense)"
+    "injection_citation": "AI 600-1 §2.9 (Information Security — prompt injection)"
   }
 }

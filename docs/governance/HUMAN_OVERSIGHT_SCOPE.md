@@ -11,11 +11,10 @@
 
 This document defines the human oversight scope for the Cybernetic AI Governance Engine (CAGE). It satisfies:
 
-- **NIST AI 600-1 §2.7** — Human-AI Configuration controls
-- **ISO 42001 §A.8.4** — Human oversight of AI system decisions
-- **SR 26-2 §3.2** — US Federal Reserve HITL SLA requirements (US_FED only)
-- **DORA Art. 10** — ICT incident management oversight (EU_ECB only)
-- **MAS FEAT §3.2** — Human oversight of AI decisions (APAC_MAS only)
+- **NIST AI 600-1 §2.7** — Human-AI Configuration (US_FED primary oversight basis; `SR 26-2` Footnote 3 excludes agentic AI)
+- **ISO/IEC 42001 §A.8.4** — Communication of incidents (system operation / pause baseline control)
+- **EU AI Act Art. 14** & **GDPR Art. 22(3)** — Human oversight and automated-decision intervention (EU_ECB)
+- **MAS FEAT Principle 7**, **MAS FEAT Principle 10**, **MAS FEAT Principle 11** — Accountability pillar internal approval and external review channels (APAC_MAS)
 
 ---
 
@@ -68,20 +67,17 @@ every post-approval execution decision enters the signed governance evidence cha
 
 ## SLA Requirements by Region
 
-CAGE defines region-specific HITL resolution SLAs based on the active deployment
-region (`CAGE_DEPLOYMENT_REGION`) in [`constants.py`](../../src/gateway/governance/constants.py)
-(`HITL_SLA_HOURS` and `HITL_CITATIONS`, with `HITL_SLA_HOURS_DEFAULT` and
-`HITL_CITATION_DEFAULT` fallbacks):
+All three regions share a **4.0-hour internal operational SLA** matching [`DeferQueue._DEFAULT_TTL`](../../src/gateway/governance/defer_queue.py#L88) (`14,400` s), while keeping per-region legal bases in [`config/compliance/*_BASELINE.json`](../../config/compliance/) loaded into [`constants.py`](../../src/gateway/governance/constants.py#L706-L713) (`HITL_CITATIONS` and `HITL_SLA_HOURS`). After `hitl_escalator.py` was retired in `#673`, active runtime execution enforces [`DeferQueue._DEFAULT_TTL`](../../src/gateway/governance/defer_queue.py#L88) (`4.0` h) uniformly and does not vary TTL by `HITL_SLA_HOURS` (`POAM-2026-129`).
 
-| Region | SLA | Regulatory Authority |
+| Region | Internal SLA | Governing Legal Basis (No Statutory Hour Deadline) |
 |---|---|---|
-| `US_FED` | **4 hours** | SR 26-2 §3.2 — Federal Reserve supervisory guidance on model risk management |
-| `EU_ECB` | **2 hours** | DORA Art. 10 — ICT incident management for major incidents |
-| `APAC_MAS` | **1 hour** | MAS FEAT §3.2 — Human oversight of AI decisions |
-| *(default)* | **4 hours** | ISO 42001 §A.8.4 fallback |
+| `US_FED` | **4.0 hours** (matches `_DEFAULT_TTL`) | **NIST AI 600-1 §2.7** — Human-AI Configuration (`SR 26-2` Footnote 3 explicitly excludes generative and agentic AI from MRM scope) |
+| `EU_ECB` | **4.0 hours** (matches `_DEFAULT_TTL`) | **EU AI Act Art. 14** & **GDPR Art. 22(3)** — Human oversight and safeguards with human intervention (`DORA Art. 10` covers ICT detection, not AI HITL SLA) |
+| `APAC_MAS` | **4.0 hours** (matches `_DEFAULT_TTL`) | **MAS FEAT Principle 7**, **MAS FEAT Principle 10**, **MAS FEAT Principle 11** — Accountability internal approval and external review channels (no numeric hour SLA in FEAT) |
+| *(default)* | **4.0 hours** | **ISO/IEC 42001 §A.8.4** (`HITL_SLA_HOURS_DEFAULT`, dormant offline fallback) |
 
-> [!IMPORTANT]
-> SR 26-2 §3.2 (4-hour SLA) is a US Federal Reserve requirement that has no legal force outside `US_FED` deployments. EU_ECB and APAC_MAS deployments must use their respective regional SLAs.
+> [!NOTE]
+> Per `POAM-2026-129`, the `4.0` h figure above is an **internal operational SLA** matching `DeferQueue._DEFAULT_TTL` (`14,400` s), not a statutory deadline. Historical `4/2/1` and `4/8/12` tables were superseded because none of these jurisdictions mandates a numeric AI-HITL hour limit.
 
 ---
 

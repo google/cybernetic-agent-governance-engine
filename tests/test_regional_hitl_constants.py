@@ -85,9 +85,9 @@ class TestHitlConstantsInBaselines:
     @pytest.mark.parametrize(
         "region,expected_substring",
         [
-            ("US_FED", "SR 26-2"),
-            ("EU_ECB", "DORA Art. 10"),
-            ("APAC_MAS", "MAS FEAT"),
+            ("US_FED", "NIST AI 600-1 §2.7"),
+            ("EU_ECB", "EU AI Act Art. 14"),
+            ("APAC_MAS", "MAS FEAT Principles 7, 10-11"),
         ],
     )
     def test_hitl_citations_are_region_specific(
@@ -223,8 +223,13 @@ class TestRegionalBehaviorParity:
             baseline = json.load(fh)
 
         hitl = baseline.get("_hitl", {})
-        assert "SR 26-2" in hitl.get("citation", "")
+        assert "NIST AI 600-1 §2.7" in hitl.get("citation", "")
+        assert "SR 26-2 Footnote 3" in hitl.get("citation", "")
         assert hitl.get("sla_hours") == 4.0
+        assert (
+            hitl.get("injection_citation")
+            == "AI 600-1 §2.9 (Information Security — prompt injection)"
+        )
 
     def test_eu_ecb_baseline_has_expected_hitl_values(self):
         """Verify that EU_ECB compliance baseline JSON has expected HITL values."""
@@ -238,8 +243,13 @@ class TestRegionalBehaviorParity:
             baseline = json.load(fh)
 
         hitl = baseline.get("_hitl", {})
-        assert "DORA Art. 10" in hitl.get("citation", "")
-        assert hitl.get("sla_hours") == 8.0
+        assert "EU AI Act Art. 14" in hitl.get("citation", "")
+        assert "GDPR Art. 22(3)" in hitl.get("citation", "")
+        assert hitl.get("sla_hours") == 4.0
+        assert (
+            hitl.get("injection_citation")
+            == "EU AI Act Article 15 (accuracy, robustness and cybersecurity)"
+        )
 
     def test_apac_mas_baseline_has_expected_hitl_values(self):
         """Verify that APAC_MAS compliance baseline JSON has expected HITL values."""
@@ -253,8 +263,37 @@ class TestRegionalBehaviorParity:
             baseline = json.load(fh)
 
         hitl = baseline.get("_hitl", {})
-        assert "MAS FEAT" in hitl.get("citation", "")
-        assert hitl.get("sla_hours") == 12.0
+        assert "MAS FEAT Principles 7, 10-11" in hitl.get("citation", "")
+        assert hitl.get("sla_hours") == 4.0
+        assert (
+            hitl.get("injection_citation")
+            == "MAS FEAT Principle 4 (AIDA decisions behave as designed)"
+        )
+
+    def test_unified_sla_hours_and_no_dead_hitl_duplicates(self):
+        """POAM-2026-129: uniform 4.0h internal SLA matches DeferQueue._DEFAULT_TTL; no duplicate copies remain."""
+        from src.gateway.governance.defer_queue import _DEFAULT_TTL
+
+        if not const_mod.HITL_SLA_HOURS:
+            importlib.reload(const_mod)
+
+        expected_hours = _DEFAULT_TTL / 3600.0
+        assert expected_hours == 4.0
+        assert all(
+            const_mod.HITL_SLA_HOURS[r] == expected_hours for r in SUPPORTED_REGIONS
+        )
+
+        repo_root = Path(__file__).parent.parent
+        assert not (repo_root / "src" / "cage_finance" / "constants.py").exists()
+        for region in SUPPORTED_REGIONS:
+            thresh = json.loads(
+                (
+                    repo_root / "config" / "thresholds" / f"{region}_BASELINE.json"
+                ).read_text(encoding="utf-8")
+            )
+            assert "_hitl" not in thresh, (
+                f"Dead duplicate _hitl key must not remain in config/thresholds/{region}_BASELINE.json"
+            )
 
 
 def _copy_compliance_baselines(tmp_path: Path) -> Path:

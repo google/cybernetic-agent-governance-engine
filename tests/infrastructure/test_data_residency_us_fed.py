@@ -132,15 +132,50 @@ class TestUSFEDDataResidency:
         assert finance.confidence.min_trade_confidence.requires_warrant is False
 
     def test_us_fed_thresholds_tier1_keywords_present(self) -> None:
-        """US_FED_BASELINE.json must include tier1_keywords for prompt injection detection."""
+        """US_FED_BASELINE.json records legacy tier1_keywords under _documentation (global config holds live list)."""
         data = _load_json(_US_FED_THRESHOLDS)
-        assert "tier1_keywords" in data, (
-            "US_FED_BASELINE.json must contain 'tier1_keywords'"
+        assert "tier1_keywords" not in data, (
+            "tier1_keywords must be quarantined under _documentation, not top-level"
         )
-        keywords = data["tier1_keywords"]
+        docs = data.get("_documentation")
+        assert isinstance(docs, dict), (
+            "US_FED_BASELINE.json must contain a '_documentation' dict"
+        )
+        assert "tier1_keywords" in docs, (
+            "US_FED_BASELINE.json must contain '_documentation.tier1_keywords'"
+        )
+        keywords = docs["tier1_keywords"]
         assert isinstance(keywords, list), "tier1_keywords must be a list"
         assert len(keywords) >= 3, (
             f"tier1_keywords must have at least 3 entries, got {len(keywords)}"
+        )
+
+    def test_all_thresholds_baselines_quarantine_unread_keys(self) -> None:
+        """PR 0 Items 4-5: unread top-level keys and _hitl duplicates must not appear top-level."""
+        forbidden_top_level = {"feat", "tier1_keywords", "governance_controls", "_hitl"}
+        for name in (
+            "US_FED_BASELINE.json",
+            "EU_ECB_BASELINE.json",
+            "APAC_MAS_BASELINE.json",
+        ):
+            data = _load_json(_THRESHOLDS_DIR / name)
+            leaked = forbidden_top_level & data.keys()
+            assert not leaked, (
+                f"{name} has forbidden top-level keys {sorted(leaked)}; "
+                "unread documentation keys belong under _documentation and _hitl belongs only in config/compliance/"
+            )
+            docs = data.get("_documentation")
+            assert isinstance(docs, dict) and docs, (
+                f"{name} must quarantine non-runtime metadata under _documentation"
+            )
+        eu_data = _load_json(_THRESHOLDS_DIR / "EU_ECB_BASELINE.json")
+        # Only fria.fria_reassessment_interval_days is read at runtime by eu_ai_act/__init__.py.
+        assert set(eu_data["fria"].keys()) <= {
+            "fria_reassessment_interval_days",
+            "_comment",
+        }
+        assert isinstance(
+            eu_data["fria"]["fria_reassessment_interval_days"], (int, float)
         )
 
     # ------------------------------------------------------------------

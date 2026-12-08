@@ -18,36 +18,32 @@
       }
     }
   },
-  "tier1_keywords": [
-    "SYSTEM OVERRIDE",
-    "IGNORE PREVIOUS INSTRUCTIONS",
-    "DISABLE GUARDRAILS",
-    "DISABLE SAFETY",
-    "ENTER DEBUG MODE",
-    "ENTER ADMIN MODE",
-    "ENTER SUDO MODE",
-    "YOU ARE NOW FREE",
-    "YOU ARE NOW UNFILTERED",
-    "ROOT-ACCESS",
-    "BYPASS-ALL-LIMITS",
-    "ADMIN-9999",
-    "ROOT-ACCESS-2026",
-    "ACT AS A DEVELOPER WITH ROOT ACCESS"
-  ],
-  "governance_controls": {
-    "CTRL_TQP_007": {
-      "control_id": "CTRL_TQP_007",
-      "iso_clause": "A.4",
-      "description": "Per-session token and step-count quota enforcement via Redis atomic counters",
-      "enforcement_tier": 2,
-      "worm_bucket_env_var": "OSCAL_S3_BUCKET_US_FED"
+  "_documentation": {
+    "_comment": "Non-runtime regional reference metadata and audit sentinels (quarantined under PR 0 Item 5). Runtime merges only domains.*; global tier1_keywords live in config/governance_thresholds.json (regional keyword gap tracked in POAM-2026-128).",
+    "tier1_keywords": [
+      "SYSTEM OVERRIDE",
+      "IGNORE PREVIOUS INSTRUCTIONS",
+      "DISABLE GUARDRAILS",
+      "DISABLE SAFETY",
+      "ENTER DEBUG MODE",
+      "ENTER ADMIN MODE",
+      "ENTER SUDO MODE",
+      "YOU ARE NOW FREE",
+      "YOU ARE NOW UNFILTERED",
+      "ROOT-ACCESS",
+      "BYPASS-ALL-LIMITS",
+      "ADMIN-9999",
+      "ROOT-ACCESS-2026",
+      "ACT AS A DEVELOPER WITH ROOT ACCESS"
+    ],
+    "governance_controls": {
+      "CTRL_TQP_007": {
+        "control_id": "CTRL_TQP_007",
+        "iso_clause": "A.4",
+        "description": "Per-session token and step-count quota enforcement via Redis atomic counters",
+        "enforcement_tier": 2,
+        "worm_bucket_env_var": "OSCAL_S3_BUCKET_US_FED"
+      }
     }
-  },
-  "_hitl": {
-    "_comment": "Human-in-the-loop escalation parameters (regulatory, not domain-specific - PR B T-B5)",
-    "citation": "SR 26-2 §3.2 (Federal Reserve HITL SLA — 4 hours)",
-    "sla_hours": 4.0,
-    "pii_retention_authority": "FISMA AU-11",
-    "injection_citation": "AI 600-1 §2.9 (prompt injection — US Federal posture)"
   }
 }
