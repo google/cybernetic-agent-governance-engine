@@ -1356,6 +1356,10 @@ jobs:
         with:
           terraform_version: "1.15.8"
           terraform_wrapper: false
+      - name: Check Terraform formatting recursively (infra/)
+        # Recursive check prevents tests/*.tftest.hcl and nested module files
+        # from drifting silently behind non-recursive directory checks.
+        run: terraform fmt -check -recursive -diff infra/
       - name: Initialise without a backend
         run: terraform -chdir=infra/targets/gcp-gke init -backend=false -input=false
       - name: Run terraform test against the staging profile

@@ -55,8 +55,8 @@ variables {
 
   enforce_in_dev = false
 
-  langfuse_compliance_public_key = "fake-compliance-public-key"
-  langfuse_compliance_secret_key = "fake-compliance-secret-key"
+  langfuse_compliance_public_key    = "fake-compliance-public-key"
+  langfuse_compliance_secret_key    = "fake-compliance-secret-key"
   trusted_operator_identities       = ["alice@hitl-test.internal", "bob@hitl-test.internal"]
   operator_oidc_issuer              = "https://idp.hitl-test.internal"
   operator_oidc_audience            = "cage-compliance-bridge"
