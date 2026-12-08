@@ -152,11 +152,18 @@ resource "google_container_cluster" "primary" {
   }
 
   # ─── AC-3: Master Authorized Networks ───────────────────────────────────────
-  # Dev: Allow all (0.0.0.0/0)
-  # Prod: Only corporate VPN or specific IPs
+  # Dev (!restrict_control_plane): Allow all (0.0.0.0/0) via fallback block below.
+  # Enforcing (restrict_control_plane=true): Always emit
+  # master_authorized_networks_config so GKE keeps the allowlist enabled
+  # (zero external CIDRs allowed when authorized_networks = [] on Connect
+  # Gateway-only non-prod clusters), rather than omitting the block and opening
+  # 0.0.0.0/0.
   dynamic "master_authorized_networks_config" {
-    for_each = var.restrict_control_plane && length(var.authorized_networks) > 0 ? [1] : []
+    for_each = var.restrict_control_plane ? [1] : []
     content {
+      gcp_public_cidrs_access_enabled      = false
+      private_endpoint_enforcement_enabled = true
+
       dynamic "cidr_blocks" {
         for_each = var.authorized_networks
         content {

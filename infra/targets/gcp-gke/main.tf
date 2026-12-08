@@ -1485,27 +1485,33 @@ resource "terraform_data" "poam_019_shared_key_guard" {
   }
 }
 
-# POAM-2026-126 (AC-3 / SC-7): an enforcing posture must name who may reach the
-# control plane. With an empty list the cluster module emits no authorized-networks
-# block, so GKE leaves its allowlist off and the endpoint accepts any address; a /0
-# entry does the same explicitly. staging.tfvars shipped 0.0.0.0/0 under a header
-# that claimed VPN scope, and nothing read the list. The cluster's own node, Pod and
-# Service ranges can always reach the control plane, whatever this list says.
+# POAM-2026-126 / POAM-2026-307 (AC-3 / SC-7): an enforcing posture must keep
+# GKE master_authorized_networks_config enabled with zero /0 entries.
+# Non-empty operator CIDRs are required UNLESS non-prod Connect Gateway is
+# active with named verifier principals (local.connect_gateway_enabled &&
+# local.live_verifier_enabled), in which case gcp_gke_cluster renders
+# master_authorized_networks_config present with zero cidr_blocks rather than
+# omitting the block (which would open GKE to 0.0.0.0/0). Prod/production
+# always forbids Connect Gateway and therefore still requires >= 1 operator CIDR.
+# The cluster's own node, Pod and Service ranges can always reach the control plane.
 resource "terraform_data" "control_plane_access_guard" {
   lifecycle {
     precondition {
       condition = !local.enforcing_posture || (
-        length(var.authorized_networks) > 0 &&
+        (
+          length(var.authorized_networks) > 0 ||
+          (local.connect_gateway_enabled && local.live_verifier_enabled)
+        ) &&
         alltrue([for n in var.authorized_networks : !endswith(n.cidr, "/0")])
       )
       error_message = <<-EOT
-        [POAM-2026-126] AC-3 control-plane access: under an enforcing posture,
-        authorized_networks must hold at least one operator CIDR and no /0.
-        An empty list leaves GKE's allowlist off, so the control plane would accept
-        any address. Supply your VPN range or the deploying machine's egress /32 with
-        TF_VAR_authorized_networks or a --var-file after the profile, never in a
-        committed profile. Terraform's kubernetes and helm providers use the public
-        endpoint, so the machine running terraform must be on the list.
+        [POAM-2026-126 / POAM-2026-307] AC-3 control-plane access: under an
+        enforcing posture, authorized_networks must hold at least one operator
+        CIDR and no /0, unless non-prod Connect Gateway is enabled with named
+        live_test_operator_principals (so gcp_gke_cluster renders an active
+        master_authorized_networks_config block with zero cidr_blocks). Never
+        supply a /0 entry; supply operator CIDRs via TF_VAR_authorized_networks
+        or a --var-file after the profile, never in a committed profile.
       EOT
     }
   }
