@@ -82,12 +82,26 @@ Workstations behind shared NAT (where static `/32` `authorized_networks` entries
    # Staging lifecycle harness flag (Phase 2 & Stage 5b use Fleet Connect Gateway credentials):
    ./scripts/staging_lifecycle.sh --connect-gateway --skip-provision
    ```
+
+   > **Warning (`get-credentials` impersonation caveat — `POAM-2026-307` Finding 1):**
+   > `gcloud container fleet memberships get-credentials` writes `gke-gcloud-auth-plugin --use_application_default_credentials` into `~/.kube/config` while **ignoring** `--impersonate-service-account` / `auth/impersonate_service_account`.
+   > - On hosts *without* `application_default_credentials.json`, `kubectl` fails attempting GCE metadata token retrieval.
+   > - On hosts *with* human `authorized_user` ADC, running bare `kubectl` or `scripts/port_forward_staging.sh` outside `scripts/staging_lifecycle.sh` falls back to human ADC credentials instead of `cage-live-verifier` (`POAM-2026-285` Option B bypass).
+   >
+   > **Workaround for standalone `kubectl` sessions until fixed:** Replace `--use_application_default_credentials` in the generated `~/.kube/config` exec `args:` with explicit impersonation flags (or set `GOOGLE_APPLICATION_CREDENTIALS` to an `impersonated_service_account` ADC file):
+   > ```yaml
+   > args:
+   >   - --account=<operator-email>
+   >   - --impersonate_service_account=cage-live-verifier@<project-id>.iam.gserviceaccount.com
+   > ```
+
 4. **Streaming & Tunnel Operational Constraints**:
-   - **Client/Cluster Version**: `kubectl port-forward` through Connect Gateway requires `kubectl >= 1.31` (native GKE nodes and `cage-staging` satisfy server requirements without installing an in-cluster Connect Agent).
+   - **Client/Cluster Version**: `kubectl port-forward` through Connect Gateway requires `kubectl >= 1.31` (native GKE nodes and `cage-staging` satisfy server requirements without installing an in-cluster Connect Agent). Note: applying `live_verifier_governance_stack`'s `pods/portforward` `"get"` verb via untargeted Terraform currently fails from shared-NAT hosts because `providers.tf` dials `module.gke.cluster_endpoint` directly (`POAM-2026-307` Finding 2), so `port_forward_staging.sh` via Connect Gateway stays unverified until Finding 2 lands.
    - **Stream Quota (`active_streams`)**: Connect Gateway defaults to **10 concurrent active streams** (`connectgateway.googleapis.com/active_streams`) per fleet host project and drops idle streams after ~20–30 minutes. Stop unused port-forward daemons (`bash scripts/port_forward_staging.sh --stop`) before starting GPU/vLLM tunnels alongside core governance tunnels.
-5. **Additive Access Surface (Union with `master_authorized_networks_config`)**:
-   - Connect Gateway routes through Google's Fleet control plane with IAM authorization (`roles/gkehub.gatewayAdmin` + `roles/gkehub.viewer` on `cage-live-verifier`, failing closed via resource preconditions if `live_test_operator_principals` is empty whenever Connect Gateway is enabled), without removing any static maintainer `/32` entries in `master_authorized_networks_config`.
-   - Post-apply control-plane reachability is therefore the **union** of both paths (direct allowlisted IP + IAM-authorized Connect Gateway), not a substitution. Retiring stale or retiring-host static `/32` entries after live Connect Gateway verification (`gcloud container fleet memberships get-credentials` + `kubectl -n governance-stack get pods`) is an explicit separate follow-up decision (`POAM-2026-307`).
+5. **Control-Plane Reachability Posture (`master_authorized_networks_config` + Connect Gateway)**:
+   - Connect Gateway routes through Google's Fleet control plane with IAM authorization (`roles/gkehub.gatewayAdmin` + `roles/gkehub.viewer` on `cage-live-verifier`, failing closed via resource preconditions if `live_test_operator_principals` is empty whenever Connect Gateway is enabled). Where static maintainer `/32` CIDRs also exist in `master_authorized_networks_config`, effective reachability is the **union** of both paths.
+   - **Live `cage-staging` state (`2026-12-08`):** Both legacy static `/32` entries (`POAM-2026-183` residential DHCP `/32` and the stale venue `/32`) have been removed out-of-band on `cage-staging`, leaving `masterAuthorizedNetworksConfig` enforcing zero CIDRs (`enabled: true`, `cidrBlocks: []`, `gcpPublicCidrsAccessEnabled: false`, `privateEndpointEnforcementEnabled: true`) with Connect Gateway `kubectl -n governance-stack get pods` verified.
+   - **CLI & Terraform caveat (`POAM-2026-307` Finding 2):** `gcloud container clusters update --master-authorized-networks` cannot accept an empty list (and `--no-enable-master-authorized-networks` disables enforcement completely, exposing `0.0.0.0/0`), so clearing the final `/32` requires GKE REST `UpdateCluster` with `enabled: true` and `cidrBlocks: []`. Meanwhile, `infra/targets/gcp-gke/main.tf` (`control_plane_access_guard`) and `infra/modules/gcp_gke_cluster/main.tf` still reject empty `authorized_networks = []` in enforcing postures, so untargeted Terraform stays blocked on `cage-staging` until Finding 2 is resolved.
 
 ### Managing the Port-Forward Daemon
 

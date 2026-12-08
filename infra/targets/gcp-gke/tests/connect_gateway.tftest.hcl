@@ -168,10 +168,11 @@ run "prod_disables_connect_gateway_by_default" {
   command = plan
 
   variables {
-    environment                = "prod"
-    regional_cluster           = true
-    enable_deletion_protection = true
-    enable_connect_gateway     = null
+    environment                   = "prod"
+    regional_cluster              = true
+    enable_deletion_protection    = true
+    enable_connect_gateway        = null
+    live_test_operator_principals = []
   }
 
   assert {
@@ -192,9 +193,10 @@ run "prod_refuses_explicit_enable_connect_gateway" {
   command = plan
 
   variables {
-    environment            = "prod"
-    regional_cluster       = true
-    enable_connect_gateway = true
+    environment                   = "prod"
+    regional_cluster              = true
+    enable_connect_gateway        = true
+    live_test_operator_principals = []
   }
 
   expect_failures = [
