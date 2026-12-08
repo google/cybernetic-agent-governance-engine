@@ -1460,6 +1460,10 @@ class PolicyClient(Protocol):
         """Raise unless ``package`` is loaded and defines every rule in ``required_rules``."""
         ...
 
+    async def verify_authz_immutable(self) -> None:
+        """Raise unless OPA serves GET /v1/policies (200) and refuses PUT (401/403)."""
+        ...
+
     async def close(self) -> None:
         """Release transport resources (pooled connections)."""
         ...

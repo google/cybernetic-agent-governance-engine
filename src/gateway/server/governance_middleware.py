@@ -992,15 +992,39 @@ def _infrastructure_block_response(exc: GovernanceInfrastructureError) -> JSONRe
 
 
 @governance_app.get("/policy-version")
-async def get_policy_version_endpoint() -> JSONResponse:
-    """Retrieve the active policy hash and thresholds digest for session pinning."""
+async def get_policy_version_endpoint(request: Request) -> JSONResponse:
+    """Retrieve the active policy hash, thresholds digest, and OPA UDS authz status."""
     from src.gateway.governance.constants import ControlRegistry
     from src.gateway.governance.schemas.thresholds import thresholds_digest
+
+    governor = getattr(request.app.state, "governor", None)
+    opa = getattr(getattr(governor, "components", None), "opa", None)
+    raw_status = getattr(opa, "authz_status", None)
+    authz_status = (
+        raw_status
+        if raw_status in ("verified_refused", "not_checked", "failed")
+        else "not_checked"
+    )
+    raw_get_code = getattr(opa, "authz_get_status_code", None)
+    get_code = (
+        raw_get_code
+        if isinstance(raw_get_code, int) and not isinstance(raw_get_code, bool)
+        else None
+    )
+    raw_put_code = getattr(opa, "authz_put_refusal_code", None)
+    put_code = (
+        raw_put_code
+        if isinstance(raw_put_code, int) and not isinstance(raw_put_code, bool)
+        else None
+    )
 
     return JSONResponse(
         content={
             "active_hash": ControlRegistry().active_hash,
             "thresholds_digest": thresholds_digest(),
+            "opa_uds_authz_status": authz_status,
+            "opa_uds_get_status_code": get_code,
+            "opa_uds_put_refusal_code": put_code,
         }
     )
 

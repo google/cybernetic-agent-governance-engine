@@ -101,6 +101,7 @@ def _mock_governor(
     governor.verify = AsyncMock(return_value=verify_result or {"violations": []})
     governor.components = MagicMock()
     governor.components.opa.evaluate_policy = AsyncMock(return_value=opa_decision)
+    governor.components.opa.verify_authz_immutable = AsyncMock()
     return governor
 
 
@@ -521,6 +522,48 @@ class TestActivateDomainOpaHandshake:
         assert isinstance(outcome, OPAPolicyMismatchError)
         tool_provider.register_tools.assert_not_called()
         assert getattr(mod.app.state, "governor", None) is None
+
+    def test_authz_immutability_failure_aborts_startup_before_install(self):
+        # Fail verify_authz_immutable (planted permissive OPA PUT=200)
+        import sys
+
+        from src.gateway.core.policy import OPAPolicyMismatchError
+        from src.gateway.governance.contracts import DomainConfig, PluginContribution
+
+        config = DomainConfig(
+            ftra_registry_path=MagicMock(),
+            opa_package="trade.governance",
+            opa_required_rules=("allow",),
+        )
+        tp2 = MagicMock()
+        gov2 = _mock_governor()
+        gov2.components.opa.verify_domain_policy = AsyncMock()
+        gov2.components.opa.verify_authz_immutable = AsyncMock(
+            side_effect=OPAPolicyMismatchError(
+                "OPA failed to refuse policy write (PUT /v1/policies returned HTTP 200)"
+            )
+        )
+        gov2.components.contributions = (
+            PluginContribution(domain="finance", tool_provider=tp2),
+        )
+        with patch.dict("sys.modules", _mcp_import_stubs()):
+            sys.modules.pop("src.gateway.server.mcp_tool_server", None)
+            import src.gateway.server.mcp_tool_server as mod2
+
+            with (
+                patch(
+                    "src.gateway.governance.governor.bootstrap.bootstrap_governor",
+                    return_value=gov2,
+                ),
+                patch(
+                    "src.gateway.governance.plugin_loader.active_domain_config",
+                    return_value=config,
+                ),
+            ):
+                with pytest.raises(OPAPolicyMismatchError, match="HTTP 200"):
+                    asyncio.run(mod2._activate_domain())
+            tp2.register_tools.assert_not_called()
+            assert getattr(mod2.app.state, "governor", None) is None
 
     def test_verified_domain_is_installed_with_declared_package(self):
         verify = AsyncMock(return_value=None)
