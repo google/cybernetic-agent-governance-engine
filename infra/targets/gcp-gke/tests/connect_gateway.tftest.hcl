@@ -266,3 +266,24 @@ run "bootstrap_without_cluster_skips_membership_only" {
     error_message = "Stage 1 bootstrap_without_cluster = true must keep Connect Gateway APIs and verifier IAM enabled while deferring cluster membership until GKE exists."
   }
 }
+
+run "staging_connect_gateway_zero_cidrs_allows_plan_with_verifier_iam" {
+  command = plan
+
+  variables {
+    authorized_networks           = []
+    enable_connect_gateway        = true
+    live_test_operator_principals = ["user:qa-operator@hitl-test.internal"]
+  }
+
+  assert {
+    condition = (
+      local.enforcing_posture &&
+      length(var.authorized_networks) == 0 &&
+      length(google_gke_hub_membership.primary) == 1 &&
+      length(google_project_iam_member.live_verifier_connect_gateway_admin) == 1 &&
+      length(google_project_iam_member.live_verifier_connect_gateway_viewer) == 1
+    )
+    error_message = "Zero-CIDR staging Connect Gateway must pass control_plane_access_guard while wiring Connect Gateway membership and verifier IAM."
+  }
+}

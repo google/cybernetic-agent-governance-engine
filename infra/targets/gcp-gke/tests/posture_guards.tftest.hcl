@@ -67,8 +67,8 @@ variables {
 
   enforce_in_dev = false
 
-  langfuse_compliance_public_key = "fake-compliance-public-key"
-  langfuse_compliance_secret_key = "fake-compliance-secret-key"
+  langfuse_compliance_public_key    = "fake-compliance-public-key"
+  langfuse_compliance_secret_key    = "fake-compliance-secret-key"
   trusted_operator_identities       = ["risk-officer-1@hitl-test.internal", "risk-officer-2@hitl-test.internal"]
   operator_oidc_issuer              = "https://idp.hitl-test.internal"
   operator_oidc_audience            = "cage-compliance-bridge"
@@ -101,10 +101,32 @@ run "us_staging_without_a_flag_refuses_an_empty_allowlist" {
   command = plan
 
   variables {
-    authorized_networks = []
+    authorized_networks    = []
+    enable_connect_gateway = false
   }
 
   expect_failures = [terraform_data.control_plane_access_guard]
+}
+
+run "us_staging_with_connect_gateway_allows_empty_allowlist_and_keeps_man_enabled" {
+  command = plan
+
+  variables {
+    authorized_networks           = []
+    enable_connect_gateway        = true
+    live_test_operator_principals = ["user:qa-operator@hitl-test.internal"]
+  }
+
+  assert {
+    condition = (
+      local.enforcing_posture &&
+      module.gke.master_authorized_networks_enabled &&
+      module.gke.master_authorized_cidrs == [] &&
+      !module.gke.master_authorized_gcp_public_cidrs_access_enabled &&
+      module.gke.master_authorized_private_endpoint_enforcement_enabled
+    )
+    error_message = "staging with Connect Gateway and empty authorized_networks must keep master_authorized_networks_config present (enabled) with zero cidr_blocks"
+  }
 }
 
 run "us_staging_without_a_flag_refuses_empty_compliance_keys" {
@@ -166,6 +188,7 @@ run "eu_staging_without_a_flag_refuses_an_empty_allowlist" {
     zone                   = "europe-west1-b"
     gpu_node_locations     = ["europe-west1-b", "europe-west1-c"]
     authorized_networks    = []
+    enable_connect_gateway = false
   }
 
   expect_failures = [terraform_data.control_plane_access_guard]
@@ -221,6 +244,7 @@ run "apac_staging_without_a_flag_refuses_an_empty_allowlist" {
     zone                   = "asia-southeast1-a"
     gpu_node_locations     = ["asia-southeast1-a", "asia-southeast1-b", "asia-southeast1-c"]
     authorized_networks    = []
+    enable_connect_gateway = false
   }
 
   expect_failures = [terraform_data.control_plane_access_guard]
@@ -264,6 +288,23 @@ run "us_prod_without_a_flag_refuses_an_empty_allowlist" {
     environment                   = "prod"
     authorized_networks           = []
     live_test_operator_principals = []
+  }
+
+  expect_failures = [terraform_data.control_plane_access_guard]
+}
+
+run "prod_with_explicit_connect_gateway_and_principals_still_refuses_empty_allowlist" {
+  command = plan
+
+  plan_options {
+    target = [module.gke]
+  }
+
+  variables {
+    environment                   = "prod"
+    authorized_networks           = []
+    enable_connect_gateway        = true
+    live_test_operator_principals = ["user:qa-operator@hitl-test.internal"]
   }
 
   expect_failures = [terraform_data.control_plane_access_guard]
@@ -395,9 +436,10 @@ run "dev_with_a_flag_refuses_an_empty_allowlist" {
   command = plan
 
   variables {
-    environment         = "dev"
-    enforce_in_dev      = true
-    authorized_networks = []
+    environment            = "dev"
+    enforce_in_dev         = true
+    authorized_networks    = []
+    enable_connect_gateway = false
   }
 
   expect_failures = [terraform_data.control_plane_access_guard]
@@ -413,10 +455,46 @@ run "targeted_module_gke_plan_still_refuses_empty_allowlist" {
   }
 
   variables {
-    authorized_networks = []
+    authorized_networks    = []
+    enable_connect_gateway = false
   }
 
   expect_failures = [terraform_data.control_plane_access_guard]
+}
+
+run "targeted_module_gke_plan_with_empty_principals_refuses_empty_allowlist" {
+  command = plan
+
+  plan_options {
+    target = [module.gke]
+  }
+
+  variables {
+    authorized_networks           = []
+    enable_connect_gateway        = true
+    live_test_operator_principals = []
+  }
+
+  expect_failures = [terraform_data.control_plane_access_guard]
+}
+
+run "targeted_module_gke_plan_with_connect_gateway_allows_empty_allowlist" {
+  command = plan
+
+  plan_options {
+    target = [module.gke]
+  }
+
+  variables {
+    authorized_networks           = []
+    enable_connect_gateway        = true
+    live_test_operator_principals = ["user:qa-operator@hitl-test.internal"]
+  }
+
+  assert {
+    condition     = local.enforcing_posture && length(var.authorized_networks) == 0 && local.connect_gateway_enabled && local.live_verifier_enabled
+    error_message = "targeted module.gke plan with Connect Gateway and named verifier principals must allow empty authorized_networks past control_plane_access_guard"
+  }
 }
 
 run "targeted_module_app_secrets_plan_still_refuses_empty_compliance_keys" {

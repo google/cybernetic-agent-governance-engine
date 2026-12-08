@@ -63,8 +63,8 @@ variables {
   authorized_networks = [{ cidr = "203.0.113.7/32", display_name = "test" }]
 
   # An enforcing posture needs distinct compliance telemetry keys (POAM-019).
-  langfuse_compliance_public_key = "fake-compliance-public-key"
-  langfuse_compliance_secret_key = "fake-compliance-secret-key"
+  langfuse_compliance_public_key    = "fake-compliance-public-key"
+  langfuse_compliance_secret_key    = "fake-compliance-secret-key"
   trusted_operator_identities       = ["risk-officer-1@hitl-test.internal", "risk-officer-2@hitl-test.internal"]
   operator_oidc_issuer              = "https://idp.hitl-test.internal"
   operator_oidc_audience            = "cage-compliance-bridge"
@@ -99,6 +99,14 @@ run "staging_with_authorized_networks_plans_only_those_cidrs" {
   command = plan
 
   assert {
+    condition     = module.gke.master_authorized_networks_enabled
+    error_message = "staging must render master_authorized_networks_config present (enabled) rather than omitting the block"
+  }
+  assert {
+    condition     = !module.gke.master_authorized_gcp_public_cidrs_access_enabled && module.gke.master_authorized_private_endpoint_enforcement_enabled
+    error_message = "staging must keep gcp_public_cidrs_access_enabled=false and private_endpoint_enforcement_enabled=true on master_authorized_networks_config"
+  }
+  assert {
     condition     = module.gke.master_authorized_cidrs == ["203.0.113.7/32"]
     error_message = "staging must plan master_authorized_networks_config with exactly the supplied authorized_networks"
   }
@@ -108,16 +116,59 @@ run "staging_with_authorized_networks_plans_only_those_cidrs" {
   }
 }
 
-# The intended fail-closed path: the posture enforces and nobody is named, so
-# the plan stops at the guard instead of leaving GKE's allowlist off.
+# Zero-CIDR Connect Gateway posture (POAM-2026-307): when non-prod Connect
+# Gateway is active with named verifier principals, authorized_networks = []
+# is permitted ONLY because gcp_gke_cluster renders master_authorized_networks_config
+# present (enabled) with zero cidr_blocks instead of omitting the block.
+run "staging_with_empty_authorized_networks_and_connect_gateway_keeps_allowlist_enabled" {
+  command = plan
+
+  variables {
+    authorized_networks           = []
+    enable_connect_gateway        = true
+    live_test_operator_principals = ["user:qa-operator@hitl-test.internal"]
+  }
+
+  assert {
+    condition     = local.enforcing_posture && module.gke.master_authorized_networks_enabled
+    error_message = "Connect-Gateway staging with empty authorized_networks must keep enforcing posture and render master_authorized_networks_config present (enabled)"
+  }
+  assert {
+    condition     = length(module.gke.master_authorized_cidrs) == 0 && !contains(module.gke.master_authorized_cidrs, "0.0.0.0/0")
+    error_message = "Connect-Gateway staging with empty authorized_networks must plan zero cidr_blocks and never 0.0.0.0/0"
+  }
+  assert {
+    condition     = !module.gke.master_authorized_gcp_public_cidrs_access_enabled && module.gke.master_authorized_private_endpoint_enforcement_enabled
+    error_message = "zero-CIDR Connect-Gateway staging must set gcp_public_cidrs_access_enabled=false and private_endpoint_enforcement_enabled=true"
+  }
+}
+
+# The intended fail-closed path without Connect Gateway: the posture enforces and
+# nobody is named, so the plan stops at the guard.
 run "staging_with_empty_authorized_networks_is_refused" {
   command = plan
 
   variables {
-    authorized_networks = []
+    authorized_networks    = []
+    enable_connect_gateway = false
   }
 
   expect_failures = [terraform_data.control_plane_access_guard]
+}
+
+run "staging_with_empty_authorized_networks_and_empty_principals_is_refused" {
+  command = plan
+
+  variables {
+    authorized_networks           = []
+    enable_connect_gateway        = null
+    live_test_operator_principals = []
+  }
+
+  expect_failures = [
+    terraform_data.control_plane_access_guard,
+    google_project_service.connect_gateway,
+  ]
 }
 
 run "staging_with_an_open_authorized_network_is_refused" {
@@ -147,7 +198,7 @@ run "dev_without_a_flag_falls_back_to_an_open_control_plane" {
     error_message = "this run must plan with no enforcing posture"
   }
   assert {
-    condition     = module.gke.master_authorized_cidrs == ["0.0.0.0/0"]
+    condition     = module.gke.master_authorized_networks_enabled && module.gke.master_authorized_cidrs == ["0.0.0.0/0"]
     error_message = "with nothing enforcing, the module's fallback must be visible in master_authorized_cidrs"
   }
   assert {

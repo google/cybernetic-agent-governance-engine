@@ -74,9 +74,26 @@ output "workload_identity_pool" {
   value       = "${var.project_id}.svc.id.goog"
 }
 
-# AC-3 (POAM-2026-126, POAM-2026-174): the CIDRs the cluster's
-# master_authorized_networks_config allows, as planned. Empty means no block, so
-# GKE leaves the allowlist off; ["0.0.0.0/0"] is the non-compliance fallback.
+# AC-3 (POAM-2026-126, POAM-2026-174, POAM-2026-307): distinguish whether the
+# master_authorized_networks_config block is present (enabled in GKE; false
+# omits the block and leaves GKE open to 0.0.0.0/0) from its configured
+# cidr_blocks ([] under zero-CIDR Connect-Gateway enforcing posture vs
+# ["0.0.0.0/0"] under non-enforcing dev fallback).
+output "master_authorized_networks_enabled" {
+  description = "Whether google_container_cluster.primary plans an active master_authorized_networks_config block (false omits the block and disables GKE allowlisting)"
+  value       = length(google_container_cluster.primary.master_authorized_networks_config) == 1
+}
+
+output "master_authorized_gcp_public_cidrs_access_enabled" {
+  description = "Planned gcp_public_cidrs_access_enabled inside master_authorized_networks_config (null when omitted)"
+  value       = try(google_container_cluster.primary.master_authorized_networks_config[0].gcp_public_cidrs_access_enabled, null)
+}
+
+output "master_authorized_private_endpoint_enforcement_enabled" {
+  description = "Planned private_endpoint_enforcement_enabled inside master_authorized_networks_config (null when omitted)"
+  value       = try(google_container_cluster.primary.master_authorized_networks_config[0].private_endpoint_enforcement_enabled, null)
+}
+
 output "master_authorized_cidrs" {
   description = "CIDR blocks in master_authorized_networks_config, as planned"
   value = flatten([
