@@ -86,6 +86,7 @@ run "disabled_by_default_creates_zero_verifier_resources" {
   command = plan
 
   variables {
+    enable_connect_gateway        = false
     live_test_operator_principals = []
   }
 

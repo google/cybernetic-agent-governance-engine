@@ -103,6 +103,7 @@ variables {
   operator_jwks_uri                 = "https://idp.hitl-test.internal/.well-known/jwks.json"
   operator_webauthn_rp_id           = "console.hitl-test.internal"
   operator_webauthn_allowed_origins = ["https://console.hitl-test.internal"]
+  live_test_operator_principals     = ["user:qa-operator@hitl-test.internal"]
 }
 
 # ─── Staging: one day, locked, on both buckets, from one source ──────────────
@@ -172,12 +173,13 @@ run "prod_profile_keeps_90d_telemetry_and_2555d_evidence_locked" {
   command = plan
 
   variables {
-    environment            = var.prod["environment"]
-    region                 = var.prod["region"]
-    zone                   = var.prod["zone"]
-    cage_deployment_region = var.prod["cage_deployment_region"]
-    enforce_in_dev         = lookup(var.prod, "enforce_in_dev", "false") == "true"
-    evidence_project_id    = "retention-evidence-project"
+    environment                   = var.prod["environment"]
+    region                        = var.prod["region"]
+    zone                          = var.prod["zone"]
+    cage_deployment_region        = var.prod["cage_deployment_region"]
+    enforce_in_dev                = lookup(var.prod, "enforce_in_dev", "false") == "true"
+    evidence_project_id           = "retention-evidence-project"
+    live_test_operator_principals = []
   }
 
   assert {
@@ -208,12 +210,13 @@ run "eu_prod_profile_keeps_90d_telemetry_and_2555d_evidence_locked" {
   command = plan
 
   variables {
-    environment            = var.eu_prod["environment"]
-    region                 = var.eu_prod["region"]
-    zone                   = var.eu_prod["zone"]
-    cage_deployment_region = var.eu_prod["cage_deployment_region"]
-    enforce_in_dev         = lookup(var.eu_prod, "enforce_in_dev", "false") == "true"
-    evidence_project_id    = "retention-evidence-project"
+    environment                   = var.eu_prod["environment"]
+    region                        = var.eu_prod["region"]
+    zone                          = var.eu_prod["zone"]
+    cage_deployment_region        = var.eu_prod["cage_deployment_region"]
+    enforce_in_dev                = lookup(var.eu_prod, "enforce_in_dev", "false") == "true"
+    evidence_project_id           = "retention-evidence-project"
+    live_test_operator_principals = []
   }
 
   assert {
@@ -240,12 +243,13 @@ run "apac_prod_profile_keeps_90d_telemetry_and_2555d_evidence_locked" {
   command = plan
 
   variables {
-    environment            = var.apac_prod["environment"]
-    region                 = var.apac_prod["region"]
-    zone                   = var.apac_prod["zone"]
-    cage_deployment_region = var.apac_prod["cage_deployment_region"]
-    enforce_in_dev         = lookup(var.apac_prod, "enforce_in_dev", "false") == "true"
-    evidence_project_id    = "retention-evidence-project"
+    environment                   = var.apac_prod["environment"]
+    region                        = var.apac_prod["region"]
+    zone                          = var.apac_prod["zone"]
+    cage_deployment_region        = var.apac_prod["cage_deployment_region"]
+    enforce_in_dev                = lookup(var.apac_prod, "enforce_in_dev", "false") == "true"
+    evidence_project_id           = "retention-evidence-project"
+    live_test_operator_principals = []
   }
 
   assert {
@@ -273,9 +277,10 @@ run "prod_tier_without_compliance_flags_keeps_split_locked" {
   command = plan
 
   variables {
-    environment         = "prod"
-    enforce_in_dev      = false
-    evidence_project_id = "retention-evidence-project"
+    environment                   = "prod"
+    enforce_in_dev                = false
+    evidence_project_id           = "retention-evidence-project"
+    live_test_operator_principals = []
   }
 
   assert {

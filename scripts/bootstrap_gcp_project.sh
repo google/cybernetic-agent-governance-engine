@@ -428,6 +428,20 @@ for ((i = 1; i < ${#REQUIRED_APIS[@]}; i += MAX_SERVICES_BATCH_SIZE)); do
   gcloud services enable "${api_batch[@]}" --project="$PROJECT_ID" --quiet
 done
 
+# POAM-2026-307: Fleet & Connect Gateway APIs widen project API surface and are
+# strictly non-prod only (same boundary as cage-live-verifier).
+if [[ "$ENV" != "prod" ]]; then
+  NONPROD_CONNECT_GATEWAY_APIS=(
+    "gkehub.googleapis.com"
+    "gkeconnect.googleapis.com"
+    "connectgateway.googleapis.com"
+  )
+  echo "🌐 [POAM-2026-307] Enabling ${#NONPROD_CONNECT_GATEWAY_APIS[@]} non-prod Connect Gateway APIs on '${PROJECT_ID}' (env=${ENV})..."
+  gcloud services enable "${NONPROD_CONNECT_GATEWAY_APIS[@]}" --project="$PROJECT_ID" --quiet
+else
+  echo "🔒 [POAM-2026-307] Skipping Connect Gateway/Fleet APIs in prod (env=${ENV})."
+fi
+
 # Retry newly enabled GCP API resource creations and IAM policy bindings so
 # global Service Usage / IAM propagation (~5-30s on brand-new projects) never
 # aborts Phase 0 with transient PERMISSION_DENIED or INVALID_ARGUMENT errors.
@@ -500,6 +514,9 @@ for p4sa_service in \
   "logging.googleapis.com"; do
   gcloud beta services identity create --service="$p4sa_service" --project="$PROJECT_ID" --quiet >/dev/null 2>&1 || true
 done
+if [[ "$ENV" != "prod" ]]; then
+  gcloud beta services identity create --service="gkehub.googleapis.com" --project="$PROJECT_ID" --quiet >/dev/null 2>&1 || true
+fi
 gcloud storage service-agent --project="$PROJECT_ID" --quiet >/dev/null 2>&1 || true
 gcloud logging settings describe --project="$PROJECT_ID" --quiet >/dev/null 2>&1 || true
 

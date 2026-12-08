@@ -75,6 +75,7 @@ variables {
   operator_jwks_uri                 = "https://idp.hitl-test.internal/.well-known/jwks.json"
   operator_webauthn_rp_id           = "console.hitl-test.internal"
   operator_webauthn_allowed_origins = ["https://console.hitl-test.internal"]
+  live_test_operator_principals     = ["user:qa-operator@hitl-test.internal"]
 }
 
 # ─── Staging, US_FED (the profile's own jurisdiction) ───────────────────────
@@ -246,7 +247,8 @@ run "us_prod_without_a_flag_keeps_the_allowlist" {
   command = plan
 
   variables {
-    environment = "prod"
+    environment                   = "prod"
+    live_test_operator_principals = []
   }
 
   assert {
@@ -259,8 +261,9 @@ run "us_prod_without_a_flag_refuses_an_empty_allowlist" {
   command = plan
 
   variables {
-    environment         = "prod"
-    authorized_networks = []
+    environment                   = "prod"
+    authorized_networks           = []
+    live_test_operator_principals = []
   }
 
   expect_failures = [terraform_data.control_plane_access_guard]
@@ -273,6 +276,7 @@ run "us_prod_without_a_flag_refuses_empty_compliance_keys" {
     environment                    = "prod"
     langfuse_compliance_public_key = ""
     langfuse_compliance_secret_key = ""
+    live_test_operator_principals  = []
   }
 
   expect_failures = [terraform_data.poam_019_empty_key_guard]
@@ -284,11 +288,12 @@ run "eu_prod_without_a_flag_keeps_the_allowlist" {
   command = plan
 
   variables {
-    environment            = "prod"
-    cage_deployment_region = "EU_ECB"
-    region                 = "europe-west1"
-    zone                   = "europe-west1-b"
-    gpu_node_locations     = ["europe-west1-b", "europe-west1-c"]
+    environment                   = "prod"
+    cage_deployment_region        = "EU_ECB"
+    region                        = "europe-west1"
+    zone                          = "europe-west1-b"
+    gpu_node_locations            = ["europe-west1-b", "europe-west1-c"]
+    live_test_operator_principals = []
   }
 
   assert {
@@ -301,12 +306,13 @@ run "eu_prod_without_a_flag_refuses_an_empty_allowlist" {
   command = plan
 
   variables {
-    environment            = "prod"
-    cage_deployment_region = "EU_ECB"
-    region                 = "europe-west1"
-    zone                   = "europe-west1-b"
-    gpu_node_locations     = ["europe-west1-b", "europe-west1-c"]
-    authorized_networks    = []
+    environment                   = "prod"
+    cage_deployment_region        = "EU_ECB"
+    region                        = "europe-west1"
+    zone                          = "europe-west1-b"
+    gpu_node_locations            = ["europe-west1-b", "europe-west1-c"]
+    authorized_networks           = []
+    live_test_operator_principals = []
   }
 
   expect_failures = [terraform_data.control_plane_access_guard]
@@ -323,6 +329,7 @@ run "eu_prod_without_a_flag_refuses_empty_compliance_keys" {
     gpu_node_locations             = ["europe-west1-b", "europe-west1-c"]
     langfuse_compliance_public_key = ""
     langfuse_compliance_secret_key = ""
+    live_test_operator_principals  = []
   }
 
   expect_failures = [terraform_data.poam_019_empty_key_guard]
@@ -334,11 +341,12 @@ run "apac_prod_without_a_flag_keeps_the_allowlist" {
   command = plan
 
   variables {
-    environment            = "prod"
-    cage_deployment_region = "APAC_MAS"
-    region                 = "asia-southeast1"
-    zone                   = "asia-southeast1-a"
-    gpu_node_locations     = ["asia-southeast1-a", "asia-southeast1-b", "asia-southeast1-c"]
+    environment                   = "prod"
+    cage_deployment_region        = "APAC_MAS"
+    region                        = "asia-southeast1"
+    zone                          = "asia-southeast1-a"
+    gpu_node_locations            = ["asia-southeast1-a", "asia-southeast1-b", "asia-southeast1-c"]
+    live_test_operator_principals = []
   }
 
   assert {
@@ -351,12 +359,13 @@ run "apac_prod_without_a_flag_refuses_an_empty_allowlist" {
   command = plan
 
   variables {
-    environment            = "prod"
-    cage_deployment_region = "APAC_MAS"
-    region                 = "asia-southeast1"
-    zone                   = "asia-southeast1-a"
-    gpu_node_locations     = ["asia-southeast1-a", "asia-southeast1-b", "asia-southeast1-c"]
-    authorized_networks    = []
+    environment                   = "prod"
+    cage_deployment_region        = "APAC_MAS"
+    region                        = "asia-southeast1"
+    zone                          = "asia-southeast1-a"
+    gpu_node_locations            = ["asia-southeast1-a", "asia-southeast1-b", "asia-southeast1-c"]
+    authorized_networks           = []
+    live_test_operator_principals = []
   }
 
   expect_failures = [terraform_data.control_plane_access_guard]
@@ -373,6 +382,7 @@ run "apac_prod_without_a_flag_refuses_empty_compliance_keys" {
     gpu_node_locations             = ["asia-southeast1-a", "asia-southeast1-b", "asia-southeast1-c"]
     langfuse_compliance_public_key = ""
     langfuse_compliance_secret_key = ""
+    live_test_operator_principals  = []
   }
 
   expect_failures = [terraform_data.poam_019_empty_key_guard]

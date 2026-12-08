@@ -50,6 +50,7 @@ variables {
   operator_jwks_uri                 = "https://idp.hitl-test.internal/.well-known/jwks.json"
   operator_webauthn_rp_id           = "console.hitl-test.internal"
   operator_webauthn_allowed_origins = ["https://console.hitl-test.internal"]
+  live_test_operator_principals     = ["user:qa-operator@hitl-test.internal"]
 }
 
 run "stage2_plan_with_unknown_memorystore_ca_resolves_redis_ca_counts_ef5" {

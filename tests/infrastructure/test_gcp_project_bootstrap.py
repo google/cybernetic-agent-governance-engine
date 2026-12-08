@@ -749,4 +749,58 @@ def test_bootstrap_default_compute_sa_planted_mutants_are_killed(
         )
 
 
-# Regression coverage binding: POAM-2026-165, POAM-2026-187, POAM-2026-206
+@pytest.mark.allow_hermetic_gcloud
+def test_bootstrap_enables_connect_gateway_apis_only_in_non_prod(
+    tmp_path: Path,
+) -> None:
+    """POAM-2026-307: non-prod bootstraps enable Fleet/Connect Gateway APIs; prod skips them."""
+    connect_gw_apis = (
+        "gkehub.googleapis.com",
+        "gkeconnect.googleapis.com",
+        "connectgateway.googleapis.com",
+    )
+
+    staging_bin, staging_log = _make_stub_bins(
+        tmp_path / "staging", describe_exists=False
+    )
+    staging_proc = subprocess.run(
+        [
+            "bash",
+            str(BOOTSTRAP_SCRIPT),
+            "--project=staging-cgw-proj",
+            "--env=staging",
+            "--region=us-central1",
+        ],
+        env={**os.environ, "PATH": f"{staging_bin}:{os.environ.get('PATH', '')}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert staging_proc.returncode == 0, staging_proc.stderr
+    staging_calls = staging_log.read_text(encoding="utf-8")
+    for api in connect_gw_apis:
+        assert api in staging_calls
+    assert "services identity create --service=gkehub.googleapis.com" in staging_calls
+
+    prod_bin, prod_log = _make_stub_bins(tmp_path / "prod", describe_exists=False)
+    prod_proc = subprocess.run(
+        [
+            "bash",
+            str(BOOTSTRAP_SCRIPT),
+            "--project=prod-cgw-proj",
+            "--env=prod",
+            "--region=us-central1",
+        ],
+        env={**os.environ, "PATH": f"{prod_bin}:{os.environ.get('PATH', '')}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert prod_proc.returncode == 0, prod_proc.stderr
+    prod_calls = prod_log.read_text(encoding="utf-8")
+    for api in connect_gw_apis:
+        assert api not in prod_calls
+    assert "services identity create --service=gkehub.googleapis.com" not in prod_calls
+
+
+# Regression coverage binding: POAM-2026-165, POAM-2026-187, POAM-2026-206, POAM-2026-307

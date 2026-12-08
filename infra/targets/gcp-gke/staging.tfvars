@@ -252,3 +252,9 @@ memorystore_app_instance_id        = "cage-valkey-app-staging-v3"
 #   operator_jwks_uri                 = "https://idp.corp.internal/.well-known/jwks.json"
 #   operator_webauthn_rp_id           = "console.corp.internal"
 #   operator_webauthn_allowed_origins = ["https://console.corp.internal"]
+#
+# ─── Connect Gateway & Live-Test Verifier (POAM-2026-285 / POAM-2026-307) ──────
+# Non-prod enables Fleet Connect Gateway by default and fails closed at plan time
+# unless live_test_operator_principals declares 1-3 operator principals in
+# terraform.auto.tfvars (or enable_connect_gateway = false disables Connect Gateway):
+#   live_test_operator_principals = ["user:<operator>@corp.internal"]

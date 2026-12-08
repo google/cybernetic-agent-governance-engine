@@ -2996,4 +2996,79 @@ def test_staging_lifecycle_enforces_worm_posture_status_on_fresh_vs_existing_pro
     )
 
 
-# Regression coverage binding: POAM-024, POAM-2026-159, POAM-2026-192, POAM-2026-197, POAM-2026-202, POAM-2026-203, POAM-2026-204, POAM-2026-205, POAM-2026-206, POAM-2026-207, POAM-2026-215, POAM-2026-216
+@pytest.mark.allow_hermetic_gcloud
+def test_staging_lifecycle_connect_gateway_uses_fleet_credentials_with_live_verifier(
+    tmp_path: Path,
+) -> None:
+    """POAM-2026-307: --connect-gateway fetches Fleet membership credentials as cage-live-verifier and fails closed if missing."""
+    repo, bin_dir, log_file = _setup_fake_repo(tmp_path)
+    gcloud_stub = bin_dir / "gcloud"
+    orig_gcloud = gcloud_stub.read_text(encoding="utf-8")
+    gcloud_stub.write_text(
+        orig_gcloud.replace(
+            'echo "gcloud $*" >>',
+            'echo "gcloud $* | IMPERSONATE=${CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT:-none}" >>',
+        ),
+        encoding="utf-8",
+    )
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(repo / "scripts" / "staging_lifecycle.sh"),
+            "--connect-gateway",
+            "--skip-provision",
+            "--skip-lula",
+            "--skip-posture",
+            "--skip-live-sweep",
+            "--skip-telemetry",
+            "--no-destroy",
+        ],
+        env=_base_env(bin_dir, GOOGLE_CLOUD_PROJECT="demo-staging-proj"),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    calls = log_file.read_text(encoding="utf-8")
+    assert (
+        "gcloud container fleet memberships get-credentials cage-staging "
+        "--location=us-central1 --project=demo-staging-proj | "
+        "IMPERSONATE=cage-live-verifier@demo-staging-proj.iam.gserviceaccount.com"
+    ) in calls
+    assert "gcloud container clusters get-credentials cage-staging" not in calls
+
+    # Fail closed if cage-live-verifier does not exist: never fall back to direct cluster endpoint.
+    fail_repo, fail_bin, fail_log = _setup_fake_repo(tmp_path / "missing_verifier")
+    fail_gcloud = fail_bin / "gcloud"
+    fail_gcloud.write_text(
+        fail_gcloud.read_text(encoding="utf-8").replace(
+            "exit 0\n",
+            'if [[ "$*" == *"iam service-accounts describe cage-live-verifier@"* ]]; then exit 1; fi\nexit 0\n',
+        ),
+        encoding="utf-8",
+    )
+    fail_proc = subprocess.run(
+        [
+            "bash",
+            str(fail_repo / "scripts" / "staging_lifecycle.sh"),
+            "--connect-gateway",
+            "--skip-provision",
+            "--skip-lula",
+            "--skip-posture",
+            "--skip-live-sweep",
+            "--skip-telemetry",
+            "--no-destroy",
+        ],
+        env=_base_env(fail_bin, GOOGLE_CLOUD_PROJECT="demo-staging-proj"),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert fail_proc.returncode != 0
+    fail_calls = fail_log.read_text(encoding="utf-8")
+    assert "container clusters get-credentials" not in fail_calls
+    assert "container fleet memberships get-credentials" not in fail_calls
+
+
+# Regression coverage binding: POAM-024, POAM-2026-159, POAM-2026-192, POAM-2026-197, POAM-2026-202, POAM-2026-203, POAM-2026-204, POAM-2026-205, POAM-2026-206, POAM-2026-207, POAM-2026-215, POAM-2026-216, POAM-2026-307

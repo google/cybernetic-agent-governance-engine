@@ -63,11 +63,9 @@ CYAN='\033[0;36m'
 RESET='\033[0m'
 
 # ─── Parse arguments ──────────────────────────────────────────────────────────
-SKIP_PROVISION=false; SKIP_LULA=false
-SKIP_POSTURE=false
-SKIP_LIVE_SWEEP=false
-SKIP_TELEMETRY=false
-SKIP_REBUILD=false; NO_DESTROY=false; FRESH_PROJECT=false
+SKIP_PROVISION=false; SKIP_LULA=false; SKIP_POSTURE=false
+SKIP_LIVE_SWEEP=false; SKIP_TELEMETRY=false
+SKIP_REBUILD=false; NO_DESTROY=false; FRESH_PROJECT=false; USE_CONNECT_GATEWAY="${CAGE_USE_CONNECT_GATEWAY:-false}"
 # Shared-legacy escape hatch ONLY (F-95 Decision 6 langfuse-events-* 2033-09-27 lock);
 # never use on clean throwaway projects or to excuse orphaned liens with no legacy bucket.
 ALLOW_LEGACY_LIEN_SURVIVOR=false
@@ -93,6 +91,7 @@ Options:
   --certification              Enable Gate W certification mode (2,555-day WORM lock; requires --evidence-project=<id>)
   --archive-dir=<path>         Output directory for Gate W archive & manifest.json (default: artifacts/w-run-<UTC>)
   --enable-e2e-advisor         Opt-in non-production E2E advisor + deterministic inference-stub mode
+  --connect-gateway            Fetch kubeconfig via GKE Fleet Connect Gateway + cage-live-verifier impersonation (POAM-2026-307)
   --allow-partner-outage       Record partner_conformance_status=unreachable_waived on partner outage
   --skip-provision             Skip Phase 0–1 provisioning (resume validation on running cluster)
   --skip-lula                  Skip Phase 3 Lula validation
@@ -117,6 +116,7 @@ while [[ $# -gt 0 ]]; do
     --fresh-project) FRESH_PROJECT=true; shift ;;
     --allow-legacy-lien-survivor) ALLOW_LEGACY_LIEN_SURVIVOR=true; shift ;;
     --enable-e2e-advisor) ENABLE_E2E_ADVISOR=true; shift ;;
+    --connect-gateway) USE_CONNECT_GATEWAY=true; shift ;;
     --allow-partner-outage) ALLOW_PARTNER_OUTAGE=true; shift ;;
     --certification) CERTIFICATION_MODE=true; shift ;;
     --evidence-project=*) EVIDENCE_PROJECT_ID="${1#*=}"; shift ;;
@@ -1454,10 +1454,10 @@ if [[ "$DRIFT_FAILURES" -eq 0 ]]; then
   echo -e "${CYAN}╚══════════════════════════════════════════════════════════════════╝${RESET}"
   echo ""
 
-  info "Fetching kubectl credentials for cage-staging..."
-  gcloud container clusters get-credentials cage-staging \
-    --zone="$ZONE" \
-    --project="$PROJECT_ID"
+  configure_staging_kubeconfig() {
+    if [[ "$USE_CONNECT_GATEWAY" == "true" ]]; then info "Fetching Connect Gateway kubeconfig for cage-staging (location=${REGION}) via cage-live-verifier..."; CAGE_REQUIRE_LIVE_VERIFIER=true ensure_live_verifier_impersonation || return 1; run_as_live_verifier gcloud container fleet memberships get-credentials cage-staging --location="$REGION" --project="$PROJECT_ID"; else gcloud container clusters get-credentials cage-staging --zone="$ZONE" --project="$PROJECT_ID"; fi
+  }
+  info "Fetching kubectl credentials for cage-staging..." && configure_staging_kubeconfig
 
   info "Waiting for all pods in ${NAMESPACE} to be Ready (timeout: 10 minutes)..."
   if ! kubectl wait --for=condition=Ready pods -l '!job-name' \
@@ -2209,9 +2209,7 @@ if ! has_gate_failures && [[ "$SKIP_REBUILD" == "false" ]]; then
       success "Stage 5 clean rebuild and zero-drift read-back passed."
       if [[ "$SKIP_TELEMETRY" == "false" ]]; then
         info "Stage 5b: Verifying post-rebuild BOUND_CHAIN_ROTATION continuity and AS-6 KMS audit corroboration..."
-        gcloud container clusters get-credentials cage-staging \
-          --zone="$ZONE" \
-          --project="$PROJECT_ID"
+        configure_staging_kubeconfig
         _stage5b_ready=true
         if ! kubectl rollout status deployment/gateway -n "$NAMESPACE" --timeout=420s >/dev/null || \
            ! kubectl rollout status deployment/compliance-bridge -n "$NAMESPACE" --timeout=420s >/dev/null; then
