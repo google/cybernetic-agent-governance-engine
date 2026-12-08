@@ -139,7 +139,7 @@ run "staging_enables_connect_gateway_apis_membership_and_verifier_iam" {
       local.enforcing_posture &&
       local.kubernetes_provider_host == "https://us-central1-connectgateway.googleapis.com/v1/projects/123456789012/locations/us-central1/gkeMemberships/cage-staging" &&
       local.kubernetes_provider_ca_certificate == "" &&
-      output.kubectl_connect_gateway_command == "gcloud container fleet memberships get-credentials cage-staging --location=us-central1 --project=connect-gw-test-project --impersonate-service-account=cage-live-verifier@connect-gw-test-project.iam.gserviceaccount.com"
+      output.kubectl_connect_gateway_command == "python3 scripts/connect_gateway_kubeconfig.py configure --membership=cage-staging --location=us-central1 --project=connect-gw-test-project --impersonate-service-account=cage-live-verifier@connect-gw-test-project.iam.gserviceaccount.com"
     )
     error_message = "Staging Connect Gateway must preserve master_authorized_networks_config and enforcing posture while binding roles/gkehub.gatewayAdmin and roles/gkehub.viewer strictly to cage-live-verifier."
   }

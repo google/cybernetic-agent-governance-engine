@@ -133,6 +133,29 @@ if [[ "$TARGET_ENV" == "staging" ]]; then
   fi
 fi
 
+# POAM-2026-308: Refuse Connect Gateway contexts unless kubeconfig enforces
+# scoped verifier impersonation without --use_application_default_credentials.
+IS_CONNECT_GATEWAY_CTX=false
+if [[ "$CURRENT_CONTEXT" == connectgateway_* ]]; then
+  IS_CONNECT_GATEWAY_CTX=true
+else
+  CLUSTER_SERVER=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null || echo "")
+  if [[ "$CLUSTER_SERVER" == *connectgateway.googleapis.com* ]]; then
+    IS_CONNECT_GATEWAY_CTX=true
+  fi
+fi
+if [[ "$IS_CONNECT_GATEWAY_CTX" == "true" ]]; then
+  CGW_GUARD_PY="$REPO_ROOT/.venv/bin/python"
+  [[ -x "$CGW_GUARD_PY" ]] || CGW_GUARD_PY="python3"
+  if ! "$CGW_GUARD_PY" "$SCRIPT_DIR/connect_gateway_kubeconfig.py" verify \
+    --require-connect-gateway \
+    --context "$CURRENT_CONTEXT"; then
+    echo "❌ Refusing port-forward: Connect Gateway context '$CURRENT_CONTEXT' failed POAM-2026-308 impersonation verification." >&2
+    echo "   Re-configure via: python3 scripts/connect_gateway_kubeconfig.py configure --membership=<cluster> --location=<region> --project=<project>" >&2
+    exit 1
+  fi
+fi
+
 # ── Action: Status ───────────────────────────────────────────────────────────
 if [[ "$ACTION" == "status" ]]; then
   echo "[port-forward] Checking port reachability for context $CURRENT_CONTEXT (env: $TARGET_ENV):"

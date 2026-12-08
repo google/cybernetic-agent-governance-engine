@@ -1455,7 +1455,19 @@ if [[ "$DRIFT_FAILURES" -eq 0 ]]; then
   echo ""
 
   configure_staging_kubeconfig() {
-    if [[ "$USE_CONNECT_GATEWAY" == "true" ]]; then info "Fetching Connect Gateway kubeconfig for cage-staging (location=${REGION}) via cage-live-verifier..."; CAGE_REQUIRE_LIVE_VERIFIER=true ensure_live_verifier_impersonation || return 1; run_as_live_verifier gcloud container fleet memberships get-credentials cage-staging --location="$REGION" --project="$PROJECT_ID"; else gcloud container clusters get-credentials cage-staging --zone="$ZONE" --project="$PROJECT_ID"; fi
+    if [[ "$USE_CONNECT_GATEWAY" == "true" ]]; then
+      info "Fetching Connect Gateway kubeconfig for cage-staging (location=${REGION}) via cage-live-verifier..."
+      CAGE_REQUIRE_LIVE_VERIFIER=true ensure_live_verifier_impersonation || return 1
+      local _cgw_py="$REPO_ROOT/.venv/bin/python"
+      [[ -x "$_cgw_py" ]] || _cgw_py="python3"
+      run_as_live_verifier "$_cgw_py" "$REPO_ROOT/scripts/connect_gateway_kubeconfig.py" configure \
+        --membership=cage-staging \
+        --location="$REGION" \
+        --project="$PROJECT_ID" \
+        --impersonate-service-account="$EFFECTIVE_LIVE_VERIFIER_SA"
+    else
+      gcloud container clusters get-credentials cage-staging --zone="$ZONE" --project="$PROJECT_ID"
+    fi
   }
   info "Fetching kubectl credentials for cage-staging..." && configure_staging_kubeconfig
 
