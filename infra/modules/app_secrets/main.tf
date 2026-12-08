@@ -36,7 +36,12 @@ locals {
     "EU_ECB"   = "eu-west-1"
     "APAC_MAS" = "ap-southeast-1"
   }
-  resolved_aws_region = lookup(local.aws_region_for_jurisdiction, var.cage_deployment_region, "us-east-1")
+  has_aws_region_mapping = contains(keys(local.aws_region_for_jurisdiction), var.cage_deployment_region)
+  resolved_aws_region = (
+    local.has_aws_region_mapping
+    ? local.aws_region_for_jurisdiction[var.cage_deployment_region]
+    : ""
+  )
 }
 
 resource "kubernetes_secret" "advisor_secrets" {
@@ -136,6 +141,13 @@ resource "kubernetes_secret" "oscal_artifacts" {
 
 
 resource "kubernetes_secret" "gcs_credentials" {
+  lifecycle {
+    precondition {
+      condition     = local.has_aws_region_mapping
+      error_message = "Unsupported cage_deployment_region ${jsonencode(var.cage_deployment_region)} for app_secrets AWS_REGION mapping (no fallback to us-east-1); expected one of: US_FED, EU_ECB, APAC_MAS."
+    }
+  }
+
   metadata {
     name      = "gcs-credentials-secret"
     namespace = var.namespace
@@ -144,11 +156,11 @@ resource "kubernetes_secret" "gcs_credentials" {
   data = {
     "AWS_ACCESS_KEY_ID"     = var.aws_access_key_id
     "AWS_SECRET_ACCESS_KEY" = var.aws_secret_access_key
-    # DEP-11: AWS_REGION is now derived from cage_deployment_region via locals.
-    # Previously hardcoded to "us-east-1", which caused S3-compatible clients in
-    # EU_ECB and APAC_MAS deployments to route to the wrong region (GDPR Art. 44 /
-    # MAS TRM §4.2 violation). Now: EU_ECB → eu-west-1, APAC_MAS → ap-southeast-1,
-    # US_FED → us-east-1.
+    # DEP-11: AWS_REGION is strictly indexed from aws_region_for_jurisdiction (no us-east-1 fallback).
+    # Previously defaulted unknown keys to "us-east-1", which risked routing EU_ECB / APAC_MAS or
+    # newly added jurisdictions to the wrong S3-compatible region (GDPR Art. 44 / MAS TRM §4.2).
+    # Now: EU_ECB → eu-west-1, APAC_MAS → ap-southeast-1, US_FED → us-east-1; any unmapped key fails
+    # at plan time via variables.tf validation or kubernetes_secret.gcs_credentials precondition.
     "AWS_REGION"       = local.resolved_aws_region
     "AWS_ENDPOINT_URL" = ""
   }

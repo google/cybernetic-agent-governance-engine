@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "detector_sha256": "2349a08be773941e71abf8281e45c5879ba79bdf9bc43a5813574d4c449c58b0",
-  "baseline": 140,
+  "baseline": 139,
   "standing_debt_policy": "Non-regression ratchet over standing standards-citation debt (POAM-2026-247). New violation identities fail immediately. Corrections are a follow-up, ordered: generated sources (config/oscal/framework_mappings, iso_control.py maps) first, then OSCAL/Lula/census, then prose and tests; each correction lowers the baseline with --update-baseline.",
   "counts": {
     "dora": {
@@ -20,7 +20,7 @@
     "iso-iec-42001-2023": {
       "EXACT_TITLE_MISMATCH": 7,
       "NONEXISTENT": 3,
-      "WRONG_TITLE": 56
+      "WRONG_TITLE": 55
     },
     "mas-feat": {
       "EXACT_TITLE_MISMATCH": 3
@@ -130,7 +130,6 @@
     "iso-iec-42001-2023|A.8.4|WRONG_TITLE|3df4bf5727d8d0f3": 3,
     "iso-iec-42001-2023|A.8.4|WRONG_TITLE|5903f666aa32f8e1": 1,
     "iso-iec-42001-2023|A.8.4|WRONG_TITLE|597311601f19d043": 1,
-    "iso-iec-42001-2023|A.8.4|WRONG_TITLE|77fc39fd4d9db229": 1,
     "iso-iec-42001-2023|A.8.4|WRONG_TITLE|80f002c5ebfab675": 1,
     "iso-iec-42001-2023|A.8.4|WRONG_TITLE|8e804a5446b3727e": 1,
     "iso-iec-42001-2023|A.8.4|WRONG_TITLE|93d5d03851b6e7b8": 1,
@@ -743,6 +742,59 @@
           "EXACT_TITLE_MISMATCH": 7,
           "NONEXISTENT": 3,
           "WRONG_TITLE": 56
+        },
+        "mas-feat": {
+          "EXACT_TITLE_MISMATCH": 3
+        },
+        "mas-notice-655": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "WRONG_TITLE": 1
+        },
+        "mas-trm": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 4
+        },
+        "nist-ai-600-1": {
+          "NONEXISTENT": 7,
+          "WRONG_TITLE": 1
+        },
+        "nist-ai-rmf-1.0": {
+          "WRONG_TITLE": 2
+        },
+        "nist-sp-800-53-r5": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "ID_COLLISION": 6,
+          "NONEXISTENT": 1,
+          "WITHDRAWN": 8
+        }
+      },
+      "reason": "lower baseline after corrections"
+    },
+    {
+      "event": "update",
+      "date": "2026-12-08",
+      "detector_sha256": "2349a08be773941e71abf8281e45c5879ba79bdf9bc43a5813574d4c449c58b0",
+      "before_detector_sha256": "2349a08be773941e71abf8281e45c5879ba79bdf9bc43a5813574d4c449c58b0",
+      "before_baseline": 140,
+      "after_baseline": 139,
+      "counts": {
+        "dora": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "NONEXISTENT": 4,
+          "WRONG_TITLE": 10
+        },
+        "eu-ai-act": {
+          "EXACT_TITLE_MISMATCH": 14,
+          "WRONG_TITLE": 3
+        },
+        "gdpr": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 2
+        },
+        "iso-iec-42001-2023": {
+          "EXACT_TITLE_MISMATCH": 7,
+          "NONEXISTENT": 3,
+          "WRONG_TITLE": 55
         },
         "mas-feat": {
           "EXACT_TITLE_MISMATCH": 3

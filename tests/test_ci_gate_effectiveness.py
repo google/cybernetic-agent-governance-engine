@@ -1278,18 +1278,36 @@ def test_gate_license_guard_rejects_planted_gpl_dependency() -> None:
 def test_gate_apac_mas_and_eu_ecb_compliance_workflows_catch_planted_defects(
     tmp_path: Path,
 ) -> None:
-    """All 4 inline Python gates in `apac-mas-compliance.yml` and `eu-ecb-compliance.yml` must pass on repo and fail on planted defects."""
-    for wf_name, _region_prefix, dev_tfvars_name, enable_flag, baseline_name in (
+    """`apac-mas-compliance.yml` and `eu-ecb-compliance.yml` must delegate to posture scripts with --skip-universal and catch planted defects."""
+    for (
+        wf_name,
+        script_rel,
+        manifest_name,
+        region_prefix,
+        jurisdiction,
+        prod_tfvars_name,
+        dev_tfvars_name,
+        enable_flag,
+        baseline_name,
+    ) in (
         (
             "apac-mas-compliance.yml",
-            "asia-",
+            "scripts/check_apac_mas_posture.py",
+            "lula-validation-mas-feat.yaml",
+            "asia-southeast1",
+            "APAC_MAS",
+            "apac-prod.tfvars",
             "apac-dev.tfvars",
             "enforce_in_dev",
             "APAC_MAS_BASELINE.json",
         ),
         (
             "eu-ecb-compliance.yml",
-            "europe-",
+            "scripts/check_eu_ecb_posture.py",
+            "lula-validation-eu-ai-act-art9.yaml",
+            "europe-west1",
+            "EU_ECB",
+            "eu-prod.tfvars",
             "eu-dev.tfvars",
             "enforce_in_dev",
             "EU_ECB_BASELINE.json",
@@ -1297,78 +1315,121 @@ def test_gate_apac_mas_and_eu_ecb_compliance_workflows_catch_planted_defects(
     ):
         wf_data = yaml.safe_load((WORKFLOWS_DIR / wf_name).read_text(encoding="utf-8"))
         job = next(iter(wf_data["jobs"].values()))
-        py_steps = [
-            (s["name"], _extract_heredoc_python(s["run"]))
+        inline_py = [
+            s["name"]
             for s in job["steps"]
             if isinstance(s, dict) and "python3 - <<" in str(s.get("run", ""))
         ]
-        assert len(py_steps) == 4, (
-            f"Expected 4 Python gate steps in {wf_name}, found {len(py_steps)}"
+        assert not inline_py, (
+            f"{wf_name} should invoke {script_rel} --skip-universal without inline heredocs: {inline_py}"
+        )
+        posture_runs = [
+            str(s.get("run", ""))
+            for s in job["steps"]
+            if isinstance(s, dict) and script_rel in str(s.get("run", ""))
+        ]
+        assert len(posture_runs) == 1 and "--skip-universal" in posture_runs[0], (
+            f"{wf_name} must invoke {script_rel} --skip-universal; found {posture_runs}"
         )
 
-        # 1. Every step must pass (exit 0) against the real repository
-        for step_name, script in py_steps:
-            proc = subprocess.run(
-                [sys.executable, "-c", script],
-                cwd=REPO_ROOT,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            assert proc.returncode == 0, (
-                f"{wf_name} step {step_name!r} failed on clean repo:\n{proc.stdout}\n{proc.stderr}"
-            )
+        # 1. Script must pass (exit 0) against the real repository
+        script_path = REPO_ROOT / script_rel
+        clean_proc = subprocess.run(
+            [sys.executable, str(script_path), "--skip-universal"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert clean_proc.returncode == 0, (
+            f"{script_rel} --skip-universal failed on clean repo:\n{clean_proc.stdout}\n{clean_proc.stderr}"
+        )
 
-        # 2. Every step must fail (exit 1) when its guarded files/invariants are missing in tmp_path
+        # 2. Script must fail (exit 1) when guarded files are missing in tmp_path
         sandbox = tmp_path / wf_name.replace(".yml", "")
         sandbox.mkdir(parents=True)
-        for step_name, script in py_steps:
-            proc = subprocess.run(
-                [sys.executable, "-c", script],
-                cwd=sandbox,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            assert proc.returncode != 0, (
-                f"{wf_name} step {step_name!r} silently exited 0 when files were missing!"
-            )
-
-        # 3. Planted dev.tfvars with enforce_in_dev or enable_audit_logging set to false must fail step 3
-        dev_tfvars = sandbox / "infra" / "targets" / "gcp-gke" / dev_tfvars_name
-        dev_tfvars.parent.mkdir(parents=True, exist_ok=True)
-        for bad_tfvars in (
-            f"{enable_flag} = false\nenable_audit_logging = true\n",
-            f"{enable_flag} = true\nenable_audit_logging = false\n",
-        ):
-            dev_tfvars.write_text(bad_tfvars, encoding="utf-8")
-            proc_step3 = subprocess.run(
-                [sys.executable, "-c", py_steps[2][1]],
-                cwd=sandbox,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            assert proc_step3.returncode != 0, (
-                f"{wf_name} step 3 ({py_steps[2][0]!r}) exited 0 on {bad_tfvars!r}!"
-            )
-
-        # 4. Planted baseline threshold file without SR 26-2 sentinel must fail step 4
-        thresh_dir = sandbox / "config" / "thresholds"
-        thresh_dir.mkdir(parents=True, exist_ok=True)
-        (thresh_dir / baseline_name).write_text(
-            '{"thresholds": {}}\n', encoding="utf-8"
-        )
-        proc_step4 = subprocess.run(
-            [sys.executable, "-c", py_steps[3][1]],
+        missing_proc = subprocess.run(
+            [sys.executable, str(script_path), "--skip-universal"],
             cwd=sandbox,
             capture_output=True,
             text=True,
             check=False,
         )
-        assert proc_step4.returncode != 0, (
-            f"{wf_name} step 4 ({py_steps[3][0]!r}) exited 0 when SR 26-2 sentinel was missing!"
+        assert missing_proc.returncode != 0, (
+            f"{script_rel} silently exited 0 when files were missing!"
         )
+
+        # Populate a clean minimal sandbox, then plant individual defects
+        (sandbox / "compliance" / "lula").mkdir(parents=True)
+        (sandbox / "compliance" / "lula" / manifest_name).write_text(
+            "component-definition: {}\n", encoding="utf-8"
+        )
+        tfvars_dir = sandbox / "infra" / "targets" / "gcp-gke"
+        tfvars_dir.mkdir(parents=True)
+        (tfvars_dir / prod_tfvars_name).write_text(
+            f'region = "{region_prefix}"\n'
+            f'cage_deployment_region = "{jurisdiction}"\n'
+            'environment = "prod"\n',
+            encoding="utf-8",
+        )
+        dev_tfvars = tfvars_dir / dev_tfvars_name
+        dev_tfvars.write_text(
+            f"{enable_flag} = true\nenable_audit_logging = true\n", encoding="utf-8"
+        )
+        thresh_dir = sandbox / "config" / "thresholds"
+        thresh_dir.mkdir(parents=True)
+        valid_baseline = json.dumps(
+            {
+                "_documentation": {
+                    "governance_controls": {
+                        "SR_26_2_SENTINEL": {
+                            "control_id": "SR_26_2_SENTINEL",
+                            "sentinel_ref": "SR 26-2",
+                            "status": "ACKNOWLEDGED",
+                            "description": "SR 26-2 acknowledgment; carries no legal force.",
+                        }
+                    }
+                }
+            }
+        )
+        (thresh_dir / baseline_name).write_text(valid_baseline, encoding="utf-8")
+
+        # 3. Planted dev.tfvars with enforce_in_dev or enable_audit_logging set to false must fail
+        for bad_tfvars in (
+            f"{enable_flag} = false\nenable_audit_logging = true\n",
+            f"{enable_flag} = true\nenable_audit_logging = false\n",
+        ):
+            dev_tfvars.write_text(bad_tfvars, encoding="utf-8")
+            proc_tfvars = subprocess.run(
+                [sys.executable, str(script_path), "--skip-universal"],
+                cwd=sandbox,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert proc_tfvars.returncode != 0, (
+                f"{script_rel} exited 0 on {bad_tfvars!r}!"
+            )
+        dev_tfvars.write_text(
+            f"{enable_flag} = true\nenable_audit_logging = true\n", encoding="utf-8"
+        )
+
+        # 4. Planted baseline without SR 26-2 sentinel or with comment-only phrases must fail
+        for bad_baseline in (
+            '{"thresholds": {}}\n',
+            '{"_comment": "SR 26-2 has no legal force here"}\n',
+        ):
+            (thresh_dir / baseline_name).write_text(bad_baseline, encoding="utf-8")
+            proc_sentinel = subprocess.run(
+                [sys.executable, str(script_path), "--skip-universal"],
+                cwd=sandbox,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert proc_sentinel.returncode != 0, (
+                f"{script_rel} exited 0 on planted sentinel defect {bad_baseline!r}!"
+            )
 
 
 def test_gate_locust_baseline_catches_planted_p95_regression(tmp_path: Path) -> None:

@@ -219,7 +219,7 @@ def get_hitl_sla_hours(region: str | None = None) -> float:
     return HITL_SLA_HOURS.get(active_region, HITL_SLA_HOURS_DEFAULT)
 ```
 
-Both SLA hours and regulatory citation are region-dispatched via lookup tables defined in `constants.py` (`HITL_SLA_HOURS`, `HITL_CITATIONS`), which is excluded from the "no hardcoded regulatory strings" architecture guardrail. No direct storage writes occur in this module; the region guard ensures correct metadata is embedded in escalation records and in the `hitl_override_audit_span()` OTel attributes before they are passed to downstream sinks.
+Both SLA hours and regulatory citation are loaded in `constants.py` (`HITL_SLA_HOURS`, `HITL_CITATIONS`), which is excluded from the "no hardcoded regulatory strings" architecture guardrail. *(Update `POAM-2026-129`, `2026-12-08`: after `hitl_escalator.py` was retired in `e050dde3` `#673`, runtime HITL expiry runs uniformly through `DeferQueue._DEFAULT_TTL` (`4.0` h), `HITL_SLA_HOURS` is unified at `4.0` h as an internal operational SLA, and `HITL_CITATIONS` preserves the per-region legal bases `NIST AI 600-1 §2.7`, `EU AI Act Art. 14` / `GDPR Art. 22(3)`, and `MAS FEAT` Principles `7, 10–11`.)* No direct storage writes occur in this module; the region guard ensures correct metadata is embedded in escalation records and in the `hitl_override_audit_span()` OTel attributes before they are passed to downstream sinks.
 
 ---
 
