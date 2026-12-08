@@ -463,3 +463,21 @@ def test_ci_lint_checkout_fetches_full_history_and_tags() -> None:
     checkout_with = checkout.get("with", {})
     assert checkout_with.get("fetch-depth") == 0
     assert checkout_with.get("fetch-tags") is True
+
+
+def test_ci_terraform_fmt_checks_infra_recursively() -> None:
+    """ci.yml terraform-test must enforce `terraform fmt -check -recursive` across infra/."""
+    ci_data = yaml.safe_load(CI_YML_PATH.read_text(encoding="utf-8"))
+    tf_steps = ci_data["jobs"]["terraform-test"]["steps"]
+    fmt_runs = [
+        str(step.get("run", ""))
+        for step in tf_steps
+        if "terraform fmt" in str(step.get("run", ""))
+    ]
+    assert fmt_runs, "terraform-test job must run terraform fmt check"
+    assert any(
+        "-check" in cmd and "-recursive" in cmd and "infra/" in cmd for cmd in fmt_runs
+    ), (
+        "terraform fmt check in ci.yml must include -check -recursive over infra/ so "
+        "tests/*.tftest.hcl and nested modules cannot silently drift"
+    )

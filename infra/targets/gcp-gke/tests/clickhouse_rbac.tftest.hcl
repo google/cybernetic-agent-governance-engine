@@ -48,10 +48,10 @@ override_module {
 }
 
 variables {
-  project_id                     = "clickhouse-rbac-test-project"
-  authorized_networks            = [{ cidr = "203.0.113.7/32", display_name = "test" }]
-  langfuse_compliance_public_key = "fake-compliance-public-key"
-  langfuse_compliance_secret_key = "fake-compliance-secret-key"
+  project_id                        = "clickhouse-rbac-test-project"
+  authorized_networks               = [{ cidr = "203.0.113.7/32", display_name = "test" }]
+  langfuse_compliance_public_key    = "fake-compliance-public-key"
+  langfuse_compliance_secret_key    = "fake-compliance-secret-key"
   trusted_operator_identities       = ["risk-officer-1@hitl-test.internal", "risk-officer-2@hitl-test.internal"]
   operator_oidc_issuer              = "https://idp.hitl-test.internal"
   operator_oidc_audience            = "cage-compliance-bridge"

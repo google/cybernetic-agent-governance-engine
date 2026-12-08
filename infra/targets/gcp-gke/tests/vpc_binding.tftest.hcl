@@ -78,8 +78,8 @@ variables {
 
   # staging.tfvars activates an enforcing posture, which needs distinct
   # compliance telemetry keys (POAM-019). Test fixtures, not credentials.
-  langfuse_compliance_public_key = "fake-compliance-public-key"
-  langfuse_compliance_secret_key = "fake-compliance-secret-key"
+  langfuse_compliance_public_key    = "fake-compliance-public-key"
+  langfuse_compliance_secret_key    = "fake-compliance-secret-key"
   trusted_operator_identities       = ["risk-officer-1@hitl-test.internal", "risk-officer-2@hitl-test.internal"]
   operator_oidc_issuer              = "https://idp.hitl-test.internal"
   operator_oidc_audience            = "cage-compliance-bridge"
