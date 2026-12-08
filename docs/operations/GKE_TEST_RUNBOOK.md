@@ -62,6 +62,33 @@ Hermetic `[unit, local]`, `service_integration`, and `toolchain_integration` sui
    - Conditions WORM `roles/storage.objectCreator` on `objects/live-tests/` only (`evidence-stream/` custody write and all deletes remain denied).
 3. **Explicit `unlocked_workstation` Disclosure**: [`staging_lifecycle.sh`](../../scripts/staging_lifecycle.sh) (`run_as_live_verifier`) wraps Phase 3–5 live suites and probes with `CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT` + an ephemeral `0600` `impersonated_service_account` ADC file cleaned on exit, and records `"host_posture": "unlocked_workstation"` alongside the resolved verifier SA across pytest terminal summaries, `<archive-dir>/manifest.json` (`execution_provenance` and `verification_boundary_disclosures`), and probe JSON outputs.
 
+### Connect Gateway Access from Shared-NAT Workstations (`POAM-2026-307`)
+
+Workstations behind shared NAT (where static `/32` `authorized_networks` entries do not cover egress IPs) connect to non-prod GKE clusters (`cage-staging`, `dev`) through **Google Cloud Fleet Connect Gateway** ([`connect_gateway.tf`](../../infra/targets/gcp-gke/connect_gateway.tf)) without relaxing `master_authorized_networks_config` or `local.enforcing_posture`:
+
+1. **Non-Prod API & Fleet Boundary**: [`connect_gateway.tf`](../../infra/targets/gcp-gke/connect_gateway.tf) and [`bootstrap_gcp_project.sh`](../../scripts/bootstrap_gcp_project.sh) enable `gkehub.googleapis.com`, `gkeconnect.googleapis.com`, and `connectgateway.googleapis.com`, register `module.gke` in a regional Fleet membership (`location = var.region`, `membership_id = module.gke.cluster_name`), and strictly forbid enablement in `prod`/`production`.
+2. **Identity Composition (`cage-live-verifier`)**: `roles/gkehub.gatewayAdmin` and `roles/gkehub.viewer` bind strictly to `cage-live-verifier@<project>.iam.gserviceaccount.com` (never directly to human users). Enabling Connect Gateway in non-prod without `1–3` principals in `live_test_operator_principals` fails at plan time via resource preconditions (use `enable_connect_gateway = false` to disable Connect Gateway cleanly); in-cluster requests remain scoped by `live_verifier_governance_stack` (`pods/portforward` `get`/`create`, zero `secrets`, zero `pods/exec`) and `live-verifier-guard`.
+3. **Fetching Connect Gateway Credentials**:
+   ```bash
+   # Configure gcloud impersonation so both gcloud and gke-gcloud-auth-plugin use cage-live-verifier:
+   gcloud config set auth/impersonate_service_account "cage-live-verifier@${GOOGLE_CLOUD_PROJECT}.iam.gserviceaccount.com"
+   gcloud container fleet memberships get-credentials cage-staging \
+     --location="${GOOGLE_CLOUD_LOCATION:-us-central1}" \
+     --project="${GOOGLE_CLOUD_PROJECT}"
+
+   # Or print the resolved command directly from Terraform outputs:
+   terraform -chdir=infra/targets/gcp-gke output -raw kubectl_connect_gateway_command
+
+   # Staging lifecycle harness flag (Phase 2 & Stage 5b use Fleet Connect Gateway credentials):
+   ./scripts/staging_lifecycle.sh --connect-gateway --skip-provision
+   ```
+4. **Streaming & Tunnel Operational Constraints**:
+   - **Client/Cluster Version**: `kubectl port-forward` through Connect Gateway requires `kubectl >= 1.31` (native GKE nodes and `cage-staging` satisfy server requirements without installing an in-cluster Connect Agent).
+   - **Stream Quota (`active_streams`)**: Connect Gateway defaults to **10 concurrent active streams** (`connectgateway.googleapis.com/active_streams`) per fleet host project and drops idle streams after ~20–30 minutes. Stop unused port-forward daemons (`bash scripts/port_forward_staging.sh --stop`) before starting GPU/vLLM tunnels alongside core governance tunnels.
+5. **Additive Access Surface (Union with `master_authorized_networks_config`)**:
+   - Connect Gateway routes through Google's Fleet control plane with IAM authorization (`roles/gkehub.gatewayAdmin` + `roles/gkehub.viewer` on `cage-live-verifier`, failing closed via resource preconditions if `live_test_operator_principals` is empty whenever Connect Gateway is enabled), without removing any static maintainer `/32` entries in `master_authorized_networks_config`.
+   - Post-apply control-plane reachability is therefore the **union** of both paths (direct allowlisted IP + IAM-authorized Connect Gateway), not a substitution. Retiring stale or retiring-host static `/32` entries after live Connect Gateway verification (`gcloud container fleet memberships get-credentials` + `kubectl -n governance-stack get pods`) is an explicit separate follow-up decision (`POAM-2026-307`).
+
 ### Managing the Port-Forward Daemon
 
 Start auto-reconnecting tunnels in daemon mode using [`scripts/port_forward_staging.sh`](../../scripts/port_forward_staging.sh):

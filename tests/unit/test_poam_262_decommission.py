@@ -581,6 +581,10 @@ TERRAFORM_RESOURCE_DISPOSITION_COVERAGE: dict[str, dict[str, Any]] = {
         "mode": "destroyed_by_terraform",
         "rationale": "DNS record destroyed by terraform destroy.",
     },
+    "google_gke_hub_membership": {
+        "mode": "destroyed_by_terraform",
+        "rationale": "Non-prod GKE Fleet membership destroyed cleanly by terraform destroy.",
+    },
     "google_iam_workload_identity_pool": {
         "mode": "destroyed_by_terraform",
         "rationale": "WIF federation pool destroyed by terraform destroy.",

@@ -74,6 +74,25 @@ output "kubectl_command" {
   value       = "gcloud container clusters get-credentials ${module.gke.cluster_name} ${module.gke.is_regional ? "--region=${var.region}" : "--zone=${var.zone}"} --project=${var.project_id}"
 }
 
+output "connect_gateway_membership_id" {
+  description = "Fleet membership ID for non-prod Connect Gateway access (empty when disabled or bootstrap_without_cluster=true, POAM-2026-307)"
+  value       = local.connect_gateway_enabled && !var.bootstrap_without_cluster ? google_gke_hub_membership.primary[0].membership_id : ""
+}
+
+output "connect_gateway_location" {
+  description = "Fleet membership location for non-prod Connect Gateway access (empty when disabled or bootstrap_without_cluster=true, POAM-2026-307)"
+  value       = local.connect_gateway_enabled && !var.bootstrap_without_cluster ? google_gke_hub_membership.primary[0].location : ""
+}
+
+output "kubectl_connect_gateway_command" {
+  description = "Command to configure Connect Gateway kubeconfig via cage-live-verifier impersonation for workstations behind shared NAT without opening master_authorized_networks (non-prod only, POAM-2026-307)"
+  value = (
+    local.connect_gateway_enabled && !var.bootstrap_without_cluster
+    ? "gcloud container fleet memberships get-credentials ${google_gke_hub_membership.primary[0].membership_id} --location=${google_gke_hub_membership.primary[0].location} --project=${var.project_id} --impersonate-service-account=${local.live_verifier_sa_id}@${var.project_id}.iam.gserviceaccount.com"
+    : ""
+  )
+}
+
 output "node_pools" {
   description = "Canonical 4-pool topology summary (§3)"
   value       = module.gke.node_pools

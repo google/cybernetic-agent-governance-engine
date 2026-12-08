@@ -1,0 +1,123 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""POAM-2026-307 regression guards for non-prod GKE Fleet Connect Gateway access."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+pytestmark = [pytest.mark.unit, pytest.mark.local]
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+GKE_TARGET_DIR = REPO_ROOT / "infra" / "targets" / "gcp-gke"
+CONNECT_GATEWAY_TF = GKE_TARGET_DIR / "connect_gateway.tf"
+OUTPUTS_TF = GKE_TARGET_DIR / "outputs.tf"
+LIVE_VERIFIER_TF = GKE_TARGET_DIR / "live_verifier.tf"
+BOOTSTRAP_SCRIPT = REPO_ROOT / "scripts" / "bootstrap_gcp_project.sh"
+
+
+def _strip_hcl_comments(text: str) -> str:
+    return "\n".join(
+        re.sub(r"(#|//).*$", "", line)
+        for line in text.splitlines()
+        if not line.lstrip().startswith(("#", "//"))
+    )
+
+
+def test_connect_gateway_is_strictly_non_prod_and_composes_with_live_verifier() -> None:
+    tf_text = _strip_hcl_comments(CONNECT_GATEWAY_TF.read_text(encoding="utf-8"))
+    outputs_text = _strip_hcl_comments(OUTPUTS_TF.read_text(encoding="utf-8"))
+
+    # Plan-time non-prod gates must remain in resource preconditions (never standalone terraform_data).
+    assert "terraform_data" not in tf_text
+    assert (
+        'contains(["prod", "production"], lower(trimspace(var.environment)))' in tf_text
+    )
+    assert tf_text.count("!local.connect_gateway_is_prod") >= 5
+
+    # Enabling Connect Gateway without live_test_operator_principals must fail via
+    # resource precondition rather than silently skipping IAM or Fleet provisioning.
+    assert "local.connect_gateway_enabled && local.live_verifier_enabled" not in tf_text
+    assert tf_text.count("local.live_verifier_enabled") >= 4
+    assert "local.live_verifier_email" in tf_text
+
+    # Exact non-prod API surface required for Fleet Connect Gateway.
+    for api in (
+        "gkehub.googleapis.com",
+        "gkeconnect.googleapis.com",
+        "connectgateway.googleapis.com",
+    ):
+        assert api in tf_text
+
+    # Connect Gateway IAM bindings must compose strictly with cage-live-verifier
+    # without creating direct human or cluster-admin backdoors.
+    assert "roles/gkehub.gatewayAdmin" in tf_text
+    assert "roles/gkehub.viewer" in tf_text
+    assert "var.live_test_operator_principals" not in re.sub(
+        r"local\.live_verifier_enabled", "", tf_text
+    )
+    assert "kubernetes_cluster_role" not in tf_text
+    assert "cluster-admin" not in tf_text
+    assert "master_authorized_networks_config" not in tf_text
+
+    # Output command must always specify cage-live-verifier impersonation when active.
+    gw_output = re.search(
+        r'output\s+"kubectl_connect_gateway_command"\s*\{(.*?)\n\}',
+        outputs_text,
+        re.DOTALL,
+    )
+    assert gw_output is not None
+    assert "--impersonate-service-account=" in gw_output.group(1)
+    assert outputs_text.count("gcloud container fleet memberships get-credentials") == 1
+
+
+def test_live_verifier_portforward_supports_connect_gateway_without_exec_or_secrets() -> (
+    None
+):
+    lv_text = _strip_hcl_comments(LIVE_VERIFIER_TF.read_text(encoding="utf-8"))
+
+    portforward_rule = re.search(
+        r'resources\s*=\s*\[\s*"pods/portforward"\s*\]\s*verbs\s*=\s*\[(.*?)\]',
+        lv_text,
+        re.DOTALL,
+    )
+    assert portforward_rule is not None
+    verbs = set(re.findall(r'"([^"]+)"', portforward_rule.group(1)))
+    assert {"get", "create"} <= verbs
+
+    # Ensure Connect Gateway composition never opens pods/exec or secrets.
+    assert '"pods/exec"' not in lv_text
+    assert '"secrets"' not in lv_text
+
+
+def test_bootstrap_script_scopes_connect_gateway_apis_to_non_prod() -> None:
+    script = BOOTSTRAP_SCRIPT.read_text(encoding="utf-8")
+
+    # Connect Gateway APIs must live behind the non-prod guard rather than
+    # unconditionally inside REQUIRED_APIS for prod projects.
+    req_block = re.search(r"REQUIRED_APIS=\((.*?)\)", script, re.DOTALL)
+    assert req_block is not None
+    for api in (
+        "gkehub.googleapis.com",
+        "gkeconnect.googleapis.com",
+        "connectgateway.googleapis.com",
+    ):
+        assert api not in req_block.group(1)
+        assert api in script
+
+    assert 'if [[ "$ENV" != "prod" ]]; then' in script
+    assert '--service="gkehub.googleapis.com"' in script

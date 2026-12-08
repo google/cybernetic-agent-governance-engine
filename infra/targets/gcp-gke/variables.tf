@@ -1619,3 +1619,9 @@ variable "live_test_operator_principals" {
   default     = []
   nullable    = false
 }
+
+variable "enable_connect_gateway" {
+  description = "Enable GKE Fleet membership and Connect Gateway APIs/IAM for non-prod cluster access without relaxing master_authorized_networks_config (POAM-2026-307). Null defaults to true when environment != prod and false in prod; setting true in prod/production or leaving live_test_operator_principals empty while enabled fails at plan time."
+  type        = bool
+  default     = null
+}

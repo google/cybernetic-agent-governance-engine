@@ -80,6 +80,7 @@ variables {
   operator_jwks_uri                 = "https://idp.hitl-test.internal/.well-known/jwks.json"
   operator_webauthn_rp_id           = "console.hitl-test.internal"
   operator_webauthn_allowed_origins = ["https://console.hitl-test.internal"]
+  live_test_operator_principals     = ["user:qa-operator@hitl-test.internal"]
 }
 
 run "staging_single_project_binds_gcs_service_agent_and_hsm_cmek" {
@@ -217,7 +218,8 @@ run "prod_refuses_single_project_evidence_domain_without_external_or_distinct_pr
   command = plan
 
   variables {
-    environment = "prod"
+    environment                   = "prod"
+    live_test_operator_principals = []
   }
 
   expect_failures = [terraform_data.evidence_domain_isolation_guard]
@@ -272,6 +274,7 @@ run "external_evidence_domain_plans_zero_managed_custody_resources" {
     external_evidence_domain_enabled = true
     evidence_project_id              = "external-evidence-custody-proj"
     external_evidence_cmek_key_id    = "projects/external-evidence-custody-proj/locations/us-central1/keyRings/cage-evidence-custody-keyring-prod/cryptoKeys/cage-evidence-cmek-key"
+    live_test_operator_principals    = []
   }
 
   assert {

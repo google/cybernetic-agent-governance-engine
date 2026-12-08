@@ -190,7 +190,10 @@ resource "kubernetes_role_v1" "live_verifier_governance_stack" {
   rule {
     api_groups = [""]
     resources  = ["pods/portforward"]
-    verbs      = ["create"]
+    # Direct kubectl port-forward uses POST ("create"), while Fleet Connect
+    # Gateway WebSocket tunneling also requires "get" on pods/portforward
+    # (POAM-2026-307). pods/exec and pods/attach remain excluded.
+    verbs = ["get", "create"]
   }
 
   rule {
