@@ -25,14 +25,16 @@ pytestmark = [pytest.mark.unit, pytest.mark.local]
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GKE_TARGET_DIR = REPO_ROOT / "infra" / "targets" / "gcp-gke"
 CONNECT_GATEWAY_TF = GKE_TARGET_DIR / "connect_gateway.tf"
+PROVIDERS_TF = GKE_TARGET_DIR / "providers.tf"
 OUTPUTS_TF = GKE_TARGET_DIR / "outputs.tf"
 LIVE_VERIFIER_TF = GKE_TARGET_DIR / "live_verifier.tf"
 BOOTSTRAP_SCRIPT = REPO_ROOT / "scripts" / "bootstrap_gcp_project.sh"
+DEPLOY_SCRIPT = REPO_ROOT / "deploy_all.sh"
 
 
 def _strip_hcl_comments(text: str) -> str:
     return "\n".join(
-        re.sub(r"(#|//).*$", "", line)
+        re.sub(r"\s+#.*$", "", line)
         for line in text.splitlines()
         if not line.lstrip().startswith(("#", "//"))
     )
@@ -121,3 +123,43 @@ def test_bootstrap_script_scopes_connect_gateway_apis_to_non_prod() -> None:
 
     assert 'if [[ "$ENV" != "prod" ]]; then' in script
     assert '--service="gkehub.googleapis.com"' in script
+
+
+def test_providers_route_non_prod_via_connect_gateway_without_bypassing_prod() -> None:
+    """POAM-2026-307: Kubernetes & Helm providers route via Connect Gateway in non-prod only."""
+    providers_text = _strip_hcl_comments(PROVIDERS_TF.read_text(encoding="utf-8"))
+    connect_gw_text = _strip_hcl_comments(
+        CONNECT_GATEWAY_TF.read_text(encoding="utf-8")
+    )
+    deploy_text = DEPLOY_SCRIPT.read_text(encoding="utf-8")
+
+    # Both providers must consume the same Connect Gateway-aware host/CA locals
+    # so Helm and Kubernetes cannot drift back to direct cluster_endpoint dials.
+    for provider_name in ("kubernetes", "helm"):
+        block = re.search(
+            rf'provider\s+"{provider_name}"\s*\{{(.*?)\n\}}',
+            providers_text,
+            re.DOTALL,
+        )
+        assert block is not None, f"Missing provider {provider_name!r} in providers.tf"
+        assert "local.kubernetes_provider_host" in block.group(1)
+        assert "local.kubernetes_provider_ca_certificate" in block.group(1)
+        assert "cluster_endpoint" not in block.group(1)
+
+    assert "var.bootstrap_without_cluster" in providers_text
+    assert "local.connect_gateway_enabled" in providers_text
+    assert "google_gke_hub_membership.primary[0].location" in providers_text
+    assert "google_gke_hub_membership.primary[0].membership_id" in providers_text
+    assert "connectgateway.googleapis.com" in providers_text
+    assert "data.google_project.current.number" in providers_text
+    assert "module.gke.cluster_endpoint" in providers_text
+    assert "base64decode(module.gke.cluster_ca_certificate)" in providers_text
+
+    # Stage 1 must provision the Fleet membership so Stage 2 providers can
+    # immediately authenticate via Connect Gateway on clean projects.
+    assert "bootstrap_without_cluster" not in re.search(
+        r"connect_gateway_membership_active\s*=\s*\((.*?)\)",
+        connect_gw_text,
+        re.DOTALL,
+    ).group(1)
+    assert '"-target=google_gke_hub_membership.primary"' in deploy_text

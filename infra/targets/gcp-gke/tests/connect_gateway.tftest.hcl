@@ -23,6 +23,11 @@ mock_provider "google" {
       name    = "projects/connect-gw-test-project/notificationChannels/12345"
     }
   }
+  mock_data "google_project" {
+    defaults = {
+      number = "123456789012"
+    }
+  }
 }
 mock_provider "helm" {}
 mock_provider "kubernetes" {}
@@ -132,6 +137,8 @@ run "staging_enables_connect_gateway_apis_membership_and_verifier_iam" {
       google_project_iam_member.live_verifier_connect_gateway_viewer[0].member == "serviceAccount:cage-live-verifier@connect-gw-test-project.iam.gserviceaccount.com" &&
       module.gke.master_authorized_cidrs == ["203.0.113.7/32"] &&
       local.enforcing_posture &&
+      local.kubernetes_provider_host == "https://us-central1-connectgateway.googleapis.com/v1/projects/123456789012/locations/us-central1/gkeMemberships/cage-staging" &&
+      local.kubernetes_provider_ca_certificate == "" &&
       output.kubectl_connect_gateway_command == "gcloud container fleet memberships get-credentials cage-staging --location=us-central1 --project=connect-gw-test-project --impersonate-service-account=cage-live-verifier@connect-gw-test-project.iam.gserviceaccount.com"
     )
     error_message = "Staging Connect Gateway must preserve master_authorized_networks_config and enforcing posture while binding roles/gkehub.gatewayAdmin and roles/gkehub.viewer strictly to cage-live-verifier."
@@ -181,6 +188,8 @@ run "prod_disables_connect_gateway_by_default" {
       length(google_gke_hub_membership.primary) == 0 &&
       length(google_project_iam_member.live_verifier_connect_gateway_admin) == 0 &&
       length(google_project_iam_member.live_verifier_connect_gateway_viewer) == 0 &&
+      local.kubernetes_provider_host == "https://203.0.113.10" &&
+      local.kubernetes_provider_ca_certificate == "test" &&
       output.connect_gateway_membership_id == "" &&
       output.connect_gateway_location == "" &&
       output.kubectl_connect_gateway_command == ""
@@ -218,6 +227,8 @@ run "staging_respects_explicit_disable" {
       length(google_gke_hub_membership.primary) == 0 &&
       length(google_project_iam_member.live_verifier_connect_gateway_admin) == 0 &&
       length(google_project_iam_member.live_verifier_connect_gateway_viewer) == 0 &&
+      local.kubernetes_provider_host == "https://203.0.113.10" &&
+      local.kubernetes_provider_ca_certificate == "test" &&
       output.kubectl_connect_gateway_command == ""
     )
     error_message = "Explicit enable_connect_gateway = false in non-prod must plan zero Connect Gateway resources."
@@ -238,13 +249,15 @@ run "staging_respects_explicit_disable_with_empty_principals" {
       length(google_gke_hub_membership.primary) == 0 &&
       length(google_project_iam_member.live_verifier_connect_gateway_admin) == 0 &&
       length(google_project_iam_member.live_verifier_connect_gateway_viewer) == 0 &&
+      local.kubernetes_provider_host == "https://203.0.113.10" &&
+      local.kubernetes_provider_ca_certificate == "test" &&
       output.kubectl_connect_gateway_command == ""
     )
     error_message = "Explicit enable_connect_gateway = false in non-prod with empty live_test_operator_principals must plan zero Connect Gateway resources cleanly."
   }
 }
 
-run "bootstrap_without_cluster_skips_membership_only" {
+run "bootstrap_without_cluster_keeps_membership_and_stubs_providers" {
   command = plan
 
   variables {
@@ -257,13 +270,15 @@ run "bootstrap_without_cluster_skips_membership_only" {
   assert {
     condition = (
       length(google_project_service.connect_gateway) == 3 &&
-      length(google_gke_hub_membership.primary) == 0 &&
+      length(google_gke_hub_membership.primary) == 1 &&
       length(google_project_iam_member.live_verifier_connect_gateway_admin) == 1 &&
       length(google_project_iam_member.live_verifier_connect_gateway_viewer) == 1 &&
+      local.kubernetes_provider_host == "https://127.0.0.1:65535" &&
+      local.kubernetes_provider_ca_certificate == "" &&
       output.connect_gateway_membership_id == "" &&
       output.kubectl_connect_gateway_command == ""
     )
-    error_message = "Stage 1 bootstrap_without_cluster = true must keep Connect Gateway APIs and verifier IAM enabled while deferring cluster membership until GKE exists."
+    error_message = "Stage 1 bootstrap_without_cluster = true must provision Connect Gateway APIs, Fleet membership, and verifier IAM so Stage 2 can connect while stubbing Kubernetes/Helm providers on 127.0.0.1:65535."
   }
 }
 
@@ -282,8 +297,10 @@ run "staging_connect_gateway_zero_cidrs_allows_plan_with_verifier_iam" {
       length(var.authorized_networks) == 0 &&
       length(google_gke_hub_membership.primary) == 1 &&
       length(google_project_iam_member.live_verifier_connect_gateway_admin) == 1 &&
-      length(google_project_iam_member.live_verifier_connect_gateway_viewer) == 1
+      length(google_project_iam_member.live_verifier_connect_gateway_viewer) == 1 &&
+      local.kubernetes_provider_host == "https://us-central1-connectgateway.googleapis.com/v1/projects/123456789012/locations/us-central1/gkeMemberships/cage-staging" &&
+      local.kubernetes_provider_ca_certificate == ""
     )
-    error_message = "Zero-CIDR staging Connect Gateway must pass control_plane_access_guard while wiring Connect Gateway membership and verifier IAM."
+    error_message = "Zero-CIDR staging Connect Gateway must pass control_plane_access_guard, wire membership and verifier IAM, and route Kubernetes/Helm providers via Connect Gateway."
   }
 }

@@ -596,16 +596,19 @@ deploy_terraform_target() {
     fi
   done
 
-  # EF4 / EF6 (POAM-2026-164): When module.gke does not yet exist in state (fresh
-  # project or post-destroy rebuild), provision the GCP cluster foundation first
-  # with bootstrap_without_cluster=true so Stage 2 can construct live Kubernetes
-  # and Helm REST clients against module.gke.cluster_endpoint.
+  # EF4 / EF6 (POAM-2026-164, POAM-2026-307): When module.gke does not yet exist
+  # in state (fresh project or post-destroy rebuild), provision the GCP cluster
+  # foundation (and non-prod Fleet Connect Gateway membership, count=0 in prod)
+  # first with bootstrap_without_cluster=true so Stage 2 can construct live
+  # Kubernetes and Helm REST clients against Connect Gateway (non-prod) or
+  # module.gke.cluster_endpoint (prod).
   if [[ "$target" == "gcp-gke" ]] && ! grep -q '^module\.gke\.' <<<"$(terraform -chdir="$tf_dir" state list 2>/dev/null || true)"; then
     header "Stage 1 Terraform Plan & Apply (GKE Cluster Foundation — EF4 / EF6)"
     local stage1_plan_args=(
       "${plan_args[@]}"
       "-var=bootstrap_without_cluster=true"
       "-target=module.gke"
+      "-target=google_gke_hub_membership.primary"
       "-target=module.memorystore_governance"
       "-target=module.memorystore_app"
       "-target=module.evidence_domain"

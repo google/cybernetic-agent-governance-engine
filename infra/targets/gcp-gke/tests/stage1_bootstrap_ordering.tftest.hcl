@@ -33,6 +33,11 @@ mock_provider "google" {
       name    = "projects/cage-test-project/notificationChannels/12345"
     }
   }
+  mock_data "google_project" {
+    defaults = {
+      number = "123456789012"
+    }
+  }
 }
 mock_provider "helm" {}
 mock_provider "kubernetes" {}
@@ -72,6 +77,13 @@ run "stage2_plan_with_unknown_memorystore_ca_resolves_redis_ca_counts_ef5" {
     condition     = length(local.fqdn_network_policies) > 0
     error_message = "EF6 contract: local.fqdn_network_policies keys must resolve deterministically at plan time"
   }
+  assert {
+    condition = (
+      local.kubernetes_provider_host == "https://us-central1-connectgateway.googleapis.com/v1/projects/123456789012/locations/us-central1/gkeMemberships/cage-staging" &&
+      local.kubernetes_provider_ca_certificate == ""
+    )
+    error_message = "EF6 / POAM-2026-307: Stage 2 non-prod plans must route Kubernetes and Helm providers via Connect Gateway with WebPKI TLS (empty custom CA)."
+  }
 }
 
 run "bootstrap_without_cluster_flag_plans_cleanly_for_stage1_and_import_ef4" {
@@ -84,5 +96,13 @@ run "bootstrap_without_cluster_flag_plans_cleanly_for_stage1_and_import_ef4" {
   assert {
     condition     = var.bootstrap_without_cluster == true
     error_message = "bootstrap_without_cluster must accept true during --import-state and Stage 1 foundation apply"
+  }
+  assert {
+    condition = (
+      length(google_gke_hub_membership.primary) == 1 &&
+      local.kubernetes_provider_host == "https://127.0.0.1:65535" &&
+      local.kubernetes_provider_ca_certificate == ""
+    )
+    error_message = "EF4 / POAM-2026-307: Stage 1 must provision Fleet membership for Stage 2 while stubbing Kubernetes/Helm providers on 127.0.0.1:65535."
   }
 }

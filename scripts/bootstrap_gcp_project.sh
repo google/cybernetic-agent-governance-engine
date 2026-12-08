@@ -80,8 +80,9 @@ Options:
   --region=<region>       GCP region (default: us-central1)
   --bucket=<name>         Terraform state GCS bucket name (default: <project>-tfstate)
   --deployer-sa=<email>   Optional deployer service account email to grant
-                          roles/cloudkms.publicKeyViewer (PF10) and
-                          roles/networkconnectivity.consumerNetworkAdmin (EF7c)
+                          roles/cloudkms.publicKeyViewer (PF10),
+                          roles/networkconnectivity.consumerNetworkAdmin (EF7c),
+                          and non-prod Connect Gateway deployer roles (POAM-2026-307)
   --import-state          Import existing foundational GCP resources into Terraform
                           state (run after 'terraform init') (PF3 / PF8)
   --tf-dir=<path>         Path to GKE Terraform target directory
@@ -691,6 +692,17 @@ if [[ -n "$DEPLOYER_SA" ]]; then
     --role="roles/networkconnectivity.consumerNetworkAdmin" \
     --condition=None \
     --quiet >/dev/null
+
+  if [[ "$ENV" != "prod" ]]; then
+    for cg_role in "roles/gkehub.gatewayAdmin" "roles/gkehub.viewer"; do
+      echo "🔑 [POAM-2026-307] Granting ${cg_role} to non-prod deployer SA '${DEPLOYER_SA}'..."
+      retry_gcloud_iam gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+        --member="serviceAccount:${DEPLOYER_SA}" \
+        --role="$cg_role" \
+        --condition=None \
+        --quiet >/dev/null
+    done
+  fi
 fi
 
 echo "✅ GCP project '${PROJECT_ID}' bootstrap complete (env=${ENV}, region=${REGION}, state_bucket=gs://${STATE_BUCKET})."
