@@ -76,15 +76,17 @@ def test_connect_gateway_is_strictly_non_prod_and_composes_with_live_verifier() 
     assert "cluster-admin" not in tf_text
     assert "master_authorized_networks_config" not in tf_text
 
-    # Output command must always specify cage-live-verifier impersonation when active.
+    # Output command must always invoke the programmatic Connect Gateway kubeconfig
+    # wrapper with cage-live-verifier impersonation (never raw get-credentials).
     gw_output = re.search(
         r'output\s+"kubectl_connect_gateway_command"\s*\{(.*?)\n\}',
         outputs_text,
         re.DOTALL,
     )
     assert gw_output is not None
+    assert "scripts/connect_gateway_kubeconfig.py configure" in gw_output.group(1)
     assert "--impersonate-service-account=" in gw_output.group(1)
-    assert outputs_text.count("gcloud container fleet memberships get-credentials") == 1
+    assert "gcloud container fleet memberships get-credentials" not in outputs_text
 
 
 def test_live_verifier_portforward_supports_connect_gateway_without_exec_or_secrets() -> (
@@ -163,3 +165,14 @@ def test_providers_route_non_prod_via_connect_gateway_without_bypassing_prod() -
         re.DOTALL,
     ).group(1)
     assert '"-target=google_gke_hub_membership.primary"' in deploy_text
+
+    # POAM-2026-308: port_forward.sh and staging_lifecycle.sh must route through
+    # connect_gateway_kubeconfig.py so --use_application_default_credentials cannot slip back in.
+    pf_text = (REPO_ROOT / "scripts" / "port_forward.sh").read_text(encoding="utf-8")
+    lifecycle_text = (REPO_ROOT / "scripts" / "staging_lifecycle.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "connect_gateway_kubeconfig.py" in pf_text
+    assert "--require-connect-gateway" in pf_text
+    assert "connect_gateway_kubeconfig.py" in lifecycle_text
+    assert "run_as_live_verifier" in lifecycle_text

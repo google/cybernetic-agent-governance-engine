@@ -34,6 +34,10 @@ ANCHOR_SCRIPT = REPO_ROOT / "scripts" / "read_worm_chain_anchor.py"
 
 VERIFIER_SCRIPT = REPO_ROOT / "scripts" / "verify_lula_assessment_results.py"
 BREAKDOWN_SCRIPT = REPO_ROOT / "scripts" / "lula_rating_breakdown.py"
+CONNECT_GATEWAY_KUBECONFIG_SCRIPT = (
+    REPO_ROOT / "scripts" / "connect_gateway_kubeconfig.py"
+)
+LIVE_PROVENANCE_SCRIPT = REPO_ROOT / "scripts" / "live_execution_provenance.py"
 
 DEFAULT_PRE_HASH = "1" * 64
 DEFAULT_PRE_ATTEST = "2" * 64
@@ -254,6 +258,13 @@ def _setup_fake_repo(
         VERIFIER_SCRIPT, repo / "scripts" / "verify_lula_assessment_results.py"
     )
     shutil.copy2(BREAKDOWN_SCRIPT, repo / "scripts" / "lula_rating_breakdown.py")
+    shutil.copy2(
+        CONNECT_GATEWAY_KUBECONFIG_SCRIPT,
+        repo / "scripts" / "connect_gateway_kubeconfig.py",
+    )
+    shutil.copy2(
+        LIVE_PROVENANCE_SCRIPT, repo / "scripts" / "live_execution_provenance.py"
+    )
     (repo / "compliance" / "lula" / "lula-validation-sample.yaml").write_text(
         "kind: LulaValidation\n", encoding="utf-8"
     )
@@ -436,6 +447,31 @@ exit 0
         bin_dir / "gcloud",
         f"""#!/usr/bin/env bash
 echo "gcloud $*" >> "{log_file}"
+if [[ "$*" == *"config get-value core/account"* ]]; then
+  echo "qa-operator@hitl-test.internal"
+  exit 0
+fi
+if [[ "$*" == *"container fleet memberships get-credentials"* ]]; then
+  python3 - "${{KUBECONFIG:-$HOME/.kube/config}}" <<'CGW_PY'
+import sys
+from pathlib import Path
+import yaml
+
+kc = Path(sys.argv[1])
+kc.parent.mkdir(parents=True, exist_ok=True)
+ctx = "connectgateway_demo-staging-proj_us-central1_cage-staging"
+doc = {{
+    "apiVersion": "v1",
+    "kind": "Config",
+    "current-context": ctx,
+    "clusters": [{{"name": ctx, "cluster": {{"server": "https://us-central1-connectgateway.googleapis.com/v1/projects/123456789012/locations/us-central1/gkeMemberships/cage-staging"}}}}],
+    "contexts": [{{"name": ctx, "context": {{"cluster": ctx, "user": ctx}}}}],
+    "users": [{{"name": ctx, "user": {{"exec": {{"apiVersion": "client.authentication.k8s.io/v1beta1", "command": "gke-gcloud-auth-plugin", "args": ["--use_application_default_credentials"], "provideClusterInfo": True}}}}}}],
+}}
+kc.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+CGW_PY
+  exit 0
+fi
 if [[ "$*" == *"auth print-access-token"* ]]; then
   echo "fake-access-token"
   exit 0
@@ -3000,7 +3036,7 @@ def test_staging_lifecycle_enforces_worm_posture_status_on_fresh_vs_existing_pro
 def test_staging_lifecycle_connect_gateway_uses_fleet_credentials_with_live_verifier(
     tmp_path: Path,
 ) -> None:
-    """POAM-2026-307: --connect-gateway fetches Fleet membership credentials as cage-live-verifier and fails closed if missing."""
+    """POAM-2026-307 / POAM-2026-308: --connect-gateway enforces cage-live-verifier impersonation in kubeconfig and fails closed if missing or unverified."""
     repo, bin_dir, log_file = _setup_fake_repo(tmp_path)
     gcloud_stub = bin_dir / "gcloud"
     orig_gcloud = gcloud_stub.read_text(encoding="utf-8")
@@ -3011,6 +3047,7 @@ def test_staging_lifecycle_connect_gateway_uses_fleet_credentials_with_live_veri
         ),
         encoding="utf-8",
     )
+    kubeconfig_path = tmp_path / "cgw_kubeconfig.yaml"
 
     proc = subprocess.run(
         [
@@ -3024,7 +3061,11 @@ def test_staging_lifecycle_connect_gateway_uses_fleet_credentials_with_live_veri
             "--skip-telemetry",
             "--no-destroy",
         ],
-        env=_base_env(bin_dir, GOOGLE_CLOUD_PROJECT="demo-staging-proj"),
+        env=_base_env(
+            bin_dir,
+            GOOGLE_CLOUD_PROJECT="demo-staging-proj",
+            KUBECONFIG=str(kubeconfig_path),
+        ),
         capture_output=True,
         text=True,
         check=False,
@@ -3037,6 +3078,54 @@ def test_staging_lifecycle_connect_gateway_uses_fleet_credentials_with_live_veri
         "IMPERSONATE=cage-live-verifier@demo-staging-proj.iam.gserviceaccount.com"
     ) in calls
     assert "gcloud container clusters get-credentials cage-staging" not in calls
+    kc_text = kubeconfig_path.read_text(encoding="utf-8")
+    assert "--use_application_default_credentials" not in kc_text
+    assert (
+        "--impersonate_service_account=cage-live-verifier@demo-staging-proj.iam.gserviceaccount.com"
+        in kc_text
+    )
+    assert "--account=qa-operator@hitl-test.internal" in kc_text
+
+    # Fail closed if impersonation token minting fails: never leave raw ADC kubeconfig.
+    token_fail_repo, token_fail_bin, token_fail_log = _setup_fake_repo(
+        tmp_path / "token_fail"
+    )
+    token_fail_gcloud = token_fail_bin / "gcloud"
+    token_fail_gcloud.write_text(
+        token_fail_gcloud.read_text(encoding="utf-8").replace(
+            'if [[ "$*" == *"auth print-access-token"* ]]; then',
+            'if [[ "$*" == *"auth print-access-token"* ]]; then\n  exit 1',
+        ),
+        encoding="utf-8",
+    )
+    token_fail_kc = tmp_path / "token_fail_kc.yaml"
+    token_fail_proc = subprocess.run(
+        [
+            "bash",
+            str(token_fail_repo / "scripts" / "staging_lifecycle.sh"),
+            "--connect-gateway",
+            "--skip-provision",
+            "--skip-lula",
+            "--skip-posture",
+            "--skip-live-sweep",
+            "--skip-telemetry",
+            "--no-destroy",
+        ],
+        env=_base_env(
+            token_fail_bin,
+            GOOGLE_CLOUD_PROJECT="demo-staging-proj",
+            KUBECONFIG=str(token_fail_kc),
+        ),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert token_fail_proc.returncode != 0
+    assert not token_fail_kc.exists()
+    assert (
+        "container fleet memberships get-credentials"
+        not in token_fail_log.read_text(encoding="utf-8")
+    )
 
     # Fail closed if cage-live-verifier does not exist: never fall back to direct cluster endpoint.
     fail_repo, fail_bin, fail_log = _setup_fake_repo(tmp_path / "missing_verifier")

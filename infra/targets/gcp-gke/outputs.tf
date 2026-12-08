@@ -85,10 +85,10 @@ output "connect_gateway_location" {
 }
 
 output "kubectl_connect_gateway_command" {
-  description = "Command to configure Connect Gateway kubeconfig via cage-live-verifier impersonation for workstations behind shared NAT without opening master_authorized_networks (non-prod only, POAM-2026-307)"
+  description = "Command to configure Connect Gateway kubeconfig via cage-live-verifier impersonation without --use_application_default_credentials bypass (non-prod only, POAM-2026-307, POAM-2026-308)"
   value = (
     local.connect_gateway_enabled && !var.bootstrap_without_cluster
-    ? "gcloud container fleet memberships get-credentials ${google_gke_hub_membership.primary[0].membership_id} --location=${google_gke_hub_membership.primary[0].location} --project=${var.project_id} --impersonate-service-account=${local.live_verifier_sa_id}@${var.project_id}.iam.gserviceaccount.com"
+    ? "python3 scripts/connect_gateway_kubeconfig.py configure --membership=${google_gke_hub_membership.primary[0].membership_id} --location=${google_gke_hub_membership.primary[0].location} --project=${var.project_id} --impersonate-service-account=${local.live_verifier_sa_id}@${var.project_id}.iam.gserviceaccount.com"
     : ""
   )
 }
