@@ -194,6 +194,14 @@
       "class": "structural",
       "reason": "Parses control IDs out of kernel-generated violation messages."
     },
+    "src/gateway/governance/jurisdiction/catalog.py::_parse_entry": {
+      "class": "structural",
+      "reason": "Validates region key, distribution name, semver, and 64-hex digest identifier formats in config/jurisdictions.json."
+    },
+    "src/gateway/governance/jurisdiction/catalog.py::load_catalog": {
+      "class": "structural",
+      "reason": "Validates 64-hex manifest_sha256 identifier format in config/jurisdictions.json."
+    },
     "src/gateway/governance/oscal_ssp_exporter.py::_uca_implementation_state": {
       "class": "structural",
       "reason": "Parses trusted STPA UCA composite conditions while exporting OSCAL."

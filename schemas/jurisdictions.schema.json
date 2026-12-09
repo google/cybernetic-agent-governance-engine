@@ -1,0 +1,294 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/google/cybernetic-agent-governance-engine/schemas/jurisdictions.schema.json",
+  "title": "CAGE Jurisdiction Catalog Schema (Phase 1)",
+  "description": "Schema for config/jurisdictions.json with separated trust_tier (runtime loader policy), provenance, attestation, and endorsement disclosure fields. Phase 1 permits only 'core' and 'first_party_pinned'; 'external' is deferred until Phase 2.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "manifest_sha256",
+    "jurisdictions"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "cage-jurisdictions/1"
+    },
+    "manifest_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "jurisdictions": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[A-Z][A-Z0-9_]+$": {
+          "$ref": "#/$defs/jurisdictionEntry"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "author",
+        "publisher",
+        "maintainer_standing"
+      ],
+      "properties": {
+        "author": {
+          "type": "string",
+          "minLength": 1
+        },
+        "publisher": {
+          "type": "string",
+          "minLength": 1
+        },
+        "maintainer_standing": {
+          "type": "string",
+          "enum": [
+            "first_party",
+            "partner",
+            "community"
+          ]
+        }
+      }
+    },
+    "attestation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "trust_anchor_ref",
+        "evidence_basis"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "in_tree_git",
+            "repo_sha256_pin",
+            "signed_manifest",
+            "institutional_warrant",
+            "self_attested",
+            "none"
+          ]
+        },
+        "trust_anchor_ref": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_basis": {
+          "type": "string",
+          "enum": [
+            "primary",
+            "mixed",
+            "knowledge_unverified",
+            "secondary_only"
+          ]
+        }
+      }
+    },
+    "endorsement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "legal_warranty"
+      ],
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "reference_only",
+            "maintainer_curated",
+            "unendorsed_third_party"
+          ]
+        },
+        "legal_warranty": {
+          "type": "boolean"
+        }
+      }
+    },
+    "artifactMapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "logical",
+        "resource"
+      ],
+      "properties": {
+        "logical": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resource": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "jurisdictionEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "origin",
+        "trust_tier",
+        "framework_key",
+        "target_governing_version",
+        "provenance",
+        "attestation",
+        "endorsement"
+      ],
+      "properties": {
+        "origin": {
+          "type": "string",
+          "enum": [
+            "in_tree",
+            "package"
+          ]
+        },
+        "trust_tier": {
+          "type": "string",
+          "enum": [
+            "core",
+            "first_party_pinned"
+          ]
+        },
+        "framework_key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target_governing_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "warrant_policy": {
+          "type": "string",
+          "enum": [
+            "per_norm_declaration",
+            "mandatory_all_overrides"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "const": "data"
+        },
+        "distribution": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]*$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "content_tree_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "artifacts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/artifactMapping"
+          }
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        },
+        "attestation": {
+          "$ref": "#/$defs/attestation"
+        },
+        "endorsement": {
+          "$ref": "#/$defs/endorsement"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "origin": {
+                "const": "package"
+              }
+            },
+            "required": [
+              "origin"
+            ]
+          },
+          "then": {
+            "required": [
+              "kind",
+              "distribution",
+              "version",
+              "content_tree_sha256",
+              "artifacts"
+            ],
+            "properties": {
+              "trust_tier": {
+                "const": "first_party_pinned"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "origin": {
+                "const": "in_tree"
+              }
+            },
+            "required": [
+              "origin"
+            ]
+          },
+          "then": {
+            "properties": {
+              "trust_tier": {
+                "const": "core"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "required": [
+                    "distribution"
+                  ]
+                },
+                {
+                  "required": [
+                    "version"
+                  ]
+                },
+                {
+                  "required": [
+                    "content_tree_sha256"
+                  ]
+                },
+                {
+                  "required": [
+                    "artifacts"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

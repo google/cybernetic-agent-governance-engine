@@ -328,6 +328,67 @@ class TestRepoImportBoundaries:
                 f"normative_provider.py lazy imports should be permitted but got: {integrations_violations}"
             )
 
+
+@pytest.mark.unit
+class TestDynamicImportBoundaries:
+    """Gate G3 dynamic-import detection under Layer 1 (src/gateway/)."""
+
+    def test_dynamic_literal_layer2_import_module_blocked(self, tmp_path: Path) -> None:
+        gw_file = tmp_path / "src" / "gateway" / "governance" / "dyn_literal.py"
+        gw_file.parent.mkdir(parents=True)
+        gw_file.write_text(
+            'import importlib\nmod = importlib.import_module("src.cage_finance.plugin")\n',
+            encoding="utf-8",
+        )
+        violations = check_file_boundaries(gw_file)
+        assert any("Layer 1 → Layer 2" in v.rule_violated for v in violations), (
+            violations
+        )
+
+    def test_dynamic_non_literal_and_dunder_import_blocked(
+        self, tmp_path: Path
+    ) -> None:
+        gw_file = tmp_path / "src" / "gateway" / "governance" / "dyn_var.py"
+        gw_file.parent.mkdir(parents=True)
+        gw_file.write_text(
+            "from importlib import import_module\n"
+            "def load(name: str):\n"
+            "    return import_module(name)\n"
+            "def load_builtin(name: str):\n"
+            '    return __import__("openai")\n',
+            encoding="utf-8",
+        )
+        violations = check_file_boundaries(gw_file)
+        assert any("DYNAMIC_IMPORT_ALLOWLIST" in v.rule_violated for v in violations)
+        assert any(
+            "forbidden vendor SDK: openai" in v.rule_violated for v in violations
+        )
+
+    def test_spec_from_file_location_and_exec_module_blocked(
+        self, tmp_path: Path
+    ) -> None:
+        gw_file = tmp_path / "src" / "gateway" / "governance" / "dyn_loader.py"
+        gw_file.parent.mkdir(parents=True)
+        gw_file.write_text(
+            "import importlib.util\n"
+            "def load_file(path: str):\n"
+            '    spec = importlib.util.spec_from_file_location("x", path)\n'
+            "    mod = importlib.util.module_from_spec(spec)\n"
+            "    spec.loader.exec_module(mod)\n"
+            "    return mod\n",
+            encoding="utf-8",
+        )
+        violations = check_file_boundaries(gw_file)
+        assert len(violations) >= 3
+        assert all("DYNAMIC_IMPORT_ALLOWLIST" in v.rule_violated for v in violations)
+
+    def test_live_governance_init_and_posture_allowlisted_calls_pass(self) -> None:
+        for rel in (
+            "src/gateway/governance/__init__.py",
+            "src/gateway/governance/governor/posture.py",
+        ):
+            assert check_file_boundaries(Path(rel)) == []
+
         # Test evidence/factory.py (2 lazy imports)
         evidence_factory = Path("src/gateway/governance/evidence/factory.py")
         if evidence_factory.exists():

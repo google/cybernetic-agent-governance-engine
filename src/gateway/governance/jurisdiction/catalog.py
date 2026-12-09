@@ -1,0 +1,801 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Fail-closed jurisdiction catalog loader (Phase 1: ``core`` + ``first_party_pinned``).
+
+Loads and validates ``config/jurisdictions.json`` before any package import
+or region selection happens. Separated ``provenance``, ``attestation``, and
+``endorsement`` fields are mandatory from Phase 1 onward (D2), while runtime
+``trust_tier`` forbids ``"external"`` until Phase 2 opens explicit issuer and
+conformance gates.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.metadata
+import json
+import os
+import re
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+
+from src.gateway.governance.vendor.jcs import canonicalize
+
+SCHEMA_VERSION = "cage-jurisdictions/1"
+EXPECTED_MANIFEST_ENV_VAR = "CAGE_EXPECTED_JURISDICTIONS_SHA256"
+SINGLE_POSTURE_ENV_VAR = "CAGE_SINGLE_POSTURE"
+DEFAULT_CATALOG_PATH = (
+    Path(__file__).resolve().parents[4] / "config" / "jurisdictions.json"
+)
+
+REGION_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]+$")
+SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+PACKAGE_DIST_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
+SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+
+VALID_ORIGINS: frozenset[str] = frozenset({"in_tree", "package"})
+PHASE_1_TRUST_TIERS: frozenset[str] = frozenset({"core", "first_party_pinned"})
+VALID_WARRANT_POLICIES: frozenset[str] = frozenset(
+    {"per_norm_declaration", "mandatory_all_overrides"}
+)
+VALID_MAINTAINER_STANDINGS: frozenset[str] = frozenset(
+    {"first_party", "partner", "community"}
+)
+VALID_ATTESTATION_MODES: frozenset[str] = frozenset(
+    {
+        "in_tree_git",
+        "repo_sha256_pin",
+        "signed_manifest",
+        "institutional_warrant",
+        "self_attested",
+        "none",
+    }
+)
+VALID_EVIDENCE_BASES: frozenset[str] = frozenset(
+    {"primary", "mixed", "knowledge_unverified", "secondary_only"}
+)
+VALID_ENDORSEMENT_LEVELS: frozenset[str] = frozenset(
+    {"reference_only", "maintainer_curated", "unendorsed_third_party"}
+)
+
+_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
+    {"schema_version", "manifest_sha256", "jurisdictions"}
+)
+_ENTRY_REQUIRED_KEYS: frozenset[str] = frozenset(
+    {
+        "origin",
+        "trust_tier",
+        "framework_key",
+        "target_governing_version",
+        "provenance",
+        "attestation",
+        "endorsement",
+    }
+)
+_ENTRY_PACKAGE_ONLY_KEYS: frozenset[str] = frozenset(
+    {"kind", "distribution", "version", "content_tree_sha256", "artifacts"}
+)
+_ENTRY_ALLOWED_KEYS: frozenset[str] = (
+    _ENTRY_REQUIRED_KEYS | _ENTRY_PACKAGE_ONLY_KEYS | frozenset({"warrant_policy"})
+)
+_PROVENANCE_KEYS: frozenset[str] = frozenset(
+    {"author", "publisher", "maintainer_standing"}
+)
+_ATTESTATION_KEYS: frozenset[str] = frozenset(
+    {"mode", "trust_anchor_ref", "evidence_basis"}
+)
+_ENDORSEMENT_KEYS: frozenset[str] = frozenset({"level", "legal_warranty"})
+_ARTIFACT_KEYS: frozenset[str] = frozenset({"logical", "resource"})
+
+
+class JurisdictionCatalogError(RuntimeError):
+    """Raised when ``config/jurisdictions.json`` or a package fails verification."""
+
+
+@dataclass(frozen=True)
+class ProvenanceInfo:
+    """Authorship and maintainer-standing disclosure for a jurisdiction pack."""
+
+    author: str
+    publisher: str
+    maintainer_standing: str
+
+
+@dataclass(frozen=True)
+class AttestationInfo:
+    """Content-integrity and evidence-basis disclosure."""
+
+    mode: str
+    trust_anchor_ref: str | None
+    evidence_basis: str
+
+
+@dataclass(frozen=True)
+class EndorsementInfo:
+    """Maintainer legal-warranty and endorsement disclosure."""
+
+    level: str
+    legal_warranty: bool
+
+
+@dataclass(frozen=True)
+class ArtifactMapping:
+    """Maps a logical repo path to a package resource path."""
+
+    logical: str
+    resource: str
+
+
+@dataclass(frozen=True)
+class JurisdictionEntry:
+    """Validated entry for a single deployment region in ``config/jurisdictions.json``."""
+
+    region: str
+    origin: str
+    trust_tier: str
+    framework_key: str
+    target_governing_version: str
+    provenance: ProvenanceInfo
+    attestation: AttestationInfo
+    endorsement: EndorsementInfo
+    warrant_policy: str | None = None
+    kind: str | None = None
+    distribution: str | None = None
+    version: str | None = None
+    content_tree_sha256: str | None = None
+    artifacts: tuple[ArtifactMapping, ...] = ()
+
+
+@dataclass(frozen=True)
+class JurisdictionCatalog:
+    """Validated catalog of deployment regions loaded from disk."""
+
+    schema_version: str
+    manifest_sha256: str
+    jurisdictions: Mapping[str, JurisdictionEntry]
+
+    @property
+    def supported_regions(self) -> frozenset[str]:
+        """Set of all registered deployment region identifiers."""
+        return frozenset(self.jurisdictions.keys())
+
+    def entry_for(self, region: str) -> JurisdictionEntry:
+        """Return the catalog entry for ``region``, failing closed if absent."""
+        entry = self.jurisdictions.get(region)
+        if entry is None:
+            raise JurisdictionCatalogError(
+                f"Region {region!r} is not present in jurisdiction catalog; "
+                f"registered regions: {sorted(self.jurisdictions)}"
+            )
+        return entry
+
+
+def compute_manifest_sha256(jurisdictions: Mapping[str, Any]) -> str:
+    """Compute the RFC 8785 JCS SHA-256 hex digest over ``jurisdictions``."""
+    canonical_bytes = bytes(canonicalize(dict(jurisdictions)))
+    return hashlib.sha256(canonical_bytes).hexdigest()
+
+
+def _require_nonempty_str(value: Any, *, field: str, ctx: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}): {field!r} must be a non-empty string"
+        )
+    return value
+
+
+def _check_exact_keys(
+    obj: Mapping[str, Any],
+    *,
+    required: frozenset[str],
+    allowed: frozenset[str],
+    ctx: str,
+) -> None:
+    keys = frozenset(obj.keys())
+    missing = sorted(required - keys)
+    if missing:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}): missing required keys {missing}"
+        )
+    unexpected = sorted(keys - allowed)
+    if unexpected:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}): unexpected keys {unexpected}"
+        )
+
+
+def _require_mapping(value: Any, *, field: str, ctx: str) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}): {field!r} must be a JSON object, "
+            f"got {type(value).__name__}"
+        )
+    return value
+
+
+def _validate_relpath(raw: str, *, field: str, ctx: str) -> str:
+    value = _require_nonempty_str(raw, field=field, ctx=ctx)
+    if "\\" in value or value.startswith("/"):
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog path invalid ({ctx}): {field!r} ({value!r}) must be a relative POSIX path"
+        )
+    parts = value.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog path traversal rejected ({ctx}): {field!r} ({value!r})"
+        )
+    return value
+
+
+def _parse_provenance(raw: Any, ctx: str) -> ProvenanceInfo:
+    obj = _require_mapping(raw, field="provenance", ctx=ctx)
+    _check_exact_keys(
+        obj,
+        required=_PROVENANCE_KEYS,
+        allowed=_PROVENANCE_KEYS,
+        ctx=f"{ctx}.provenance",
+    )
+    author = _require_nonempty_str(
+        obj["author"], field="author", ctx=f"{ctx}.provenance"
+    )
+    publisher = _require_nonempty_str(
+        obj["publisher"], field="publisher", ctx=f"{ctx}.provenance"
+    )
+    standing = _require_nonempty_str(
+        obj["maintainer_standing"],
+        field="maintainer_standing",
+        ctx=f"{ctx}.provenance",
+    )
+    if standing not in VALID_MAINTAINER_STANDINGS:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}.provenance): "
+            f"invalid maintainer_standing {standing!r}; expected one of {sorted(VALID_MAINTAINER_STANDINGS)}"
+        )
+    return ProvenanceInfo(
+        author=author, publisher=publisher, maintainer_standing=standing
+    )
+
+
+def _parse_attestation(raw: Any, ctx: str) -> AttestationInfo:
+    obj = _require_mapping(raw, field="attestation", ctx=ctx)
+    _check_exact_keys(
+        obj,
+        required=_ATTESTATION_KEYS,
+        allowed=_ATTESTATION_KEYS,
+        ctx=f"{ctx}.attestation",
+    )
+    mode = _require_nonempty_str(obj["mode"], field="mode", ctx=f"{ctx}.attestation")
+    if mode not in VALID_ATTESTATION_MODES:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}.attestation): "
+            f"invalid mode {mode!r}; expected one of {sorted(VALID_ATTESTATION_MODES)}"
+        )
+    anchor_raw = obj["trust_anchor_ref"]
+    if anchor_raw is not None:
+        anchor_raw = _require_nonempty_str(
+            anchor_raw, field="trust_anchor_ref", ctx=f"{ctx}.attestation"
+        )
+    evidence_basis = _require_nonempty_str(
+        obj["evidence_basis"], field="evidence_basis", ctx=f"{ctx}.attestation"
+    )
+    if evidence_basis not in VALID_EVIDENCE_BASES:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}.attestation): "
+            f"invalid evidence_basis {evidence_basis!r}; expected one of {sorted(VALID_EVIDENCE_BASES)}"
+        )
+    return AttestationInfo(
+        mode=mode, trust_anchor_ref=anchor_raw, evidence_basis=evidence_basis
+    )
+
+
+def _parse_endorsement(raw: Any, ctx: str) -> EndorsementInfo:
+    obj = _require_mapping(raw, field="endorsement", ctx=ctx)
+    _check_exact_keys(
+        obj,
+        required=_ENDORSEMENT_KEYS,
+        allowed=_ENDORSEMENT_KEYS,
+        ctx=f"{ctx}.endorsement",
+    )
+    level = _require_nonempty_str(obj["level"], field="level", ctx=f"{ctx}.endorsement")
+    if level not in VALID_ENDORSEMENT_LEVELS:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}.endorsement): "
+            f"invalid level {level!r}; expected one of {sorted(VALID_ENDORSEMENT_LEVELS)}"
+        )
+    warranty = obj["legal_warranty"]
+    if not isinstance(warranty, bool):
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}.endorsement): "
+            f"'legal_warranty' must be a boolean, got {type(warranty).__name__}"
+        )
+    if level in ("reference_only", "unendorsed_third_party") and warranty:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog disclosure invalid ({ctx}.endorsement): "
+            f"level {level!r} cannot assert legal_warranty=true"
+        )
+    return EndorsementInfo(level=level, legal_warranty=warranty)
+
+
+def _parse_artifacts(raw: Any, ctx: str) -> tuple[ArtifactMapping, ...]:
+    if not isinstance(raw, list) or not raw:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}): 'artifacts' must be a non-empty list"
+        )
+    seen_logical: set[str] = set()
+    seen_resource: set[str] = set()
+    items: list[ArtifactMapping] = []
+    for idx, entry in enumerate(raw):
+        item_ctx = f"{ctx}.artifacts[{idx}]"
+        obj = _require_mapping(entry, field="artifact", ctx=item_ctx)
+        _check_exact_keys(
+            obj, required=_ARTIFACT_KEYS, allowed=_ARTIFACT_KEYS, ctx=item_ctx
+        )
+        logical = _validate_relpath(obj["logical"], field="logical", ctx=item_ctx)
+        resource = _validate_relpath(obj["resource"], field="resource", ctx=item_ctx)
+        if logical in seen_logical:
+            raise JurisdictionCatalogError(
+                f"Jurisdiction catalog duplicate logical path {logical!r} in {ctx}"
+            )
+        if resource in seen_resource:
+            raise JurisdictionCatalogError(
+                f"Jurisdiction catalog duplicate resource path {resource!r} in {ctx}"
+            )
+        seen_logical.add(logical)
+        seen_resource.add(resource)
+        items.append(ArtifactMapping(logical=logical, resource=resource))
+    return tuple(items)
+
+
+def _parse_entry(region: Any, raw_entry: Any, path_label: str) -> JurisdictionEntry:
+    if not isinstance(region, str) or not REGION_KEY_RE.fullmatch(region):
+        raise JurisdictionCatalogError(
+            f"Invalid jurisdiction region key {region!r} in {path_label}: "
+            f"must match {REGION_KEY_RE.pattern}"
+        )
+    ctx = f"{path_label} -> jurisdictions[{region!r}]"
+    obj = _require_mapping(raw_entry, field=region, ctx=ctx)
+    _check_exact_keys(
+        obj, required=_ENTRY_REQUIRED_KEYS, allowed=_ENTRY_ALLOWED_KEYS, ctx=ctx
+    )
+
+    origin = _require_nonempty_str(obj["origin"], field="origin", ctx=ctx)
+    if origin not in VALID_ORIGINS:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}): "
+            f"invalid origin {origin!r}; expected one of {sorted(VALID_ORIGINS)}"
+        )
+
+    trust_tier = _require_nonempty_str(obj["trust_tier"], field="trust_tier", ctx=ctx)
+    if trust_tier == "external":
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog refuses Phase-2 trust_tier 'external' in Phase 1 ({ctx}); "
+            f"allowed values: {sorted(PHASE_1_TRUST_TIERS)}"
+        )
+    if trust_tier not in PHASE_1_TRUST_TIERS:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}): "
+            f"invalid trust_tier {trust_tier!r}; expected one of {sorted(PHASE_1_TRUST_TIERS)}"
+        )
+
+    framework_key = _require_nonempty_str(
+        obj["framework_key"], field="framework_key", ctx=ctx
+    )
+    target_governing_version = _require_nonempty_str(
+        obj["target_governing_version"],
+        field="target_governing_version",
+        ctx=ctx,
+    )
+
+    warrant_policy: str | None = None
+    if "warrant_policy" in obj:
+        warrant_policy = _require_nonempty_str(
+            obj["warrant_policy"], field="warrant_policy", ctx=ctx
+        )
+        if warrant_policy not in VALID_WARRANT_POLICIES:
+            raise JurisdictionCatalogError(
+                f"Jurisdiction catalog schema invalid ({ctx}): "
+                f"invalid warrant_policy {warrant_policy!r}; expected one of {sorted(VALID_WARRANT_POLICIES)}"
+            )
+
+    provenance = _parse_provenance(obj["provenance"], ctx)
+    attestation = _parse_attestation(obj["attestation"], ctx)
+    endorsement = _parse_endorsement(obj["endorsement"], ctx)
+
+    if origin == "in_tree":
+        if trust_tier != "core":
+            raise JurisdictionCatalogError(
+                f"Jurisdiction catalog schema invalid ({ctx}): "
+                f"origin 'in_tree' requires trust_tier 'core', got {trust_tier!r}"
+            )
+        present_pkg_keys = sorted(_ENTRY_PACKAGE_ONLY_KEYS & frozenset(obj.keys()))
+        if present_pkg_keys:
+            raise JurisdictionCatalogError(
+                f"Jurisdiction catalog schema invalid ({ctx}): "
+                f"origin 'in_tree' cannot declare package fields {present_pkg_keys}"
+            )
+        return JurisdictionEntry(
+            region=region,
+            origin=origin,
+            trust_tier=trust_tier,
+            framework_key=framework_key,
+            target_governing_version=target_governing_version,
+            provenance=provenance,
+            attestation=attestation,
+            endorsement=endorsement,
+            warrant_policy=warrant_policy,
+        )
+
+    # origin == "package"
+    if trust_tier != "first_party_pinned":
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}): "
+            f"Phase-1 package entries require trust_tier 'first_party_pinned', got {trust_tier!r}"
+        )
+    missing_pkg = sorted(_ENTRY_PACKAGE_ONLY_KEYS - frozenset(obj.keys()))
+    if missing_pkg:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}): "
+            f"origin 'package' missing required fields {missing_pkg}"
+        )
+    kind = _require_nonempty_str(obj["kind"], field="kind", ctx=ctx)
+    if kind != "data":
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}): "
+            f"Phase-1 package entries require kind 'data', got {kind!r}"
+        )
+    distribution = _require_nonempty_str(
+        obj["distribution"], field="distribution", ctx=ctx
+    )
+    if not PACKAGE_DIST_RE.fullmatch(distribution):
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}): "
+            f"invalid distribution name {distribution!r}"
+        )
+    version = _require_nonempty_str(obj["version"], field="version", ctx=ctx)
+    if not SEMVER_RE.fullmatch(version):
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}): "
+            f"version {version!r} must match MAJOR.MINOR.PATCH"
+        )
+    content_tree_sha256 = _require_nonempty_str(
+        obj["content_tree_sha256"], field="content_tree_sha256", ctx=ctx
+    )
+    if not SHA256_HEX_RE.fullmatch(content_tree_sha256):
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}): "
+            f"content_tree_sha256 must be a 64-char lowercase hex SHA-256 digest"
+        )
+    artifacts = _parse_artifacts(obj["artifacts"], ctx)
+    return JurisdictionEntry(
+        region=region,
+        origin=origin,
+        trust_tier=trust_tier,
+        framework_key=framework_key,
+        target_governing_version=target_governing_version,
+        provenance=provenance,
+        attestation=attestation,
+        endorsement=endorsement,
+        warrant_policy=warrant_policy,
+        kind=kind,
+        distribution=distribution,
+        version=version,
+        content_tree_sha256=content_tree_sha256,
+        artifacts=artifacts,
+    )
+
+
+def load_catalog(
+    catalog_path: Path | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> JurisdictionCatalog:
+    """Load, schema-validate, and digest-verify ``config/jurisdictions.json``.
+
+    Raises:
+        JurisdictionCatalogError: On missing, unreadable, malformed, schema-invalid,
+            empty, invalid-region-key, duplicate-framework, Phase-2 ``external``,
+            or digest-mismatched catalogs.
+    """
+    path = DEFAULT_CATALOG_PATH if catalog_path is None else Path(catalog_path)
+    if not path.exists():
+        raise JurisdictionCatalogError(f"Jurisdiction catalog file not found: {path}")
+    if path.is_dir():
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog path is a directory, not a file: {path}"
+        )
+    try:
+        raw_text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog file is unreadable ({path}): {exc}"
+        ) from exc
+
+    try:
+        raw = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog contains invalid JSON ({path}, line {exc.lineno}, col {exc.colno}): {exc.msg}"
+        ) from exc
+
+    path_label = str(path)
+    if not isinstance(raw, Mapping):
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({path_label}): "
+            f"top-level JSON must be an object, got {type(raw).__name__}"
+        )
+    _check_exact_keys(
+        raw, required=_TOP_LEVEL_KEYS, allowed=_TOP_LEVEL_KEYS, ctx=path_label
+    )
+
+    schema_version = raw["schema_version"]
+    if schema_version != SCHEMA_VERSION:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({path_label}): "
+            f"unsupported schema_version {schema_version!r}; expected {SCHEMA_VERSION!r}"
+        )
+
+    manifest_sha256 = raw["manifest_sha256"]
+    if not isinstance(manifest_sha256, str) or not SHA256_HEX_RE.fullmatch(
+        manifest_sha256
+    ):
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({path_label}): "
+            "manifest_sha256 must be a 64-char lowercase hex SHA-256 digest"
+        )
+
+    raw_jurisdictions = raw["jurisdictions"]
+    if not isinstance(raw_jurisdictions, Mapping):
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({path_label}): "
+            f"'jurisdictions' must be a JSON object, got {type(raw_jurisdictions).__name__}"
+        )
+    if not raw_jurisdictions:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog invalid ({path_label}): "
+            "zero regions declared ('jurisdictions' map is empty)"
+        )
+
+    parsed_entries: dict[str, JurisdictionEntry] = {}
+    seen_frameworks: dict[str, str] = {}
+    for region, raw_entry in raw_jurisdictions.items():
+        entry = _parse_entry(region, raw_entry, path_label)
+        previous_region = seen_frameworks.get(entry.framework_key)
+        if previous_region is not None:
+            raise JurisdictionCatalogError(
+                f"Jurisdiction catalog duplicate framework_key {entry.framework_key!r} "
+                f"across {previous_region!r} and {entry.region!r} in {path_label}"
+            )
+        seen_frameworks[entry.framework_key] = entry.region
+        parsed_entries[entry.region] = entry
+
+    computed_sha256 = compute_manifest_sha256(raw_jurisdictions)
+    if computed_sha256 != manifest_sha256:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog manifest_sha256 mismatch in {path_label}: "
+            f"declared {manifest_sha256}, computed {computed_sha256}"
+        )
+
+    env_source = os.environ if env is None else env
+    expected_pin = (env_source.get(EXPECTED_MANIFEST_ENV_VAR) or "").strip()
+    if expected_pin and expected_pin != computed_sha256:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog {EXPECTED_MANIFEST_ENV_VAR} pin mismatch: "
+            f"expected {expected_pin}, catalog manifest_sha256 is {computed_sha256}"
+        )
+
+    return JurisdictionCatalog(
+        schema_version=SCHEMA_VERSION,
+        manifest_sha256=computed_sha256,
+        jurisdictions=MappingProxyType(parsed_entries),
+    )
+
+
+def load_supported_regions(
+    catalog_path: Path | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> frozenset[str]:
+    """Return the validated region key set from ``config/jurisdictions.json``."""
+    return load_catalog(catalog_path, env=env).supported_regions
+
+
+def compute_content_tree_sha256(package_root: Path) -> str:
+    """Compute a deterministic digest over non-metadata payload files in ``package_root``.
+
+    Excludes ``*.dist-info``, ``__pycache__``, ``*.pyc``, ``*.pyo``, and ``*.pth``.
+    Fails closed on any symlink or path escape inside the package root.
+    """
+    if not package_root.exists() or not package_root.is_dir():
+        raise JurisdictionCatalogError(
+            f"Package content root does not exist or is not a directory: {package_root}"
+        )
+    resolved_root = package_root.resolve()
+    entries: list[list[str]] = []
+
+    def _walk(directory: Path) -> None:
+        for child in sorted(directory.iterdir(), key=lambda p: p.name):
+            if child.is_symlink():
+                raise JurisdictionCatalogError(
+                    f"Symlink forbidden inside jurisdiction package tree: {child}"
+                )
+            rel_parts = child.relative_to(package_root).parts
+            if any(
+                part == "__pycache__" or part.endswith(".dist-info")
+                for part in rel_parts
+            ):
+                continue
+            if child.is_dir():
+                _walk(child)
+                continue
+            if child.suffix in (".pyc", ".pyo", ".pth"):
+                continue
+            resolved_child = child.resolve()
+            if not resolved_child.is_relative_to(resolved_root):
+                raise JurisdictionCatalogError(
+                    f"Path escape detected inside jurisdiction package tree: {child}"
+                )
+            rel_posix = child.relative_to(package_root).as_posix()
+            digest = hashlib.sha256(resolved_child.read_bytes()).hexdigest()
+            entries.append([rel_posix, digest])
+
+    _walk(package_root)
+    if not entries:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction package tree has no payload files: {package_root}"
+        )
+    entries.sort(key=lambda item: item[0])
+    return hashlib.sha256(bytes(canonicalize(entries))).hexdigest()
+
+
+def verify_package_entry(
+    entry: JurisdictionEntry,
+    *,
+    expected_governing_version: str | None = None,
+    require_non_editable: bool = True,
+) -> Path:
+    """Locate a ``package`` jurisdiction distribution without importing package code.
+
+    Verifies version, non-editable install (PEP 610 ``direct_url.json``),
+    ``target_governing_version``, symlink/path containment, and
+    ``content_tree_sha256`` before any artifact file is read.
+    """
+    if entry.origin != "package" or entry.distribution is None:
+        raise JurisdictionCatalogError(
+            f"Region {entry.region!r} has origin {entry.origin!r}, not 'package'"
+        )
+    if (
+        expected_governing_version is not None
+        and entry.target_governing_version != expected_governing_version
+    ):
+        raise JurisdictionCatalogError(
+            f"Region {entry.region!r} target_governing_version mismatch: "
+            f"expected {expected_governing_version!r}, got {entry.target_governing_version!r}"
+        )
+
+    try:
+        dist = importlib.metadata.distribution(entry.distribution)
+    except importlib.metadata.PackageNotFoundError as exc:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction package {entry.distribution!r} (region {entry.region!r}) is not installed"
+        ) from exc
+
+    if dist.version != entry.version:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction package {entry.distribution!r} version mismatch: "
+            f"catalog expects {entry.version!r}, installed is {dist.version!r}"
+        )
+
+    if require_non_editable:
+        direct_url_raw = dist.read_text("direct_url.json")
+        if direct_url_raw is not None:
+            try:
+                direct_url = json.loads(direct_url_raw)
+            except json.JSONDecodeError as exc:
+                raise JurisdictionCatalogError(
+                    f"Malformed direct_url.json in {entry.distribution!r}: {exc}"
+                ) from exc
+            if isinstance(direct_url, Mapping) and (
+                direct_url.get("dir_info", {}).get("editable") is True
+            ):
+                raise JurisdictionCatalogError(
+                    f"Jurisdiction package {entry.distribution!r} is an editable install, "
+                    "which is forbidden for pinned jurisdiction packages"
+                )
+
+    import_pkg = entry.distribution.replace("-", "_")
+    pkg_root = Path(str(dist.locate_file(import_pkg)))
+    if not pkg_root.exists() or not pkg_root.is_dir():
+        raise JurisdictionCatalogError(
+            f"Jurisdiction package {entry.distribution!r} payload root missing: {pkg_root}"
+        )
+    if pkg_root.is_symlink():
+        raise JurisdictionCatalogError(
+            f"Symlinked jurisdiction package root forbidden: {pkg_root}"
+        )
+
+    actual_tree_digest = compute_content_tree_sha256(pkg_root)
+    if actual_tree_digest != entry.content_tree_sha256:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction package {entry.distribution!r} content_tree_sha256 mismatch: "
+            f"expected {entry.content_tree_sha256}, computed {actual_tree_digest}"
+        )
+
+    resolved_root = pkg_root.resolve()
+    for mapping in entry.artifacts:
+        target = pkg_root / mapping.resource
+        if target.is_symlink():
+            raise JurisdictionCatalogError(
+                f"Symlinked jurisdiction resource forbidden: {target}"
+            )
+        if not target.exists() or not target.is_file():
+            raise JurisdictionCatalogError(
+                f"Jurisdiction package {entry.distribution!r} missing declared resource {mapping.resource!r}"
+            )
+        if not target.resolve().is_relative_to(resolved_root):
+            raise JurisdictionCatalogError(
+                f"Jurisdiction resource path escape rejected: {target}"
+            )
+
+    return pkg_root
+
+
+def verify_single_posture_startup(
+    active_region: str,
+    *,
+    installed_regions: Collection[str] | None = None,
+    catalog: JurisdictionCatalog | None = None,
+    single_posture: bool | None = None,
+    env: Mapping[str, str] | None = None,
+) -> None:
+    """Enforce D7 single-posture invariants when single-posture deploy mode is active.
+
+    When enabled (``CAGE_SINGLE_POSTURE=true`` or ``single_posture=True``),
+    requires ``len(installed_regions) == 1`` and exact match with ``active_region``.
+    Multi-posture dev/test/CI runs leave this mode off unless explicitly activated.
+    """
+    if single_posture is None:
+        env_source = os.environ if env is None else env
+        flag_val = (env_source.get(SINGLE_POSTURE_ENV_VAR) or "").strip().lower()
+        single_posture = flag_val in ("true", "1", "t", "y", "yes", "on")
+    if not single_posture:
+        return
+
+    active_catalog = load_catalog(env=env) if catalog is None else catalog
+    if installed_regions is None:
+        installed = [
+            region
+            for region, entry in active_catalog.jurisdictions.items()
+            if entry.origin == "package"
+        ]
+        # While regions remain in_tree in Phase 1 PR 1, allow explicit installed_regions
+        # or fall back to catalog entries only when package entries exist.
+        if not installed:
+            installed = list(active_catalog.jurisdictions.keys())
+    else:
+        installed = list(installed_regions)
+
+    if len(installed) != 1:
+        raise JurisdictionCatalogError(
+            f"Single-posture startup requires exactly 1 installed jurisdiction, "
+            f"found {len(installed)}: {sorted(installed)}"
+        )
+    if installed[0] != active_region:
+        raise JurisdictionCatalogError(
+            f"Single-posture region mismatch: installed jurisdiction is {installed[0]!r}, "
+            f"active deployment region is {active_region!r}"
+        )

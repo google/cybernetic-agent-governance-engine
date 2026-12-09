@@ -748,6 +748,7 @@ CI_GATES: tuple[GateSpec, ...] = (
     _ci("check_model_free_install"),
     _ci("check_conformance_sync"),
     _ci("check_client_sdk_sync", "--verbose"),
+    _ci("check_jurisdiction_registry", "--verbose"),
     _ci("check_domain_literals", "--verbose"),
     _ci("check_violation_quarantine_ledger", "--verbose"),
     _ci("check_telemetry_literals", "--verbose"),

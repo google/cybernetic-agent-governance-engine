@@ -172,6 +172,30 @@ COMPLIANCE_BRIDGE_FACTORY_ALLOWLIST = frozenset(
     ]
 )
 
+# Allowlist for non-literal or loader-based dynamic imports in Layer 1 (src/gateway/).
+# Kept minimal so jurisdiction/plugin loading stays confined to reviewed seams.
+DYNAMIC_IMPORT_ALLOWLIST = frozenset(
+    [
+        "src/gateway/governance/governor/posture.py",  # verifies tier.runtime_requirements modules
+    ]
+)
+
+_LOADER_DYNAMIC_CALLS = frozenset(
+    {"spec_from_file_location", "module_from_spec", "exec_module"}
+)
+
+
+def _folded_str_constant(node: ast.AST) -> str | None:
+    """Return string value for a string Constant or ``+``-folded string Constants."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left = _folded_str_constant(node.left)
+        right = _folded_str_constant(node.right)
+        if left is not None and right is not None:
+            return left + right
+    return None
+
 
 @dataclass(frozen=True)
 class BoundaryViolation:
@@ -208,17 +232,30 @@ class ImportVisitor(ast.NodeVisitor):
 
     def __init__(self, docstring_ids: set[int] | None = None) -> None:
         self.imports: list[tuple[str, int, bool]] = []
+        self.dynamic_imports: list[tuple[str | None, int, bool, str]] = []
         self.string_literals: list[tuple[str, int]] = []
         self.definitions: list[tuple[str, int, str]] = []
         self.syntax_error: tuple[int, str] | None = None
         self._scope_depth: int = 0
         self._docstring_ids: set[int] = docstring_ids or set()
+        self._importlib_aliases: set[str] = set()
+        self._importlib_util_aliases: set[str] = set()
+        self._import_module_aliases: set[str] = set()
+        self._loader_fn_aliases: set[str] = set()
 
     def visit_Import(self, node: ast.Import) -> None:
         """Visit `import x` statements."""
         is_module_scope = self._scope_depth == 0
         for alias in node.names:
             self.imports.append((alias.name, node.lineno, is_module_scope))
+            bound_name = alias.asname or alias.name.split(".")[0]
+            if alias.name == "importlib":
+                self._importlib_aliases.add(bound_name)
+            elif alias.name == "importlib.util":
+                if alias.asname:
+                    self._importlib_util_aliases.add(alias.asname)
+                else:
+                    self._importlib_aliases.add("importlib")
         self.generic_visit(node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
@@ -231,9 +268,73 @@ class ImportVisitor(ast.NodeVisitor):
                 )
         elif node.module:
             self.imports.append((node.module, node.lineno, is_module_scope))
+            if node.module == "importlib":
+                for alias in node.names:
+                    bound = alias.asname or alias.name
+                    if alias.name == "import_module":
+                        self._import_module_aliases.add(bound)
+                    elif alias.name == "util":
+                        self._importlib_util_aliases.add(bound)
+            elif node.module == "importlib.util":
+                for alias in node.names:
+                    if alias.name in ("spec_from_file_location", "module_from_spec"):
+                        self._loader_fn_aliases.add(alias.asname or alias.name)
         else:
             for alias in node.names:
                 self.imports.append((alias.name, node.lineno, is_module_scope))
+        self.generic_visit(node)
+
+    def visit_Call(self, node: ast.Call) -> None:
+        """Detect dynamic import calls (importlib.import_module, __import__, spec/exec_module)."""
+        is_module_scope = self._scope_depth == 0
+        func = node.func
+        dynamic_kind: str | None = None
+
+        if isinstance(func, ast.Name):
+            if func.id == "__import__":
+                dynamic_kind = "__import__"
+            elif func.id in self._import_module_aliases:
+                dynamic_kind = "importlib.import_module"
+            elif func.id in self._loader_fn_aliases:
+                dynamic_kind = f"importlib.util.{func.id}"
+        elif isinstance(func, ast.Attribute):
+            if (
+                func.attr == "import_module"
+                and isinstance(func.value, ast.Name)
+                and func.value.id in self._importlib_aliases
+            ):
+                dynamic_kind = "importlib.import_module"
+            elif func.attr in _LOADER_DYNAMIC_CALLS:
+                is_util_attr = (
+                    isinstance(func.value, ast.Name)
+                    and func.value.id in self._importlib_util_aliases
+                ) or (
+                    isinstance(func.value, ast.Attribute)
+                    and func.value.attr == "util"
+                    and isinstance(func.value.value, ast.Name)
+                    and func.value.value.id in self._importlib_aliases
+                )
+                if func.attr == "exec_module" or is_util_attr:
+                    dynamic_kind = f"importlib.{func.attr}"
+
+        if dynamic_kind is not None:
+            if dynamic_kind in ("__import__", "importlib.import_module"):
+                target_arg = node.args[0] if node.args else None
+                if target_arg is None:
+                    for kw in node.keywords:
+                        if kw.arg == "name":
+                            target_arg = kw.value
+                            break
+                target_literal = (
+                    _folded_str_constant(target_arg) if target_arg is not None else None
+                )
+                self.dynamic_imports.append(
+                    (target_literal, node.lineno, is_module_scope, dynamic_kind)
+                )
+            else:
+                self.dynamic_imports.append(
+                    (None, node.lineno, is_module_scope, dynamic_kind)
+                )
         self.generic_visit(node)
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
@@ -346,7 +447,32 @@ def check_file_boundaries(
         for allowed_path in COMPLIANCE_BRIDGE_FACTORY_ALLOWLIST
     )
 
-    for imp, lineno, is_module_scope in imports:
+    is_in_dynamic_allowlist = any(
+        filepath_str.endswith(allowed_path) or allowed_path in filepath_str
+        for allowed_path in DYNAMIC_IMPORT_ALLOWLIST
+    )
+
+    all_import_targets = list(imports)
+    for dyn_target, dyn_line, dyn_mod_scope, dyn_kind in visitor.dynamic_imports:
+        if dyn_target is not None:
+            all_import_targets.append((dyn_target, dyn_line, dyn_mod_scope))
+        elif not is_in_dynamic_allowlist:
+            v = BoundaryViolation(
+                file_path=filepath_str,
+                line_number=dyn_line,
+                imported_module=f"<dynamic:{dyn_kind}>",
+                rule_violated=(
+                    f"Dynamic import ({dyn_kind}) outside DYNAMIC_IMPORT_ALLOWLIST "
+                    "(forbidden in Layer 1 kernel)"
+                ),
+            )
+            violations.append(v)
+            if verbose:
+                print(
+                    f"❌ {filepath_str}:{dyn_line}: {dyn_kind}(...) ({v.rule_violated})"
+                )
+
+    for imp, lineno, is_module_scope in all_import_targets:
         # Check Layer 1 -> Layer 2
         if LAYER_2_CAGE_PATTERN.match(imp):
             v = BoundaryViolation(
