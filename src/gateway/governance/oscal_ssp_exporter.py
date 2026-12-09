@@ -93,6 +93,12 @@ from src.gateway.governance.env_posture import (
     DeploymentRegionError,
     resolve_deployment_region,
 )
+from src.gateway.governance.jurisdiction.catalog import (
+    JurisdictionCatalogError,
+    framework_keys_by_region,
+    resolve_artifact,
+    resolve_framework_mapping,
+)
 from src.gateway.governance.stpa_compiler import (
     ControlStructureModel,
     UCAModel,
@@ -221,13 +227,17 @@ REGIONAL_PROFILES: dict[str, dict] = {
     },
 }
 
-# Maps CAGE_DEPLOYMENT_REGION to the FrameworkRouter key used for UCA cross-walk.
-# US_FED → NIST, EU_ECB → EU_AI_ACT, APAC_MAS → MAS_FEAT.
-_REGION_TO_FRAMEWORK_KEY: dict[str, str] = {
-    "US_FED": "NIST",
-    "EU_ECB": "EU_AI_ACT",
-    "APAC_MAS": "MAS_FEAT",
-}
+# Maps CAGE_DEPLOYMENT_REGION to the FrameworkRouter key derived from catalog.
+_REGION_TO_FRAMEWORK_KEY: dict[str, str] = framework_keys_by_region()
+
+
+def _resolve_regional_ssp_path(region: str) -> Path:
+    """Resolve ``region``'s SSP path via catalog (falling back to repo path if absent)."""
+    logical = REGIONAL_PROFILES[region]["ssp_path"]
+    try:
+        return resolve_artifact(region, logical, allow_in_tree_fallback=True)
+    except JurisdictionCatalogError:
+        return _REPO_ROOT / logical
 
 
 def _detect_deployment_platform() -> str:
@@ -533,7 +543,10 @@ def get_regional_profile(region: str | None = None) -> dict:
 # Framework Router — external JSON-driven UCA-to-control mapping
 # ---------------------------------------------------------------------------
 
-_OSCAL_MAPPINGS_DIR: Path = _REPO_ROOT / "config" / "oscal" / "framework_mappings"
+_DEFAULT_OSCAL_MAPPINGS_DIR: Path = (
+    _REPO_ROOT / "config" / "oscal" / "framework_mappings"
+)
+_OSCAL_MAPPINGS_DIR: Path = _DEFAULT_OSCAL_MAPPINGS_DIR
 
 # Canonical framework ID → JSON filename stem mapping.
 # To add a new jurisdiction: drop a JSON file into the mappings dir and add
@@ -786,7 +799,16 @@ class FrameworkRouter:
                 f"config/oscal/framework_mappings/ and register it in "
                 f"_FRAMEWORK_FILE_MAP."
             )
-        json_path = _OSCAL_MAPPINGS_DIR / f"{file_stem}.json"
+        if _OSCAL_MAPPINGS_DIR != _DEFAULT_OSCAL_MAPPINGS_DIR:
+            json_path = _OSCAL_MAPPINGS_DIR / f"{file_stem}.json"
+        else:
+            try:
+                json_path = resolve_framework_mapping(fid, file_stem)
+            except JurisdictionCatalogError as exc:
+                raise FileNotFoundError(
+                    f"FrameworkRouter: cannot resolve mapping file for '{framework_id}' "
+                    f"({file_stem}.json): {exc}"
+                ) from exc
         if not json_path.exists():
             raise FileNotFoundError(
                 f"FrameworkRouter: mapping file not found at {json_path}. "
@@ -1343,7 +1365,7 @@ _NARRATIVE_PROSE_SLOTS = frozenset({_FTRA_SI10_IMPL_UUID})
 
 def _canonical_outputs() -> frozenset[Path]:
     return frozenset(
-        [(_REPO_ROOT / p["ssp_path"]).resolve() for p in REGIONAL_PROFILES.values()]
+        [_resolve_regional_ssp_path(r).resolve() for r in REGIONAL_PROFILES]
         + [_DEFAULT_COMP_DEF.resolve()]
     )
 
@@ -1778,8 +1800,8 @@ def _infer_region_from_ssp(ssp_path: Path) -> str | None:
     """Return the deployment region declared by *ssp_path*, or ``None``."""
     try:
         resolved = ssp_path.resolve()
-        for r, prof in REGIONAL_PROFILES.items():
-            if (_REPO_ROOT / prof["ssp_path"]).resolve() == resolved:
+        for r in REGIONAL_PROFILES:
+            if _resolve_regional_ssp_path(r).resolve() == resolved:
                 return r
     except OSError:
         pass
@@ -2063,7 +2085,7 @@ def cmd_export(args: argparse.Namespace) -> int:
         if args.ssp is None:
             region = resolve_deployment_region()
             regional_profile = get_regional_profile(region)
-            ssp_path = _REPO_ROOT / regional_profile["ssp_path"]
+            ssp_path = resolve_artifact(region, regional_profile["ssp_path"])
         else:
             ssp_path = args.ssp
             inferred_region = _infer_region_from_ssp(ssp_path)
@@ -2073,13 +2095,15 @@ def cmd_export(args: argparse.Namespace) -> int:
                 else resolve_deployment_region()
             )
             regional_profile = get_regional_profile(region)
-    except DeploymentRegionError as exc:
+    except (DeploymentRegionError, JurisdictionCatalogError) as exc:
         logger.error("cmd_export: %s", exc)
         return 2
 
-    # Derive the FrameworkRouter key from the resolved region, unless the caller
-    # explicitly passed a non-default --framework value on the CLI.
-    framework_key = _REGION_TO_FRAMEWORK_KEY.get(region, "NIST")
+    # Derive the FrameworkRouter key from the catalog for the resolved region,
+    # unless the caller explicitly passed a non-default --framework value.
+    framework_key = framework_keys_by_region().get(
+        region, _REGION_TO_FRAMEWORK_KEY.get(region, "NIST")
+    )
     if args.framework != "NIST":
         # Explicit CLI override — respect it and warn if it conflicts with region.
         framework_key = args.framework
@@ -2090,7 +2114,8 @@ def cmd_export(args: argparse.Namespace) -> int:
         )
 
     is_default_us_ssp = (
-        ssp_path.resolve() == _DEFAULT_SSP.resolve() and region == "US_FED"
+        ssp_path.resolve() == _resolve_regional_ssp_path("US_FED").resolve()
+        and region == "US_FED"
     )
     comp_def_path = (
         args.component_def

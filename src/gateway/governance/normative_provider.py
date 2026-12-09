@@ -65,11 +65,16 @@ import hashlib
 import json
 import logging
 import os
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.gateway.governance.env_posture import resolve_deployment_region
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
+from src.gateway.governance.jurisdiction.catalog import (
+    JurisdictionCatalogError,
+    resolve_artifact,
+)
 from src.gateway.governance.seams.normative import (
     EvidenceSeal,
     NormativeBaseline,
@@ -100,9 +105,29 @@ _GATE_TIMEOUT_SECONDS: float = float(
 )
 _API_KEY_SECRET: str = os.environ.get("CAGE_NORMATIVE_API_KEY_SECRET", "")
 
-# Paths
+# Paths — read-only bundled baselines resolve through the jurisdiction catalog,
+# while fetched provider updates write to a separate writable cache directory.
 _REPO_ROOT: Path = Path(__file__).resolve().parents[3]
-_COMPLIANCE_DIR: Path = _REPO_ROOT / "config" / "compliance"
+_DEFAULT_COMPLIANCE_DIR: Path = _REPO_ROOT / "config" / "compliance"
+_COMPLIANCE_DIR: Path = _DEFAULT_COMPLIANCE_DIR
+NORMATIVE_CACHE_DIR_ENV_VAR = "CAGE_NORMATIVE_CACHE_DIR"
+
+
+def _normative_cache_dir() -> Path:
+    """Return the writable cache directory for provider-fetched baselines."""
+    if _COMPLIANCE_DIR != _DEFAULT_COMPLIANCE_DIR:
+        return Path(_COMPLIANCE_DIR)
+    configured = os.environ.get(NORMATIVE_CACHE_DIR_ENV_VAR, "").strip()
+    if configured:
+        return Path(configured)
+    return Path(tempfile.gettempdir()) / "cage-normative-cache"
+
+
+def _baseline_read_path(region: str) -> Path:
+    """Return the read-only bundled baseline path via explicit override or catalog."""
+    if _COMPLIANCE_DIR != _DEFAULT_COMPLIANCE_DIR:
+        return Path(_COMPLIANCE_DIR) / f"{region}_BASELINE.json"
+    return resolve_artifact(region, f"config/compliance/{region}_BASELINE.json")
 
 
 # ---------------------------------------------------------------------------
@@ -228,7 +253,14 @@ class StubNormativeProvider:
         warning (dev/CI tolerance); if the digest is present but mismatches the
         file content, the load is rejected to prevent tampered policy injection.
         """
-        config_path = _COMPLIANCE_DIR / f"{region}_BASELINE.json"
+        try:
+            config_path = _baseline_read_path(region)
+        except JurisdictionCatalogError as exc:
+            return NormativeBaseline(
+                region=region,
+                profile={},
+                error=f"Local profile not found for region {region!r}: {exc}",
+            )
         if not config_path.exists():
             return NormativeBaseline(
                 region=region,
@@ -293,12 +325,12 @@ class NormativeProviderDaemon:
     def __init__(
         self,
         provider: NormativeProvider,
-        region: str = "US_FED",
+        region: str | None = None,
         poll_interval: float = _POLL_INTERVAL_HOURS * 3600,
         boot_timeout: float = _BOOT_TIMEOUT_SECONDS,
     ) -> None:
         self._provider = provider
-        self._region = region
+        self._region = region if region is not None else resolve_deployment_region()
         self._poll_interval = poll_interval
         self._boot_timeout = boot_timeout
         self._last_hash: str = ""
@@ -357,17 +389,27 @@ class NormativeProviderDaemon:
                 self._last_hash[:12],
             )
         else:
-            # Level 2/3: Fall back to local cache
-            local_path = _COMPLIANCE_DIR / f"{self._region}_BASELINE.json"
-            if local_path.exists():
+            # Level 2/3: Fall back to writable cache, then read-only bundled baseline.
+            cache_path = _normative_cache_dir() / f"{self._region}_BASELINE.json"
+            fallback_path = cache_path
+            if (
+                not fallback_path.exists()
+                and _COMPLIANCE_DIR == _DEFAULT_COMPLIANCE_DIR
+            ):
+                try:
+                    fallback_path = _baseline_read_path(self._region)
+                except JurisdictionCatalogError:
+                    fallback_path = cache_path
+
+            if fallback_path.exists():
                 logger.warning(
                     "[NormativeDaemon] Using cached local profile: %s",
-                    local_path,
+                    fallback_path,
                 )
                 # Load hash for change detection
                 # BREAKING CHANGE (Phase 2 §5.3): Profile hash computation
                 # migrated to RFC 8785 JCS to match NormativeBaseline.profile_hash property.
-                with open(local_path) as fh:
+                with open(fallback_path) as fh:
                     cached = json.load(fh)
                 self._last_hash = hashlib.sha256(
                     jcs_canonicalize_plan(cached)
@@ -377,7 +419,7 @@ class NormativeProviderDaemon:
                 raise RuntimeError(
                     f"[NormativeDaemon] No normative baseline available for "
                     f"region '{self._region}'. Provider returned: {baseline.error}. "
-                    f"Local cache not found at {local_path}. "
+                    f"Local cache not found at {cache_path}. "
                     f"Cannot start governance engine without a valid profile."
                 )
 
@@ -435,9 +477,11 @@ class NormativeProviderDaemon:
             self._last_hash = new_hash
 
     def _write_profile(self, baseline: NormativeBaseline) -> None:
-        """Write the fetched profile to the local compliance directory."""
-        output_path = _COMPLIANCE_DIR / f"{baseline.region}_BASELINE.json"
+        """Write the fetched profile to the writable normative cache directory."""
+        cache_dir = _normative_cache_dir()
+        output_path = cache_dir / f"{baseline.region}_BASELINE.json"
         try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
             with open(output_path, "w") as fh:
                 # Human-readable file write (not hashed), indent for readability
                 json.dump(baseline.profile, fh, indent=2, sort_keys=True)

@@ -44,10 +44,16 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.gateway.governance.jurisdiction.catalog import (
+    JurisdictionCatalogError,
+    resolve_artifact,
+)
+
 #: Directory holding the per-region ``{REGION}_BASELINE.json`` files.
-REGIONAL_THRESHOLDS_DIR: Path = (
+_DEFAULT_THRESHOLDS_DIR: Path = (
     Path(__file__).resolve().parents[4] / "config" / "thresholds"
 )
+REGIONAL_THRESHOLDS_DIR: Path = _DEFAULT_THRESHOLDS_DIR
 
 _ANNOTATION_PREFIX = "_"
 
@@ -56,15 +62,23 @@ class RegionalOverlayError(ValueError):
     """The regional baseline cannot be overlaid onto the global thresholds."""
 
 
-def regional_baseline_path(
-    region: str, directory: Path = REGIONAL_THRESHOLDS_DIR
-) -> Path:
+def regional_baseline_path(region: str, directory: Path | None = None) -> Path:
     """Path of ``region``'s threshold baseline (``{REGION}_BASELINE.json``)."""
-    return directory / f"{region}_BASELINE.json"
+    if directory is not None and (
+        directory != REGIONAL_THRESHOLDS_DIR
+        or REGIONAL_THRESHOLDS_DIR != _DEFAULT_THRESHOLDS_DIR
+    ):
+        return Path(directory) / f"{region}_BASELINE.json"
+    try:
+        return resolve_artifact(region, f"config/thresholds/{region}_BASELINE.json")
+    except JurisdictionCatalogError as exc:
+        raise RegionalOverlayError(
+            f"cannot resolve regional threshold baseline for region {region!r}: {exc}"
+        ) from exc
 
 
 def load_regional_domains(
-    region: str, directory: Path = REGIONAL_THRESHOLDS_DIR
+    region: str, directory: Path | None = None
 ) -> dict[str, dict[str, Any]]:
     """The ``domains`` object of ``region``'s baseline (``{}`` if it declares none).
 

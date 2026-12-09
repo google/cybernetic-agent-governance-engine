@@ -30,7 +30,11 @@ from src.gateway.governance.jurisdiction.catalog import (
     JurisdictionCatalogError,
     compute_content_tree_sha256,
     compute_manifest_sha256,
+    framework_keys_by_region,
     load_catalog,
+    resolve_artifact,
+    resolve_framework_mapping,
+    resolve_in_tree_artifact,
     verify_package_entry,
     verify_single_posture_startup,
 )
@@ -357,3 +361,133 @@ def test_single_posture_startup_guards_fail_closed() -> None:
             catalog=catalog,
             single_posture=True,
         )
+
+
+def test_resolve_in_tree_artifact_validates_paths_and_rejects_symlinks(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "config" / "compliance" / "US_FED_BASELINE.json"
+    target.parent.mkdir(parents=True)
+    target.write_text("{}\n", encoding="utf-8")
+
+    assert (
+        resolve_in_tree_artifact(
+            "./config/compliance/US_FED_BASELINE.json", repo_root=tmp_path
+        )
+        == target.resolve()
+    )
+
+    for bad in ("", "/etc/passwd", "config\\compliance\\a.json", "../secret.json"):
+        with pytest.raises(JurisdictionCatalogError):
+            resolve_in_tree_artifact(bad, repo_root=tmp_path)
+
+    outside = tmp_path / "outside.json"
+    outside.write_text("{}\n", encoding="utf-8")
+    link = tmp_path / "config" / "compliance" / "link.json"
+    link.symlink_to(outside)
+    with pytest.raises(JurisdictionCatalogError, match="Symlinked"):
+        resolve_in_tree_artifact("config/compliance/link.json", repo_root=tmp_path)
+
+
+def test_resolve_artifact_and_framework_mapping_for_verified_package(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = tmp_path / "site"
+    pkg_dir = site / "cage_jurisdiction_apac_mas"
+    thresholds = pkg_dir / "data" / "thresholds"
+    mappings = pkg_dir / "data" / "framework_mappings"
+    thresholds.mkdir(parents=True)
+    mappings.mkdir(parents=True)
+    baseline_file = thresholds / "APAC_MAS_BASELINE.json"
+    baseline_file.write_text('{"ok": true}\n', encoding="utf-8")
+    mapping_file = mappings / "MAS_FEAT.json"
+    mapping_file.write_text('{"_framework_id": "MAS_FEAT"}\n', encoding="utf-8")
+
+    dist_info = site / "cage_jurisdiction_apac_mas-0.1.0.dist-info"
+    dist_info.mkdir()
+    (dist_info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: cage-jurisdiction-apac-mas\nVersion: 0.1.0\n",
+        encoding="utf-8",
+    )
+    (dist_info / "RECORD").write_text("", encoding="utf-8")
+
+    repo = tmp_path / "repo"
+    residency = repo / "config" / "compliance" / "residency.json"
+    residency.parent.mkdir(parents=True)
+    residency.write_text('{"regions": {}}\n', encoding="utf-8")
+
+    pkg_entry = {
+        "origin": "package",
+        "kind": "data",
+        "trust_tier": "first_party_pinned",
+        "distribution": "cage-jurisdiction-apac-mas",
+        "version": "0.1.0",
+        "content_tree_sha256": compute_content_tree_sha256(pkg_dir),
+        "framework_key": "MAS_FEAT",
+        "target_governing_version": "cage-policy-2.1.0",
+        "warrant_policy": "per_norm_declaration",
+        "provenance": {
+            "author": "cage-maintainers",
+            "publisher": "cage-maintainers",
+            "maintainer_standing": "first_party",
+        },
+        "attestation": {
+            "mode": "repo_sha256_pin",
+            "trust_anchor_ref": None,
+            "evidence_basis": "mixed",
+        },
+        "endorsement": {
+            "level": "reference_only",
+            "legal_warranty": False,
+        },
+        "artifacts": [
+            {
+                "logical": "config/thresholds/APAC_MAS_BASELINE.json",
+                "resource": "data/thresholds/APAC_MAS_BASELINE.json",
+            },
+            {
+                "logical": "config/oscal/framework_mappings/MAS_FEAT.json",
+                "resource": "data/framework_mappings/MAS_FEAT.json",
+            },
+        ],
+    }
+    catalog_path = _write_json(
+        repo / "config" / "jurisdictions.json",
+        _wrap_catalog({"APAC_MAS": pkg_entry}),
+    )
+    catalog = load_catalog(catalog_path)
+    monkeypatch.syspath_prepend(str(site))
+
+    assert (
+        resolve_artifact(
+            "APAC_MAS",
+            "config/thresholds/APAC_MAS_BASELINE.json",
+            catalog=catalog,
+            repo_root=repo,
+        )
+        == baseline_file.resolve()
+    )
+    assert (
+        resolve_framework_mapping(
+            "MAS_FEAT", "MAS_FEAT", catalog=catalog, repo_root=repo
+        )
+        == mapping_file.resolve()
+    )
+    with pytest.raises(JurisdictionCatalogError, match="declares no artifact"):
+        resolve_artifact(
+            "APAC_MAS",
+            "config/compliance/residency.json",
+            catalog=catalog,
+            repo_root=repo,
+        )
+    assert (
+        resolve_artifact(
+            "APAC_MAS",
+            "config/compliance/residency.json",
+            catalog=catalog,
+            repo_root=repo,
+            allow_in_tree_fallback=True,
+        )
+        == residency.resolve()
+    )
+    assert framework_keys_by_region(catalog=catalog) == {"APAC_MAS": "MAS_FEAT"}

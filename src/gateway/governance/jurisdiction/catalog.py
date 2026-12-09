@@ -42,6 +42,7 @@ SINGLE_POSTURE_ENV_VAR = "CAGE_SINGLE_POSTURE"
 DEFAULT_CATALOG_PATH = (
     Path(__file__).resolve().parents[4] / "config" / "jurisdictions.json"
 )
+_REPO_ROOT = DEFAULT_CATALOG_PATH.parents[1]
 
 REGION_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]+$")
 SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -612,6 +613,145 @@ def load_supported_regions(
 ) -> frozenset[str]:
     """Return the validated region key set from ``config/jurisdictions.json``."""
     return load_catalog(catalog_path, env=env).supported_regions
+
+
+def _normalize_logical_path(logical_path: str | Path) -> str:
+    """Validate and normalize a repo-relative POSIX logical artifact path."""
+    raw = (
+        logical_path.as_posix() if isinstance(logical_path, Path) else str(logical_path)
+    )
+    cleaned = raw.strip()
+    if not cleaned:
+        raise JurisdictionCatalogError("Logical artifact path must not be empty")
+    if cleaned.startswith("/") or "\\" in cleaned:
+        raise JurisdictionCatalogError(
+            f"Logical artifact path must be a relative POSIX path, got {logical_path!r}"
+        )
+    parts = [part for part in cleaned.split("/") if part not in ("", ".")]
+    if not parts or any(part == ".." for part in parts):
+        raise JurisdictionCatalogError(
+            f"Logical artifact path contains disallowed traversal: {logical_path!r}"
+        )
+    return "/".join(parts)
+
+
+def _verify_contained_path(base_root: Path, candidate: Path, *, label: str) -> Path:
+    """Verify ``candidate`` stays inside ``base_root`` with zero symlinks along the suffix."""
+    resolved_root = base_root.resolve()
+    try:
+        rel = candidate.relative_to(base_root)
+    except ValueError as exc:
+        raise JurisdictionCatalogError(
+            f"Resolved {label} escapes base root {base_root}: {candidate}"
+        ) from exc
+
+    current = base_root
+    for part in rel.parts:
+        current = current / part
+        if current.is_symlink():
+            raise JurisdictionCatalogError(f"Symlinked {label} forbidden: {current}")
+
+    resolved_target = candidate.resolve()
+    if not resolved_target.is_relative_to(resolved_root):
+        raise JurisdictionCatalogError(f"Path escape detected for {label}: {candidate}")
+    return resolved_target
+
+
+def resolve_in_tree_artifact(
+    logical_path: str | Path,
+    *,
+    repo_root: Path | None = None,
+) -> Path:
+    """Resolve an ``in_tree`` logical path safely beneath ``repo_root``."""
+    normalized = _normalize_logical_path(logical_path)
+    root = _REPO_ROOT if repo_root is None else Path(repo_root)
+    candidate = root / normalized
+    return _verify_contained_path(root, candidate, label="in-tree artifact")
+
+
+def resolve_artifact(
+    region: str,
+    logical_path: str | Path,
+    *,
+    catalog: JurisdictionCatalog | None = None,
+    catalog_path: Path | None = None,
+    repo_root: Path | None = None,
+    expected_governing_version: str | None = None,
+    require_non_editable: bool = True,
+    allow_in_tree_fallback: bool = False,
+) -> Path:
+    """Resolve ``logical_path`` for ``region`` from ``in_tree`` repo or verified ``package``.
+
+    For ``package`` entries, package version, non-editable install metadata,
+    declared resource containment, and ``content_tree_sha256`` are verified
+    before returning the located path.
+    """
+    normalized = _normalize_logical_path(logical_path)
+    active_catalog = load_catalog(catalog_path) if catalog is None else catalog
+    entry = active_catalog.entry_for(region)
+    if entry.origin == "in_tree":
+        return resolve_in_tree_artifact(normalized, repo_root=repo_root)
+
+    pkg_root = verify_package_entry(
+        entry,
+        expected_governing_version=expected_governing_version,
+        require_non_editable=require_non_editable,
+    )
+    for mapping in entry.artifacts:
+        if _normalize_logical_path(mapping.logical) == normalized:
+            candidate = pkg_root / _normalize_logical_path(mapping.resource)
+            return _verify_contained_path(
+                pkg_root,
+                candidate,
+                label=f"jurisdiction resource {mapping.resource!r}",
+            )
+
+    if allow_in_tree_fallback:
+        return resolve_in_tree_artifact(normalized, repo_root=repo_root)
+
+    raise JurisdictionCatalogError(
+        f"Jurisdiction package {entry.distribution!r} (region {region!r}) "
+        f"declares no artifact for logical path {normalized!r}"
+    )
+
+
+def resolve_framework_mapping(
+    framework_id: str,
+    file_stem: str,
+    *,
+    catalog: JurisdictionCatalog | None = None,
+    catalog_path: Path | None = None,
+    repo_root: Path | None = None,
+) -> Path:
+    """Resolve ``config/oscal/framework_mappings/{file_stem}.json`` via catalog."""
+    fid = framework_id.strip().upper()
+    logical = _normalize_logical_path(
+        f"config/oscal/framework_mappings/{file_stem}.json"
+    )
+    active_catalog = load_catalog(catalog_path) if catalog is None else catalog
+    for entry in active_catalog.jurisdictions.values():
+        if entry.framework_key.strip().upper() == fid:
+            return resolve_artifact(
+                entry.region,
+                logical,
+                catalog=active_catalog,
+                repo_root=repo_root,
+                allow_in_tree_fallback=True,
+            )
+    return resolve_in_tree_artifact(logical, repo_root=repo_root)
+
+
+def framework_keys_by_region(
+    *,
+    catalog: JurisdictionCatalog | None = None,
+    catalog_path: Path | None = None,
+) -> dict[str, str]:
+    """Return ``{region: framework_key}`` derived from the validated catalog."""
+    active_catalog = load_catalog(catalog_path) if catalog is None else catalog
+    return {
+        region: entry.framework_key
+        for region, entry in active_catalog.jurisdictions.items()
+    }
 
 
 def compute_content_tree_sha256(package_root: Path) -> str:

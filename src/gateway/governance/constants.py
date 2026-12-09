@@ -91,6 +91,10 @@ from src.gateway.governance.env_posture import (
     resolve_posture,
 )
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
+from src.gateway.governance.jurisdiction.catalog import (
+    JurisdictionCatalogError,
+    resolve_artifact,
+)
 
 logger = logging.getLogger("Gateway.Governance.Constants")
 
@@ -427,7 +431,8 @@ class ControlRegistry:
 
     # Paths
     _REPO_ROOT: Path = Path(__file__).resolve().parents[3]
-    _COMPLIANCE_DIR: Path = _REPO_ROOT / "config" / "compliance"
+    _DEFAULT_COMPLIANCE_DIR: Path = _REPO_ROOT / "config" / "compliance"
+    _COMPLIANCE_DIR: Path = _DEFAULT_COMPLIANCE_DIR
 
     def __new__(cls) -> ControlRegistry:
         if cls._instance is None:
@@ -513,7 +518,12 @@ class ControlRegistry:
                 f"exactly one of {sorted(SUPPORTED_REGIONS)}"
             )
 
-        config_path = self._COMPLIANCE_DIR / f"{region}_BASELINE.json"
+        custom_dir = (
+            self._COMPLIANCE_DIR
+            if self._COMPLIANCE_DIR != self._DEFAULT_COMPLIANCE_DIR
+            else None
+        )
+        config_path = _resolve_baseline_path(region, custom_dir)
 
         if not config_path.exists():
             raise RuntimeError(
@@ -729,6 +739,27 @@ INJECTION_CITATION_DEFAULT: str = (
 )
 
 
+def _resolve_baseline_path(
+    region: str,
+    compliance_dir: Path | None = None,
+    *,
+    repo_root: Path | None = None,
+) -> Path:
+    """Resolve ``{REGION}_BASELINE.json`` via explicit directory override or catalog."""
+    if compliance_dir is not None:
+        return Path(compliance_dir) / f"{region}_BASELINE.json"
+    try:
+        return resolve_artifact(
+            region,
+            f"config/compliance/{region}_BASELINE.json",
+            repo_root=repo_root,
+        )
+    except JurisdictionCatalogError as exc:
+        raise RuntimeError(
+            f"ControlRegistry: cannot resolve compliance baseline for region {region!r}: {exc}"
+        ) from exc
+
+
 def _load_hitl_constants_from_baselines(compliance_dir: Path | None = None) -> None:
     """Load HITL regulatory constants from regional baseline JSONs fail-closed.
 
@@ -740,14 +771,13 @@ def _load_hitl_constants_from_baselines(compliance_dir: Path | None = None) -> N
     region in SUPPORTED_REGIONS is missing, malformed, missing '_hitl', or
     missing/invalid for any required key.
     """
-    if compliance_dir is None:
-        # Path(__file__) = src/gateway/governance/constants.py
-        repo_root = Path(__file__).parent.parent.parent.parent
-        target_dir = repo_root / "config" / "compliance"
-    else:
-        target_dir = Path(compliance_dir)
-
-    logger.debug("Loading HITL constants from %s", target_dir)
+    override_dir = Path(compliance_dir) if compliance_dir is not None else None
+    repo_root = Path(__file__).parent.parent.parent.parent
+    logger.debug(
+        "Loading HITL constants (override_dir=%s, repo_root=%s)",
+        override_dir,
+        repo_root,
+    )
 
     loaded_citations: dict[str, str] = {}
     loaded_sla_hours: dict[str, float] = {}
@@ -755,7 +785,9 @@ def _load_hitl_constants_from_baselines(compliance_dir: Path | None = None) -> N
     loaded_injection: dict[str, str] = {}
 
     for region in sorted(SUPPORTED_REGIONS):
-        baseline_path = target_dir / f"{region}_BASELINE.json"
+        baseline_path = _resolve_baseline_path(
+            region, override_dir, repo_root=repo_root
+        )
         if not baseline_path.exists():
             logger.error(
                 "HITL constants loader: missing baseline file for region %r at %s",
