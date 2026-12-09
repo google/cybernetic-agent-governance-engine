@@ -3,7 +3,7 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (US_FED — NIST SP 800-53 Rev 5 HIGH)
     published: '2026-03-06T00:00:00Z'
-    last-modified: '2026-12-05T01:16:41Z'
+    last-modified: '2026-12-09T01:52:42Z'
     version: 1.0.1-draft+stpa
     oscal-version: 1.0.4
     remarks: 'REFERENCE-ARCHITECTURE DECLARATION (PERMANENT NON-OPERATING END STATE):
@@ -978,9 +978,12 @@ system-security-plan:
         OPA itself writes no decision_logs (create_config_configmap=false), and OPAClient
         OTel spans emit ISO A.10.1 rather than AC-3. Rego logic runs under native
         opa 0.70.0 in CI (constraints_test.rego, tests/test_trade_governance_rego.py);
-        compliance/lula/lula-validation-ac3.yaml is rated Stub (sidecar/ConfigMap
-        configuration presence only) pending a live in-pod PUT /v1/policies refusal
-        and RBAC verdict probe (POAM-2026-266).
+        compliance/lula/lula-validation-ac3.yaml remains rated Stub in CronJob/lula-audit
+        (sidecar/ConfigMap configuration presence only, no pods/exec onto gateway
+        UDS); runtime PUT /v1/policies 401 refusal and live RBAC verdicts are verified
+        at gateway boot via OPAClient.verify_authz_immutable() and live on cage-staging
+        via scripts/verify_sc4_ac3_live.py (POAM-2026-266 closed 2026-12-09 in #1079
+        9c9a22ac).
 
         '
       props:
@@ -997,9 +1000,11 @@ system-security-plan:
           default allow := false; infra/modules/opa_policy/main.tf). Domain rules
           and CLI evaluation are tested in CI by compliance/postures/us_fed/opa/constraints_test.rego
           and tests/test_trade_governance_rego.py (using native opa 0.70.0); compliance/lula/lula-validation-ac3.yaml
-          is rated Stub (checks Kubernetes sidecar args and ConfigMap presence only)
-          pending live in-pod PUT /v1/policies refusal and RBAC verdict verification
-          (POAM-2026-266).
+          remains rated Stub in CronJob/lula-audit (checks Kubernetes sidecar args
+          and ConfigMap presence only); runtime PUT /v1/policies 401 refusal and live
+          RBAC verdicts are verified at gateway boot via OPAClient.verify_authz_immutable()
+          and live on cage-staging via scripts/verify_sc4_ac3_live.py (POAM-2026-266
+          closed 2026-12-09 in #1079 9c9a22ac).
 
           '
         implementation-status:
@@ -1544,9 +1549,11 @@ system-security-plan:
         (infra/targets/gcp-gke/main.tf, network_policy.tf), while CAGE fiscal limits
         and RBAC run via the in-pod gateway OPA UDS sidecar (trade_governance.rego;
         AC-3/A.8.4 rather than SC-4 shared-resource scrubbing). compliance/lula/lula-validation-sc4.yaml
-        is rated Stub (checks OPA sidecar/ConfigMap configuration only) and live NIST
-        SC-4 Valkey cross-session isolation / residual-information probing remains
-        unevidenced under POAM-2026-265.
+        is rated Stub in CronJob/lula-audit (checks OPA sidecar/ConfigMap configuration
+        only); live NIST SC-4 Valkey cross-session checkpoint non-residue and protocol-level
+        NetworkPolicy isolation (memorystore_governance vs. memorystore_app) are verified
+        on cage-staging via scripts/verify_sc4_ac3_live.py (POAM-2026-265 closed 2026-12-09
+        in
       props:
       - name: implementation-status
         value: partially-implemented

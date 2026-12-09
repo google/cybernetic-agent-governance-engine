@@ -170,10 +170,12 @@ component-definition:
                 Open: OPA runs exclusively as a pod-local UDS sidecar (--authorization=basic,
                 ConfigMap/opa-system-authz default allow := false, zero TCP ports;
                 POAM-2026-195 closed) and Linkerd Server/AuthorizationPolicy coverage
-                was completed in POAM-2026-080, while live in-pod PUT /v1/policies 401/403
-                refusal and RBAC verdict probing remain tracked under POAM-2026-266
-                (lula-validation-ac3.yaml is rated Stub, config presence only). Live
-                cluster proof of pod-local identity and human-only approval remains open in
+                was completed in POAM-2026-080, and live PUT /v1/policies 401 refusal
+                plus RBAC verdict verification run at gateway boot via
+                OPAClient.verify_authz_immutable() and live on cage-staging via
+                scripts/verify_sc4_ac3_live.py (POAM-2026-266 closed 2026-12-09 in
+                #1079 9c9a22ac; lula-validation-ac3.yaml remains Stub in CronJob/lula-audit).
+                Live cluster proof of pod-local identity and human-only approval remains open in
                 POAM-2026-167/POAM-2026-196; committed tfvars use placeholder operator
                 identities that deployers replace.
               props:
@@ -1243,10 +1245,13 @@ component-definition:
                 bindings configured, as in the reference Terraform, every verified identity is
                 junior. Status is partial: OPA runs on pod-local UDS with
                 --authorization=basic and ConfigMap/opa-system-authz (POAM-2026-195
-                closed), while live in-pod PUT /v1/policies 401/403 refusal verification
-                and CAGE_TRADER_ROLE_BINDINGS deployment coverage remain open
-                (POAM-2026-266; tests/cage_finance/test_trader_binding.py covers role
-                binding logic in CI).
+                closed), and live PUT /v1/policies 401 refusal plus RBAC verdict
+                probing are verified at gateway boot via OPAClient.verify_authz_immutable()
+                and live on cage-staging via scripts/verify_sc4_ac3_live.py (POAM-2026-266
+                closed 2026-12-09 in #1079 9c9a22ac), while CAGE_TRADER_ROLE_BINDINGS
+                deployment coverage uses junior default in reference Terraform
+                (tests/cage_finance/test_trader_binding.py covers role binding logic
+                in CI).
 
                 Workload least privilege: each workload runs as its own Kubernetes service
                 account; those that call Google APIs are bound 1:1 to their own GCP service
@@ -1297,9 +1302,12 @@ component-definition:
                 OPA itself keeps no decision log (Terraform runs it without a config file;
                 infra/modules/opa_policy/variables.tf create_config_configmap=false), and
                 nothing ingests OPA decision logs. Status is partial: live verification of
-                evidence custody is pending (POAM-2026-084), lula-validation-ac3.yaml is rated
-                Stub (config presence only), and live in-pod PUT /v1/policies 401/403 refusal
-                probing remains open under POAM-2026-266.
+                evidence custody is pending (POAM-2026-084), lula-validation-ac3.yaml remains rated
+                Stub in CronJob/lula-audit (config presence only), and live PUT /v1/policies
+                401 refusal plus RBAC verdicts are verified at gateway boot via
+                OPAClient.verify_authz_immutable() and live on cage-staging via
+                scripts/verify_sc4_ac3_live.py (POAM-2026-266 closed 2026-12-09 in
+                #1079 9c9a22ac).
               props:
                 - name: implementation-status
                   value: partial

@@ -385,7 +385,7 @@ def _discover_cluster_targets(namespace: str) -> dict[str, Any]:
 def _build_job_manifest(
     *,
     job_name: str,
-    cm_name: str,
+    script_b64: str,
     namespace: str,
     workload_image: str,
     gov_host: str,
@@ -437,10 +437,14 @@ def _build_job_manifest(
                             "imagePullPolicy": "IfNotPresent",
                             "command": [
                                 "/app/.venv/bin/python",
-                                "/probe/verify_sc4_ac3_live.py",
-                                "--in-mesh",
+                                "-c",
+                                "import base64,os,sys; sys.argv=['verify_sc4_ac3_live.py','--in-mesh']; exec(compile(base64.b64decode(os.environ['CAGE_PROBE_SCRIPT_B64']),'verify_sc4_ac3_live.py','exec'),{'__name__':'__main__'})",
                             ],
                             "env": [
+                                {
+                                    "name": "CAGE_PROBE_SCRIPT_B64",
+                                    "value": script_b64,
+                                },
                                 {
                                     "name": "CAGE_PROBE_GATEWAY_URL",
                                     "value": _DEFAULT_GATEWAY_URL,
@@ -479,13 +483,6 @@ def _build_job_manifest(
                                 "initialDelaySeconds": 1,
                                 "periodSeconds": 30,
                             },
-                            "volumeMounts": [
-                                {
-                                    "name": "probe-src",
-                                    "mountPath": "/probe",
-                                    "readOnly": True,
-                                }
-                            ],
                             "securityContext": {
                                 "allowPrivilegeEscalation": False,
                                 "readOnlyRootFilesystem": False,
@@ -496,7 +493,6 @@ def _build_job_manifest(
                             },
                         }
                     ],
-                    "volumes": [{"name": "probe-src", "configMap": {"name": cm_name}}],
                 },
             },
         },
@@ -514,18 +510,12 @@ def run_live_cluster_probe(
     """Launch ephemeral in-mesh Job under cage-live-verifier and collect SC-4 / AC-3 evidence."""
     targets = _discover_cluster_targets(namespace)
     job_name = f"poam-265-266-probe-{uuid.uuid4().hex[:8]}"
-    cm_name = f"{job_name}-src"
     script_src = Path(__file__).read_text(encoding="utf-8")
+    script_b64 = base64.b64encode(script_src.encode("utf-8")).decode("ascii")
 
-    cm_manifest = {
-        "apiVersion": "v1",
-        "kind": "ConfigMap",
-        "metadata": {"name": cm_name, "namespace": namespace},
-        "data": {"verify_sc4_ac3_live.py": script_src},
-    }
     job_manifest = _build_job_manifest(
         job_name=job_name,
-        cm_name=cm_name,
+        script_b64=script_b64,
         namespace=namespace,
         workload_image=targets["workload_image"],
         gov_host=targets["gov_valkey_host"],
@@ -538,7 +528,6 @@ def run_live_cluster_probe(
     )
 
     try:
-        _run_kubectl(["apply", "-f", "-"], input_text=json.dumps(cm_manifest))
         _run_kubectl(["apply", "-f", "-"], input_text=json.dumps(job_manifest))
 
         deadline = time.monotonic() + timeout_s
@@ -575,17 +564,6 @@ def run_live_cluster_probe(
     finally:
         _run_kubectl(
             ["delete", "job", job_name, "-n", namespace, "--ignore-not-found=true"],
-            check=False,
-        )
-        _run_kubectl(
-            [
-                "delete",
-                "configmap",
-                cm_name,
-                "-n",
-                namespace,
-                "--ignore-not-found=true",
-            ],
             check=False,
         )
 

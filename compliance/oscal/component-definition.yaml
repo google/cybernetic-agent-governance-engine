@@ -4,7 +4,7 @@ component-definition:
     title: Cybernetic Governance Engine — ISO 42001 AIMS Component Definition
     version: 1.0.0
     oscal-version: 1.0.4
-    last-modified: '2026-11-30T23:16:29Z'
+    last-modified: '2026-12-09T01:52:42Z'
     remarks: 'This component definition maps technical enforcement components to ISO/IEC
       42001:2023 Annex A controls. Each implemented requirement links to a Lula validation
       manifest for automated continuous compliance.
@@ -124,9 +124,11 @@ component-definition:
           (Stub) on ConfigMap/opa-policies and ConfigMap/opa-system-authz (infra/modules/opa_policy/main.tf)
           with --authorization=basic UDS sidecar; Rego policy logic is verified in
           CI by compliance/postures/us_fed/opa/constraints_test.rego and tests/test_trade_governance_rego.py
-          (native opa 0.70.0), while live in-pod PUT /v1/policies refusal and RBAC
-          verdicts remain open under POAM-2026-266. Universal control — applies to
-          US_FED, EU_ECB, and APAC_MAS deployments.
+          (native opa 0.70.0), while live PUT /v1/policies 401 refusal and RBAC verdicts
+          are verified at gateway boot via OPAClient.verify_authz_immutable() and
+          live on cage-staging via scripts/verify_sc4_ac3_live.py (POAM-2026-266 closed
+          2026-12-09 in #1079 9c9a22ac). Universal control — applies to US_FED, EU_ECB,
+          and APAC_MAS deployments.
 
           '
         links:
@@ -150,14 +152,17 @@ component-definition:
           with per-workload /32 NetworkPolicy ingress rules (infra/targets/gcp-gke/main.tf,
           infra/targets/gcp-gke/network_policy.tf), while trade_governance.rego governs
           action admission/fiscal limits (A.8.4 / AC-3) rather than shared-resource
-          information scrubbing. Live verification of Valkey cross-session isolation
-          and shared-resource residue remains unevidenced under POAM-2026-265; compliance/lula/lula-validation-sc4.yaml
-          is rated Stub (checks OPA UDS sidecar/ConfigMap configuration only, not
-          SC-4).
+          information scrubbing. Live verification of Valkey cross-session checkpoint
+          non-residue and protocol-level NetworkPolicy isolation on cage-staging is
+          implemented by scripts/verify_sc4_ac3_live.py (POAM-2026-265 closed 2026-12-09
+          in #1079 9c9a22ac); compliance/lula/lula-validation-sc4.yaml remains rated
+          Stub in CronJob/lula-audit (checks OPA UDS sidecar/ConfigMap configuration
+          only, not SC-4).
 
           '
         remarks: 'US_FED only. Restated under POAM-2026-260; live NIST SC-4 shared-resource
-          isolation probe tracked in POAM-2026-265. Not applicable to EU_ECB or APAC_MAS
+          isolation verified on cage-staging via scripts/verify_sc4_ac3_live.py (POAM-2026-265
+          closed 2026-12-09 in #1079 9c9a22ac). Not applicable to EU_ECB or APAC_MAS
           deployments.
 
           '
@@ -627,7 +632,7 @@ component-definition:
     - name: control-structure-input
       value: config/stpa/
     - name: last-compiled
-      value: '2026-11-30T23:16:29Z'
+      value: '2026-12-09T01:52:42Z'
     - name: uca-count
       value: '12'
     control-implementations:
@@ -708,7 +713,7 @@ component-definition:
     - name: source-file
       value: src/gateway/governance/governor/stages/ftra.py
     - name: last-compiled
-      value: '2026-11-30T23:16:29Z'
+      value: '2026-12-09T01:52:42Z'
     control-implementations:
     - uuid: ftra0001-ctrl-impl-8000-classifier01
       source: https://csrc.nist.gov/projects/cprt/api/cprt/framework/version/SP_800_53_5_1_1/home

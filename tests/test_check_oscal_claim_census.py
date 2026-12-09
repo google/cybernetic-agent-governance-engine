@@ -49,8 +49,8 @@ def test_committed_census_passes_validation_and_counts() -> None:
 
     assert counts == {
         "HOLDS": 30,
-        "WEAKER": 73,
-        "NOT_IN_FORCE": 18,
+        "WEAKER": 74,
+        "NOT_IN_FORCE": 17,
         "INHERITED": 45,
         "ROLLUP": 35,
         "NOT_A_CLAIM": 13,

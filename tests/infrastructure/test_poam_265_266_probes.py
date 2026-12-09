@@ -135,6 +135,9 @@ def _unused_port() -> int:
         return int(s.getsockname()[1])
 
 
+@pytest.mark.covers_exempt(
+    reason="non-src-target: unit test for scripts/verify_sc4_ac3_live.py live SC-4/AC-3 probe"
+)
 def test_in_mesh_probe_passes_with_blocked_valkeys_isolated_sessions_and_enforced_opa() -> (
     None
 ):
@@ -171,6 +174,9 @@ def test_in_mesh_probe_passes_with_blocked_valkeys_isolated_sessions_and_enforce
         srv.server_close()
 
 
+@pytest.mark.covers_exempt(
+    reason="non-src-target: planted-defect test for scripts/verify_sc4_ac3_live.py live SC-4/AC-3 probe"
+)
 def test_planted_valkey_pong_leak_fails_closed() -> None:
     srv, _ = _start_fake_gateway()
     gw_port = srv.server_address[1]
@@ -222,6 +228,9 @@ def test_planted_valkey_pong_leak_fails_closed() -> None:
         ({"opa_status": "not_checked"}, "immutability not verified"),
         ({"allow_junior_100k": True}, "expected DENY"),
     ],
+)
+@pytest.mark.covers_exempt(
+    reason="non-src-target: planted-defect test for scripts/verify_sc4_ac3_live.py live SC-4/AC-3 probe"
 )
 def test_planted_sc4_and_ac3_defects_fail_closed(
     kwargs: dict[str, Any], match: str
