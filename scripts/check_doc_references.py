@@ -145,6 +145,7 @@ DOC_SCOPE = (
     "docs/operations",
     "docs/paper",
     "docs/project",
+    "docs/rfcs",
     "docs/security",
     "docs/compliance/ASSURANCE_STATUS_GUIDE.md",
     "docs/compliance/JURISDICTIONS.md",

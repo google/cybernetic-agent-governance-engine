@@ -28,6 +28,7 @@ docs/
 ├── security/           ← Threat models, IR plans, audits
 ├── architecture/       ← System design & component architecture
 ├── operations/         ← Runbooks, deployment guides, process
+├── rfcs/               ← Requests for Comments (design proposals & open questions)
 └── project/            ← Roadmaps, analysis, release planning
 ```
 
@@ -222,3 +223,12 @@ See [GOVERNANCE_CROSSWALK.md](compliance/cross-region/GOVERNANCE_CROSSWALK.md) f
 | File | Description |
 |---|---|
 | [CAGE_ONE_PAGER.md](project/CAGE_ONE_PAGER.md) | CAGE executive one-pager |
+
+---
+
+## `rfcs/` — Requests for Comments
+
+| File | Description |
+|---|---|
+| [rfcs/README.md](rfcs/README.md) | RFC index (status and links) |
+| [0001-modularizing-jurisdictional-content.md](rfcs/0001-modularizing-jurisdictional-content.md) | **RFC 0001 (Draft)** — Modularizing jurisdictional content and external-authorship question |
