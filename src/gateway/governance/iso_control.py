@@ -67,42 +67,15 @@ def _get_deployment_region() -> str:
 # FINDING-02 (CRITICAL) — Jurisdictional control mapping tables
 #
 # These maps extend the universal ISO 42001 span attributes with
-# jurisdiction-specific control identifiers.  They are only applied when
-# CAGE_DEPLOYMENT_REGION matches the corresponding jurisdiction.
-#
-# R-1: ISO 42001 evidence MUST always be produced (no region guard).
-# R-2: NIST mapping only for US_FED.
-# R-3: EU AI Act mapping only for EU_ECB.
-# R-4: MAS FEAT mapping only for APAC_MAS.
+from src.gateway.governance.jurisdiction.catalog import (
+    load_runtime_metadata_optional,
+)
+
 # ---------------------------------------------------------------------------
-
-# ISO 42001 Annex A control → NIST SP 800-53 Rev 5 control (US_FED only)
-NIST_MAP: dict[str, str] = {
-    "A.5.2": "GOVERN 1.1",
-    "A.5.3": "AU-12",
-    "A.6.2": "SA-15",
-    "A.8.4": "SI-7",
-    "A.9.2": "SA-9",
-    "SC-4": "AC-6",
-}
-
-# ISO 42001 Annex A control → EU AI Act article (EU_ECB only)
-EU_MAP: dict[str, str] = {
-    "A.5.2": "Art. 9 (Risk Management System)",
-    "A.5.3": "Art. 12 (Record-Keeping)",
-    "A.6.2": "Art. 9 §4 (Lifecycle Risk Management)",
-    "A.8.4": "Art. 13 (Transparency & Human Oversight)",
-    "A.9.2": "Art. 10 (Data Governance)",
-}
-
-# ISO 42001 Annex A control → MAS FEAT / MAS Notice 655 reference (APAC_MAS only)
-MAS_MAP: dict[str, str] = {
-    "A.5.2": "MAS FEAT Principle 2 (Ethics)",
-    "A.5.3": "MAS Notice 655 §4.3 (Audit Logging)",
-    "A.6.2": "MAS FEAT Principle 4 (Accountability)",
-    "A.8.4": "MAS FEAT Principle 3 (Transparency)",
-    "A.9.2": "MAS TRM §4.2 (Data Residency)",
-}
+# Jurisdictional control crosswalks live in per-region runtime metadata JSON
+# artifacts (``config/jurisdictions/<REGION>_RUNTIME.json``), resolved via the
+# catalog.  They are applied when CAGE_DEPLOYMENT_REGION matches the region.
+# ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
 # Gateway version — resolved once at import time
@@ -240,23 +213,12 @@ def stamp_iso_control(
     span.set_attribute("iso42001.evidence_chain", evidence_chain)
     span.set_attribute("cage.iso_framework", "ISO/IEC 42001:2023")
 
-    # Jurisdictional extension: add region-specific control mapping (R-2/R-3/R-4).
-    if region == "US_FED":
-        # NIST SP 800-53 mapping — US_FED only (SR 26-2 suppression pattern:
-        # NIST control IDs have no legal force outside US_FED).
-        nist_ref = NIST_MAP.get(control, "")
-        if nist_ref:
-            span.set_attribute("cage.nist_control", nist_ref)
-    elif region == "EU_ECB":
-        # EU AI Act mapping — EU_ECB only.
-        eu_ref = EU_MAP.get(control, "")
-        if eu_ref:
-            span.set_attribute("cage.eu_ai_act_control", eu_ref)
-    elif region == "APAC_MAS":
-        # MAS FEAT / MAS Notice 655 mapping — APAC_MAS only.
-        mas_ref = MAS_MAP.get(control, "")
-        if mas_ref:
-            span.set_attribute("cage.mas_feat_control", mas_ref)
+    # Jurisdictional extension: add region-specific control mapping via catalog metadata.
+    meta = load_runtime_metadata_optional(region)
+    if meta is not None and meta.iso_span_attribute:
+        mapped_ref = meta.iso_annex_a_crosswalk.get(control, "")
+        if mapped_ref:
+            span.set_attribute(meta.iso_span_attribute, mapped_ref)
 
     logger.debug(
         "stamp_iso_control: control=%s ingress_stage=%d outcome=%s region=%s",
@@ -301,21 +263,11 @@ _UNIVERSAL_CONTROL_MAP: dict[str, str] = {
     "lula_audit": "A.5.3",  # Periodic in-cluster Lula compliance validation
 }
 
-_JURISDICTIONAL_CONTROL_MAP: dict[str, dict[str, str]] = {
-    # US_FED — NIST SP 800-53 / FedRAMP HIGH governance event mappings.
-    "US_FED": {
-        "stpa_compile": "SA-11",  # Developer Safety Testing — compiler run
-        "linkerd_mtls": "SC-8",  # Transmission Confidentiality — Linkerd mTLS
-        "cilium_l7_egress": "SC-7",  # Boundary Protection — Cilium FQDN filtering
-        "cilium_l7_flow": "SC-7",  # Cilium L7 FQDN enforcement evidence
-        "ftra_boundary_check": "SI-10",  # FTRA boundary check (value validation delegated to STPA/OPA)
-    },
-}
-
 
 def get_iso_control_map(region: str) -> dict[str, str]:
     """Return the governance event → control ID map for the given deployment region."""
+    meta = load_runtime_metadata_optional(region)
     return {
         **_UNIVERSAL_CONTROL_MAP,
-        **_JURISDICTIONAL_CONTROL_MAP.get(region, {}),
+        **(dict(meta.iso_event_control_map) if meta is not None else {}),
     }

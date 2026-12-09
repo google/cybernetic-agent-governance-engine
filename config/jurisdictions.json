@@ -1,12 +1,14 @@
 {
   "schema_version": "cage-jurisdictions/1",
-  "manifest_sha256": "150d67ab5b7b482ec22203ade2d53b7bf53ffbcdb70ae8b8e68af96e115955eb",
+  "manifest_sha256": "ac3910ffe7bdad297eb7bfe4d5d08c8f9223e122fbda11d58de10f6fb191b61a",
   "jurisdictions": {
     "US_FED": {
       "origin": "in_tree",
       "trust_tier": "core",
       "framework_key": "NIST",
       "target_governing_version": "cage-policy-2.1.0",
+      "obligation_factory": "none",
+      "runtime_metadata_path": "config/jurisdictions/US_FED_RUNTIME.json",
       "provenance": {
         "author": "cage-maintainers",
         "publisher": "cage-maintainers",
@@ -28,6 +30,8 @@
       "framework_key": "EU_AI_ACT",
       "target_governing_version": "cage-policy-2.1.0",
       "warrant_policy": "per_norm_declaration",
+      "obligation_factory": "eu_ai_act",
+      "runtime_metadata_path": "config/jurisdictions/EU_ECB_RUNTIME.json",
       "provenance": {
         "author": "cage-maintainers",
         "publisher": "cage-maintainers",
@@ -49,6 +53,8 @@
       "framework_key": "MAS_FEAT",
       "target_governing_version": "cage-policy-2.1.0",
       "warrant_policy": "per_norm_declaration",
+      "obligation_factory": "none",
+      "runtime_metadata_path": "config/jurisdictions/APAC_MAS_RUNTIME.json",
       "provenance": {
         "author": "cage-maintainers",
         "publisher": "cage-maintainers",

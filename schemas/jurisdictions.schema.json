@@ -180,6 +180,17 @@
             "mandatory_all_overrides"
           ]
         },
+        "obligation_factory": {
+          "type": "string",
+          "enum": [
+            "none",
+            "eu_ai_act"
+          ]
+        },
+        "runtime_metadata_path": {
+          "type": "string",
+          "minLength": 1
+        },
         "kind": {
           "type": "string",
           "const": "data"

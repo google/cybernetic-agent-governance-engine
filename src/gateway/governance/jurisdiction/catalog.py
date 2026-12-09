@@ -37,6 +37,7 @@ from typing import Any
 from src.gateway.governance.vendor.jcs import canonicalize
 
 SCHEMA_VERSION = "cage-jurisdictions/1"
+RUNTIME_METADATA_SCHEMA_VERSION = "cage-jurisdiction-runtime/1"
 EXPECTED_MANIFEST_ENV_VAR = "CAGE_EXPECTED_JURISDICTIONS_SHA256"
 SINGLE_POSTURE_ENV_VAR = "CAGE_SINGLE_POSTURE"
 DEFAULT_CATALOG_PATH = (
@@ -54,6 +55,7 @@ PHASE_1_TRUST_TIERS: frozenset[str] = frozenset({"core", "first_party_pinned"})
 VALID_WARRANT_POLICIES: frozenset[str] = frozenset(
     {"per_norm_declaration", "mandatory_all_overrides"}
 )
+VALID_OBLIGATION_FACTORIES: frozenset[str] = frozenset({"none", "eu_ai_act"})
 VALID_MAINTAINER_STANDINGS: frozenset[str] = frozenset(
     {"first_party", "partner", "community"}
 )
@@ -92,7 +94,9 @@ _ENTRY_PACKAGE_ONLY_KEYS: frozenset[str] = frozenset(
     {"kind", "distribution", "version", "content_tree_sha256", "artifacts"}
 )
 _ENTRY_ALLOWED_KEYS: frozenset[str] = (
-    _ENTRY_REQUIRED_KEYS | _ENTRY_PACKAGE_ONLY_KEYS | frozenset({"warrant_policy"})
+    _ENTRY_REQUIRED_KEYS
+    | _ENTRY_PACKAGE_ONLY_KEYS
+    | frozenset({"warrant_policy", "obligation_factory", "runtime_metadata_path"})
 )
 _PROVENANCE_KEYS: frozenset[str] = frozenset(
     {"author", "publisher", "maintainer_standing"}
@@ -155,11 +159,30 @@ class JurisdictionEntry:
     attestation: AttestationInfo
     endorsement: EndorsementInfo
     warrant_policy: str | None = None
+    obligation_factory: str = "none"
+    runtime_metadata_path: str | None = None
     kind: str | None = None
     distribution: str | None = None
     version: str | None = None
     content_tree_sha256: str | None = None
     artifacts: tuple[ArtifactMapping, ...] = ()
+
+
+@dataclass(frozen=True)
+class RuntimeMetadata:
+    """Validated per-region runtime governance & compliance metadata."""
+
+    schema_version: str
+    region: str
+    iso_span_attribute: str
+    iso_annex_a_crosswalk: Mapping[str, str]
+    iso_event_control_map: Mapping[str, str]
+    controls: Mapping[str, dict[str, Any]]
+    sla_seconds: Mapping[str, int]
+    encryption_citation: str
+    erasure_citation: str | None
+    worm_bucket_env_var: str
+    webhook_allowed_region_suffixes: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -413,6 +436,23 @@ def _parse_entry(region: Any, raw_entry: Any, path_label: str) -> JurisdictionEn
                 f"invalid warrant_policy {warrant_policy!r}; expected one of {sorted(VALID_WARRANT_POLICIES)}"
             )
 
+    obligation_factory = "none"
+    if "obligation_factory" in obj:
+        obligation_factory = _require_nonempty_str(
+            obj["obligation_factory"], field="obligation_factory", ctx=ctx
+        )
+        if obligation_factory not in VALID_OBLIGATION_FACTORIES:
+            raise JurisdictionCatalogError(
+                f"Jurisdiction catalog schema invalid ({ctx}): "
+                f"invalid obligation_factory {obligation_factory!r}; expected one of {sorted(VALID_OBLIGATION_FACTORIES)}"
+            )
+
+    runtime_metadata_path: str | None = None
+    if "runtime_metadata_path" in obj:
+        runtime_metadata_path = _validate_relpath(
+            obj["runtime_metadata_path"], field="runtime_metadata_path", ctx=ctx
+        )
+
     provenance = _parse_provenance(obj["provenance"], ctx)
     attestation = _parse_attestation(obj["attestation"], ctx)
     endorsement = _parse_endorsement(obj["endorsement"], ctx)
@@ -439,6 +479,8 @@ def _parse_entry(region: Any, raw_entry: Any, path_label: str) -> JurisdictionEn
             attestation=attestation,
             endorsement=endorsement,
             warrant_policy=warrant_policy,
+            obligation_factory=obligation_factory,
+            runtime_metadata_path=runtime_metadata_path,
         )
 
     # origin == "package"
@@ -482,6 +524,16 @@ def _parse_entry(region: Any, raw_entry: Any, path_label: str) -> JurisdictionEn
             f"content_tree_sha256 must be a 64-char lowercase hex SHA-256 digest"
         )
     artifacts = _parse_artifacts(obj["artifacts"], ctx)
+    if runtime_metadata_path is not None:
+        declared_logicals = {
+            _normalize_logical_path(item.logical) for item in artifacts
+        }
+        if _normalize_logical_path(runtime_metadata_path) not in declared_logicals:
+            raise JurisdictionCatalogError(
+                f"Jurisdiction catalog schema invalid ({ctx}): "
+                f"package entry declares runtime_metadata_path {runtime_metadata_path!r} "
+                "which is absent from artifacts[]"
+            )
     return JurisdictionEntry(
         region=region,
         origin=origin,
@@ -492,6 +544,8 @@ def _parse_entry(region: Any, raw_entry: Any, path_label: str) -> JurisdictionEn
         attestation=attestation,
         endorsement=endorsement,
         warrant_policy=warrant_policy,
+        obligation_factory=obligation_factory,
+        runtime_metadata_path=runtime_metadata_path,
         kind=kind,
         distribution=distribution,
         version=version,
@@ -752,6 +806,246 @@ def framework_keys_by_region(
         region: entry.framework_key
         for region, entry in active_catalog.jurisdictions.items()
     }
+
+
+_RUNTIME_METADATA_CACHE: dict[tuple[str, str, str, str, int], RuntimeMetadata] = {}
+
+
+def _require_str_map(raw: Any, *, field: str, ctx: str) -> Mapping[str, str]:
+    obj = _require_mapping(raw, field=field, ctx=ctx)
+    out: dict[str, str] = {}
+    for key, val in obj.items():
+        if not isinstance(key, str) or not key.strip():
+            raise JurisdictionCatalogError(
+                f"Runtime metadata schema invalid ({ctx}.{field}): map keys must be non-empty strings"
+            )
+        if not isinstance(val, str) or not val.strip():
+            raise JurisdictionCatalogError(
+                f"Runtime metadata schema invalid ({ctx}.{field}): value for {key!r} must be a non-empty string"
+            )
+        out[key] = val
+    return MappingProxyType(out)
+
+
+def _parse_runtime_metadata_doc(
+    raw_doc: Any, *, expected_region: str, ctx: str
+) -> RuntimeMetadata:
+    doc = _require_mapping(raw_doc, field="runtime_metadata", ctx=ctx)
+    schema_ver = _require_nonempty_str(
+        doc.get("schema_version"), field="schema_version", ctx=ctx
+    )
+    if schema_ver != RUNTIME_METADATA_SCHEMA_VERSION:
+        raise JurisdictionCatalogError(
+            f"Runtime metadata schema invalid ({ctx}): unsupported schema_version "
+            f"{schema_ver!r}; expected {RUNTIME_METADATA_SCHEMA_VERSION!r}"
+        )
+    region = _require_nonempty_str(doc.get("region"), field="region", ctx=ctx)
+    if region != expected_region:
+        raise JurisdictionCatalogError(
+            f"Runtime metadata region mismatch ({ctx}): declared region {region!r} "
+            f"!= catalog region {expected_region!r}"
+        )
+
+    iso_obj = _require_mapping(doc.get("iso_control"), field="iso_control", ctx=ctx)
+    span_attribute = _require_nonempty_str(
+        iso_obj.get("span_attribute"), field="iso_control.span_attribute", ctx=ctx
+    )
+    annex_a_crosswalk = _require_str_map(
+        iso_obj.get("annex_a_crosswalk"), field="iso_control.annex_a_crosswalk", ctx=ctx
+    )
+    event_control_map = _require_str_map(
+        iso_obj.get("event_control_map"), field="iso_control.event_control_map", ctx=ctx
+    )
+
+    cb_obj = _require_mapping(
+        doc.get("compliance_bridge"), field="compliance_bridge", ctx=ctx
+    )
+    controls_raw = _require_mapping(
+        cb_obj.get("controls"), field="compliance_bridge.controls", ctx=ctx
+    )
+    controls_out: dict[str, dict[str, Any]] = {}
+    for cid, cmeta in controls_raw.items():
+        if not isinstance(cid, str) or not cid.strip():
+            raise JurisdictionCatalogError(
+                f"Runtime metadata schema invalid ({ctx}.compliance_bridge.controls): empty control ID"
+            )
+        cmeta_map = _require_mapping(
+            cmeta, field=f"controls[{cid!r}]", ctx=f"{ctx}.compliance_bridge"
+        )
+        controls_out[cid] = {
+            "name": _require_nonempty_str(
+                cmeta_map.get("name"), field="name", ctx=f"{ctx}.controls[{cid!r}]"
+            ),
+            "scoreName": _require_nonempty_str(
+                cmeta_map.get("scoreName"),
+                field="scoreName",
+                ctx=f"{ctx}.controls[{cid!r}]",
+            ),
+            "iso_clause": _require_nonempty_str(
+                cmeta_map.get("iso_clause"),
+                field="iso_clause",
+                ctx=f"{ctx}.controls[{cid!r}]",
+            ),
+            "frameworks": dict(
+                _require_str_map(
+                    cmeta_map.get("frameworks"),
+                    field="frameworks",
+                    ctx=f"{ctx}.controls[{cid!r}]",
+                )
+            ),
+        }
+
+    sla_raw = _require_mapping(
+        cb_obj.get("sla_seconds"), field="compliance_bridge.sla_seconds", ctx=ctx
+    )
+    sla_out: dict[str, int] = {}
+    for cid, seconds in sla_raw.items():
+        if (
+            not isinstance(cid, str)
+            or not cid.strip()
+            or isinstance(seconds, bool)
+            or not isinstance(seconds, int)
+            or seconds < 1
+        ):
+            raise JurisdictionCatalogError(
+                f"Runtime metadata schema invalid ({ctx}.compliance_bridge.sla_seconds): "
+                f"invalid SLA target ({cid!r}: {seconds!r})"
+            )
+        sla_out[cid] = seconds
+
+    encryption_citation = _require_nonempty_str(
+        cb_obj.get("encryption_citation"),
+        field="compliance_bridge.encryption_citation",
+        ctx=ctx,
+    )
+
+    privacy_obj = _require_mapping(doc.get("privacy"), field="privacy", ctx=ctx)
+    erasure_raw = privacy_obj.get("erasure_citation")
+    if erasure_raw is not None:
+        erasure_citation: str | None = _require_nonempty_str(
+            erasure_raw, field="privacy.erasure_citation", ctx=ctx
+        )
+    else:
+        erasure_citation = None
+
+    evidence_obj = _require_mapping(doc.get("evidence"), field="evidence", ctx=ctx)
+    worm_bucket_env_var = _require_nonempty_str(
+        evidence_obj.get("worm_bucket_env_var"),
+        field="evidence.worm_bucket_env_var",
+        ctx=ctx,
+    )
+
+    webhook_obj = _require_mapping(
+        doc.get("webhook_residency"), field="webhook_residency", ctx=ctx
+    )
+    suffixes_raw = webhook_obj.get("allowed_region_suffixes")
+    if not isinstance(suffixes_raw, list) or not suffixes_raw:
+        raise JurisdictionCatalogError(
+            f"Runtime metadata schema invalid ({ctx}.webhook_residency): "
+            "'allowed_region_suffixes' must be a non-empty list"
+        )
+    suffixes = tuple(
+        _require_nonempty_str(s, field="allowed_region_suffixes[]", ctx=ctx)
+        for s in suffixes_raw
+    )
+
+    return RuntimeMetadata(
+        schema_version=schema_ver,
+        region=region,
+        iso_span_attribute=span_attribute,
+        iso_annex_a_crosswalk=annex_a_crosswalk,
+        iso_event_control_map=event_control_map,
+        controls=MappingProxyType(controls_out),
+        sla_seconds=MappingProxyType(sla_out),
+        encryption_citation=encryption_citation,
+        erasure_citation=erasure_citation,
+        worm_bucket_env_var=worm_bucket_env_var,
+        webhook_allowed_region_suffixes=suffixes,
+    )
+
+
+def load_runtime_metadata(
+    region: str,
+    *,
+    catalog: JurisdictionCatalog | None = None,
+    catalog_path: Path | None = None,
+    repo_root: Path | None = None,
+) -> RuntimeMetadata:
+    """Load and validate per-region runtime metadata via the jurisdiction catalog."""
+    normalized_region = region.strip().upper()
+    active_catalog = load_catalog(catalog_path) if catalog is None else catalog
+    entry = active_catalog.entry_for(normalized_region)
+    if not entry.runtime_metadata_path:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction {normalized_region!r} has no runtime_metadata_path declared in catalog"
+        )
+    target_path = resolve_artifact(
+        normalized_region,
+        entry.runtime_metadata_path,
+        catalog=active_catalog,
+        catalog_path=catalog_path,
+        repo_root=repo_root,
+    )
+    if not target_path.exists() or not target_path.is_file():
+        raise JurisdictionCatalogError(
+            f"Runtime metadata file missing for {normalized_region!r}: {target_path}"
+        )
+    try:
+        mtime_ns = target_path.stat().st_mtime_ns
+    except OSError as exc:
+        raise JurisdictionCatalogError(
+            f"Runtime metadata file unreadable ({target_path}): {exc}"
+        ) from exc
+
+    cat_key = str(DEFAULT_CATALOG_PATH if catalog_path is None else catalog_path)
+    cache_key = (
+        cat_key,
+        active_catalog.manifest_sha256,
+        normalized_region,
+        str(target_path),
+        mtime_ns,
+    )
+    cached = _RUNTIME_METADATA_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    try:
+        raw_doc = json.loads(target_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise JurisdictionCatalogError(
+            f"Runtime metadata unreadable or invalid JSON ({target_path}): {exc}"
+        ) from exc
+
+    parsed = _parse_runtime_metadata_doc(
+        raw_doc, expected_region=normalized_region, ctx=str(target_path)
+    )
+    _RUNTIME_METADATA_CACHE[cache_key] = parsed
+    return parsed
+
+
+def load_runtime_metadata_optional(
+    region: str | None,
+    *,
+    catalog: JurisdictionCatalog | None = None,
+    catalog_path: Path | None = None,
+    repo_root: Path | None = None,
+) -> RuntimeMetadata | None:
+    """Load runtime metadata if ``region`` is registered in the catalog; else return None."""
+    if not isinstance(region, str) or not region.strip():
+        return None
+    normalized_region = region.strip().upper()
+    active_catalog = load_catalog(catalog_path) if catalog is None else catalog
+    entry = active_catalog.jurisdictions.get(normalized_region)
+    if entry is None:
+        return None
+    if not entry.runtime_metadata_path:
+        return None
+    return load_runtime_metadata(
+        normalized_region,
+        catalog=active_catalog,
+        catalog_path=catalog_path,
+        repo_root=repo_root,
+    )
 
 
 def compute_content_tree_sha256(package_root: Path) -> str:

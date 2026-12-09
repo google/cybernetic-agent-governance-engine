@@ -1,0 +1,44 @@
+{
+  "schema_version": "cage-jurisdiction-runtime/1",
+  "region": "APAC_MAS",
+  "iso_control": {
+    "span_attribute": "cage.mas_feat_control",
+    "annex_a_crosswalk": {
+      "A.5.2": "MAS FEAT Principle 2 (Ethics)",
+      "A.5.3": "MAS Notice 655 §4.3 (Audit Logging)",
+      "A.6.2": "MAS FEAT Principle 4 (Accountability)",
+      "A.8.4": "MAS FEAT Principle 3 (Transparency)",
+      "A.9.2": "MAS TRM §4.2 (Data Residency)"
+    },
+    "event_control_map": {}
+  },
+  "compliance_bridge": {
+    "controls": {
+      "MAS-FEAT-1": {
+        "name": "Fairness Assessment",
+        "scoreName": "mas_feat.MAS_FEAT_1.passed",
+        "iso_clause": "MAS FEAT Principle 1 (Fairness)",
+        "frameworks": {
+          "mas_feat": "MAS FEAT Principle 1 — Fairness"
+        }
+      }
+    },
+    "sla_seconds": {
+      "MAS-FEAT-1": 86400
+    },
+    "encryption_citation": "MAS TRM §9.1 (encryption of data at rest)"
+  },
+  "privacy": {
+    "erasure_citation": "MAS Notice 655 §4.3 (data protection and audit logging)"
+  },
+  "evidence": {
+    "worm_bucket_env_var": "OSCAL_S3_BUCKET_APAC_MAS"
+  },
+  "webhook_residency": {
+    "_comment": "Authored runtime allowlist for governance_webhook.py; deliberately narrower than config/compliance/residency.json cold-storage locations and must not be widened to match residency.json.",
+    "allowed_region_suffixes": [
+      "asia-southeast1",
+      "asia-southeast2"
+    ]
+  }
+}

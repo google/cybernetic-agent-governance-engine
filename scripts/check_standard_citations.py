@@ -263,7 +263,13 @@ WRONG_TITLE: Final[str] = "WRONG_TITLE"
 EXACT_TITLE_MISMATCH: Final[str] = "EXACT_TITLE_MISMATCH"
 ID_COLLISION: Final[str] = "ID_COLLISION"
 
-SCAN_DIRS: Final[tuple[str, ...]] = ("docs", "compliance", "config/oscal")
+SCAN_DIRS: Final[tuple[str, ...]] = (
+    "docs",
+    "compliance",
+    "config/oscal",
+    "config/jurisdictions",
+    "packages",
+)
 SCAN_FILES: Final[tuple[str, ...]] = ("README.md", "COMPLIANCE.md")
 SCAN_SUFFIXES: Final[frozenset[str]] = frozenset(
     {".md", ".yaml", ".yml", ".json", ".jsonl", ".txt"}
@@ -281,6 +287,13 @@ FRAMEWORK_MAPPING_STANDARD: Final[dict[str, str]] = {
     "ISO_42001.json": STD_ISO,
     "EU_AI_ACT.json": STD_EU,
     "NIST_SP800_53.json": STD_853,
+}
+RUNTIME_METADATA_REL: Final[str] = "config/jurisdictions"
+RUNTIME_METADATA_SUFFIX: Final[str] = "_RUNTIME.json"
+RUNTIME_CROSSWALK_STANDARDS: Final[dict[str, tuple[str, str | None]]] = {
+    "cage.nist_control": (STD_ISO, STD_853),
+    "cage.eu_ai_act_control": (STD_ISO, STD_EU),
+    "cage.mas_feat_control": (STD_ISO, None),
 }
 ISO_CONTROL_REL: Final[str] = "src/gateway/governance/iso_control.py"
 # map name -> (standard of the keys, standard every value must cite or None)
@@ -1167,6 +1180,41 @@ def scan_framework_mapping(
             yield Violation(rel, lineno, key_std, cit.cited, res[0], res[1], context)
 
 
+def scan_runtime_metadata(
+    rel: str, text: str, tables: dict[str, Table], families: frozenset[str]
+) -> Iterator[Violation]:
+    """Check ``iso_control.annex_a_crosswalk`` in per-region runtime metadata."""
+    try:
+        doc = json.loads(text)
+    except json.JSONDecodeError:
+        return
+    if (
+        not isinstance(doc, dict)
+        or doc.get("schema_version") != "cage-jurisdiction-runtime/1"
+    ):
+        return
+    iso_ctrl = doc.get("iso_control")
+    if not isinstance(iso_ctrl, dict):
+        return
+    span_attr = iso_ctrl.get("span_attribute")
+    crosswalk = iso_ctrl.get("annex_a_crosswalk")
+    if not isinstance(span_attr, str) or not isinstance(crosswalk, dict):
+        return
+    implicit = RUNTIME_CROSSWALK_STANDARDS.get(span_attr, (STD_ISO, None))
+    lines = text.splitlines()
+    for k, v in crosswalk.items():
+        if not isinstance(k, str) or not isinstance(v, str):
+            continue
+        lineno = next(
+            (i for i, ln in enumerate(lines, 1) if f'"{k}"' in ln and v[:20] in ln),
+            0,
+        )
+        yield from _check_map_key(
+            rel, lineno, k, implicit[0], tables, "annex_a_crosswalk"
+        )
+        yield from _check_map_value(rel, lineno, v, implicit[1], tables, families)
+
+
 def iter_scan_files(root: Path) -> Iterator[Path]:
     """Yield every in-scope file under ``root``."""
     for name in SCAN_FILES:
@@ -1199,7 +1247,7 @@ def scan_repo(root: Path, tables: dict[str, Table]) -> list[Violation]:
     )
     out: list[Violation] = []
     for path in iter_scan_files(root):
-        rel = path.relative_to(root).as_posix()
+        rel = _resolve_scan_relpath(root, path)
         if is_excluded(rel):
             continue
         try:
@@ -1209,6 +1257,11 @@ def scan_repo(root: Path, tables: dict[str, Table]) -> list[Violation]:
         if path.suffix == ".py":
             out.extend(scan_text_lines(rel, docstring_lines(text), tables, families))
             out.extend(scan_map_literals(rel, text, tables, families))
+            continue
+        if rel.startswith(RUNTIME_METADATA_REL + "/") and rel.endswith(
+            RUNTIME_METADATA_SUFFIX
+        ):
+            out.extend(scan_runtime_metadata(rel, text, tables, families))
             continue
         if rel.startswith(FRAMEWORK_MAPPINGS_REL + "/"):
             std = FRAMEWORK_MAPPING_STANDARD.get(path.name)
@@ -1224,6 +1277,11 @@ def scan_repo(root: Path, tables: dict[str, Table]) -> list[Violation]:
 
 
 # END STANDARD_CITATION_DETECTOR
+
+
+def _resolve_scan_relpath(root: Path, path: Path) -> str:
+    """Resolve scanned file path to its canonical logical repo-relative POSIX path."""
+    return path.relative_to(root).as_posix()
 
 
 # ---------------------------------------------------------------------------

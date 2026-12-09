@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "detector_sha256": "2349a08be773941e71abf8281e45c5879ba79bdf9bc43a5813574d4c449c58b0",
+  "detector_sha256": "e8940518835a922bef1e2dc194f4a8fdd39d8e501179f6de66d23a6397283b75",
   "baseline": 139,
   "standing_debt_policy": "Non-regression ratchet over standing standards-citation debt (POAM-2026-247). New violation identities fail immediately. Corrections are a follow-up, ordered: generated sources (config/oscal/framework_mappings, iso_control.py maps) first, then OSCAL/Lula/census, then prose and tests; each correction lowers the baseline with --update-baseline.",
   "counts": {
@@ -65,19 +65,19 @@
     "dora|12|WRONG_TITLE|dae08a7fa3e4319c": 1,
     "eu-ai-act|10(3)|EXACT_TITLE_MISMATCH|aaedfaccbe0783e0": 1,
     "eu-ai-act|10(5)|EXACT_TITLE_MISMATCH|5f359000fb73970b": 1,
-    "eu-ai-act|10|EXACT_TITLE_MISMATCH|ee7c21b5eec44095": 1,
-    "eu-ai-act|12|EXACT_TITLE_MISMATCH|84d2dab37ceed210": 1,
+    "eu-ai-act|10|EXACT_TITLE_MISMATCH|22d5135c239f53a7": 1,
     "eu-ai-act|12|EXACT_TITLE_MISMATCH|b8ad5dbe23681717": 1,
-    "eu-ai-act|13|EXACT_TITLE_MISMATCH|87aaf5bc3d14f3a7": 1,
+    "eu-ai-act|12|EXACT_TITLE_MISMATCH|c5acacc32093061d": 1,
+    "eu-ai-act|13|EXACT_TITLE_MISMATCH|3047d3f8075f72c6": 1,
     "eu-ai-act|14|EXACT_TITLE_MISMATCH|3d0bbf09cd2496e7": 1,
     "eu-ai-act|17|EXACT_TITLE_MISMATCH|fc83de5d5b8c3477": 1,
     "eu-ai-act|27|WRONG_TITLE|a4ad65f5a5496db3": 1,
     "eu-ai-act|61|WRONG_TITLE|ccabf40418efad19": 1,
     "eu-ai-act|61|WRONG_TITLE|e186b3ab93654c96": 1,
     "eu-ai-act|9(2)(b)|EXACT_TITLE_MISMATCH|6b147c5d1b37f278": 1,
-    "eu-ai-act|9(4)|EXACT_TITLE_MISMATCH|1ce4a1235a78fc8e": 1,
+    "eu-ai-act|9(4)|EXACT_TITLE_MISMATCH|12adf5be2ab43a7b": 1,
     "eu-ai-act|9(5)|EXACT_TITLE_MISMATCH|ffd218aedcbd65c4": 1,
-    "eu-ai-act|9|EXACT_TITLE_MISMATCH|321ef1a96676f479": 1,
+    "eu-ai-act|9|EXACT_TITLE_MISMATCH|6772112a8a538d39": 1,
     "eu-ai-act|9|EXACT_TITLE_MISMATCH|a2a4e1b2fb2229a6": 1,
     "eu-ai-act|Annex III 5(b)|EXACT_TITLE_MISMATCH|e202a4719b3a4294": 1,
     "gdpr|22(2)(b)|WRONG_TITLE|6e1de9034749d263": 1,
@@ -147,13 +147,13 @@
     "iso-iec-42001-2023|A.9.3|WRONG_TITLE|f1f1d94f61f92322": 1,
     "iso-iec-42001-2023|A.9.4|EXACT_TITLE_MISMATCH|4f4e271f1e8e403f": 1,
     "iso-iec-42001-2023|A.9.4|WRONG_TITLE|bb2540f288de8212": 1,
-    "mas-feat|2|EXACT_TITLE_MISMATCH|d35ee731d34b6324": 1,
-    "mas-feat|3|EXACT_TITLE_MISMATCH|b6929721110b4038": 1,
-    "mas-feat|4|EXACT_TITLE_MISMATCH|f7967037725e3e2e": 1,
-    "mas-notice-655|4.3|EXACT_TITLE_MISMATCH|7c903600cfacbee9": 1,
+    "mas-feat|2|EXACT_TITLE_MISMATCH|0f6c741a70669dee": 1,
+    "mas-feat|3|EXACT_TITLE_MISMATCH|5c60dbf5da2b4a02": 1,
+    "mas-feat|4|EXACT_TITLE_MISMATCH|cedbd41fbb17e4eb": 1,
+    "mas-notice-655|4.3|EXACT_TITLE_MISMATCH|7e7ce3f3e8c5d9f3": 1,
     "mas-notice-655|4.3|WRONG_TITLE|901b1e23d270e36c": 1,
     "mas-trm|14|WRONG_TITLE|29e3733ed957f251": 1,
-    "mas-trm|4.2|EXACT_TITLE_MISMATCH|28a30f52bd67756c": 1,
+    "mas-trm|4.2|EXACT_TITLE_MISMATCH|134bb80813174372": 1,
     "mas-trm|4.2|WRONG_TITLE|3001528194bb00c4": 1,
     "mas-trm|4.2|WRONG_TITLE|65c121bb98e7fafb": 1,
     "mas-trm|4.2|WRONG_TITLE|90117daeaf7368b1": 1,
@@ -173,13 +173,13 @@
     "nist-sp-800-53-r5|CA-04|ID_COLLISION|f904ce8a74069f6f": 1,
     "nist-sp-800-53-r5|CA-06|ID_COLLISION|097522c8ec7c6357": 1,
     "nist-sp-800-53-r5|CA-06|ID_COLLISION|b0ab99942894371a": 1,
-    "nist-sp-800-53-r5|GOVERN 1.1|NONEXISTENT|17aef31f11c066e0": 1,
+    "nist-sp-800-53-r5|GOVERN 1.1|NONEXISTENT|ed12414d1dd033a1": 1,
     "nist-sp-800-53-r5|IR-9(1)|WITHDRAWN|967acf9246ea3f70": 1,
     "nist-sp-800-53-r5|PE-13(3)|WITHDRAWN|2ea638b82a485643": 1,
     "nist-sp-800-53-r5|SC-19|WITHDRAWN|0cf0364d3c753714": 1,
     "nist-sp-800-53-r5|SC-34(3)|WITHDRAWN|af49ed7bafd80347": 1,
     "nist-sp-800-53-r5|SC-4|EXACT_TITLE_MISMATCH|e85cea405a629cdb": 1,
-    "nist-sp-800-53-r5|SC-4|ID_COLLISION|f3662748b8a9dfbe": 1,
+    "nist-sp-800-53-r5|SC-4|ID_COLLISION|f0f2bbe06190423f": 1,
     "nist-sp-800-53-r5|SC-4|ID_COLLISION|fd24599757e484f3": 1,
     "nist-sp-800-53-r5|SI-3(1)|WITHDRAWN|2b3211fe47368609": 1,
     "nist-sp-800-53-r5|SI-3(2)|WITHDRAWN|92180c39578e16ec": 1,
@@ -822,6 +822,59 @@
         }
       },
       "reason": "lower baseline after corrections"
+    },
+    {
+      "event": "recompute",
+      "date": "2026-12-09",
+      "detector_sha256": "e8940518835a922bef1e2dc194f4a8fdd39d8e501179f6de66d23a6397283b75",
+      "before_detector_sha256": "2349a08be773941e71abf8281e45c5879ba79bdf9bc43a5813574d4c449c58b0",
+      "before_baseline": 139,
+      "after_baseline": 139,
+      "counts": {
+        "dora": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "NONEXISTENT": 4,
+          "WRONG_TITLE": 10
+        },
+        "eu-ai-act": {
+          "EXACT_TITLE_MISMATCH": 14,
+          "WRONG_TITLE": 3
+        },
+        "gdpr": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 2
+        },
+        "iso-iec-42001-2023": {
+          "EXACT_TITLE_MISMATCH": 7,
+          "NONEXISTENT": 3,
+          "WRONG_TITLE": 55
+        },
+        "mas-feat": {
+          "EXACT_TITLE_MISMATCH": 3
+        },
+        "mas-notice-655": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "WRONG_TITLE": 1
+        },
+        "mas-trm": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 4
+        },
+        "nist-ai-600-1": {
+          "NONEXISTENT": 7,
+          "WRONG_TITLE": 1
+        },
+        "nist-ai-rmf-1.0": {
+          "WRONG_TITLE": 2
+        },
+        "nist-sp-800-53-r5": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "ID_COLLISION": 6,
+          "NONEXISTENT": 1,
+          "WITHDRAWN": 8
+        }
+      },
+      "reason": "PR 4a: extend scan roots to config/jurisdictions and packages, add runtime metadata ISO crosswalk slot covering PR 4 and PR 6c"
     }
   ]
 }

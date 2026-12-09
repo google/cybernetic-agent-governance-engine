@@ -428,6 +428,9 @@ class UCALogger:
             MissingBucketConfigError,
             resolve_cold_store_bucket,
         )
+        from src.gateway.governance.jurisdiction.catalog import (
+            load_runtime_metadata_optional,
+        )
 
         region = resolve_deployment_region()
         try:
@@ -436,14 +439,10 @@ class UCALogger:
             if is_enforcing(resolve_posture()):
                 raise
             fallback = os.environ.get("OSCAL_S3_BUCKET", "").strip()
-            bucket_map = {
-                "US_FED": os.environ.get("OSCAL_S3_BUCKET_US_FED", fallback).strip(),
-                "EU_ECB": os.environ.get("OSCAL_S3_BUCKET_EU_ECB", fallback).strip(),
-                "APAC_MAS": os.environ.get(
-                    "OSCAL_S3_BUCKET_APAC_MAS", fallback
-                ).strip(),
-            }
-            return bucket_map.get(region, fallback)
+            meta = load_runtime_metadata_optional(region)
+            if meta is not None and meta.worm_bucket_env_var:
+                return os.environ.get(meta.worm_bucket_env_var, fallback).strip()
+            return fallback
 
     async def _sign_record(self, record: dict) -> None:
         """Sign ``record`` in-place, populating ``cryptographic_signature``

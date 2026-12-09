@@ -55,18 +55,17 @@ PII_PATTERNS: dict[str, str] = {
 _CANONICAL_UUID_RE = CANONICAL_UUID_RE
 
 
+from src.gateway.governance.jurisdiction.catalog import (
+    load_runtime_metadata_optional,
+)
+
 # ---------------------------------------------------------------------------
-# FINDING-10 (LOW) — Jurisdictional erasure audit citation map
+# FINDING-10 (LOW) — Jurisdictional erasure audit citation resolution
 #
 # PII scrubbing is universal (ISO 42001 A.9.2).
-# EU_ECB and APAC_MAS require additional structured audit log entries
-# citing the applicable regulation for the erasure/scrubbing event.
+# Region runtime metadata specifies any required additional erasure audit
+# citation for the scrubbing event.
 # ---------------------------------------------------------------------------
-
-_ERASURE_CITATION: dict[str, str] = {
-    "EU_ECB": "GDPR Art. 17 (right to erasure / right to be forgotten)",
-    "APAC_MAS": "MAS Notice 655 §4.3 (data protection and audit logging)",
-}
 
 
 def _scrub_span(span: str, seen_entities: set[str]) -> str:
@@ -116,7 +115,8 @@ def scrub_pii(
     # Jurisdictional audit trail (R-3, R-4)
     if emit_jurisdiction_audit and redacted_entities:
         region = resolve_deployment_region()
-        citation = _ERASURE_CITATION.get(region)
+        meta = load_runtime_metadata_optional(region)
+        citation = meta.erasure_citation if meta is not None else None
         if citation:
             logger.info(
                 "PII erasure audit: region=%s entities=%s citation=%s "

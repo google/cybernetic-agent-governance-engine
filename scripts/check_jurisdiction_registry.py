@@ -57,11 +57,13 @@ if str(_REPO_ROOT) not in sys.path:
 from src.gateway.governance.jurisdiction.catalog import (
     JurisdictionCatalogError,
     load_catalog,
+    load_runtime_metadata,
     verify_package_entry,
 )
 
 EXPECTED_CORE_REGIONS: frozenset[str] = frozenset({"US_FED", "EU_ECB", "APAC_MAS"})
 _BASELINE_SUFFIX = "_BASELINE.json"
+_RUNTIME_SUFFIX = "_RUNTIME.json"
 
 
 def _diff_region_sets(
@@ -116,6 +118,40 @@ def _discover_baseline_regions(
     return regions, errors
 
 
+def _discover_runtime_regions(
+    directory: Path, runtime_validator: Draft202012Validator
+) -> tuple[set[str], list[str]]:
+    if not directory.is_dir():
+        return set(), [
+            f"Missing directory for jurisdiction runtime metadata: {directory}"
+        ]
+    regions: set[str] = set()
+    errors: list[str] = []
+    for path in sorted(directory.glob(f"*{_RUNTIME_SUFFIX}")):
+        region = path.name[: -len(_RUNTIME_SUFFIX)]
+        if not region:
+            errors.append(f"Empty region prefix in runtime metadata file: {path}")
+            continue
+        regions.add(region)
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f"Unreadable or invalid JSON in {path}: {exc}")
+            continue
+        for err in sorted(
+            runtime_validator.iter_errors(doc), key=lambda e: list(e.path)
+        ):
+            loc = ".".join(str(p) for p in err.path) or "<root>"
+            errors.append(
+                f"Runtime metadata schema violation in {path.name} at {loc}: {err.message}"
+            )
+        if isinstance(doc, dict) and doc.get("region") != region:
+            errors.append(
+                f"{path} region={doc.get('region')!r} disagrees with filename region {region!r}"
+            )
+    return regions, errors
+
+
 def check_jurisdiction_registry(
     *,
     repo_root: Path = _REPO_ROOT,
@@ -131,6 +167,7 @@ def check_jurisdiction_registry(
 
     catalog_path = repo_root / "config" / "jurisdictions.json"
     schema_path = repo_root / "schemas" / "jurisdictions.schema.json"
+    runtime_schema_path = repo_root / "schemas" / "jurisdiction_runtime.schema.json"
 
     if not schema_path.is_file():
         return 1, [f"Jurisdiction schema file missing: {schema_path}"]
@@ -140,6 +177,16 @@ def check_jurisdiction_registry(
         return 1, [
             f"Jurisdiction schema unreadable or invalid JSON ({schema_path}): {exc}"
         ]
+
+    if not runtime_schema_path.is_file():
+        return 1, [f"Runtime metadata schema file missing: {runtime_schema_path}"]
+    try:
+        runtime_schema = json.loads(runtime_schema_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return 1, [
+            f"Runtime metadata schema unreadable or invalid JSON ({runtime_schema_path}): {exc}"
+        ]
+    runtime_validator = Draft202012Validator(runtime_schema)
 
     if not catalog_path.is_file():
         return 1, [f"Jurisdiction catalog file missing: {catalog_path}"]
@@ -164,12 +211,39 @@ def check_jurisdiction_registry(
     if errors:
         return 1, errors
 
-    for entry in catalog.jurisdictions.values():
+    for region, entry in catalog.jurisdictions.items():
         if entry.origin == "package":
             try:
                 verify_package_entry(entry)
             except JurisdictionCatalogError as exc:
                 errors.append(str(exc))
+        if not entry.runtime_metadata_path:
+            errors.append(
+                f"Jurisdiction {region!r} in config/jurisdictions.json must declare 'runtime_metadata_path'"
+            )
+        else:
+            try:
+                load_runtime_metadata(
+                    region,
+                    catalog=catalog,
+                    catalog_path=catalog_path,
+                    repo_root=repo_root,
+                )
+            except JurisdictionCatalogError as exc:
+                errors.append(str(exc))
+
+    runtime_regions, runtime_errs = _discover_runtime_regions(
+        repo_root / "config" / "jurisdictions", runtime_validator
+    )
+    errors.extend(runtime_errs)
+    errors.extend(
+        _diff_region_sets(
+            source_name="config/jurisdictions.json",
+            source_regions=set(catalog.jurisdictions.keys()),
+            target_name="config/jurisdictions/*_RUNTIME.json",
+            target_regions=runtime_regions,
+        )
+    )
 
     catalog_regions = set(catalog.jurisdictions.keys())
 
