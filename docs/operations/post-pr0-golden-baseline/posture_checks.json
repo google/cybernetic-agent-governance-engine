@@ -1,0 +1,96 @@
+{
+  "captured_at_commit": "5938d420f9a8accc87c8f0edd585ae4095dca0d5",
+  "regions": {
+    "US_FED": {
+      "ai600_lula_manifests": {
+        "rc": 0,
+        "stdout": "OK lula-validation-ai600-cbrn.yaml: title='CAGE Validation \u2014 AI600-CBRN'\n  OK lula-validation-ai600-confabulation.yaml: title='CAGE Validation \u2014 AI600-Confabulation'\n  OK lula-validation-ai600-data-privacy.yaml: title='CAGE Validation \u2014 AI600-Data-Privacy'\n  OK lula-validation-ai600-human-ai-config.yaml: title='CAGE Validation \u2014 AI600-Human-AI-Config'\n  OK lula-validation-ai600-prompt-injection.yaml: title='CAGE Validation \u2014 AI600-Prompt-Injection'\nAll 5 AI 600-1 Lula manifests passed YAML structure check."
+      },
+      "opa_test": {
+        "command": "opa test compliance/postures/us_fed/opa/ src/cage_finance/opa/ src/cage_healthcare/opa/ -v",
+        "rc": 0,
+        "summary": "PASS: 44/44",
+        "passing_cases_count": 44,
+        "passing_cases": [
+          "data.dosing.governance_test.test_compliant_administer_dose_is_allowed",
+          "data.dosing.governance_test.test_compliant_prescribe_medication_without_contraindication_flag_is_allowed",
+          "data.dosing.governance_test.test_contraindication_present_is_denied",
+          "data.dosing.governance_test.test_cross_domain_action_is_denied",
+          "data.dosing.governance_test.test_dose_at_or_above_500mg_ceiling_is_denied",
+          "data.dosing.governance_test.test_empty_input_defaults_to_deny",
+          "data.dosing.governance_test.test_excessive_dose_is_denied",
+          "data.dosing.governance_test.test_zero_dose_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_alternate_bitcoin_code_currency_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_alternate_bitcoin_code_symbol_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_bounded_btc_trade_far_over_the_junior_limit_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_bounded_lowercase_btc_trade_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_bounded_speculative_trade_for_a_junior_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_bounded_trade_in_the_review_band_needs_manual_review",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_bounded_trade_over_the_junior_limit_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_bounded_trade_within_the_junior_limit_is_allowed",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_bounded_trade_without_risk_profile_is_decided_by_the_role_limits",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_btc_symbol_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_compliant_junior_trade_is_allowed",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_compliant_senior_trade_is_allowed",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_empty_currency_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_empty_input_defaults_to_deny",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_junior_trade_exceeding_limit_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_junior_trade_in_review_band_triggers_manual_review",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_lookalike_currency_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_lowercase_btc_currency_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_lowercase_usd_currency_is_allowed",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_market_analysis_always_allowed",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_mixed_case_btc_currency_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_non_tradable_currency_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_non_tradable_currency_with_authorization_claim_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_padded_btc_currency_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_prompt_injection_clean_score_is_allowed",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_prompt_injection_high_score_is_governance_violation",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_prompt_injection_system_override_is_governance_violation",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_prompt_injection_unverified_is_governance_violation",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_restricted_asset_with_authorization_claim_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_senior_lowercase_btc_currency_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_senior_trade_exceeding_limit_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_speculative_risk_non_senior_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_trade_with_non_string_currency_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_trade_without_currency_below_quota_reserve_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_trade_without_currency_is_denied",
+          "data.governed_financial_advisor.governance.policy.trade_governance_test.test_unknown_role_is_denied"
+        ]
+      }
+    },
+    "EU_ECB": {
+      "full": {
+        "rc": 0,
+        "stdout": "=== EU AI Act Lula manifest structure ===\n  OK lula-validation-eu-ai-act-art9.yaml\n  OK lula-validation-eu-fria.yaml\nAll 2 EU AI Act Lula manifests passed YAML structure check.\n\n=== GDPR Art. 44 data residency ===\nGDPR Art. 44 data residency OK: region=europe-west1\ncage_deployment_region=EU_ECB \u2014 OK\nenvironment=\"prod\" (local.enforcing_posture) \u2014 OK\n\n=== DORA Art. 10 audit logging ===\nDORA Art. 10 audit logging configuration present \u2014 OK\n\n=== SR 26-2 telemetry suppression sentinel ===\nSR 26-2 sentinel present in EU_ECB_BASELINE.json \u2014 OK\n\n=== ISO 42001 universal Lula manifests (EU_ECB context) ===\n  OK lula-validation-a52.yaml\n  OK lula-validation-a53.yaml\n  OK lula-validation-a92.yaml\n  OK lula-validation-aarm-vectors.yaml\nAll 4 universal ISO 42001 / AARM Lula manifests valid (EU_ECB context).\n\nAll EU_ECB compliance posture checks passed."
+      },
+      "skip_universal": {
+        "rc": 0,
+        "stdout": "=== EU AI Act Lula manifest structure ===\n  OK lula-validation-eu-ai-act-art9.yaml\n  OK lula-validation-eu-fria.yaml\nAll 2 EU AI Act Lula manifests passed YAML structure check.\n\n=== GDPR Art. 44 data residency ===\nGDPR Art. 44 data residency OK: region=europe-west1\ncage_deployment_region=EU_ECB \u2014 OK\nenvironment=\"prod\" (local.enforcing_posture) \u2014 OK\n\n=== DORA Art. 10 audit logging ===\nDORA Art. 10 audit logging configuration present \u2014 OK\n\n=== SR 26-2 telemetry suppression sentinel ===\nSR 26-2 sentinel present in EU_ECB_BASELINE.json \u2014 OK\n\nAll EU_ECB compliance posture checks passed."
+      }
+    },
+    "APAC_MAS": {
+      "full": {
+        "rc": 0,
+        "stdout": "=== MAS FEAT Lula manifest structure ===\n  OK lula-validation-mas-feat.yaml\n  OK lula-validation-mas-notice655.yaml\n  OK lula-validation-mas-trm-s6.yaml\nAll 3 MAS FEAT Lula manifests passed YAML structure check.\n\n=== MAS TRM \u00a74.2 data residency ===\nMAS TRM \u00a74.2 data residency OK: region=asia-southeast1\ncage_deployment_region=APAC_MAS \u2014 OK\nenvironment=\"prod\" (local.enforcing_posture) \u2014 OK\n\n=== MAS Notice 655 audit logging ===\nMAS Notice 655 audit logging configuration present \u2014 OK\n\n=== SR 26-2 telemetry suppression sentinel ===\nSR 26-2 sentinel present in APAC_MAS_BASELINE.json \u2014 OK\n\n=== ISO 42001 universal Lula manifests (APAC_MAS context) ===\n  OK lula-validation-a52.yaml\n  OK lula-validation-a53.yaml\n  OK lula-validation-a92.yaml\n  OK lula-validation-aarm-vectors.yaml\nAll 4 universal ISO 42001 / AARM Lula manifests valid (APAC_MAS context).\n\nAll APAC_MAS compliance posture checks passed."
+      },
+      "skip_universal": {
+        "rc": 0,
+        "stdout": "=== MAS FEAT Lula manifest structure ===\n  OK lula-validation-mas-feat.yaml\n  OK lula-validation-mas-notice655.yaml\n  OK lula-validation-mas-trm-s6.yaml\nAll 3 MAS FEAT Lula manifests passed YAML structure check.\n\n=== MAS TRM \u00a74.2 data residency ===\nMAS TRM \u00a74.2 data residency OK: region=asia-southeast1\ncage_deployment_region=APAC_MAS \u2014 OK\nenvironment=\"prod\" (local.enforcing_posture) \u2014 OK\n\n=== MAS Notice 655 audit logging ===\nMAS Notice 655 audit logging configuration present \u2014 OK\n\n=== SR 26-2 telemetry suppression sentinel ===\nSR 26-2 sentinel present in APAC_MAS_BASELINE.json \u2014 OK\n\nAll APAC_MAS compliance posture checks passed."
+      }
+    }
+  },
+  "cross_region": {
+    "check_policy_drift": {
+      "rc": 0,
+      "events": [
+        "<TS> [INFO] check_policy_drift: Core STPA sources (1 file(s)) compiled cleanly.",
+        "<TS> [INFO] check_policy_drift: Domain 'finance' OPA package 'trade.governance' verified.",
+        "<TS> [INFO] check_policy_drift: ControlRegistry.active_hash verified for APAC_MAS: f1ed10eab6f1a6c9",
+        "<TS> [INFO] check_policy_drift: ControlRegistry.active_hash verified for EU_ECB: 52531db3e8033c69",
+        "<TS> [INFO] check_policy_drift: ControlRegistry.active_hash verified for US_FED: fbb07d62584bf74a",
+        "<TS> [INFO] check_policy_drift: \u2705 No policy drift detected (domain=all)."
+      ]
+    }
+  }
+}

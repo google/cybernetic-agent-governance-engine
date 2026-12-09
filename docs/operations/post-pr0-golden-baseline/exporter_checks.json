@@ -1,0 +1,135 @@
+{
+  "captured_at_commit": "5938d420f9a8accc87c8f0edd585ae4095dca0d5",
+  "checks": [
+    {
+      "region": "US_FED",
+      "mode": "default_for_region",
+      "args": [
+        "export",
+        "--check"
+      ],
+      "rc": 0,
+      "stdout": "\u2705 OSCAL SSP check passed (3 file(s) current: <REPO_ROOT>/compliance/oscal/system-security-plan.yaml, <REPO_ROOT>/compliance/oscal/component-definition.yaml, <REPO_ROOT>/compliance/oscal/stpa_compiler_ssp_patch.yaml)",
+      "key_log_events": [
+        "<TS> [INFO] oscal_ssp_exporter: get_regional_profile: region=US_FED \u2192 profile=compliance/oscal/sp800053-profile.yaml framework=NIST SP 800-53 Rev 5 HIGH",
+        "<TS> [INFO] Gateway.Governance.Constants: \u2705 ControlRegistry loaded 8 control mappings from <REPO_ROOT>/config/compliance/US_FED_BASELINE.json (region: US_FED, hash: fbb07d62584b)",
+        "<TS> [INFO] Gateway.Governance.Schemas: \u2705 Governance thresholds validated: region=US_FED, confidence=0.95, defer_floor=0.70, causal_min_samples=50, domains=['finance', 'healthcare', 'physical_ai']",
+        "<TS> [INFO] oscal_ssp_exporter: FrameworkRouter: loaded 'NIST' from <REPO_ROOT>/config/oscal/framework_mappings/NIST_SP800_53.json (13 UCA entries)",
+        "<TS> [INFO] oscal_ssp_exporter: FrameworkRouter: loaded 'ISO42001' from <REPO_ROOT>/config/oscal/framework_mappings/ISO_42001.json (13 UCA entries)",
+        "<TS> [INFO] oscal_ssp_exporter: generate_platform_control_narratives: platform=gcp-gke",
+        "<TS> [INFO] oscal_ssp_exporter: generate_platform_control_narratives: generated 4 control blocks for platform=gcp-gke",
+        "<TS> [INFO] oscal_ssp_exporter: \u2705 SSP patched \u2192 <TMPDIR>/ssp.yaml",
+        "<TS> [INFO] oscal_ssp_exporter: \u2705 Component definition patched \u2192 <TMPDIR>/comp.yaml",
+        "<TS> [INFO] oscal_ssp_exporter: \u2705 Standalone patch \u2192 <TMPDIR>/patch.yaml"
+      ]
+    },
+    {
+      "region": "US_FED",
+      "mode": "explicit_ssp",
+      "args": [
+        "export",
+        "--check",
+        "--ssp",
+        "compliance/oscal/system-security-plan.yaml"
+      ],
+      "rc": 0,
+      "stdout": "\u2705 OSCAL SSP check passed (3 file(s) current: compliance/oscal/system-security-plan.yaml, <REPO_ROOT>/compliance/oscal/component-definition.yaml, <REPO_ROOT>/compliance/oscal/stpa_compiler_ssp_patch.yaml)",
+      "key_log_events": [
+        "<TS> [INFO] oscal_ssp_exporter: get_regional_profile: region=US_FED \u2192 profile=compliance/oscal/sp800053-profile.yaml framework=NIST SP 800-53 Rev 5 HIGH",
+        "<TS> [INFO] Gateway.Governance.Constants: \u2705 ControlRegistry loaded 8 control mappings from <REPO_ROOT>/config/compliance/US_FED_BASELINE.json (region: US_FED, hash: fbb07d62584b)",
+        "<TS> [INFO] Gateway.Governance.Schemas: \u2705 Governance thresholds validated: region=US_FED, confidence=0.95, defer_floor=0.70, causal_min_samples=50, domains=['finance', 'healthcare', 'physical_ai']",
+        "<TS> [INFO] oscal_ssp_exporter: FrameworkRouter: loaded 'NIST' from <REPO_ROOT>/config/oscal/framework_mappings/NIST_SP800_53.json (13 UCA entries)",
+        "<TS> [INFO] oscal_ssp_exporter: FrameworkRouter: loaded 'ISO42001' from <REPO_ROOT>/config/oscal/framework_mappings/ISO_42001.json (13 UCA entries)",
+        "<TS> [INFO] oscal_ssp_exporter: generate_platform_control_narratives: platform=gcp-gke",
+        "<TS> [INFO] oscal_ssp_exporter: generate_platform_control_narratives: generated 4 control blocks for platform=gcp-gke",
+        "<TS> [INFO] oscal_ssp_exporter: \u2705 SSP patched \u2192 <TMPDIR>/ssp.yaml",
+        "<TS> [INFO] oscal_ssp_exporter: \u2705 Component definition patched \u2192 <TMPDIR>/comp.yaml",
+        "<TS> [INFO] oscal_ssp_exporter: \u2705 Standalone patch \u2192 <TMPDIR>/patch.yaml"
+      ]
+    },
+    {
+      "region": "EU_ECB",
+      "mode": "default_for_region",
+      "args": [
+        "export",
+        "--check"
+      ],
+      "rc": 0,
+      "stdout": "\u2705 OSCAL SSP check passed (1 file(s) current: <REPO_ROOT>/compliance/oscal/system-security-plan-eu-ecb.yaml)",
+      "key_log_events": [
+        "<TS> [INFO] oscal_ssp_exporter: get_regional_profile: region=EU_ECB \u2192 profile=compliance/oscal/eu-ai-act-profile.yaml framework=EU AI Act (Reg 2024/1689) + GDPR",
+        "<TS> [INFO] Gateway.Governance.Constants: \u2705 ControlRegistry loaded 8 control mappings from <REPO_ROOT>/config/compliance/EU_ECB_BASELINE.json (region: EU_ECB, hash: 52531db3e803)",
+        "<TS> [INFO] Gateway.Governance.Schemas: \u2705 Governance thresholds validated: region=EU_ECB, confidence=0.95, defer_floor=0.70, causal_min_samples=50, domains=['finance', 'healthcare', 'physical_ai']",
+        "<TS> [INFO] oscal_ssp_exporter: FrameworkRouter: loaded 'EU_AI_ACT' from <REPO_ROOT>/config/oscal/framework_mappings/EU_AI_ACT.json (12 UCA entries)",
+        "<TS> [INFO] oscal_ssp_exporter: FrameworkRouter: loaded 'ISO42001' from <REPO_ROOT>/config/oscal/framework_mappings/ISO_42001.json (13 UCA entries)",
+        "<TS> [INFO] oscal_ssp_exporter: generate_platform_control_narratives: platform=agnostic",
+        "<TS> [WARNING] oscal_ssp_exporter: generate_platform_control_narratives: no narratives defined for platform 'agnostic' \u2014 skipping platform-aware controls",
+        "<TS> [INFO] oscal_ssp_exporter: \u2705 SSP patched \u2192 <TMPDIR>/ssp.yaml"
+      ]
+    },
+    {
+      "region": "EU_ECB",
+      "mode": "explicit_ssp",
+      "args": [
+        "export",
+        "--check",
+        "--ssp",
+        "compliance/oscal/system-security-plan-eu-ecb.yaml"
+      ],
+      "rc": 0,
+      "stdout": "\u2705 OSCAL SSP check passed (1 file(s) current: compliance/oscal/system-security-plan-eu-ecb.yaml)",
+      "key_log_events": [
+        "<TS> [INFO] oscal_ssp_exporter: get_regional_profile: region=EU_ECB \u2192 profile=compliance/oscal/eu-ai-act-profile.yaml framework=EU AI Act (Reg 2024/1689) + GDPR",
+        "<TS> [INFO] Gateway.Governance.Constants: \u2705 ControlRegistry loaded 8 control mappings from <REPO_ROOT>/config/compliance/EU_ECB_BASELINE.json (region: EU_ECB, hash: 52531db3e803)",
+        "<TS> [INFO] Gateway.Governance.Schemas: \u2705 Governance thresholds validated: region=EU_ECB, confidence=0.95, defer_floor=0.70, causal_min_samples=50, domains=['finance', 'healthcare', 'physical_ai']",
+        "<TS> [INFO] oscal_ssp_exporter: FrameworkRouter: loaded 'EU_AI_ACT' from <REPO_ROOT>/config/oscal/framework_mappings/EU_AI_ACT.json (12 UCA entries)",
+        "<TS> [INFO] oscal_ssp_exporter: FrameworkRouter: loaded 'ISO42001' from <REPO_ROOT>/config/oscal/framework_mappings/ISO_42001.json (13 UCA entries)",
+        "<TS> [INFO] oscal_ssp_exporter: generate_platform_control_narratives: platform=agnostic",
+        "<TS> [WARNING] oscal_ssp_exporter: generate_platform_control_narratives: no narratives defined for platform 'agnostic' \u2014 skipping platform-aware controls",
+        "<TS> [INFO] oscal_ssp_exporter: \u2705 SSP patched \u2192 <TMPDIR>/ssp.yaml"
+      ]
+    },
+    {
+      "region": "APAC_MAS",
+      "mode": "default_for_region",
+      "args": [
+        "export",
+        "--check"
+      ],
+      "rc": 0,
+      "stdout": "\u2705 OSCAL SSP check passed (1 file(s) current: <REPO_ROOT>/compliance/oscal/system-security-plan-apac-mas.yaml)",
+      "key_log_events": [
+        "<TS> [INFO] oscal_ssp_exporter: get_regional_profile: region=APAC_MAS \u2192 profile=compliance/oscal/mas-feat-profile.yaml framework=MAS FEAT Principles + MAS Notice 655",
+        "<TS> [INFO] Gateway.Governance.Constants: \u2705 ControlRegistry loaded 7 control mappings from <REPO_ROOT>/config/compliance/APAC_MAS_BASELINE.json (region: APAC_MAS, hash: f1ed10eab6f1)",
+        "<TS> [INFO] Gateway.Governance.Schemas: \u2705 Governance thresholds validated: region=APAC_MAS, confidence=0.95, defer_floor=0.70, causal_min_samples=50, domains=['finance', 'healthcare', 'physical_ai']",
+        "<TS> [INFO] oscal_ssp_exporter: FrameworkRouter: loaded 'MAS_FEAT' from <REPO_ROOT>/config/oscal/framework_mappings/MAS_FEAT.json (12 UCA entries)",
+        "<TS> [INFO] oscal_ssp_exporter: FrameworkRouter: loaded 'ISO42001' from <REPO_ROOT>/config/oscal/framework_mappings/ISO_42001.json (13 UCA entries)",
+        "<TS> [INFO] oscal_ssp_exporter: generate_platform_control_narratives: platform=agnostic",
+        "<TS> [WARNING] oscal_ssp_exporter: generate_platform_control_narratives: no narratives defined for platform 'agnostic' \u2014 skipping platform-aware controls",
+        "<TS> [INFO] oscal_ssp_exporter: \u2705 SSP patched \u2192 <TMPDIR>/ssp.yaml"
+      ]
+    },
+    {
+      "region": "APAC_MAS",
+      "mode": "explicit_ssp",
+      "args": [
+        "export",
+        "--check",
+        "--ssp",
+        "compliance/oscal/system-security-plan-apac-mas.yaml"
+      ],
+      "rc": 0,
+      "stdout": "\u2705 OSCAL SSP check passed (1 file(s) current: compliance/oscal/system-security-plan-apac-mas.yaml)",
+      "key_log_events": [
+        "<TS> [INFO] oscal_ssp_exporter: get_regional_profile: region=APAC_MAS \u2192 profile=compliance/oscal/mas-feat-profile.yaml framework=MAS FEAT Principles + MAS Notice 655",
+        "<TS> [INFO] Gateway.Governance.Constants: \u2705 ControlRegistry loaded 7 control mappings from <REPO_ROOT>/config/compliance/APAC_MAS_BASELINE.json (region: APAC_MAS, hash: f1ed10eab6f1)",
+        "<TS> [INFO] Gateway.Governance.Schemas: \u2705 Governance thresholds validated: region=APAC_MAS, confidence=0.95, defer_floor=0.70, causal_min_samples=50, domains=['finance', 'healthcare', 'physical_ai']",
+        "<TS> [INFO] oscal_ssp_exporter: FrameworkRouter: loaded 'MAS_FEAT' from <REPO_ROOT>/config/oscal/framework_mappings/MAS_FEAT.json (12 UCA entries)",
+        "<TS> [INFO] oscal_ssp_exporter: FrameworkRouter: loaded 'ISO42001' from <REPO_ROOT>/config/oscal/framework_mappings/ISO_42001.json (13 UCA entries)",
+        "<TS> [INFO] oscal_ssp_exporter: generate_platform_control_narratives: platform=agnostic",
+        "<TS> [WARNING] oscal_ssp_exporter: generate_platform_control_narratives: no narratives defined for platform 'agnostic' \u2014 skipping platform-aware controls",
+        "<TS> [INFO] oscal_ssp_exporter: \u2705 SSP patched \u2192 <TMPDIR>/ssp.yaml"
+      ]
+    }
+  ]
+}
