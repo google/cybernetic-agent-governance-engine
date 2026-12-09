@@ -55,6 +55,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
@@ -153,6 +154,25 @@ _VAR_REF_RE = re.compile(
 )
 
 
+_SHELL_INTERPRETER_HEREDOC_RE = re.compile(
+    r"\b(?:bash|sh|zsh|dash|ksh|eval|python(?:\d+(?:\.\d+)*)?)\b"
+)
+DYNAMIC_ASSEMBLY_DETECTOR_SPEC: dict[str, Any] = {
+    "guarded_sink_basenames": sorted(_GUARDED_SINK_BASENAMES),
+    "payload_var_flags": sorted(_PAYLOAD_VAR_FLAGS),
+    "quoted_heredoc_start": _QUOTED_HEREDOC_START_RE.pattern,
+    "shell_interpreter_heredoc": _SHELL_INTERPRETER_HEREDOC_RE.pattern,
+    "var_assign": _VAR_ASSIGN_RE.pattern,
+    "var_concat": _VAR_CONCAT_RE.pattern,
+    "cmd_sub": _CMD_SUB_RE.pattern,
+    "encoding_wrapper": _ENCODING_WRAPPER_RE.pattern,
+    "eval": _EVAL_RE.pattern,
+    "printf": _PRINTF_RE.pattern,
+    "crude_sink": _CRUDE_SINK_RE.pattern,
+    "var_ref": _VAR_REF_RE.pattern,
+}
+
+
 @dataclass(frozen=True)
 class CommandAuditOutcome:
     """Structured command/payload audit outcome separating deny vs. ask verdicts."""
@@ -242,7 +262,19 @@ def _is_gh_write_invocation(
 
 
 def _strip_quoted_heredocs(cmdline: str) -> str:
-    """Redact bodies of single/double-quoted heredocs (inert unexpanded data)."""
+    """Redact bodies of inert quoted data heredocs for dynamic-assembly detection.
+
+    Scope boundary (POAM-2026-257):
+    - Denylist / prohibited-token scanning ALWAYS inspects the unredacted raw
+      command line (quoted heredoc bodies never bypass secret/leak scanning).
+    - Redaction applies ONLY inside ``detect_dynamic_assembly_findings()`` for
+      non-shell data sinks (e.g. ``git commit -F - <<'EOF'``,
+      ``gh pr create --body-file - <<'EOF'``) where POSIX shells do not expand
+      ``$`` or ``$(...)`` inside quoted heredocs.
+    - Quoted heredocs opened on shell/interpreter lines (``bash <<'EOF'``,
+      ``sh <<'EOF'``, ``python3 <<'EOF'``, ``eval <<'EOF'``) are NOT redacted
+      so encoded/assembled payloads fed to an interpreter remain detected.
+    """
     lines = cmdline.splitlines(keepends=True)
     out: list[str] = []
     delim: str | None = None
@@ -258,7 +290,7 @@ def _strip_quoted_heredocs(cmdline: str) -> str:
             continue
         out.append(line)
         m = _QUOTED_HEREDOC_START_RE.search(line)
-        if m:
+        if m and not _SHELL_INTERPRETER_HEREDOC_RE.search(line[: m.start()]):
             delim = m.group(1) or m.group(2)
             strip_tabs = "<<-" in line[m.start() : m.end()]
     return "".join(out)
@@ -304,11 +336,25 @@ def detect_dynamic_assembly_findings(cmdline: str) -> list[str]:
     Surfaces ``printf`` assembly, ``eval``, encoding wrappers (``base64 -d`` /
     ``xxd`` / inline ``b64decode``), command substitution, and split-literal
     variable concatenation targeting ``git`` / ``gh`` / deployment sinks while
-    ignoring inert quoted heredoc bodies (``<<'EOF'``) and unrelated ``printf``
-    logging. Intended for ``force_ask`` / observe-only staging (``ask_findings``).
+    redacting inert quoted non-shell data heredoc bodies (``<<'EOF'``) and
+    leaving standalone ``printf`` logging unflagged. Intended for ``force_ask``
+    / observe-only staging (``ask_findings``).
+
+    Scope boundary: quoted data heredocs opened by ``git`` / ``gh`` are treated
+    as unexpanded text by ``detect_dynamic_assembly_findings()`` (still scanned
+    in full by literal denylist checks in :func:`_inspect_segment`), whereas
+    quoted heredocs fed directly into shells/interpreters (``bash <<'EOF'``,
+    ``sh <<'EOF'``) remain unredacted.
     """
     scan_text = _strip_quoted_heredocs(cmdline)
     findings: list[str] = []
+
+    if _SHELL_INTERPRETER_HEREDOC_RE.search(scan_text) and _ENCODING_WRAPPER_RE.search(
+        scan_text
+    ):
+        findings.append(
+            "POAM-2026-257 dynamic assembly (force_ask): encoding wrapper inside shell/interpreter invocation"
+        )
 
     try:
         segments = _split_shell_segments(scan_text)

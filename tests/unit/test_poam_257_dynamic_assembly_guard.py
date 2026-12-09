@@ -40,7 +40,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 
@@ -68,12 +68,23 @@ VALID_PATTERN_CLASSES = frozenset(
 
 @dataclass(frozen=True)
 class DynamicAssemblyExemption:
-    """Annotated exemption pinning a legitimate dynamic-assembly site."""
+    """Lifecycle-bound exemption pinning a legitimate dynamic-assembly site.
 
-    permanence: Literal["permanent", "temporary"]
+    - ``permanent``: structural host/wrapper mechanics with no non-dynamic alternative
+      in POSIX shell (e.g. background supervision subshell).
+    - ``conditional``: exists solely due to a documented infrastructure/script
+      constraint named in ``retirement_condition`` (and verified via ``anchor_check``
+      when a repo file pins that constraint); must retire if that constraint changes.
+    - ``temporary``: remediation debt bound to an open/in-progress ``POAM-YYYY-NNN`` row
+      in ``docs/POAM.md``; fails CI once that POA&M closes.
+    """
+
+    permanence: Literal["permanent", "conditional", "temporary"]
     poam_ref: str | None
     pattern_class: str
     rationale: str
+    retirement_condition: str | None = None
+    anchor_check: tuple[str, str] | None = None
 
 
 # Exact bijection against all dynamic command/encoding assembly sites in
@@ -87,7 +98,7 @@ EXEMPT_DYNAMIC_COMMAND_ASSEMBLY: dict[
         "_build_job_manifest",
         "encoding_wrapper_exec",
     ): DynamicAssemblyExemption(
-        permanence="permanent",
+        permanence="conditional",
         poam_ref=None,
         pattern_class="encoding_wrapper_exec",
         rationale=(
@@ -96,18 +107,29 @@ EXEMPT_DYNAMIC_COMMAND_ASSEMBLY: dict[
             "container so cage-live-verifier satisfies ValidatingAdmissionPolicy "
             "cage-live-verifier-workload-scope without mutating ad-hoc ConfigMaps (POAM-2026-265/#1080)."
         ),
+        retirement_condition=(
+            "Retire once ValidatingAdmissionPolicy cage-live-verifier-workload-scope admits "
+            "an ephemeral SC-4/AC-3 probe ConfigMap or mounted read-only script volume."
+        ),
+        anchor_check=(
+            "infra/targets/gcp-gke/charts/live-verifier-guard/templates/live-verifier-guard.yaml",
+            "cage-live-verifier-workload-scope",
+        ),
     ),
     (
         "scripts/read_worm_chain_anchor.py",
         "fetch_verify_report_kubectl",
         "dynamic_inline_python",
     ): DynamicAssemblyExemption(
-        permanence="permanent",
+        permanence="conditional",
         poam_ref=None,
         pattern_class="dynamic_inline_python",
         rationale=(
             "Formats validated integer timeout_s into an inline python3 -c urllib probe "
             "inside kubectl exec to read /v1/evidence/verify from deploy/compliance-bridge."
+        ),
+        retirement_condition=(
+            "Retire by passing timeout_s via sys.argv[1] into a static python3 -c probe literal."
         ),
     ),
     (
@@ -115,12 +137,15 @@ EXEMPT_DYNAMIC_COMMAND_ASSEMBLY: dict[
         "_pre_worm_exp",
         "shell_eval",
     ): DynamicAssemblyExemption(
-        permanence="permanent",
+        permanence="conditional",
         poam_ref=None,
         pattern_class="shell_eval",
         rationale=(
             "Evaluates export assignments emitted by scripts/read_worm_chain_anchor.py --format=export "
             "to populate TF_VAR_* staging WORM chain anchor variables in caller shell."
+        ),
+        retirement_condition=(
+            "Retire if read_worm_chain_anchor.py switches from --format=export stdout eval to a sourced dotenv file."
         ),
     ),
     (
@@ -133,7 +158,7 @@ EXEMPT_DYNAMIC_COMMAND_ASSEMBLY: dict[
         pattern_class="printf_cmd_assembly",
         rationale=(
             "Uses printf -v quoted_args '%q ' to shell-escape forwarding CLI flags before "
-            "launching detached background deployment wrapper."
+            "launching detached background deployment wrapper (structural)."
         ),
     ),
     (
@@ -146,7 +171,7 @@ EXEMPT_DYNAMIC_COMMAND_ASSEMBLY: dict[
         pattern_class="dynamic_shell_c",
         rationale=(
             "Uses nohup bash -c with shell-escaped inner_cmd and REPO_ROOT to run detached "
-            "staging deploy/build in a background subshell."
+            "staging deploy/build in a background subshell (structural)."
         ),
     ),
     (
@@ -159,7 +184,7 @@ EXEMPT_DYNAMIC_COMMAND_ASSEMBLY: dict[
         pattern_class="dynamic_shell_c",
         rationale=(
             "Uses nohup bash -c inside start_pf() with validated NS/svc/port arguments to "
-            "maintain a self-reconnecting kubectl port-forward supervision loop."
+            "maintain a self-reconnecting kubectl port-forward supervision loop (structural)."
         ),
     ),
 }
@@ -450,22 +475,107 @@ def test_dynamic_command_assembly_bijection() -> None:
     assert_bijection(found, EXEMPT_DYNAMIC_COMMAND_ASSEMBLY)
 
 
-def test_exemption_metadata_and_lifecycle_valid() -> None:
-    """Every exemption has valid pattern_class, rationale, and permanence/poam_ref contract."""
+def validate_exemption_lifecycle(
+    exemptions: dict[tuple[str, str, str], DynamicAssemblyExemption],
+    *,
+    repo_root: Path = REPO_ROOT,
+    poam_doc_path: Path = POAM_DOC_PATH,
+) -> None:
+    """Validate permanence, retirement_condition, anchor_check, and temporary POA&M state."""
     poam_text = (
-        POAM_DOC_PATH.read_text(encoding="utf-8") if POAM_DOC_PATH.exists() else ""
+        poam_doc_path.read_text(encoding="utf-8") if poam_doc_path.exists() else ""
     )
-    for key, ex in EXEMPT_DYNAMIC_COMMAND_ASSEMBLY.items():
+    open_section = poam_text.split("## Closed Findings", 1)[0]
+    for key, ex in exemptions.items():
         rel_path, _, kind = key
         assert kind == ex.pattern_class
         assert ex.pattern_class in VALID_PATTERN_CLASSES
-        assert (REPO_ROOT / rel_path).exists(), f"Missing target file {rel_path}"
+        assert (repo_root / rel_path).exists(), f"Missing target file {rel_path}"
         assert ex.rationale.strip(), f"Empty rationale for {key}"
         if ex.permanence == "permanent":
             assert ex.poam_ref is None
+            assert ex.retirement_condition is None
+        elif ex.permanence == "conditional":
+            assert ex.poam_ref is None
+            assert ex.retirement_condition and ex.retirement_condition.strip(), (
+                f"conditional exemption {key} requires non-empty retirement_condition"
+            )
+            if ex.anchor_check is not None:
+                anchor_path, anchor_token = ex.anchor_check
+                anchor_file = repo_root / anchor_path
+                assert anchor_file.exists(), (
+                    f"conditional exemption {key} anchor file missing: {anchor_path}"
+                )
+                assert anchor_token in anchor_file.read_text(encoding="utf-8"), (
+                    f"conditional exemption {key} constraint {anchor_token!r} retired from {anchor_path}; retire exemption"
+                )
         else:
-            assert ex.poam_ref and _POAM_ID_RE.match(ex.poam_ref)
-            assert ex.poam_ref in poam_text
+            assert ex.poam_ref and _POAM_ID_RE.match(ex.poam_ref), (
+                f"temporary exemption {key} must cite open POAM-YYYY-NNN"
+            )
+            assert f"| {ex.poam_ref} |" in open_section, (
+                f"temporary exemption {key} cites closed/non-open {ex.poam_ref}; retire exemption"
+            )
+
+
+def test_exemption_metadata_and_lifecycle_valid() -> None:
+    """Every exemption has valid pattern_class, rationale, and permanence/retirement contract."""
+    validate_exemption_lifecycle(EXEMPT_DYNAMIC_COMMAND_ASSEMBLY)
+
+
+def test_exemption_lifecycle_rejects_stale_conditional_anchor_and_closed_poam(
+    tmp_path: Path,
+) -> None:
+    """Self-retiring lifecycle checks catch missing retirement triggers and retired constraints."""
+    target = tmp_path / "scripts" / "x.py"
+    target.parent.mkdir(parents=True)
+    target.write_text("# x\n", encoding="utf-8")
+    anchor = tmp_path / "infra" / "vap.yaml"
+    anchor.parent.mkdir(parents=True)
+    anchor.write_text("# retired rule\n", encoding="utf-8")
+    poam = tmp_path / "docs" / "POAM.md"
+    poam.parent.mkdir(parents=True)
+    poam.write_text(
+        "| ID | C |\n## Closed Findings\n| POAM-2026-999 | C |\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(AssertionError, match="retired from"):
+        validate_exemption_lifecycle(
+            {
+                (
+                    "scripts/x.py",
+                    "fn",
+                    "encoding_wrapper_exec",
+                ): DynamicAssemblyExemption(
+                    permanence="conditional",
+                    poam_ref=None,
+                    pattern_class="encoding_wrapper_exec",
+                    rationale="r",
+                    retirement_condition="when vap removed",
+                    anchor_check=(
+                        "infra/vap.yaml",
+                        "cage-live-verifier-workload-scope",
+                    ),
+                )
+            },
+            repo_root=tmp_path,
+            poam_doc_path=poam,
+        )
+
+    with pytest.raises(AssertionError, match="closed/non-open POAM-2026-999"):
+        validate_exemption_lifecycle(
+            {
+                ("scripts/x.py", "fn", "shell_eval"): DynamicAssemblyExemption(
+                    permanence="temporary",
+                    poam_ref="POAM-2026-999",
+                    pattern_class="shell_eval",
+                    rationale="r",
+                )
+            },
+            repo_root=tmp_path,
+            poam_doc_path=poam,
+        )
 
 
 def test_planted_defects_fail_bijection(tmp_path: Path) -> None:

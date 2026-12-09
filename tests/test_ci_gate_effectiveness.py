@@ -2699,3 +2699,26 @@ def test_poam_2026_257_dynamic_argument_assembly_staged_and_heredocs_safe() -> N
         assert not any("POAM-2026-257" in msg for msg in outcome.ask_findings), (
             f"false positive POAM-2026-257 finding for benign cmd {cmd}: {outcome.ask_findings}"
         )
+
+    # Scope boundary: quoted heredoc opened by a shell/interpreter is NOT redacted.
+    shell_heredoc = check_command_payload_hygiene.audit_command_payloads_outcome(
+        "bash <<'EOF'\necho ZWNobyBoaQo= | base64 -d\nEOF",
+        prohibited_identifiers=["example-denied-token"],
+    )
+    assert any("POAM-2026-257" in msg for msg in shell_heredoc.ask_findings)
+
+    spec = check_command_payload_hygiene.DYNAMIC_ASSEMBLY_DETECTOR_SPEC
+    assert set(spec) >= {
+        "guarded_sink_basenames",
+        "payload_var_flags",
+        "quoted_heredoc_start",
+        "shell_interpreter_heredoc",
+        "var_assign",
+        "var_concat",
+        "cmd_sub",
+        "encoding_wrapper",
+        "eval",
+        "printf",
+        "crude_sink",
+        "var_ref",
+    }
