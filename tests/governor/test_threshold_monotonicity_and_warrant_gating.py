@@ -301,35 +301,33 @@ def test_regional_overridden_paths_across_core_regions() -> None:
         ("finance", FinanceThresholds, {"bounding": {"volatility_window_days": 45}}),
         ("finance", FinanceThresholds, {"bounding": {"max_twap_slippage_bps": 80.0}}),
         ("finance", FinanceThresholds, {"bounding": {"twap_window_seconds": 600}}),
-        (
-            "finance",
-            FinanceThresholds,
-            {
-                "bounding": {"b10_min_rollback_window_seconds": 60}
-            },  # equal ok, test < below
-        ),
     ],
 )
 def test_finance_monotonicity_relaxation_and_immutability_fail_closed(
     section: str, schema_cls: type[BaseModel], patch: dict[str, Any]
 ) -> None:
-    if patch == {"bounding": {"b10_min_rollback_window_seconds": 60}}:
-        # Lower base below 60 is rejected by ge=60; instead raise base in global and test lower overlay.
-        base_global = {
-            section: overlay_domains(
-                {"finance": _valid_finance_dict()},
-                {"finance": {"bounding": {"b10_min_rollback_window_seconds": 90}}},
-            )["finance"]
-        }
-        effective = overlay_domains(base_global, {section: patch})
-        with pytest.raises(RegionalOverlayError, match="relaxes global baseline"):
-            evaluate_domain_overrides({section: schema_cls}, effective, base_global)
-        return
-
     base_global = {"finance": _valid_finance_dict()}
     effective = overlay_domains(base_global, {section: patch})
     with pytest.raises(RegionalOverlayError):
         evaluate_domain_overrides({section: schema_cls}, effective, base_global)
+
+
+def test_b10_rollback_window_monotonicity_fail_closed() -> None:
+    """b10_min_rollback_window_seconds relaxes if decreased below a stricter raised global baseline."""
+    base_global = {
+        "finance": overlay_domains(
+            {"finance": _valid_finance_dict()},
+            {"finance": {"bounding": {"b10_min_rollback_window_seconds": 90}}},
+        )["finance"]
+    }
+    effective = overlay_domains(
+        base_global,
+        {"finance": {"bounding": {"b10_min_rollback_window_seconds": 60}}},
+    )
+    with pytest.raises(RegionalOverlayError, match="relaxes global baseline"):
+        evaluate_domain_overrides(
+            {"finance": FinanceThresholds}, effective, base_global
+        )
 
 
 def test_superset_required_catches_omitted_global_bounding_block() -> None:
