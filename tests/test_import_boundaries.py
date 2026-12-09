@@ -584,3 +584,151 @@ class TestKernelAstPurityRules:
         violations = check_file_boundaries(test_file)
         assert len(violations) == 1
         assert violations[0].imported_module == "<SyntaxError>"
+
+
+@pytest.mark.unit
+class TestLayer2AllowlistRetirementAnchors:
+    """Bijection and prerequisite-triggered retirement tests for Gate G3 Layer 2 allowlists."""
+
+    def test_live_layer2_allowlist_specs_are_conditional_and_valid(self) -> None:
+        from scripts.check_import_boundaries import (
+            LAYER_2_ALLOWLIST_SPECS,
+            LAYER_2_KMS_SIGNER_ALLOWLIST,
+            LAYER_2_RECONCILIATION_ALLOWLIST,
+            LAYER_2_REDIS_ALLOWLIST,
+            check_layer2_allowlist_integrity,
+        )
+
+        assert check_layer2_allowlist_integrity() == []
+        assert not any(
+            "cage_healthcare" in e.file_path for e in LAYER_2_ALLOWLIST_SPECS
+        )
+        assert LAYER_2_KMS_SIGNER_ALLOWLIST == frozenset(
+            e.file_path for e in LAYER_2_ALLOWLIST_SPECS if e.category == "kms_signer"
+        )
+        assert LAYER_2_RECONCILIATION_ALLOWLIST == frozenset(
+            e.file_path
+            for e in LAYER_2_ALLOWLIST_SPECS
+            if e.category == "reconciliation"
+        )
+        assert LAYER_2_REDIS_ALLOWLIST == frozenset(
+            e.file_path for e in LAYER_2_ALLOWLIST_SPECS if e.category == "redis"
+        )
+        for entry in LAYER_2_ALLOWLIST_SPECS:
+            assert entry.permanence == "conditional"
+            assert entry.retirement_condition.strip()
+            assert entry.absent_prerequisite is not None
+
+    def test_planted_kernel_prerequisites_trigger_retirement(
+        self, tmp_path: Path
+    ) -> None:
+        from scripts.check_import_boundaries import (
+            LAYER_2_ALLOWLIST_SPECS,
+            check_layer2_allowlist_integrity,
+        )
+
+        # Anchor 1: kernel upper-bound barrier semantics triggers retirement for upper_bound_guard.py
+        upper_bound = tmp_path / "src" / "cage_physical_ai" / "upper_bound_guard.py"
+        upper_bound.parent.mkdir(parents=True)
+        upper_bound.write_text(
+            "from src.gateway.governance.reconciliation.trust import verify_snapshot_signature\n"
+            "from src.gateway.infrastructure import redis_client\n"
+            "LUA = \"redis.call('GET', KEYS[1])\"\n",
+            encoding="utf-8",
+        )
+        cbf_engine = (
+            tmp_path / "src" / "gateway" / "governance" / "safety" / "cbf_engine.py"
+        )
+        cbf_engine.parent.mkdir(parents=True)
+        cbf_engine.write_text("class UpperBoundBarrier:\n    pass\n", encoding="utf-8")
+
+        upper_bound_specs = [
+            e
+            for e in LAYER_2_ALLOWLIST_SPECS
+            if e.file_path == "src/cage_physical_ai/upper_bound_guard.py"
+        ]
+        assert len(upper_bound_specs) == 2
+        ub_violations = check_layer2_allowlist_integrity(
+            upper_bound_specs, repo_root=tmp_path
+        )
+        assert len(ub_violations) == 2
+        assert all(
+            "retirement condition met" in v.rule_violated.lower() for v in ub_violations
+        ), ub_violations
+
+        # Anchor 2: Layer-2-safe signing seam triggers retirement for safety/bounding/contracts.py
+        contracts_file = (
+            tmp_path / "src" / "cage_finance" / "safety" / "bounding" / "contracts.py"
+        )
+        contracts_file.parent.mkdir(parents=True)
+        contracts_file.write_text(
+            "from src.gateway.governance.kms_signer import KMSGovernanceSigner\n",
+            encoding="utf-8",
+        )
+        signing_seam = (
+            tmp_path / "src" / "gateway" / "governance" / "seams" / "signing.py"
+        )
+        signing_seam.parent.mkdir(parents=True)
+        signing_seam.write_text(
+            "class GovernanceSignerProbe:\n    pass\n", encoding="utf-8"
+        )
+
+        contracts_specs = [
+            e
+            for e in LAYER_2_ALLOWLIST_SPECS
+            if e.file_path == "src/cage_finance/safety/bounding/contracts.py"
+        ]
+        assert len(contracts_specs) == 1
+        kms_violations = check_layer2_allowlist_integrity(
+            contracts_specs, repo_root=tmp_path
+        )
+        assert len(kms_violations) == 1
+        assert "retirement condition met" in kms_violations[0].rule_violated.lower()
+
+    def test_planted_stale_allowlist_and_blank_condition_fail_closed(
+        self, tmp_path: Path
+    ) -> None:
+        from scripts.check_import_boundaries import (
+            LAYER_2_ALLOWLIST_SPECS,
+            Layer2AllowlistEntry,
+            check_layer2_allowlist_integrity,
+        )
+
+        # Removed coupling -> stale exemption caught by both marker and AST checks
+        contracts_file = (
+            tmp_path / "src" / "cage_finance" / "safety" / "bounding" / "contracts.py"
+        )
+        contracts_file.parent.mkdir(parents=True)
+        contracts_file.write_text(
+            "def clean_contract() -> bool:\n    return True\n", encoding="utf-8"
+        )
+
+        contracts_specs = [
+            e
+            for e in LAYER_2_ALLOWLIST_SPECS
+            if e.file_path == "src/cage_finance/safety/bounding/contracts.py"
+        ]
+        stale_violations = check_layer2_allowlist_integrity(
+            contracts_specs, repo_root=tmp_path
+        )
+        assert any(
+            "stale layer 2 allowlist entry" in v.rule_violated.lower()
+            for v in stale_violations
+        ), stale_violations
+
+        # Unanchored / blank retirement condition fails closed
+        blank_spec = Layer2AllowlistEntry(
+            category="kms_signer",
+            file_path="src/cage_finance/safety/bounding/contracts.py",
+            permanence="conditional",
+            poam_ref="POAM-2026-310",
+            rationale="legacy coupling",
+            retirement_condition="   ",
+            absent_prerequisite=None,
+            coupling_marker=None,
+        )
+        blank_violations = check_layer2_allowlist_integrity(
+            [blank_spec], repo_root=tmp_path
+        )
+        assert len(blank_violations) == 1
+        assert "retirement_condition" in blank_violations[0].rule_violated

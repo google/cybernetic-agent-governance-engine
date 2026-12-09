@@ -41,8 +41,10 @@ import argparse
 import ast
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 # Layer definitions
 LAYER_1_GATEWAY = Path("src/gateway")
@@ -736,28 +738,235 @@ def check_integrations_boundaries(
 # Layer 2 capability isolation (src/cage_*/): domain plugins must not
 # reimplement kernel custody/KMS, reconciliation/fence-epoch checks, Lua
 # execution, signing keys, or direct Redis state mutation. Existing legacy
-# sites in cage_finance / cage_physical_ai are pinned cleanly by narrow per-file
-# allowlists; new Layer 2 files and src/cage_healthcare/ carry zero allowlists.
+# sites in cage_finance / cage_physical_ai are pinned by conditional
+# Layer2AllowlistEntry specs with explicit retirement conditions and anchors;
+# new Layer 2 files and src/cage_healthcare/ carry zero allowlists.
+_LAYER_2_POAM_REF_RE = re.compile(r"^POAM-\d{4}-\d+$")
+_LAYER_2_CATEGORY_RULE_TOKENS: dict[str, tuple[str, ...]] = {
+    "kms_signer": ("kms_signer", "KMSGovernanceSigner"),
+    "reconciliation": ("reconciliation", "fence-epoch"),
+    "redis": ("Redis",),
+}
+
+
+@dataclass(frozen=True)
+class Layer2AllowlistEntry:
+    """Lifecycle-bound conditional exemption for a legacy Layer 2 coupling."""
+
+    category: Literal["kms_signer", "reconciliation", "redis"]
+    file_path: str
+    permanence: Literal["conditional"]
+    poam_ref: str
+    rationale: str
+    retirement_condition: str
+    absent_prerequisite: tuple[str, str | None] | None = None
+    coupling_marker: tuple[str, str] | None = None
+
+
+LAYER_2_ALLOWLIST_SPECS: tuple[Layer2AllowlistEntry, ...] = (
+    Layer2AllowlistEntry(
+        category="kms_signer",
+        file_path="src/cage_finance/safety/bounding/contracts.py",
+        permanence="conditional",
+        poam_ref="POAM-2026-310",
+        rationale=(
+            "B9 contract probes KMSGovernanceSigner availability directly via "
+            "src.gateway.governance.kms_signer."
+        ),
+        retirement_condition=(
+            "Retire once src/gateway/governance/seams/signing.py exposes a "
+            "Layer-2-safe governance signing capability seam so bounding contracts "
+            "do not import KMSGovernanceSigner directly."
+        ),
+        absent_prerequisite=("src/gateway/governance/seams/signing.py", None),
+        coupling_marker=(
+            "src/cage_finance/safety/bounding/contracts.py",
+            "from src.gateway.governance.kms_signer import KMSGovernanceSigner",
+        ),
+    ),
+    Layer2AllowlistEntry(
+        category="reconciliation",
+        file_path="src/cage_physical_ai/upper_bound_guard.py",
+        permanence="conditional",
+        poam_ref="POAM-2026-310",
+        rationale=(
+            "Non-conserved kinematic velocity and torque ceiling checks read "
+            "active_fence_key and verify_snapshot_signature directly while the "
+            "kernel CBF engine supports only conserved floor-headroom barriers."
+        ),
+        retirement_condition=(
+            "Retire once src/gateway/governance/safety/cbf_engine.py provides "
+            "native UpperBoundBarrier semantics with kernel-owned reconciliation "
+            "fence and snapshot verification."
+        ),
+        absent_prerequisite=(
+            "src/gateway/governance/safety/cbf_engine.py",
+            "class UpperBoundBarrier",
+        ),
+        coupling_marker=(
+            "src/cage_physical_ai/upper_bound_guard.py",
+            "from src.gateway.governance.reconciliation.trust import verify_snapshot_signature",
+        ),
+    ),
+    Layer2AllowlistEntry(
+        category="redis",
+        file_path="src/cage_physical_ai/upper_bound_guard.py",
+        permanence="conditional",
+        poam_ref="POAM-2026-310",
+        rationale=(
+            "upper_bound_guard.py accesses infrastructure redis_client and inline "
+            "redis.call(...) HWM checks while the kernel lacks native upper-bound "
+            "barrier support."
+        ),
+        retirement_condition=(
+            "Retire once src/gateway/governance/safety/cbf_engine.py provides "
+            "native UpperBoundBarrier semantics with kernel-owned Redis evaluation."
+        ),
+        absent_prerequisite=(
+            "src/gateway/governance/safety/cbf_engine.py",
+            "class UpperBoundBarrier",
+        ),
+        coupling_marker=(
+            "src/cage_physical_ai/upper_bound_guard.py",
+            "redis.call(",
+        ),
+    ),
+    Layer2AllowlistEntry(
+        category="reconciliation",
+        file_path="src/cage_finance/ground_truth.py",
+        permanence="conditional",
+        poam_ref="POAM-2026-310",
+        rationale=(
+            "SimulatedCashLedgerProvider imports simulated_journal_from_env and "
+            "simulated_settlement_lag_from_env directly from reconciliation.daemon."
+        ),
+        retirement_condition=(
+            "Retire once simulated ledger helpers are exposed via "
+            "src/gateway/governance/seams/ground_truth.py rather than reconciliation.daemon."
+        ),
+        absent_prerequisite=(
+            "src/gateway/governance/seams/ground_truth.py",
+            "def simulated_journal_from_env",
+        ),
+        coupling_marker=(
+            "src/cage_finance/ground_truth.py",
+            "from src.gateway.governance.reconciliation.daemon import",
+        ),
+    ),
+    Layer2AllowlistEntry(
+        category="redis",
+        file_path="src/cage_finance/ground_truth.py",
+        permanence="conditional",
+        poam_ref="POAM-2026-310",
+        rationale=(
+            "SimulatedCashLedgerProvider imports sync_redis_client directly when "
+            "CAGE_SIM_LEDGER_BACKEND=redis."
+        ),
+        retirement_condition=(
+            "Retire once shared simulated-ledger Redis journal wiring moves behind "
+            "src/gateway/governance/seams/ground_truth.py."
+        ),
+        absent_prerequisite=(
+            "src/gateway/governance/seams/ground_truth.py",
+            "def shared_redis_ledger_client",
+        ),
+        coupling_marker=(
+            "src/cage_finance/ground_truth.py",
+            "from src.gateway.infrastructure.redis_client import sync_redis_client",
+        ),
+    ),
+    Layer2AllowlistEntry(
+        category="reconciliation",
+        file_path="src/cage_finance/tools/trade_inputs.py",
+        permanence="conditional",
+        poam_ref="POAM-2026-310",
+        rationale="Reads reconciliation.daemon.TTL_SECONDS directly for freshness bounds.",
+        retirement_condition=(
+            "Retire once reconciliation TTL configuration is exposed via kernel "
+            "governance seams or contracts instead of reconciliation.daemon."
+        ),
+        absent_prerequisite=(
+            "src/gateway/governance/seams/ground_truth.py",
+            "RECONCILIATION_TTL_SECONDS",
+        ),
+        coupling_marker=(
+            "src/cage_finance/tools/trade_inputs.py",
+            "from src.gateway.governance.reconciliation.daemon import TTL_SECONDS",
+        ),
+    ),
+    Layer2AllowlistEntry(
+        category="redis",
+        file_path="src/cage_finance/safety/fiscal_limit_guard.py",
+        permanence="conditional",
+        poam_ref="POAM-2026-310",
+        rationale=(
+            "Rolling-window fiscal limit guard uses direct redis.call(...) Lua scripts "
+            "and build_async_redis."
+        ),
+        retirement_condition=(
+            "Retire once rolling-window fiscal reservation state and Lua scripts move "
+            "into src/gateway/governance/safety/cbf_engine.py (RollingWindowCBF)."
+        ),
+        absent_prerequisite=(
+            "src/gateway/governance/safety/cbf_engine.py",
+            "class RollingWindowCBF",
+        ),
+        coupling_marker=(
+            "src/cage_finance/safety/fiscal_limit_guard.py",
+            "redis.call(",
+        ),
+    ),
+    Layer2AllowlistEntry(
+        category="redis",
+        file_path="src/cage_finance/tools/tool_provider.py",
+        permanence="conditional",
+        poam_ref="POAM-2026-310",
+        rationale=(
+            "Reads/deletes receipt state directly from "
+            "src.gateway.infrastructure.redis_client during execution cleanup."
+        ),
+        retirement_condition=(
+            "Retire once receipt state cleanup delegates through a kernel "
+            "barrier_tier confirmation hook."
+        ),
+        absent_prerequisite=(
+            "src/gateway/governance/safety/barrier_tier.py",
+            "def cleanup_receipt_state",
+        ),
+        coupling_marker=(
+            "src/cage_finance/tools/tool_provider.py",
+            "from src.gateway.infrastructure.redis_client import redis_client",
+        ),
+    ),
+    Layer2AllowlistEntry(
+        category="redis",
+        file_path="src/cage_finance/tools/trade_executor.py",
+        permanence="conditional",
+        poam_ref="POAM-2026-310",
+        rationale="Reads compatibility balance keys via direct infrastructure redis_client.",
+        retirement_condition=(
+            "Retire once trade executor state reads delegate through "
+            "StructuredBarrierReader / cbf_engine instead of direct redis_client."
+        ),
+        absent_prerequisite=(
+            "src/gateway/governance/safety/cbf_engine.py",
+            "def read_committed_scalar",
+        ),
+        coupling_marker=(
+            "src/cage_finance/tools/trade_executor.py",
+            "from src.gateway.infrastructure.redis_client import redis_client",
+        ),
+    ),
+)
+
 LAYER_2_KMS_SIGNER_ALLOWLIST = frozenset(
-    [
-        "src/cage_finance/safety/bounding/contracts.py",
-    ]
+    e.file_path for e in LAYER_2_ALLOWLIST_SPECS if e.category == "kms_signer"
 )
 LAYER_2_RECONCILIATION_ALLOWLIST = frozenset(
-    [
-        "src/cage_finance/ground_truth.py",
-        "src/cage_finance/tools/trade_inputs.py",
-        "src/cage_physical_ai/upper_bound_guard.py",
-    ]
+    e.file_path for e in LAYER_2_ALLOWLIST_SPECS if e.category == "reconciliation"
 )
 LAYER_2_REDIS_ALLOWLIST = frozenset(
-    [
-        "src/cage_finance/ground_truth.py",
-        "src/cage_finance/safety/fiscal_limit_guard.py",
-        "src/cage_finance/tools/tool_provider.py",
-        "src/cage_finance/tools/trade_executor.py",
-        "src/cage_physical_ai/upper_bound_guard.py",
-    ]
+    e.file_path for e in LAYER_2_ALLOWLIST_SPECS if e.category == "redis"
 )
 
 _LAYER_2_FORBIDDEN_KMS_VENDORS = (
@@ -808,7 +1017,10 @@ def _matches_allowlist(filepath_str: str, allowlist: frozenset[str]) -> bool:
 
 
 def check_layer2_boundaries(
-    filepath: Path, verbose: bool = False
+    filepath: Path,
+    verbose: bool = False,
+    *,
+    _bypass_allowlist_categories: frozenset[str] = frozenset(),
 ) -> list[BoundaryViolation]:
     """Enforce kernel-capability and cross-layer boundaries on a Layer 2 (``src/cage_*``) module."""
     violations: list[BoundaryViolation] = []
@@ -828,9 +1040,17 @@ def check_layer2_boundaries(
         )
         return violations
 
-    allow_kms_signer = _matches_allowlist(filepath_str, LAYER_2_KMS_SIGNER_ALLOWLIST)
-    allow_recon = _matches_allowlist(filepath_str, LAYER_2_RECONCILIATION_ALLOWLIST)
-    allow_redis = _matches_allowlist(filepath_str, LAYER_2_REDIS_ALLOWLIST)
+    allow_kms_signer = (
+        "kms_signer" not in _bypass_allowlist_categories
+        and _matches_allowlist(filepath_str, LAYER_2_KMS_SIGNER_ALLOWLIST)
+    )
+    allow_recon = (
+        "reconciliation" not in _bypass_allowlist_categories
+        and _matches_allowlist(filepath_str, LAYER_2_RECONCILIATION_ALLOWLIST)
+    )
+    allow_redis = "redis" not in _bypass_allowlist_categories and _matches_allowlist(
+        filepath_str, LAYER_2_REDIS_ALLOWLIST
+    )
 
     all_import_targets = list(visitor.imports) + list(visitor.from_import_targets)
     for dyn_target, dyn_line, dyn_mod_scope, dyn_kind in visitor.dynamic_imports:
@@ -1027,6 +1247,134 @@ def check_layer2_boundaries(
     return violations
 
 
+def check_layer2_allowlist_integrity(
+    entries: Sequence[Layer2AllowlistEntry] = LAYER_2_ALLOWLIST_SPECS,
+    repo_root: Path = Path("."),
+    verbose: bool = False,
+) -> list[BoundaryViolation]:
+    """Verify every conditional Layer 2 allowlist entry is non-stale and anchored.
+
+    Each entry must:
+    1. Declare ``permanence == 'conditional'``, a valid ``POAM-YYYY-NNN`` reference,
+       non-empty ``rationale`` + ``retirement_condition``, and an anchor.
+    2. Still trigger its exempted capability when scanned un-exempted (bijective
+       non-staleness so refactored couplings cannot leave orphan exemptions).
+    3. Have an untriggered ``absent_prerequisite``; once the kernel prerequisite lands,
+       Gate G3 fails closed so the legacy coupling is migrated and retired.
+    """
+    violations: list[BoundaryViolation] = []
+    for entry in entries:
+        target_path = repo_root / entry.file_path
+        if entry.category not in _LAYER_2_CATEGORY_RULE_TOKENS:
+            violations.append(
+                BoundaryViolation(
+                    file_path=entry.file_path,
+                    line_number=1,
+                    imported_module=entry.category,
+                    rule_violated="Invalid Layer 2 allowlist category",
+                )
+            )
+            continue
+        if (
+            entry.permanence != "conditional"
+            or not _LAYER_2_POAM_REF_RE.match(entry.poam_ref)
+            or not entry.rationale.strip()
+            or not entry.retirement_condition.strip()
+            or (entry.absent_prerequisite is None and entry.coupling_marker is None)
+        ):
+            violations.append(
+                BoundaryViolation(
+                    file_path=entry.file_path,
+                    line_number=1,
+                    imported_module=entry.category,
+                    rule_violated=(
+                        "Layer 2 allowlist entry must specify conditional permanence, "
+                        "POAM-YYYY-NNN ref, rationale, retirement_condition, and anchor"
+                    ),
+                )
+            )
+            continue
+
+        if not target_path.exists():
+            violations.append(
+                BoundaryViolation(
+                    file_path=entry.file_path,
+                    line_number=1,
+                    imported_module=entry.category,
+                    rule_violated=(
+                        f"Stale Layer 2 allowlist entry ({entry.category}): target file "
+                        "no longer exists; remove entry from LAYER_2_ALLOWLIST_SPECS"
+                    ),
+                )
+            )
+            continue
+
+        if entry.absent_prerequisite is not None:
+            prereq_rel, prereq_marker = entry.absent_prerequisite
+            prereq_path = repo_root / prereq_rel
+            if prereq_path.exists():
+                prereq_satisfied = (
+                    prereq_marker is None
+                    or prereq_marker in prereq_path.read_text(encoding="utf-8")
+                )
+                if prereq_satisfied:
+                    violations.append(
+                        BoundaryViolation(
+                            file_path=entry.file_path,
+                            line_number=1,
+                            imported_module=prereq_rel,
+                            rule_violated=(
+                                f"Layer 2 allowlist retirement condition met ({entry.category}): "
+                                f"{entry.retirement_condition}"
+                            ),
+                        )
+                    )
+
+        if entry.coupling_marker is not None:
+            marker_rel, marker_substr = entry.coupling_marker
+            marker_path = repo_root / marker_rel
+            if not marker_path.exists() or marker_substr not in marker_path.read_text(
+                encoding="utf-8"
+            ):
+                violations.append(
+                    BoundaryViolation(
+                        file_path=entry.file_path,
+                        line_number=1,
+                        imported_module=marker_substr,
+                        rule_violated=(
+                            f"Stale Layer 2 allowlist entry ({entry.category}): documented "
+                            f"coupling marker absent; {entry.retirement_condition}"
+                        ),
+                    )
+                )
+
+        unexempted = check_layer2_boundaries(
+            target_path,
+            verbose=False,
+            _bypass_allowlist_categories=frozenset({entry.category}),
+        )
+        tokens = _LAYER_2_CATEGORY_RULE_TOKENS[entry.category]
+        if not any(any(tok in v.rule_violated for tok in tokens) for v in unexempted):
+            violations.append(
+                BoundaryViolation(
+                    file_path=entry.file_path,
+                    line_number=1,
+                    imported_module=entry.category,
+                    rule_violated=(
+                        f"Stale Layer 2 allowlist entry ({entry.category}): AST scan found "
+                        "zero raw couplings; remove from LAYER_2_ALLOWLIST_SPECS"
+                    ),
+                )
+            )
+
+    if verbose:
+        for v in violations:
+            print(
+                f"❌ {v.file_path}:{v.line_number}: {v.imported_module} ({v.rule_violated})"
+            )
+    return violations
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check layer import boundaries")
     parser.add_argument("--verbose", "-v", action="store_true", help="Verbose output")
@@ -1092,6 +1440,7 @@ def main() -> int:
     print(
         f"📊 Layer 2 capability scan: {layer2_count} files across {len(layer2_dirs)} domain plugin(s)"
     )
+    all_violations.extend(check_layer2_allowlist_integrity(verbose=args.verbose))
 
     if all_violations:
         print(f"\n❌ BOUNDARY VIOLATIONS DETECTED ({len(all_violations)}):\n")
