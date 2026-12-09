@@ -14,12 +14,34 @@
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.gateway.governance.contracts import (
+    MONOTONICITY_HIGHER_IS_STRICTER,
+    MONOTONICITY_LOWER_IS_STRICTER,
+    StrictFiniteFloat,
+)
+
 
 class HealthcareThresholds(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    min_therapeutic_concentration: float = Field(5.0, gt=0, allow_inf_nan=False)
-    toxic_ceiling_concentration: float = Field(20.0, gt=0, allow_inf_nan=False)
-    gamma: float = Field(0.4, gt=0, lt=1, allow_inf_nan=False)
+    min_therapeutic_concentration: StrictFiniteFloat = Field(
+        5.0,
+        gt=0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_HIGHER_IS_STRICTER},
+    )
+    toxic_ceiling_concentration: StrictFiniteFloat = Field(
+        20.0,
+        gt=0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
+    )
+    gamma: StrictFiniteFloat = Field(
+        0.4,
+        gt=0,
+        lt=1,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
+    )
 
     @model_validator(mode="after")
     def _check(self) -> "HealthcareThresholds":

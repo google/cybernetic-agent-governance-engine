@@ -61,6 +61,11 @@ TRADE_EXECUTION_ACTIONS: frozenset[str] = frozenset(
 #: Issuer-facing identifier of the trade-confidence floor (warrant ``norm_id``).
 TRADE_CONFIDENCE_NORM_ID = "confidence.min_trade_confidence"
 
+#: Canonical dotted threshold path matching ``overridden_paths`` in ``regional_overlay.py``.
+TRADE_CONFIDENCE_THRESHOLD_PATH = (
+    "domains.finance.confidence.min_trade_confidence.value"
+)
+
 _CONTROL = GovernanceControl.AGENT_CONFIDENCE_THRESHOLD.value
 
 
@@ -72,6 +77,7 @@ def trade_confidence_norm_binding(norm: MinTradeConfidenceNorm) -> NormBinding:
         requires_warrant=norm.requires_warrant,
         actions=TRADE_EXECUTION_ACTIONS,
         governing_version=norm.governing_version,
+        threshold_path=TRADE_CONFIDENCE_THRESHOLD_PATH,
     )
 
 
@@ -153,6 +159,7 @@ class TradeConfidenceTier(ReadOnlyTier):
 
 __all__ = [
     "TRADE_CONFIDENCE_NORM_ID",
+    "TRADE_CONFIDENCE_THRESHOLD_PATH",
     "TRADE_EXECUTION_ACTIONS",
     "TradeConfidenceTier",
     "trade_confidence_norm_binding",

@@ -68,6 +68,8 @@ from opentelemetry import trace
 from src.gateway.governance.classification_engine import ClassificationEngine
 from src.gateway.governance.consequence_magnitude import ConsequenceMagnitudes
 from src.gateway.governance.contracts import (
+    MONOTONICITY_NORM_METADATA,
+    MONOTONICITY_TRUE_IS_STRICTER,
     VALID_PLUGIN_MATURITIES,
     CagePlugin,
     ConsensusContribution,
@@ -82,6 +84,7 @@ from src.gateway.governance.contracts import (
     PolicyClient,
     SafetyFilter,
     ServerInputResolver,
+    is_canonical_threshold_path,
 )
 from src.gateway.governance.env_posture import (
     DeploymentPosture,
@@ -105,12 +108,21 @@ from src.gateway.governance.jurisdiction import (
     JurisdictionContribution,
     resolve_jurisdiction,
 )
+from src.gateway.governance.jurisdiction.catalog import (
+    JurisdictionCatalogError,
+    load_catalog,
+)
 from src.gateway.governance.narrower import NarrowerRegistry
 from src.gateway.governance.null_components import (
     NullConsensusProvider,
     NullSafetyFilter,
 )
 from src.gateway.governance.refusal_projection import validate_evaluated_param_specs
+from src.gateway.governance.schemas.regional_overlay import (
+    DomainOverrideAnalysis,
+    RegionalOverlayError,
+    evaluate_domain_overrides,
+)
 from src.gateway.governance.warrant.cache import WarrantCache, WarrantClock
 
 if TYPE_CHECKING:
@@ -183,6 +195,10 @@ class GovernorComponents:
     # Default-deny WORM refusal parameter projections (RP-1 / POAM-2026-225).
     # Empty when composed by hand or when a domain declares nothing.
     evaluated_param_specs: EvaluatedParamSpecMap = field(default_factory=dict)
+    # Canonical dotted paths overridden vs. the default-hydrated global baseline.
+    overridden_paths: tuple[str, ...] = ()
+    # Effective regional warrant policy ("per_norm_declaration" or "mandatory_all_overrides").
+    warrant_policy: str = "per_norm_declaration"
 
     def __post_init__(self) -> None:
         if self.classifier is None:
@@ -202,6 +218,7 @@ class GovernorComponents:
             "contributions",
             "norm_bindings",
             "disabled_tiers",
+            "overridden_paths",
         ):
             object.__setattr__(self, name, tuple(getattr(self, name)))
         object.__setattr__(
@@ -490,7 +507,7 @@ def assemble_governor(
     _reject_duplicates(
         "threshold section", (s for c in contributions for s in c.threshold_sections)
     )
-    _validate_threshold_sections(contributions)
+    override_analysis = _validate_threshold_sections(contributions)
     disabled_tiers = tuple(d for c in contributions for d in c.disabled_tiers)
     _reject_duplicates("disabled tier", (d.tier_name for d in disabled_tiers))
     _reject_unknown_required_tiers(contributions)
@@ -500,6 +517,16 @@ def assemble_governor(
     _reject_ungoverned_irreversible(plugins, tiers)  # domain tiers only
     norm_bindings = tuple(b for c in contributions for b in c.norm_bindings)
     _reject_duplicates("norm binding", (b.norm_id for b in norm_bindings))
+    warrant_policy, target_governing_version = _resolve_jurisdiction_warrant_policy(
+        jurisdiction
+    )
+    _validate_norm_bindings_and_overrides(
+        norm_bindings,
+        override_analysis=override_analysis,
+        jurisdiction=jurisdiction,
+        warrant_policy=warrant_policy,
+        target_governing_version=target_governing_version,
+    )
 
     invariants: list[InvariantModel] = []
     for invariant in (i for c in contributions for i in c.invariants):
@@ -618,6 +645,8 @@ def assemble_governor(
         disabled_tiers=disabled_tiers,
         consequence_magnitudes=consequence_magnitudes,
         evaluated_param_specs=evaluated_param_specs,
+        overridden_paths=override_analysis.overridden_paths,
+        warrant_policy=warrant_policy,
     )
     governor = SymbolicGovernor(components)
     logger.info(
@@ -789,8 +818,15 @@ def _reject_region_mismatch(jurisdiction: JurisdictionContribution) -> None:
         )
 
 
-def _validate_threshold_sections(contributions: Sequence[PluginContribution]) -> None:
-    domains = _effective_thresholds().domains
+def _validate_threshold_sections(
+    contributions: Sequence[PluginContribution],
+) -> DomainOverrideAnalysis:
+    from src.gateway.governance.schemas.thresholds import global_domains_for
+
+    thresholds = _effective_thresholds()
+    domains = thresholds.domains
+    sections: dict[str, Any] = {}
+    section_owners: dict[str, str] = {}
     for c in contributions:
         for section_name, schema_cls in c.threshold_sections.items():
             if section_name not in domains:
@@ -807,6 +843,219 @@ def _validate_threshold_sections(contributions: Sequence[PluginContribution]) ->
                 raise GovernorAssemblyError(
                     f"domain {c.domain!r}: threshold section 'domains.{section_name}' failed validation: {exc}"
                 ) from exc
+            sections[section_name] = schema_cls
+            section_owners[section_name] = c.domain
+
+    try:
+        global_domains = global_domains_for(thresholds)
+        return evaluate_domain_overrides(sections, domains, global_domains)
+    except ValueError as exc:
+        prefix = (
+            "regional threshold monotonicity check failed"
+            if isinstance(exc, RegionalOverlayError)
+            else "threshold section override failed validation"
+        )
+        raise GovernorAssemblyError(f"{prefix}: {exc}") from exc
+
+
+def _resolve_jurisdiction_warrant_policy(
+    jurisdiction: JurisdictionContribution,
+) -> tuple[str, str | None]:
+    """Resolve effective ``warrant_policy`` and ``target_governing_version`` for ``jurisdiction``."""
+    try:
+        entry = load_catalog().jurisdictions.get(jurisdiction.region)
+    except JurisdictionCatalogError as exc:
+        raise GovernorAssemblyError(
+            f"cannot resolve catalog warrant_policy for {jurisdiction.region!r}: {exc}"
+        ) from exc
+    catalog_policy: str | None = None
+    catalog_version: str | None = None
+    if entry is not None:
+        catalog_policy = entry.warrant_policy or (
+            "mandatory_all_overrides"
+            if entry.trust_tier == "external"
+            else "per_norm_declaration"
+        )
+        catalog_version = entry.target_governing_version
+
+    if (
+        catalog_policy == "mandatory_all_overrides"
+        and jurisdiction.warrant_policy == "per_norm_declaration"
+    ):
+        raise GovernorAssemblyError(
+            f"jurisdiction {jurisdiction.region!r} cannot downgrade catalog "
+            "warrant_policy from 'mandatory_all_overrides' to 'per_norm_declaration'"
+        )
+    warrant_policy = (
+        jurisdiction.warrant_policy or catalog_policy or "per_norm_declaration"
+    )
+
+    if (
+        jurisdiction.target_governing_version is not None
+        and catalog_version is not None
+        and jurisdiction.target_governing_version != catalog_version
+    ):
+        raise GovernorAssemblyError(
+            f"jurisdiction {jurisdiction.region!r} target_governing_version="
+            f"{jurisdiction.target_governing_version!r} disagrees with catalog "
+            f"target_governing_version={catalog_version!r}"
+        )
+    target_version = jurisdiction.target_governing_version or catalog_version
+    return warrant_policy, target_version
+
+
+def _is_norm_metadata_path(path: str, leaf_rules: Mapping[str, str | None]) -> bool:
+    rule = leaf_rules.get(path)
+    if rule in (MONOTONICITY_TRUE_IS_STRICTER, MONOTONICITY_NORM_METADATA):
+        return True
+    leaf = path.rsplit(".", 1)[-1]
+    return leaf in ("requires_warrant", "governing_version")
+
+
+def _validate_norm_bindings_and_overrides(
+    norm_bindings: Sequence[NormBinding],
+    *,
+    override_analysis: DomainOverrideAnalysis,
+    jurisdiction: JurisdictionContribution,
+    warrant_policy: str,
+    target_governing_version: str | None,
+) -> None:
+    """Validate canonical ``threshold_path`` joins and gate ``overridden_paths``."""
+    thresholds = _effective_thresholds()
+    bindings_by_path: dict[str, NormBinding] = {}
+
+    for binding in norm_bindings:
+        if (
+            binding.requires_warrant
+            and target_governing_version is not None
+            and binding.governing_version != target_governing_version
+        ):
+            raise GovernorAssemblyError(
+                f"warranted norm {binding.norm_id!r} declares governing_version="
+                f"{binding.governing_version!r}, expected {target_governing_version!r} "
+                f"for jurisdiction {jurisdiction.region!r}"
+            )
+        if binding.threshold_path is None:
+            continue
+        if not is_canonical_threshold_path(binding.threshold_path):
+            raise GovernorAssemblyError(
+                f"norm binding {binding.norm_id!r} has non-canonical threshold_path "
+                f"{binding.threshold_path!r}; expected 'domains.<section>.<...>'"
+            )
+        if binding.threshold_path in bindings_by_path:
+            raise GovernorAssemblyError(
+                f"duplicate norm binding threshold_path: {binding.threshold_path!r}"
+            )
+        bindings_by_path[binding.threshold_path] = binding
+
+        section_key = binding.threshold_path.split(".")[1]
+        if section_key in thresholds.domains:
+            try:
+                effective_val = thresholds.resolve(binding.threshold_path)
+            except KeyError as exc:
+                raise GovernorAssemblyError(
+                    f"norm binding {binding.norm_id!r} threshold_path "
+                    f"{binding.threshold_path!r} does not resolve in effective thresholds"
+                ) from exc
+            if isinstance(effective_val, Mapping):
+                raise GovernorAssemblyError(
+                    f"norm binding {binding.norm_id!r} threshold_path "
+                    f"{binding.threshold_path!r} points to an object rather than a leaf value"
+                )
+            if (
+                isinstance(effective_val, bool)
+                or not isinstance(effective_val, (int, float))
+                or float(effective_val) != float(binding.value)
+            ):
+                raise GovernorAssemblyError(
+                    f"norm binding {binding.norm_id!r} value={binding.value!r} disagrees with "
+                    f"effective threshold {binding.threshold_path}={effective_val!r}"
+                )
+        if binding.threshold_path.endswith(".value"):
+            prefix = binding.threshold_path.rsplit(".", 1)[0]
+            eff_rw = override_analysis.effective_leaves.get(
+                f"{prefix}.requires_warrant"
+            )
+            if eff_rw is True and not binding.requires_warrant:
+                raise GovernorAssemblyError(
+                    f"norm binding {binding.norm_id!r} sets requires_warrant=False "
+                    f"while effective threshold {prefix}.requires_warrant is True"
+                )
+            eff_gv = override_analysis.effective_leaves.get(
+                f"{prefix}.governing_version"
+            )
+            if eff_gv is not None and eff_gv != binding.governing_version:
+                raise GovernorAssemblyError(
+                    f"norm binding {binding.norm_id!r} governing_version="
+                    f"{binding.governing_version!r} disagrees with effective threshold "
+                    f"{prefix}.governing_version={eff_gv!r}"
+                )
+
+    if warrant_policy != "mandatory_all_overrides":
+        return
+
+    ordered_paths = sorted(
+        override_analysis.overridden_paths,
+        key=lambda p: (
+            1 if _is_norm_metadata_path(p, override_analysis.leaf_rules) else 0,
+            p,
+        ),
+    )
+    for path in ordered_paths:
+        matched_binding: NormBinding | None
+        if _is_norm_metadata_path(path, override_analysis.leaf_rules):
+            parent_prefix = path.rsplit(".", 1)[0]
+            sibling_value_path = f"{parent_prefix}.value"
+            matched_binding = bindings_by_path.get(sibling_value_path)
+            if matched_binding is None:
+                raise GovernorAssemblyError(
+                    f"jurisdiction {jurisdiction.region!r} ({warrant_policy}): overridden norm "
+                    f"metadata {path!r} has no registered NormBinding for {sibling_value_path!r}"
+                )
+        else:
+            matched_binding = bindings_by_path.get(path)
+            if matched_binding is None:
+                raise GovernorAssemblyError(
+                    f"jurisdiction {jurisdiction.region!r} ({warrant_policy}): overridden threshold "
+                    f"{path!r} maps to no registered NormBinding"
+                )
+
+        if not matched_binding.requires_warrant:
+            raise GovernorAssemblyError(
+                f"jurisdiction {jurisdiction.region!r} ({warrant_policy}): self-waiver "
+                f"requires_warrant=False on overridden threshold {matched_binding.threshold_path or path!r} "
+                f"(norm {matched_binding.norm_id!r}) is forbidden"
+            )
+        if (
+            target_governing_version is not None
+            and matched_binding.governing_version != target_governing_version
+        ):
+            raise GovernorAssemblyError(
+                f"jurisdiction {jurisdiction.region!r} ({warrant_policy}): norm {matched_binding.norm_id!r} "
+                f"governing_version={matched_binding.governing_version!r} does not match expected "
+                f"{target_governing_version!r}"
+            )
+
+        if matched_binding.threshold_path and matched_binding.threshold_path.endswith(
+            ".value"
+        ):
+            prefix = matched_binding.threshold_path.rsplit(".", 1)[0]
+            eff_rw = override_analysis.effective_leaves.get(
+                f"{prefix}.requires_warrant"
+            )
+            if eff_rw is False:
+                raise GovernorAssemblyError(
+                    f"jurisdiction {jurisdiction.region!r} ({warrant_policy}): self-waiver "
+                    f"'{prefix}.requires_warrant'=False is forbidden"
+                )
+            eff_gv = override_analysis.effective_leaves.get(
+                f"{prefix}.governing_version"
+            )
+            if eff_gv is not None and eff_gv != matched_binding.governing_version:
+                raise GovernorAssemblyError(
+                    f"jurisdiction {jurisdiction.region!r} ({warrant_policy}): '{prefix}.governing_version'="
+                    f"{eff_gv!r} disagrees with NormBinding governing_version={matched_binding.governing_version!r}"
+                )
 
 
 def _single_slot(

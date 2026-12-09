@@ -17,10 +17,14 @@
 Demonstrates CAGE's generality: physical agent AI is just another regulated
 domain alongside finance and healthcare.
 
-Note what is absent: no Lua scripts, no fence-epoch logic, no KMS verification,
-no quota reserver, no consensus algorithm, no causal refutation engine. Every one
-of those is a single kernel copy shared across all domains. This plugin only
-names things.
+This plugin carries no ``.lua`` scripts, cloud KMS SDK imports, signing keys,
+routing-seal minting, quota reserver, consensus algorithm, or causal refutation
+engine — all of which remain kernel-owned. One legacy exception is explicitly
+recorded under Gate G3 (``LAYER_2_RECONCILIATION_ALLOWLIST`` and
+``LAYER_2_REDIS_ALLOWLIST`` in ``scripts/check_import_boundaries.py``):
+``upper_bound_guard.py`` directly reads reconciliation fence/snapshot state
+and Redis for instantaneous ceiling checks until the kernel provides native
+upper-bound barrier semantics.
 """
 
 from pathlib import Path

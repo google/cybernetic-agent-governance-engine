@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 from src.gateway.governance.consequence_magnitude import ConsequenceMagnitudes
 from src.gateway.governance.contracts import ReadOnlyTier
+from src.gateway.governance.jurisdiction.catalog import VALID_WARRANT_POLICIES
 
 
 @dataclass(frozen=True)
@@ -59,19 +60,37 @@ class JurisdictionContribution:
         TypeError: A contributed tier is not a ``ReadOnlyTier``, or
             ``consequence_magnitudes`` is neither ``None`` nor a
             ``ConsequenceMagnitudes``.
-        ValueError: A contributed tier is not ``revalidated_after_approval``.
+        ValueError: A contributed tier is not ``revalidated_after_approval``,
+            or ``warrant_policy`` / ``target_governing_version`` is invalid.
     """
 
     region: str
     tiers: tuple[ReadOnlyTier, ...] = ()
     runtime_requirements: tuple[PostureRequirement, ...] = ()
     consequence_magnitudes: ConsequenceMagnitudes | None = None
+    warrant_policy: str | None = None
+    target_governing_version: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "tiers", tuple(self.tiers))
         object.__setattr__(
             self, "runtime_requirements", tuple(self.runtime_requirements)
         )
+        if self.warrant_policy is not None and (
+            self.warrant_policy not in VALID_WARRANT_POLICIES
+        ):
+            raise ValueError(
+                f"jurisdiction {self.region!r}: invalid warrant_policy {self.warrant_policy!r}; "
+                f"expected one of {sorted(VALID_WARRANT_POLICIES)}"
+            )
+        if self.target_governing_version is not None and (
+            not isinstance(self.target_governing_version, str)
+            or not self.target_governing_version.strip()
+        ):
+            raise ValueError(
+                f"jurisdiction {self.region!r}: target_governing_version must be a "
+                "non-empty string or None"
+            )
         if self.consequence_magnitudes is not None and not isinstance(
             self.consequence_magnitudes, ConsequenceMagnitudes
         ):

@@ -232,9 +232,11 @@ class ImportVisitor(ast.NodeVisitor):
 
     def __init__(self, docstring_ids: set[int] | None = None) -> None:
         self.imports: list[tuple[str, int, bool]] = []
+        self.from_import_targets: list[tuple[str, int, bool]] = []
         self.dynamic_imports: list[tuple[str | None, int, bool, str]] = []
         self.string_literals: list[tuple[str, int]] = []
         self.definitions: list[tuple[str, int, str]] = []
+        self.symbol_refs: list[tuple[str, int]] = []
         self.syntax_error: tuple[int, str] | None = None
         self._scope_depth: int = 0
         self._docstring_ids: set[int] = docstring_ids or set()
@@ -261,6 +263,8 @@ class ImportVisitor(ast.NodeVisitor):
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         """Visit `from x import y` statements."""
         is_module_scope = self._scope_depth == 0
+        for alias in node.names:
+            self.symbol_refs.append((alias.name, node.lineno))
         if node.module in {"src", "google"} and node.names:
             for alias in node.names:
                 self.imports.append(
@@ -268,6 +272,11 @@ class ImportVisitor(ast.NodeVisitor):
                 )
         elif node.module:
             self.imports.append((node.module, node.lineno, is_module_scope))
+            for alias in node.names:
+                if alias.name != "*":
+                    self.from_import_targets.append(
+                        (f"{node.module}.{alias.name}", node.lineno, is_module_scope)
+                    )
             if node.module == "importlib":
                 for alias in node.names:
                     bound = alias.asname or alias.name
@@ -358,6 +367,14 @@ class ImportVisitor(ast.NodeVisitor):
         """
         self.definitions.append((node.name, node.lineno, "class"))
         # Do NOT increment scope_depth — class-body imports are module-scope
+        self.generic_visit(node)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        self.symbol_refs.append((node.id, node.lineno))
+        self.generic_visit(node)
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        self.symbol_refs.append((node.attr, node.lineno))
         self.generic_visit(node)
 
     def visit_Constant(self, node: ast.Constant) -> None:
@@ -716,6 +733,300 @@ def check_integrations_boundaries(
     return violations
 
 
+# Layer 2 capability isolation (src/cage_*/): domain plugins must not
+# reimplement kernel custody/KMS, reconciliation/fence-epoch checks, Lua
+# execution, signing keys, or direct Redis state mutation. Existing legacy
+# sites in cage_finance / cage_physical_ai are pinned cleanly by narrow per-file
+# allowlists; new Layer 2 files and src/cage_healthcare/ carry zero allowlists.
+LAYER_2_KMS_SIGNER_ALLOWLIST = frozenset(
+    [
+        "src/cage_finance/safety/bounding/contracts.py",
+    ]
+)
+LAYER_2_RECONCILIATION_ALLOWLIST = frozenset(
+    [
+        "src/cage_finance/ground_truth.py",
+        "src/cage_finance/tools/trade_inputs.py",
+        "src/cage_physical_ai/upper_bound_guard.py",
+    ]
+)
+LAYER_2_REDIS_ALLOWLIST = frozenset(
+    [
+        "src/cage_finance/ground_truth.py",
+        "src/cage_finance/safety/fiscal_limit_guard.py",
+        "src/cage_finance/tools/tool_provider.py",
+        "src/cage_finance/tools/trade_executor.py",
+        "src/cage_physical_ai/upper_bound_guard.py",
+    ]
+)
+
+_LAYER_2_FORBIDDEN_KMS_VENDORS = (
+    "google.cloud.kms",
+    "google.cloud",
+    "boto3",
+    "botocore",
+    "azure",
+)
+_LAYER_2_FORBIDDEN_SIGNING_MODULES = (
+    "cryptography",
+    "src.gateway.governance.jwks",
+    "gateway.governance.jwks",
+)
+_LAYER_2_SIGNING_KEY_SYMBOLS = frozenset(
+    {
+        "Ed25519PrivateKey",
+        "RSAPrivateKey",
+        "ECPrivateKey",
+        "SigningKey",
+    }
+)
+_LAYER_2_SEAL_MINT_SYMBOLS = frozenset(
+    {
+        "generate_seal",
+        "generate_seal_with_evidence",
+    }
+)
+_LAYER_2_KMS_SIGNER_SYMBOLS = frozenset(
+    {
+        "KMSGovernanceSigner",
+    }
+)
+_LAYER_2_RECONCILIATION_SYMBOLS = frozenset(
+    {
+        "verify_snapshot_signature",
+        "active_fence_key",
+        "_is_fence_epoch_enabled",
+    }
+)
+
+
+def _matches_allowlist(filepath_str: str, allowlist: frozenset[str]) -> bool:
+    return any(
+        filepath_str.endswith(allowed_path) or allowed_path in filepath_str
+        for allowed_path in allowlist
+    )
+
+
+def check_layer2_boundaries(
+    filepath: Path, verbose: bool = False
+) -> list[BoundaryViolation]:
+    """Enforce kernel-capability and cross-layer boundaries on a Layer 2 (``src/cage_*``) module."""
+    violations: list[BoundaryViolation] = []
+    visitor = _analyze_ast(filepath)
+    if visitor is None:
+        return violations
+    filepath_str = filepath.as_posix()
+    if visitor.syntax_error is not None:
+        lineno, msg = visitor.syntax_error
+        violations.append(
+            BoundaryViolation(
+                file_path=filepath_str,
+                line_number=lineno,
+                imported_module="<SyntaxError>",
+                rule_violated=f"SyntaxError during Layer 2 AST boundary scan (fail-closed): {msg}",
+            )
+        )
+        return violations
+
+    allow_kms_signer = _matches_allowlist(filepath_str, LAYER_2_KMS_SIGNER_ALLOWLIST)
+    allow_recon = _matches_allowlist(filepath_str, LAYER_2_RECONCILIATION_ALLOWLIST)
+    allow_redis = _matches_allowlist(filepath_str, LAYER_2_REDIS_ALLOWLIST)
+
+    all_import_targets = list(visitor.imports) + list(visitor.from_import_targets)
+    for dyn_target, dyn_line, dyn_mod_scope, dyn_kind in visitor.dynamic_imports:
+        if dyn_target is not None:
+            all_import_targets.append((dyn_target, dyn_line, dyn_mod_scope))
+        else:
+            violations.append(
+                BoundaryViolation(
+                    file_path=filepath_str,
+                    line_number=dyn_line,
+                    imported_module=f"<dynamic:{dyn_kind}>",
+                    rule_violated=f"Layer 2 dynamic import ({dyn_kind}) is forbidden",
+                )
+            )
+
+    for imp, lineno, _is_module_scope in all_import_targets:
+        for sdk in _LAYER_2_FORBIDDEN_KMS_VENDORS:
+            if imp == sdk or imp.startswith(f"{sdk}."):
+                violations.append(
+                    BoundaryViolation(
+                        file_path=filepath_str,
+                        line_number=lineno,
+                        imported_module=imp,
+                        rule_violated=f"Layer 2 forbidden cloud KMS/vendor SDK: {sdk}",
+                    )
+                )
+                break
+        for mod in _LAYER_2_FORBIDDEN_SIGNING_MODULES:
+            if imp == mod or imp.startswith(f"{mod}."):
+                violations.append(
+                    BoundaryViolation(
+                        file_path=filepath_str,
+                        line_number=lineno,
+                        imported_module=imp,
+                        rule_violated="Layer 2 signing/key material module forbidden (signing is kernel-owned)",
+                    )
+                )
+                break
+        if imp in (
+            "src.gateway.governance.kms_signer",
+            "gateway.governance.kms_signer",
+        ) or imp.startswith(
+            ("src.gateway.governance.kms_signer.", "gateway.governance.kms_signer.")
+        ):
+            if not allow_kms_signer:
+                violations.append(
+                    BoundaryViolation(
+                        file_path=filepath_str,
+                        line_number=lineno,
+                        imported_module=imp,
+                        rule_violated="Layer 2 direct kms_signer import forbidden (KMS signing is kernel-owned)",
+                    )
+                )
+        if imp in (
+            "src.gateway.governance.reconciliation",
+            "gateway.governance.reconciliation",
+        ) or imp.startswith(
+            (
+                "src.gateway.governance.reconciliation.",
+                "gateway.governance.reconciliation.",
+            )
+        ):
+            if not allow_recon:
+                violations.append(
+                    BoundaryViolation(
+                        file_path=filepath_str,
+                        line_number=lineno,
+                        imported_module=imp,
+                        rule_violated="Layer 2 reconciliation/fence-epoch import forbidden (reconciliation is kernel-owned)",
+                    )
+                )
+        if imp in (
+            "redis",
+            "aioredis",
+            "src.gateway.infrastructure.redis_client",
+            "gateway.infrastructure.redis_client",
+        ) or imp.startswith(
+            (
+                "redis.",
+                "aioredis.",
+                "src.gateway.infrastructure.redis_client.",
+                "gateway.infrastructure.redis_client.",
+            )
+        ):
+            if not allow_redis:
+                violations.append(
+                    BoundaryViolation(
+                        file_path=filepath_str,
+                        line_number=lineno,
+                        imported_module=imp,
+                        rule_violated="Layer 2 direct Redis client/state mutation import forbidden (Redis state is kernel-owned)",
+                    )
+                )
+        if LAYER_3_INTEGRATIONS_PATTERN.match(imp):
+            violations.append(
+                BoundaryViolation(
+                    file_path=filepath_str,
+                    line_number=lineno,
+                    imported_module=imp,
+                    rule_violated="Layer 2 → Layer 3 (cage_* must not import integrations)",
+                )
+            )
+        if LAYER_3_BRIDGE_PATTERN.match(imp):
+            violations.append(
+                BoundaryViolation(
+                    file_path=filepath_str,
+                    line_number=lineno,
+                    imported_module=imp,
+                    rule_violated="Layer 2 → Layer 3 (cage_* must not import compliance_bridge)",
+                )
+            )
+        if LAYER_4_GFA_PATTERN.match(imp):
+            violations.append(
+                BoundaryViolation(
+                    file_path=filepath_str,
+                    line_number=lineno,
+                    imported_module=imp,
+                    rule_violated="Layer 2 → Layer 4 (cage_* must not import governed_financial_advisor)",
+                )
+            )
+        if OFFLINE_EVAL_PATTERN.match(imp):
+            violations.append(
+                BoundaryViolation(
+                    file_path=filepath_str,
+                    line_number=lineno,
+                    imported_module=imp,
+                    rule_violated="Layer 2 → Offline (cage_* must not import eval_harness)",
+                )
+            )
+
+    for sym, lineno in visitor.symbol_refs:
+        if sym in _LAYER_2_SIGNING_KEY_SYMBOLS:
+            violations.append(
+                BoundaryViolation(
+                    file_path=filepath_str,
+                    line_number=lineno,
+                    imported_module=sym,
+                    rule_violated="Layer 2 signing-key primitive forbidden (signing keys are kernel-owned)",
+                )
+            )
+        elif sym in _LAYER_2_SEAL_MINT_SYMBOLS:
+            violations.append(
+                BoundaryViolation(
+                    file_path=filepath_str,
+                    line_number=lineno,
+                    imported_module=sym,
+                    rule_violated="Layer 2 routing-seal minting forbidden (domains verify/consume seals via verify_and_consume_seal)",
+                )
+            )
+        elif sym in _LAYER_2_KMS_SIGNER_SYMBOLS and not allow_kms_signer:
+            violations.append(
+                BoundaryViolation(
+                    file_path=filepath_str,
+                    line_number=lineno,
+                    imported_module=sym,
+                    rule_violated="Layer 2 direct KMSGovernanceSigner access forbidden",
+                )
+            )
+        elif sym in _LAYER_2_RECONCILIATION_SYMBOLS and not allow_recon:
+            violations.append(
+                BoundaryViolation(
+                    file_path=filepath_str,
+                    line_number=lineno,
+                    imported_module=sym,
+                    rule_violated="Layer 2 fence-epoch / snapshot-signature inspection forbidden (reconciliation is kernel-owned)",
+                )
+            )
+
+    for literal, lineno in visitor.string_literals:
+        if "redis.call(" in literal and not allow_redis:
+            violations.append(
+                BoundaryViolation(
+                    file_path=filepath_str,
+                    line_number=lineno,
+                    imported_module="redis.call(...)",
+                    rule_violated="Layer 2 inline Redis Lua state mutation forbidden (CBF/ledger mutations are kernel-owned)",
+                )
+            )
+
+    if violations:
+        deduped: list[BoundaryViolation] = []
+        seen_keys: set[tuple[int, str]] = set()
+        for v in violations:
+            key = (v.line_number, v.rule_violated)
+            if key not in seen_keys:
+                seen_keys.add(key)
+                deduped.append(v)
+        violations = deduped
+    if verbose:
+        for v in violations:
+            print(
+                f"❌ {v.file_path}:{v.line_number}: {v.imported_module} ({v.rule_violated})"
+            )
+    return violations
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check layer import boundaries")
     parser.add_argument("--verbose", "-v", action="store_true", help="Verbose output")
@@ -752,6 +1063,35 @@ def main() -> int:
             violations = check_integrations_boundaries(py_file, verbose=args.verbose)
             all_violations.extend(violations)
         print(f"📊 Reverse scan: {integrations_count} files in {LAYER_3_INTEGRATIONS}/")
+
+    # Layer 2 capability isolation scan (src/cage_*/)
+    layer2_dirs = sorted(
+        p
+        for p in Path("src").glob("cage_*")
+        if p.is_dir() and "__pycache__" not in str(p)
+    )
+    layer2_count = 0
+    for layer2_dir in layer2_dirs:
+        for lua_file in sorted(layer2_dir.rglob("*.lua")):
+            v = BoundaryViolation(
+                file_path=lua_file.as_posix(),
+                line_number=1,
+                imported_module=lua_file.name,
+                rule_violated="Layer 2 external .lua script forbidden (CBF Lua is kernel-owned)",
+            )
+            all_violations.append(v)
+            if args.verbose:
+                print(f"❌ {v.file_path}:1: {v.imported_module} ({v.rule_violated})")
+        for py_file in sorted(layer2_dir.rglob("*.py")):
+            if "__pycache__" in str(py_file):
+                continue
+            layer2_count += 1
+            all_violations.extend(
+                check_layer2_boundaries(py_file, verbose=args.verbose)
+            )
+    print(
+        f"📊 Layer 2 capability scan: {layer2_count} files across {len(layer2_dirs)} domain plugin(s)"
+    )
 
     if all_violations:
         print(f"\n❌ BOUNDARY VIOLATIONS DETECTED ({len(all_violations)}):\n")

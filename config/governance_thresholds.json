@@ -100,7 +100,9 @@
     },
     "healthcare": {
       "min_therapeutic_concentration": 5.0,
-      "_comment": "Minimum therapeutic serum concentration (mg/L) for dose barrier CBF validation."
+      "toxic_ceiling_concentration": 20.0,
+      "gamma": 0.4,
+      "_comment": "Minimum therapeutic serum concentration (mg/L), toxic ceiling (mg/L), and CBF decay gamma for dose barrier CBF validation."
     },
     "physical_ai": {
       "min_separation_distance_mm": 500.0,
