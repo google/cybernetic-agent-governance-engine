@@ -38,15 +38,18 @@ import sys
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, cast
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
 from src.gateway.governance.env_posture import resolve_deployment_region
 from src.gateway.governance.schemas.regional_overlay import (
     RegionalOverlayError,
+    load_global_domains,
     load_regional_domains,
     overlay_domains,
+    strip_annotations,
 )
 from src.gateway.governance.vendor.jcs import canonicalize
 
@@ -441,6 +444,10 @@ class GovernanceThresholds(BaseModel):
     # model is built directly rather than by load_and_validate_thresholds).
     region: str = ""
 
+    # Pre-overlay clean global ``domains`` captured when loaded (excluded from
+    # model_dump() / thresholds_digest(), preserved across model_copy()).
+    _global_domains: dict[str, dict[str, Any]] | None = PrivateAttr(default=None)
+
     tier1_keywords: list[str] = Field(default_factory=list)
 
     # AI 600-1 §2.1 CBRN keyword list (US_FED only)
@@ -673,6 +680,17 @@ def load_and_validate_thresholds(
         logger.critical("❌ %s", msg)
         raise ThresholdsConfigurationError(msg) from exc
 
+    raw_global_domains = raw.get("domains", {})
+    clean_global_domains = (
+        {
+            str(k): strip_annotations(v)
+            for k, v in raw_global_domains.items()
+            if not str(k).startswith("_") and isinstance(v, Mapping)
+        }
+        if isinstance(raw_global_domains, Mapping)
+        else {}
+    )
+
     resolved_region = (region if region is not None else _active_region()).upper()
     try:
         raw["domains"] = overlay_domains(
@@ -693,6 +711,7 @@ def load_and_validate_thresholds(
         msg = f"governance_thresholds.json failed schema validation: {exc}"
         logger.critical("❌ %s — aborting startup.", msg)
         raise ThresholdsConfigurationError(msg) from exc
+    thresholds._global_domains = clean_global_domains
 
     logger.info(
         "✅ Governance thresholds validated: region=%s, confidence=%.2f, "
@@ -850,6 +869,16 @@ def get_reconciliation_pending_debit_max_age_seconds() -> float:
 # Module-level lazy proxy — import this in governance modules without
 # performing disk I/O, region resolution, or sys.exit(1) at import time.
 # ---------------------------------------------------------------------------
+
+
+def global_domains_for(thresholds: GovernanceThresholds) -> dict[str, dict[str, Any]]:
+    """Return the pre-overlay global ``domains`` sections corresponding to ``thresholds``."""
+    captured = getattr(thresholds, "_global_domains", None)
+    if isinstance(captured, dict):
+        return captured
+    return load_global_domains(
+        Path(os.environ.get("GOVERNANCE_THRESHOLDS_PATH", _DEFAULT_CONFIG_PATH))
+    )
 
 
 class _LazyThresholdsProxy:

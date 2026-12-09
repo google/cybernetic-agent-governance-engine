@@ -16,7 +16,13 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+from src.gateway.governance.contracts import (
+    MONOTONICITY_HIGHER_IS_STRICTER,
+    MONOTONICITY_LOWER_IS_STRICTER,
+    StrictFiniteFloat,
+)
 
 
 class PhysicalAIThresholds(BaseModel):
@@ -27,19 +33,27 @@ class PhysicalAIThresholds(BaseModel):
     src/cage_physical_ai/invariants.py resolve at registration (V3).
     """
 
-    min_separation_distance_mm: float = Field(
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    min_separation_distance_mm: StrictFiniteFloat = Field(
         default=500.0,
         gt=0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_HIGHER_IS_STRICTER},
         description="Minimum human-robot separation distance (mm) for the spatial separation barrier",
     )
-    max_velocity_mm_s: float = Field(
+    max_velocity_mm_s: StrictFiniteFloat = Field(
         default=250.0,
         gt=0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
         description="Maximum end-effector velocity (mm/s) for the kinematic velocity barrier",
     )
-    max_joint_torque_nm: float = Field(
+    max_joint_torque_nm: StrictFiniteFloat = Field(
         default=50.0,
         gt=0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
         description="Maximum joint torque (N·m) for the torque saturation barrier",
     )
 

@@ -23,7 +23,26 @@ assembly instead of silently leaving the global value in force.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
+
+from src.gateway.governance.contracts import (
+    MONOTONICITY_HIGHER_IS_STRICTER,
+    MONOTONICITY_IMMUTABLE,
+    MONOTONICITY_LOWER_IS_STRICTER,
+    MONOTONICITY_NORM_METADATA,
+    MONOTONICITY_SUPERSET_REQUIRED,
+    MONOTONICITY_TRUE_IS_STRICTER,
+    StrictFiniteFloat,
+    StrictNonBoolInt,
+)
 
 
 class _FinanceSection(BaseModel):
@@ -31,36 +50,74 @@ class _FinanceSection(BaseModel):
 
 
 class CbfThresholds(_FinanceSection):
-    min_cash_balance: float = Field(
-        ..., gt=0, description="Minimum cash balance floor (USD)."
+    min_cash_balance: StrictFiniteFloat = Field(
+        ...,
+        gt=0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_HIGHER_IS_STRICTER},
+        description="Minimum cash balance floor (USD).",
     )
-    gamma: float = Field(..., gt=0, lt=1, description="CBF decay factor g in (0,1).")
+    gamma: StrictFiniteFloat = Field(
+        ...,
+        gt=0,
+        lt=1,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
+        description="CBF decay factor g in (0,1).",
+    )
 
 
 class DrawdownThresholds(_FinanceSection):
-    limit: float = Field(
-        ..., gt=0.0, lt=1.0, description="Max portfolio drawdown fraction [0,1)."
+    limit: StrictFiniteFloat = Field(
+        ...,
+        gt=0.0,
+        lt=1.0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
+        description="Max portfolio drawdown fraction [0,1).",
     )
 
 
 class StpaThresholds(_FinanceSection):
-    uca5_drawdown_threshold_pct: float = Field(
-        ..., gt=0, description="UCA-5 drawdown % trigger (e.g. 4.5)."
+    uca5_drawdown_threshold_pct: StrictFiniteFloat = Field(
+        ...,
+        gt=0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
+        description="UCA-5 drawdown % trigger (e.g. 4.5).",
     )
-    uca6_max_order_volume_fraction: float = Field(
-        ..., gt=0, lt=1, description="UCA-6 max order/daily-vol fraction."
+    uca6_max_order_volume_fraction: StrictFiniteFloat = Field(
+        ...,
+        gt=0,
+        lt=1,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
+        description="UCA-6 max order/daily-vol fraction.",
     )
-    max_sell_portfolio_fraction: float = Field(
-        ..., gt=0, lt=1, description="FIN-1: max fraction of portfolio sold per order."
+    max_sell_portfolio_fraction: StrictFiniteFloat = Field(
+        ...,
+        gt=0,
+        lt=1,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
+        description="FIN-1: max fraction of portfolio sold per order.",
     )
-    max_latency_ms: float = Field(
-        ..., gt=0, description="FIN-2: max trade round-trip ms."
+    max_latency_ms: StrictFiniteFloat = Field(
+        ...,
+        gt=0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
+        description="FIN-2: max trade round-trip ms.",
     )
 
 
 class ConsensusThresholds(_FinanceSection):
-    threshold_usd: float = Field(
-        ..., gt=0, description="USD amount above which consensus check is triggered."
+    threshold_usd: StrictFiniteFloat = Field(
+        ...,
+        gt=0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
+        description="USD amount above which consensus check is triggered.",
     )
 
 
@@ -74,19 +131,23 @@ class MinTradeConfidenceNorm(_FinanceSection):
     ``governing_version`` and a re-issued warrant.
     """
 
-    value: float = Field(
+    value: StrictFiniteFloat = Field(
         ...,
         gt=0.0,
         le=1.0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_HIGHER_IS_STRICTER},
         description="Minimum agent confidence to execute a trade (0, 1].",
     )
     requires_warrant: StrictBool = Field(
         ...,
+        json_schema_extra={"monotonicity": MONOTONICITY_TRUE_IS_STRICTER},
         description="Whether reliance on this floor needs a verified warrant.",
     )
     governing_version: str | None = Field(
         default=None,
         min_length=1,
+        json_schema_extra={"monotonicity": MONOTONICITY_NORM_METADATA},
         description="Governance version a warrant for this floor must name.",
     )
 
@@ -111,7 +172,7 @@ class TradeConfidenceThresholds(_FinanceSection):
 
 
 class BoundingThresholds(_FinanceSection):
-    enabled_contracts: list[str] = Field(
+    enabled_contracts: list[StrictStr] = Field(
         default_factory=lambda: [
             "B1",
             "B2",
@@ -123,42 +184,63 @@ class BoundingThresholds(_FinanceSection):
             "B8",
             "B9",
             "B10",
-        ]
+        ],
+        min_length=1,
+        json_schema_extra={"monotonicity": MONOTONICITY_SUPERSET_REQUIRED},
     )
-    max_single_order_usd: float = Field(
+
+    @field_validator("enabled_contracts")
+    @classmethod
+    def _contracts_nonempty_strings(cls, value: list[str]) -> list[str]:
+        if any(not item.strip() for item in value):
+            raise ValueError("enabled_contracts must contain non-empty contract IDs")
+        return value
+
+    max_single_order_usd: StrictFiniteFloat = Field(
         default=50000.0,
         gt=0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
         description="B1 — Maximum single-order notional value (USD).",
     )
-    min_liquidity_depth_ratio: float = Field(
+    min_liquidity_depth_ratio: StrictFiniteFloat = Field(
         default=10.0,
         gt=0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_HIGHER_IS_STRICTER},
         description="B3 — Minimum liquidity depth ratio (order_book_depth_usd / trade_amount).",
     )
-    max_volatility_percentile: float = Field(
+    max_volatility_percentile: StrictFiniteFloat = Field(
         default=75.0,
         ge=0.0,
         le=100.0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
         description="B5 — Maximum volatility percentile (0-100).",
     )
-    volatility_window_days: int = Field(
+    volatility_window_days: StrictNonBoolInt = Field(
         default=30,
         gt=0,
+        json_schema_extra={"monotonicity": MONOTONICITY_IMMUTABLE},
         description="B5 — Volatility observation window in days.",
     )
-    max_twap_slippage_bps: float = Field(
+    max_twap_slippage_bps: StrictFiniteFloat = Field(
         default=50.0,
         gt=0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
         description="B8 — Maximum TWAP slippage in basis points.",
     )
-    twap_window_seconds: int = Field(
+    twap_window_seconds: StrictNonBoolInt = Field(
         default=300,
         gt=0,
+        json_schema_extra={"monotonicity": MONOTONICITY_IMMUTABLE},
         description="B8 — TWAP window duration in seconds.",
     )
-    b10_min_rollback_window_seconds: int = Field(
+    b10_min_rollback_window_seconds: StrictNonBoolInt = Field(
         default=60,
         ge=60,
+        json_schema_extra={"monotonicity": MONOTONICITY_HIGHER_IS_STRICTER},
         description="B10 — Minimum rollback window in seconds.",
     )
 

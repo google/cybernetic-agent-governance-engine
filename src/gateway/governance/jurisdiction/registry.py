@@ -17,10 +17,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from types import MappingProxyType
 from typing import Protocol
 
 from src.gateway.governance.consequence_magnitude import ConsequenceMagnitudes
+from src.gateway.governance.jurisdiction.catalog import load_catalog
 from src.gateway.governance.jurisdiction.contribution import JurisdictionContribution
 
 
@@ -98,4 +100,20 @@ def resolve_jurisdiction(
         raise ValueError(
             f"no jurisdiction entry for region {resolved!r}; known: {sorted(JURISDICTIONS)}"
         )
-    return factory(consequence_magnitudes=consequence_magnitudes)
+    result = factory(consequence_magnitudes=consequence_magnitudes)
+    catalog_entry = load_catalog().jurisdictions.get(resolved)
+    if catalog_entry is not None:
+        return replace(
+            result,
+            warrant_policy=(
+                result.warrant_policy
+                if result.warrant_policy is not None
+                else catalog_entry.warrant_policy
+            ),
+            target_governing_version=(
+                result.target_governing_version
+                if result.target_governing_version is not None
+                else catalog_entry.target_governing_version
+            ),
+        )
+    return result

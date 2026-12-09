@@ -27,7 +27,9 @@ from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, runtime_checkable
+
+from pydantic import BeforeValidator, Field
 
 from src.gateway.governance.refusal_projection import (
     EvaluatedParamKind,
@@ -795,6 +797,63 @@ class SagaCompensator(Protocol):
         ...
 
 
+#: Supported threshold overlay monotonicity directions declared on domain schema fields.
+MONOTONICITY_HIGHER_IS_STRICTER = "higher_is_stricter"
+MONOTONICITY_LOWER_IS_STRICTER = "lower_is_stricter"
+MONOTONICITY_SUPERSET_REQUIRED = "superset_required"
+MONOTONICITY_TRUE_IS_STRICTER = "true_is_stricter"
+MONOTONICITY_IMMUTABLE = "immutable"
+MONOTONICITY_NORM_METADATA = "norm_metadata"
+
+VALID_THRESHOLD_MONOTONICITIES: frozenset[str] = frozenset(
+    {
+        MONOTONICITY_HIGHER_IS_STRICTER,
+        MONOTONICITY_LOWER_IS_STRICTER,
+        MONOTONICITY_SUPERSET_REQUIRED,
+        MONOTONICITY_TRUE_IS_STRICTER,
+        MONOTONICITY_IMMUTABLE,
+        MONOTONICITY_NORM_METADATA,
+    }
+)
+
+
+def is_canonical_threshold_path(path: str) -> bool:
+    """Return True iff ``path`` is a canonical ``domains.<section>.<leaf...>`` dotted path."""
+    if not isinstance(path, str) or not path or "/" in path or "\\" in path:
+        return False
+    parts = path.split(".")
+    if len(parts) < 3 or parts[0] != "domains":
+        return False
+    return all(
+        part
+        and not part.startswith("_")
+        and part.isascii()
+        and part.replace("_", "").isalnum()
+        for part in parts[1:]
+    )
+
+
+def reject_threshold_bool(value: Any) -> Any:
+    """Reject boolean inputs on numeric threshold fields (Python ``bool`` is an ``int``)."""
+    if isinstance(value, bool):
+        raise ValueError("boolean value is not permitted for numeric threshold")
+    return value
+
+
+#: Finite numeric float that explicitly rejects ``bool``, ``NaN``, and ``±Inf``.
+StrictFiniteFloat = Annotated[
+    float,
+    BeforeValidator(reject_threshold_bool),
+    Field(allow_inf_nan=False),
+]
+
+#: Integer that explicitly rejects ``bool``.
+StrictNonBoolInt = Annotated[
+    int,
+    BeforeValidator(reject_threshold_bool),
+]
+
+
 @dataclass(frozen=True)
 class NormBinding:
     """A domain norm the kernel may be asked to rely on, declared as data.
@@ -802,8 +861,10 @@ class NormBinding:
     A plugin declares each norm it enforces whose reliance may need an
     institutional warrant: ``norm_id`` is the issuer-facing identifier,
     ``value`` the exact value the plugin enforces, and ``actions`` the
-    actions the norm governs. Whether a warrant is required is regional
-    configuration, not plugin code.
+    actions the norm governs. ``threshold_path`` (optional for backward
+    compatibility; required to join against ``overridden_paths``) is the
+    canonical dotted threshold leaf path under ``domains.<section>...``.
+    Whether a warrant is required is regional configuration, not plugin code.
 
     When ``requires_warrant`` is true, ``governing_version`` names the
     governance version the warrant must have been issued for; the kernel
@@ -818,6 +879,7 @@ class NormBinding:
     requires_warrant: bool
     actions: frozenset[str]
     governing_version: str | None = None
+    threshold_path: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.norm_id, str) or not self.norm_id:
@@ -850,6 +912,13 @@ class NormBinding:
         ):
             raise ValueError(
                 f"NormBinding {self.norm_id!r}: governing_version must be a "
+                "non-empty string or None"
+            )
+        if self.threshold_path is not None and (
+            not isinstance(self.threshold_path, str) or not self.threshold_path.strip()
+        ):
+            raise ValueError(
+                f"NormBinding {self.norm_id!r}: threshold_path must be a "
                 "non-empty string or None"
             )
         if self.requires_warrant and self.governing_version is None:
