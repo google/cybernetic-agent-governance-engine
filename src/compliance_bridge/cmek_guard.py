@@ -77,17 +77,17 @@ _KMS_KEY_PATTERN = re.compile(
     r"^projects/[^/]+/locations/[^/]+/keyRings/[^/]+/cryptoKeys/[^/]+"
 )
 
+from src.gateway.governance.jurisdiction.catalog import (
+    load_runtime_metadata_optional,
+)
+
 # ---------------------------------------------------------------------------
-# FINDING-03 (HIGH) — Jurisdictional encryption citation map
+# FINDING-03 (HIGH) — Jurisdictional encryption citation resolution
 #
 # The underlying CMEK validation logic is universal (ISO 42001 A.8.4).
-# Only the regulatory citation label is jurisdictional.
+# Only the regulatory citation label is jurisdictional, resolved via the
+# per-region runtime metadata artifact (``config/jurisdictions/*_RUNTIME.json``).
 # ---------------------------------------------------------------------------
-_ENCRYPTION_CITATION: dict[str, str] = {
-    "US_FED": "NIST SC-28 / FedRAMP HIGH (POAM-014)",
-    "EU_ECB": "GDPR Art. 32 (encryption of personal data at rest)",
-    "APAC_MAS": "MAS TRM §9.1 (encryption of data at rest)",
-}
 _ENCRYPTION_CITATION_DEFAULT = "ISO 42001 A.8.4 (AI system operation controls)"
 
 
@@ -150,7 +150,10 @@ def validate_cmek_configuration(region: str | None = None) -> dict:
         }
 
     active_region = region if region is not None else _get_region()
-    citation = _ENCRYPTION_CITATION.get(active_region, _ENCRYPTION_CITATION_DEFAULT)
+    meta = load_runtime_metadata_optional(active_region)
+    citation = (
+        meta.encryption_citation if meta is not None else _ENCRYPTION_CITATION_DEFAULT
+    )
 
     key_name = os.environ.get("CMEK_KEY_RESOURCE_NAME", "").strip()
     warnings: list[str] = []

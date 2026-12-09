@@ -47,6 +47,14 @@ def _clone_config_tree(tmp_path: Path) -> Path:
         REPO_ROOT / "schemas" / "jurisdictions.schema.json",
         tmp_path / "schemas" / "jurisdictions.schema.json",
     )
+    shutil.copy2(
+        REPO_ROOT / "schemas" / "jurisdiction_runtime.schema.json",
+        tmp_path / "schemas" / "jurisdiction_runtime.schema.json",
+    )
+    shutil.copytree(
+        REPO_ROOT / "config" / "jurisdictions",
+        tmp_path / "config" / "jurisdictions",
+    )
     shutil.copytree(
         REPO_ROOT / "config" / "compliance",
         tmp_path / "config" / "compliance",
@@ -156,8 +164,18 @@ def test_planted_partial_correspondence_when_baselines_exist_but_runtime_table_o
             {
                 **copy.deepcopy(j["US_FED"]),
                 "framework_key": "JP_FSA_FRAMEWORK",
+                "runtime_metadata_path": "config/jurisdictions/JP_FSA_RUNTIME.json",
             },
         ),
+    )
+    jp_runtime = json.loads(
+        (root / "config" / "jurisdictions" / "APAC_MAS_RUNTIME.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    jp_runtime["region"] = "JP_FSA"
+    (root / "config" / "jurisdictions" / "JP_FSA_RUNTIME.json").write_text(
+        json.dumps(jp_runtime, indent=2), encoding="utf-8"
     )
     (root / "config" / "compliance" / "JP_FSA_BASELINE.json").write_text(
         json.dumps({"_region": "JP_FSA"}), encoding="utf-8"

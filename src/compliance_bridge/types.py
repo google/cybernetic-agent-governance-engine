@@ -65,6 +65,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.gateway.governance.jurisdiction.catalog import (
+    load_catalog,
+    load_runtime_metadata_optional,
+)
+
 # ---------------------------------------------------------------------------
 # ComplianceMetrics — the JSON response shape returned by GET /v1/metrics/:control_id
 # This is the exact object that Lula's OPA Rego provider receives as `input`.
@@ -424,123 +429,8 @@ _UNIVERSAL_CONTROLS: dict[str, dict] = {
     },
 }
 
-_JURISDICTIONAL_CONTROLS: dict[str, dict[str, dict]] = {
-    # ------------------------------------------------------------------
-    # US_FED — NIST SP 800-53 Rev 5 / FedRAMP HIGH / NIST AI 600-1
-    # CAGE_DEPLOYMENT_REGION=US_FED only. No legal force in EU_ECB or APAC_MAS.
-    # ------------------------------------------------------------------
-    "US_FED": {
-        "SA-11": {
-            "name": "STPA Compiler — Developer Safety Testing",
-            "scoreName": "nist.SA-11.passed",
-            "iso_clause": "NIST SP 800-53 Rev 5 SA-11",
-            "frameworks": {
-                "fedramp": "SA-11 (Developer Testing and Evaluation)",
-                "nist_ai_rmf": "MEASURE 1.1",
-            },
-        },
-        "SC-7": {
-            "name": "Boundary Protection — Cilium L7 Egress Lockdown",
-            "scoreName": "nist.SC-7.passed",
-            "iso_clause": "NIST SP 800-53 Rev 5 SC-7",
-            "frameworks": {
-                "fedramp": "SC-7 (Boundary Protection)",
-                "aarm": "AARM-V10 (Data Exfiltration)",
-            },
-        },
-        "SC-8": {
-            "name": "Transmission Confidentiality — Linkerd mTLS",
-            "scoreName": "nist.SC-8.passed",
-            "iso_clause": "NIST SP 800-53 Rev 5 SC-8",
-            "frameworks": {
-                "fedramp": "SC-8 (Transmission Confidentiality and Integrity)",
-                "aarm": "AARM-V4 (Cross-Agent Propagation), AARM-V11 (Model Substitution)",
-            },
-        },
-        "AC-2": {
-            "name": "Account Management",
-            "scoreName": "fedramp.AC-2.passed",
-            "iso_clause": "NIST SP 800-53 Rev 5 AC-2",
-            "frameworks": {
-                "fedramp": "AC-2 (Account Management)",
-            },
-        },
-        "IR-1": {
-            "name": "Incident Response Policy and Procedures",
-            "scoreName": "fedramp.IR-1.passed",
-            "iso_clause": "NIST SP 800-53 Rev 5 IR-1",
-            "frameworks": {
-                "fedramp": "IR-1 (Incident Response Policy and Procedures)",
-            },
-        },
-        "AU-2": {
-            "name": "Audit Events — Application OTel, Evidence Custody & Workload Monitoring",
-            "scoreName": "nist.AU-2.passed",
-            "iso_clause": "NIST SP 800-53 Rev 5 AU-2",
-            "frameworks": {
-                "fedramp": "AU-2 (Event Logging)",
-                "nist_ai_rmf": "GOVERN-5",
-            },
-        },
-        "SI-7": {
-            "name": "Software Integrity — Image Digest Pinning & Binary Authorization",
-            "scoreName": "nist.SI-7.passed",
-            "iso_clause": "NIST SP 800-53 Rev 5 SI-7",
-            "frameworks": {
-                "fedramp": "SI-7 (Software, Firmware, and Information Integrity)",
-            },
-        },
-        "SI-10": {
-            "name": "Input Validation — Multi-Component Protection",
-            "scoreName": "nist.SI-10.passed",
-            "iso_clause": "NIST SP 800-53 Rev 5 SI-10",
-            "frameworks": {
-                "fedramp": "SI-10 (Information Input Validation)",
-                "aarm": "AARM-V5 (Prompt Injection), AARM-V10 (Data Exfiltration)",
-            },
-            # Multi-component control implemented jointly by:
-            # (1) NeMo Guardrails — PII validation, content masking
-            # (2) STPA UCA rules + domain OPA policy — parameter value validation
-            #     (FTRA classifies irreversibility only; docs/governance/FTRA_SCOPE.md)
-        },
-    },
-    # ------------------------------------------------------------------
-    # EU_ECB — EU AI Act (2024/1689) / GDPR / DORA
-    # CAGE_DEPLOYMENT_REGION=EU_ECB only.
-    # ------------------------------------------------------------------
-    "EU_ECB": {
-        "Article 12": {
-            "name": "Record-Keeping",
-            "scoreName": "eu_ai_act.Article_12.passed",
-            "iso_clause": "EU AI Act Art. 12",
-            "frameworks": {
-                "eu_ai_act": "Art. 12 (Record-Keeping)",
-            },
-        },
-        "Article 13": {
-            "name": "Transparency & Human Oversight",
-            "scoreName": "eu_ai_act.Article_13.passed",
-            "iso_clause": "EU AI Act Art. 13",
-            "frameworks": {
-                "eu_ai_act": "Art. 13 (Transparency & Human Oversight)",
-            },
-        },
-    },
-    # ------------------------------------------------------------------
-    # APAC_MAS — MAS FEAT / MAS Notice 655 / MAS TRM
-    # CAGE_DEPLOYMENT_REGION=APAC_MAS only.
-    # ------------------------------------------------------------------
-    "APAC_MAS": {
-        "MAS-FEAT-1": {
-            "name": "Fairness Assessment",
-            "scoreName": "mas_feat.MAS_FEAT_1.passed",
-            "iso_clause": "MAS FEAT Principle 1 (Fairness)",
-            "frameworks": {
-                "mas_feat": "MAS FEAT Principle 1 — Fairness",
-            },
-        },
-    },
-}
+# Jurisdictional control metadata is authored per-region in
+# ``config/jurisdictions/<REGION>_RUNTIME.json`` (loaded via ``catalog.py``).
 
 
 def get_control_meta(region: str) -> dict[str, dict]:
@@ -551,15 +441,20 @@ def get_control_meta(region: str) -> dict[str, dict]:
     that each deployment only exposes its applicable compliance framework.
 
     Args:
-        region: CAGE_DEPLOYMENT_REGION value — one of "US_FED", "EU_ECB",
-                "APAC_MAS".  Unknown values return universal controls only.
+        region: CAGE_DEPLOYMENT_REGION value.  Unknown values return universal controls only.
 
     Returns:
         A dict mapping control_id → control metadata for the given region.
     """
+    meta = load_runtime_metadata_optional(region)
+    extra = (
+        {cid: dict(cmeta) for cid, cmeta in meta.controls.items()}
+        if meta is not None
+        else {}
+    )
     return {
         **_UNIVERSAL_CONTROLS,
-        **_JURISDICTIONAL_CONTROLS.get(region, {}),
+        **extra,
     }
 
 
@@ -567,7 +462,7 @@ def get_control_meta(region: str) -> dict[str, dict]:
 # SUPPORTED_CONTROLS — ordered list of ALL known control IDs.
 #
 # Includes universal ISO 42001 controls AND all jurisdictional controls
-# (US_FED, EU_ECB, APAC_MAS) so that:
+# from registered catalog entries so that:
 #   - FRAMEWORK_CONTROLS values are always a subset of SUPPORTED_CONTROLS
 #   - ISO_CONTROL_MAP values (universal only) are always a subset
 #   - The /v1/controls endpoint can filter by region at request time
@@ -577,8 +472,11 @@ def get_control_meta(region: str) -> dict[str, dict]:
 # ---------------------------------------------------------------------------
 
 _ALL_CONTROLS: dict[str, dict] = dict(_UNIVERSAL_CONTROLS)
-for _region_controls in _JURISDICTIONAL_CONTROLS.values():
-    _ALL_CONTROLS.update(_region_controls)
+for _region in load_catalog().jurisdictions:
+    _reg_meta = load_runtime_metadata_optional(_region)
+    if _reg_meta is not None:
+        for _cid, _cmeta in _reg_meta.controls.items():
+            _ALL_CONTROLS[_cid] = dict(_cmeta)
 
 SUPPORTED_CONTROLS: list[str] = list(_ALL_CONTROLS.keys())
 
@@ -623,24 +521,6 @@ _UNIVERSAL_SLA: dict[str, int] = {
     "A.5.3": 14_400,  # Logging — max 4 h stale  (ISO 42001 A.5.3)
 }
 
-_JURISDICTIONAL_SLA: dict[str, dict[str, int]] = {
-    # US_FED: NIST SP 800-53 infrastructure controls — daily cadence is acceptable
-    "US_FED": {
-        "SC-8": 86_400,  # mTLS — daily is fine (infrastructure-level, NIST SC-8)
-        "SC-7": 86_400,  # Cilium L7 — daily is fine (NIST SC-7)
-        "AU-2": 3_600,  # Kernel audit events — max 1 h stale (NIST AU-2 continuous monitoring)
-        "SI-7": 14_400,  # File integrity — max 4 h stale (NIST SI-7)
-    },
-    # EU_ECB: DORA Art. 10 mandates tighter audit logging cadence
-    "EU_ECB": {
-        "Article 12": 14_400,  # EU AI Act Art. 12 record-keeping — max 4 h stale
-    },
-    # APAC_MAS: MAS Notice 655 audit logging
-    "APAC_MAS": {
-        "MAS-FEAT-1": 86_400,  # MAS FEAT fairness — daily assessment
-    },
-}
-
 
 def get_sla_seconds(region: str) -> dict[str, int]:
     """Return SLA thresholds applicable to the given deployment region.
@@ -650,62 +530,23 @@ def get_sla_seconds(region: str) -> dict[str, int]:
     excluded so the SLA monitor only alerts on applicable controls.
 
     Args:
-        region: CAGE_DEPLOYMENT_REGION value — one of "US_FED", "EU_ECB",
-                "APAC_MAS".  Unknown values return universal SLA targets only.
+        region: CAGE_DEPLOYMENT_REGION value. Unknown values return universal SLA targets only.
 
     Returns:
         A dict mapping control_id → max acceptable staleness in seconds.
     """
+    meta = load_runtime_metadata_optional(region)
     return {
         **_UNIVERSAL_SLA,
-        **_JURISDICTIONAL_SLA.get(region, {}),
+        **(dict(meta.sla_seconds) if meta is not None else {}),
     }
 
 
 # ---------------------------------------------------------------------------
 # ISO_CONTROL_MAP — governance event name → control ID (universal / ISO 42001)
-#
-# This is the canonical, single source of truth for the entire codebase.
-# All other modules must import from here rather than defining their own copy.
-#
-# Maps governance event hook names (emitted by OTel spans in the Python nodes
-# and TypeScript gateway middleware) to the ISO 42001 Annex A control ID that
-# those events provide evidence for.
-#
-# FINDING-01 follow-up: US_FED-only entries (stpa_compile→SA-11,
-# linkerd_mtls→SC-8, cilium_l7_egress→SC-7) have been moved to
-# _JURISDICTIONAL_CONTROL_MAP["US_FED"] below.  ISO_CONTROL_MAP now contains
-# only universal (ISO 42001 / CAGE-internal) controls so that
-# SUPPORTED_CONTROLS ⊇ ISO_CONTROL_MAP.values() holds in all regions.
-# Use get_iso_control_map(region) to obtain the merged view for a given region.
+# Canonical view lives in ``src/gateway/governance/iso_control.py`` + per-region
+# runtime metadata JSON artifacts; re-exported here for compatibility.
 # ---------------------------------------------------------------------------
-
-_UNIVERSAL_CONTROL_MAP: dict[str, str] = {
-    "nemo_input_scan": "A.9.2",  # Data Privacy / PII Masking
-    "nemo_output_rail": "A.5.2",  # Social Impact / Content Safety
-    "opa_policy_check": "SC-4",  # Fiscal Controls / RBAC
-    "otel_trace": "A.5.3",  # Logging & Monitoring / Audit Trail
-    "stpa_validation": "A.8.4",  # AI System Operation — STPA UCA checks
-    "causal_gatekeeper": "A.6.2",  # AI Lifecycle — DoWhy causal refutation
-    "saga_rollback": "A.8.4",  # AI System Operation — Saga compensating node execution
-    # CAGE v2.0.0+ — AARM primitives
-    "context_accumulate": "A.5.3",  # Context Accumulator chain node — Logging & Monitoring
-    "defer_parking": "A.8.4",  # DEFER state machine — AI System Operation Controls
-    "lula_audit": "A.5.3",  # Periodic in-cluster Lula compliance validation
-}
-
-_JURISDICTIONAL_CONTROL_MAP: dict[str, dict[str, str]] = {
-    # US_FED — NIST SP 800-53 / FedRAMP HIGH governance event mappings.
-    # SR 26-2: these control IDs have no legal force outside US_FED.
-    "US_FED": {
-        "stpa_compile": "SA-11",  # Developer Safety Testing — compiler run
-        "linkerd_mtls": "SC-8",  # Transmission Confidentiality — Linkerd mTLS
-        "cilium_l7_egress": "SC-7",  # Boundary Protection — Cilium FQDN filtering
-        "cilium_l7_flow": "SC-7",  # Cilium L7 FQDN enforcement evidence
-        "ftra_boundary_check": "SI-10",  # FTRA boundary check (value validation delegated to STPA/OPA)
-    },
-}
-
 
 # Re-export get_iso_control_map for backward compatibility
 from src.gateway.governance.iso_control import (

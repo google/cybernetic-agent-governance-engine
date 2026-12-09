@@ -566,3 +566,35 @@ def test_committed_baseline_is_valid_and_repo_has_no_new_violations() -> None:
     assert err is None and state is not None
     assert state.history[0]["event"] == "initial_baseline"
     assert gate.main([]) == 0
+
+
+def test_scan_runtime_metadata_audits_annex_a_crosswalk_in_in_tree_and_package_roots(
+    tmp_path: Path,
+) -> None:
+    root = _mini_repo(tmp_path, "intro\n")
+    assert _run(root, TABLES_DIR, "--init-baseline", "--reason", REASON) == 0
+
+    rt = root / "config" / "jurisdictions" / "US_FED_RUNTIME.json"
+    rt.parent.mkdir(parents=True)
+    rt.write_text(
+        json.dumps(
+            {
+                "schema_version": "cage-jurisdiction-runtime/1",
+                "region": "US_FED",
+                "iso_control": {
+                    "span_attribute": "cage.nist_control",
+                    "annex_a_crosswalk": {"A.9.2": "NOT_A_REAL_99"},
+                    "event_control_map": {},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert _run(root, TABLES_DIR) == 1
+
+    # Also confirm packages/ is inside SCAN_DIRS so packaged files cannot bypass detection.
+    rt.unlink()
+    pkg_doc = root / "packages" / "cage-jurisdiction-apac-mas" / "docs" / "note.md"
+    pkg_doc.parent.mkdir(parents=True)
+    pkg_doc.write_text(BAD_A, encoding="utf-8")
+    assert _run(root, TABLES_DIR) == 1

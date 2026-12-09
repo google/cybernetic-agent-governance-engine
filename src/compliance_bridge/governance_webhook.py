@@ -108,25 +108,10 @@ _INFRASTRUCTURE_BLOCK_EVENT_TYPES: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 # Region guard configuration
 # ---------------------------------------------------------------------------
-
-# Allowed region tokens per jurisdiction
-_REGION_ALLOWED_SUFFIXES: dict[str, list[str]] = {
-    "EU_ECB": [
-        "europe-west1",
-        "europe-west3",
-        "europe-west4",
-    ],
-    "APAC_MAS": [
-        "asia-southeast1",
-        "asia-southeast2",
-    ],
-    "US_FED": [
-        "us-central1",
-        "us-east1",
-        "us-east4",
-        "us-west1",
-    ],
-}
+# Allowed region tokens per jurisdiction live in each region's runtime metadata
+# artifact (config/jurisdictions/<REGION>_RUNTIME.json ->
+# webhook_residency.allowed_region_suffixes), which is deliberately narrower than
+# config/compliance/residency.json cold-storage bucket locations.
 
 # Trusted parent domain suffixes for regional webhook endpoints in enforcing
 # postures. Prevents DNS-label spoofing (e.g. europe-west1.attacker.com) by
@@ -288,7 +273,14 @@ class WebhookRegistry:
                 "forbidden in enforcing postures."
             )
 
-        allowed_regions = _REGION_ALLOWED_SUFFIXES.get(self._region, [])
+        from src.gateway.governance.jurisdiction.catalog import (
+            load_runtime_metadata_optional,
+        )
+
+        meta = load_runtime_metadata_optional(self._region)
+        allowed_regions = (
+            list(meta.webhook_allowed_region_suffixes) if meta is not None else []
+        )
         if not allowed_regions:
             raise ValueError(
                 f"No geographic restrictions configured for region '{self._region}'. "

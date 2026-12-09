@@ -1,0 +1,53 @@
+{
+  "schema_version": "cage-jurisdiction-runtime/1",
+  "region": "EU_ECB",
+  "iso_control": {
+    "span_attribute": "cage.eu_ai_act_control",
+    "annex_a_crosswalk": {
+      "A.5.2": "Art. 9 (Risk Management System)",
+      "A.5.3": "Art. 12 (Record-Keeping)",
+      "A.6.2": "Art. 9 §4 (Lifecycle Risk Management)",
+      "A.8.4": "Art. 13 (Transparency & Human Oversight)",
+      "A.9.2": "Art. 10 (Data Governance)"
+    },
+    "event_control_map": {}
+  },
+  "compliance_bridge": {
+    "controls": {
+      "Article 12": {
+        "name": "Record-Keeping",
+        "scoreName": "eu_ai_act.Article_12.passed",
+        "iso_clause": "EU AI Act Art. 12",
+        "frameworks": {
+          "eu_ai_act": "Art. 12 (Record-Keeping)"
+        }
+      },
+      "Article 13": {
+        "name": "Transparency & Human Oversight",
+        "scoreName": "eu_ai_act.Article_13.passed",
+        "iso_clause": "EU AI Act Art. 13",
+        "frameworks": {
+          "eu_ai_act": "Art. 13 (Transparency & Human Oversight)"
+        }
+      }
+    },
+    "sla_seconds": {
+      "Article 12": 14400
+    },
+    "encryption_citation": "GDPR Art. 32 (encryption of personal data at rest)"
+  },
+  "privacy": {
+    "erasure_citation": "GDPR Art. 17 (right to erasure / right to be forgotten)"
+  },
+  "evidence": {
+    "worm_bucket_env_var": "OSCAL_S3_BUCKET_EU_ECB"
+  },
+  "webhook_residency": {
+    "_comment": "Authored runtime allowlist for governance_webhook.py; deliberately narrower than config/compliance/residency.json cold-storage locations and must not be widened to match residency.json.",
+    "allowed_region_suffixes": [
+      "europe-west1",
+      "europe-west3",
+      "europe-west4"
+    ]
+  }
+}

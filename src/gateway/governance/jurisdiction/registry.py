@@ -16,7 +16,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from types import MappingProxyType
 from typing import Protocol
@@ -53,15 +53,28 @@ def _eu_ai_act(
     return contribution(consequence_magnitudes=consequence_magnitudes)
 
 
-#: Region → factory. ``US_FED`` and ``APAC_MAS`` contribute no tiers; other
-#: jurisdiction obligations (e.g. MAS FEAT, SR 11-7 attestations) need their
-#: own decision before they appear here (D-L item 4).
+_OBLIGATION_FACTORIES: dict[str, Callable[[str], JurisdictionFactory]] = {
+    "none": _no_obligations,
+    "eu_ai_act": lambda _region: _eu_ai_act,
+}
+
+
+def _build_jurisdictions_map() -> dict[str, JurisdictionFactory]:
+    catalog = load_catalog()
+    built: dict[str, JurisdictionFactory] = {}
+    for region, entry in catalog.jurisdictions.items():
+        factory_builder = _OBLIGATION_FACTORIES.get(entry.obligation_factory)
+        if factory_builder is None:
+            raise ValueError(
+                f"unknown obligation_factory {entry.obligation_factory!r} for region {region!r}"
+            )
+        built[region] = factory_builder(region)
+    return built
+
+
+#: Region → factory mapping derived from ``config/jurisdictions.json``.
 JURISDICTIONS: Mapping[str, JurisdictionFactory] = MappingProxyType(
-    {
-        "US_FED": _no_obligations("US_FED"),
-        "APAC_MAS": _no_obligations("APAC_MAS"),
-        "EU_ECB": _eu_ai_act,
-    }
+    _build_jurisdictions_map()
 )
 
 
@@ -90,30 +103,34 @@ def resolve_jurisdiction(
     tiers refuse every action.
 
     Raises:
-        ValueError: ``region`` has no entry in :data:`JURISDICTIONS` — a
+        ValueError: ``region`` has no entry in the jurisdiction catalog — a
             region the kernel cannot attribute obligations to is refused
             rather than silently treated as obligation-free.
     """
     resolved = (region if region is not None else active_region()).strip().upper()
-    factory = JURISDICTIONS.get(resolved)
-    if factory is None:
+    catalog = load_catalog()
+    catalog_entry = catalog.jurisdictions.get(resolved)
+    if catalog_entry is None:
         raise ValueError(
-            f"no jurisdiction entry for region {resolved!r}; known: {sorted(JURISDICTIONS)}"
+            f"no jurisdiction entry for region {resolved!r}; known: {sorted(catalog.jurisdictions)}"
         )
+    factory_builder = _OBLIGATION_FACTORIES.get(catalog_entry.obligation_factory)
+    if factory_builder is None:
+        raise ValueError(
+            f"unknown obligation_factory {catalog_entry.obligation_factory!r} for region {resolved!r}"
+        )
+    factory = factory_builder(resolved)
     result = factory(consequence_magnitudes=consequence_magnitudes)
-    catalog_entry = load_catalog().jurisdictions.get(resolved)
-    if catalog_entry is not None:
-        return replace(
-            result,
-            warrant_policy=(
-                result.warrant_policy
-                if result.warrant_policy is not None
-                else catalog_entry.warrant_policy
-            ),
-            target_governing_version=(
-                result.target_governing_version
-                if result.target_governing_version is not None
-                else catalog_entry.target_governing_version
-            ),
-        )
-    return result
+    return replace(
+        result,
+        warrant_policy=(
+            result.warrant_policy
+            if result.warrant_policy is not None
+            else catalog_entry.warrant_policy
+        ),
+        target_governing_version=(
+            result.target_governing_version
+            if result.target_governing_version is not None
+            else catalog_entry.target_governing_version
+        ),
+    )

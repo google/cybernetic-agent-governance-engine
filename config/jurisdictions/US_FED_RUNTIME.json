@@ -1,0 +1,117 @@
+{
+  "schema_version": "cage-jurisdiction-runtime/1",
+  "region": "US_FED",
+  "iso_control": {
+    "span_attribute": "cage.nist_control",
+    "annex_a_crosswalk": {
+      "A.5.2": "GOVERN 1.1",
+      "A.5.3": "AU-12",
+      "A.6.2": "SA-15",
+      "A.8.4": "SI-7",
+      "A.9.2": "SA-9",
+      "SC-4": "AC-6"
+    },
+    "event_control_map": {
+      "stpa_compile": "SA-11",
+      "linkerd_mtls": "SC-8",
+      "cilium_l7_egress": "SC-7",
+      "cilium_l7_flow": "SC-7",
+      "ftra_boundary_check": "SI-10"
+    }
+  },
+  "compliance_bridge": {
+    "controls": {
+      "SA-11": {
+        "name": "STPA Compiler — Developer Safety Testing",
+        "scoreName": "nist.SA-11.passed",
+        "iso_clause": "NIST SP 800-53 Rev 5 SA-11",
+        "frameworks": {
+          "fedramp": "SA-11 (Developer Testing and Evaluation)",
+          "nist_ai_rmf": "MEASURE 1.1"
+        }
+      },
+      "SC-7": {
+        "name": "Boundary Protection — Cilium L7 Egress Lockdown",
+        "scoreName": "nist.SC-7.passed",
+        "iso_clause": "NIST SP 800-53 Rev 5 SC-7",
+        "frameworks": {
+          "fedramp": "SC-7 (Boundary Protection)",
+          "aarm": "AARM-V10 (Data Exfiltration)"
+        }
+      },
+      "SC-8": {
+        "name": "Transmission Confidentiality — Linkerd mTLS",
+        "scoreName": "nist.SC-8.passed",
+        "iso_clause": "NIST SP 800-53 Rev 5 SC-8",
+        "frameworks": {
+          "fedramp": "SC-8 (Transmission Confidentiality and Integrity)",
+          "aarm": "AARM-V4 (Cross-Agent Propagation), AARM-V11 (Model Substitution)"
+        }
+      },
+      "AC-2": {
+        "name": "Account Management",
+        "scoreName": "fedramp.AC-2.passed",
+        "iso_clause": "NIST SP 800-53 Rev 5 AC-2",
+        "frameworks": {
+          "fedramp": "AC-2 (Account Management)"
+        }
+      },
+      "IR-1": {
+        "name": "Incident Response Policy and Procedures",
+        "scoreName": "fedramp.IR-1.passed",
+        "iso_clause": "NIST SP 800-53 Rev 5 IR-1",
+        "frameworks": {
+          "fedramp": "IR-1 (Incident Response Policy and Procedures)"
+        }
+      },
+      "AU-2": {
+        "name": "Audit Events — Application OTel, Evidence Custody & Workload Monitoring",
+        "scoreName": "nist.AU-2.passed",
+        "iso_clause": "NIST SP 800-53 Rev 5 AU-2",
+        "frameworks": {
+          "fedramp": "AU-2 (Event Logging)",
+          "nist_ai_rmf": "GOVERN-5"
+        }
+      },
+      "SI-7": {
+        "name": "Software Integrity — Image Digest Pinning & Binary Authorization",
+        "scoreName": "nist.SI-7.passed",
+        "iso_clause": "NIST SP 800-53 Rev 5 SI-7",
+        "frameworks": {
+          "fedramp": "SI-7 (Software, Firmware, and Information Integrity)"
+        }
+      },
+      "SI-10": {
+        "name": "Input Validation — Multi-Component Protection",
+        "scoreName": "nist.SI-10.passed",
+        "iso_clause": "NIST SP 800-53 Rev 5 SI-10",
+        "frameworks": {
+          "fedramp": "SI-10 (Information Input Validation)",
+          "aarm": "AARM-V5 (Prompt Injection), AARM-V10 (Data Exfiltration)"
+        }
+      }
+    },
+    "sla_seconds": {
+      "SC-8": 86400,
+      "SC-7": 86400,
+      "AU-2": 3600,
+      "SI-7": 14400
+    },
+    "encryption_citation": "NIST SC-28 / FedRAMP HIGH (POAM-014)"
+  },
+  "privacy": {
+    "erasure_citation": null
+  },
+  "evidence": {
+    "worm_bucket_env_var": "OSCAL_S3_BUCKET_US_FED"
+  },
+  "webhook_residency": {
+    "_comment": "Authored runtime allowlist for governance_webhook.py; deliberately narrower than config/compliance/residency.json cold-storage locations and must not be widened to match residency.json.",
+    "allowed_region_suffixes": [
+      "us-central1",
+      "us-east1",
+      "us-east4",
+      "us-west1"
+    ]
+  }
+}

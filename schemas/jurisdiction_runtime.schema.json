@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/google/cybernetic-agent-governance-engine/schemas/jurisdiction_runtime.schema.json",
+  "title": "CAGE Per-Region Jurisdiction Runtime Metadata Schema",
+  "description": "Schema for config/jurisdictions/<REGION>_RUNTIME.json carrying jurisdiction-scoped control tables, SLA overrides, citations, and webhook endpoint residency suffixes. Note: webhook_residency.allowed_region_suffixes is deliberately narrower than config/compliance/residency.json cold-storage bucket locations and must never be auto-reconciled or widened from residency.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "region",
+    "iso_control",
+    "compliance_bridge",
+    "privacy",
+    "evidence",
+    "webhook_residency"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "cage-jurisdiction-runtime/1"
+    },
+    "region": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]+$"
+    },
+    "iso_control": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "span_attribute",
+        "annex_a_crosswalk",
+        "event_control_map"
+      ],
+      "properties": {
+        "span_attribute": {
+          "type": "string",
+          "minLength": 1
+        },
+        "annex_a_crosswalk": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "event_control_map": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "compliance_bridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "controls",
+        "sla_seconds",
+        "encryption_citation"
+      ],
+      "properties": {
+        "controls": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/controlMeta"
+          }
+        },
+        "sla_seconds": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "encryption_citation": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "privacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "erasure_citation"
+      ],
+      "properties": {
+        "erasure_citation": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "worm_bucket_env_var"
+      ],
+      "properties": {
+        "worm_bucket_env_var": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]+$"
+        }
+      }
+    },
+    "webhook_residency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allowed_region_suffixes"
+      ],
+      "properties": {
+        "_comment": {
+          "type": "string"
+        },
+        "allowed_region_suffixes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "controlMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "scoreName",
+        "iso_clause",
+        "frameworks"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scoreName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "iso_clause": {
+          "type": "string",
+          "minLength": 1
+        },
+        "frameworks": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

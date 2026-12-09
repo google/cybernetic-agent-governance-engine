@@ -69,6 +69,19 @@ def _build_relocated_apac_workspace(tmp_path: Path) -> tuple[Path, Path, Path]:
             }
         )
 
+    runtime_logical = "config/jurisdictions/APAC_MAS_RUNTIME.json"
+    runtime_src = work_repo / runtime_logical
+    runtime_dst = data_dir / "jurisdictions" / "APAC_MAS_RUNTIME.json"
+    runtime_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(runtime_src, runtime_dst)
+    runtime_src.unlink()
+    artifact_mappings.append(
+        {
+            "logical": runtime_logical,
+            "resource": "data/jurisdictions/APAC_MAS_RUNTIME.json",
+        }
+    )
+
     dist_info = site_dir / "cage_jurisdiction_apac_mas-0.1.0.dist-info"
     dist_info.mkdir(parents=True)
     (dist_info / "METADATA").write_text(
@@ -148,6 +161,15 @@ assert not Path("config/compliance/APAC_MAS_BASELINE.json").exists()
 assert not Path("config/thresholds/APAC_MAS_BASELINE.json").exists()
 assert not Path("config/oscal/framework_mappings/MAS_FEAT.json").exists()
 assert not Path("compliance/oscal/system-security-plan-apac-mas.yaml").exists()
+assert not Path("config/jurisdictions/APAC_MAS_RUNTIME.json").exists()
+
+# Verify PR 4a runtime metadata & refactored readers also resolve from the package.
+from src.compliance_bridge.types import get_control_meta, get_sla_seconds
+from src.gateway.governance.jurisdiction.catalog import load_runtime_metadata
+rt_meta = load_runtime_metadata("APAC_MAS")
+assert rt_meta.region == "APAC_MAS"
+assert "MAS-FEAT-1" in get_control_meta("APAC_MAS")
+assert get_sla_seconds("APAC_MAS")["MAS-FEAT-1"] == 86400
 
 # 2. ControlRegistry + import-time HITL constants resolved from package.
 reg = ControlRegistry()
