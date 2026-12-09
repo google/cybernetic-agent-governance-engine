@@ -34,13 +34,19 @@ from pathlib import Path
 from typing import Any
 
 from src.gateway.governance.env_posture import is_enforcing, resolve_deployment_region
+from src.gateway.governance.jurisdiction.catalog import (
+    JurisdictionCatalogError,
+    resolve_artifact,
+    resolve_in_tree_artifact,
+)
 
 logger = logging.getLogger(__name__)
 
 # Default config path relative to repo root
-_DEFAULT_CONFIG_PATH = (
+_REPO_RESIDENCY_PATH = (
     Path(__file__).parents[4] / "config" / "compliance" / "residency.json"
 )
+_DEFAULT_CONFIG_PATH = _REPO_RESIDENCY_PATH
 
 #: Carries the WORM cold-store bucket's immutable cloud location (injected by
 #: Terraform from ``module.worm_bucket.bucket_location``, never inferred from
@@ -70,20 +76,37 @@ class RegionalResidencyRule:
 _CONFIG_CACHE: dict[str, Any] | None = None
 
 
-def load_residency_config(config_path: str | Path | None = None) -> dict[str, Any]:
+def load_residency_config(
+    config_path: str | Path | None = None,
+    *,
+    region: str | None = None,
+) -> dict[str, Any]:
     """Load declarative residency rules from config JSON.
 
     Args:
-        config_path: Optional path to residency.json. If None, uses default repo location.
+        config_path: Optional path to residency.json. If None, resolves via catalog.
+        region: Optional deployment region allowing packaged jurisdictions to override
+            ``config/compliance/residency.json``.
 
     Returns:
         Parsed dictionary of regional residency rules.
     """
     global _CONFIG_CACHE
-    if _CONFIG_CACHE is not None and config_path is None:
+    use_default = config_path is None and _DEFAULT_CONFIG_PATH == _REPO_RESIDENCY_PATH
+    if use_default and region is None and _CONFIG_CACHE is not None:
         return _CONFIG_CACHE
 
-    target_path = Path(config_path) if config_path else _DEFAULT_CONFIG_PATH
+    if not use_default:
+        target_path = Path(config_path) if config_path else _DEFAULT_CONFIG_PATH
+    elif region is not None:
+        target_path = resolve_artifact(
+            region,
+            "config/compliance/residency.json",
+            allow_in_tree_fallback=True,
+        )
+    else:
+        target_path = resolve_in_tree_artifact("config/compliance/residency.json")
+
     if not target_path.exists():
         raise FileNotFoundError(
             f"Residency configuration file not found at: {target_path}"
@@ -92,7 +115,7 @@ def load_residency_config(config_path: str | Path | None = None) -> dict[str, An
     with open(target_path, encoding="utf-8") as f:
         data = json.load(f)
 
-    if config_path is None:
+    if use_default and region is None:
         _CONFIG_CACHE = data
     return data
 
@@ -108,7 +131,15 @@ def get_regional_rule(
     config_path: str | Path | None = None,
 ) -> RegionalResidencyRule:
     """Fetch structured residency rule for a given region."""
-    config = load_residency_config(config_path)
+    try:
+        config = load_residency_config(
+            config_path,
+            region=region if config_path is None else None,
+        )
+    except JurisdictionCatalogError as exc:
+        raise ResidencyViolationError(
+            f"Unknown deployment region '{region}': {exc}"
+        ) from exc
     regions_map = config.get("regions", {})
 
     if region not in regions_map:

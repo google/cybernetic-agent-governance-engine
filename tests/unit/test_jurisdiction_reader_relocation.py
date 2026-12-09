@@ -1,0 +1,225 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""End-to-end package-relocation tests for PR 2 catalog-backed readers."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from scripts.lib import jurisdiction_relocation as jr
+from src.gateway.governance.jurisdiction.catalog import (
+    compute_content_tree_sha256,
+    compute_manifest_sha256,
+)
+
+pytestmark = [pytest.mark.unit, pytest.mark.local]
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _build_relocated_apac_workspace(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """Create a minimal scratch workspace where APAC_MAS artifacts live only in a package."""
+    work_repo = tmp_path / "repo"
+    work_repo.mkdir()
+
+    # Share src/ via symlink only ABOVE repo subdirectories we don't resolve through catalog;
+    # wait: copy lightweight config/ and compliance/ needed by readers, and set PYTHONPATH=work_repo
+    # ? No: modules derive _REPO_ROOT from Path(__file__). So copy the light src/ tree + config/ + compliance/.
+    shutil.copytree(REPO_ROOT / "src", work_repo / "src")
+    shutil.copytree(REPO_ROOT / "config", work_repo / "config")
+    shutil.copytree(REPO_ROOT / "compliance", work_repo / "compliance")
+
+    # Build package root containing relocated APAC_MAS artifacts under data/...
+    site_dir = tmp_path / "site_packages"
+    pkg_dir = site_dir / "cage_jurisdiction_apac_mas"
+    data_dir = pkg_dir / "data"
+
+    artifact_mappings: list[dict[str, str]] = []
+    for art in jr.ARTIFACTS:
+        src_file = work_repo / art.legacy
+        rel_in_data = art.relocated.split("/data/", 1)[1]
+        dst_file = data_dir / rel_in_data
+        dst_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_file, dst_file)
+        # Remove legacy in-tree copy so readers can succeed ONLY via catalog resolution.
+        src_file.unlink()
+        artifact_mappings.append(
+            {
+                "logical": art.legacy,
+                "resource": f"data/{rel_in_data}",
+            }
+        )
+
+    dist_info = site_dir / "cage_jurisdiction_apac_mas-0.1.0.dist-info"
+    dist_info.mkdir(parents=True)
+    (dist_info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: cage-jurisdiction-apac-mas\nVersion: 0.1.0\n",
+        encoding="utf-8",
+    )
+    (dist_info / "RECORD").write_text("", encoding="utf-8")
+
+    # Rewrite work_repo/config/jurisdictions.json with APAC_MAS -> origin: package.
+    catalog_path = work_repo / "config" / "jurisdictions.json"
+    catalog_data = json.loads(catalog_path.read_text(encoding="utf-8"))
+    apac = dict(catalog_data["jurisdictions"]["APAC_MAS"])
+    apac.update(
+        {
+            "origin": "package",
+            "kind": "data",
+            "trust_tier": "first_party_pinned",
+            "distribution": "cage-jurisdiction-apac-mas",
+            "version": "0.1.0",
+            "content_tree_sha256": compute_content_tree_sha256(pkg_dir),
+            "attestation": {
+                "mode": "repo_sha256_pin",
+                "trust_anchor_ref": None,
+                "evidence_basis": "mixed",
+            },
+            "artifacts": artifact_mappings,
+        }
+    )
+    catalog_data["jurisdictions"]["APAC_MAS"] = apac
+    catalog_data["manifest_sha256"] = compute_manifest_sha256(
+        catalog_data["jurisdictions"]
+    )
+    catalog_path.write_text(json.dumps(catalog_data, indent=2) + "\n", encoding="utf-8")
+    return work_repo, site_dir, pkg_dir
+
+
+def test_pr2_readers_resolve_relocated_apac_mas_package_end_to_end(
+    tmp_path: Path,
+) -> None:
+    """Verify all PR 2 kernel readers resolve relocated APAC_MAS artifacts cleanly and fail closed on tampering."""
+    work_repo, site_dir, pkg_dir = _build_relocated_apac_workspace(tmp_path)
+    cache_dir = tmp_path / "writable_normative_cache"
+
+    probe_script = """
+import asyncio
+import os
+from pathlib import Path
+
+from src.gateway.governance.constants import (
+    ControlRegistry,
+    GovernanceControl,
+    HITL_CITATIONS,
+    INJECTION_CITATION,
+    PII_RETENTION_AUTHORITY,
+)
+from src.gateway.governance.evidence.residency import get_regional_rule
+from src.gateway.governance.normative_provider import (
+    NormativeBaseline,
+    NormativeProviderDaemon,
+    StubNormativeProvider,
+)
+from src.gateway.governance.oscal_ssp_exporter import (
+    FrameworkRouter,
+    _REGION_TO_FRAMEWORK_KEY,
+    main as exporter_main,
+)
+from src.gateway.governance.schemas.regional_overlay import (
+    load_regional_domains,
+    regional_baseline_path,
+)
+
+pkg_dir = Path(os.environ["_TEST_PKG_DIR"])
+cache_dir = Path(os.environ["_TEST_CACHE_DIR"])
+
+# 1. Legacy paths must be absent in relocated repo.
+assert not Path("config/compliance/APAC_MAS_BASELINE.json").exists()
+assert not Path("config/thresholds/APAC_MAS_BASELINE.json").exists()
+assert not Path("config/oscal/framework_mappings/MAS_FEAT.json").exists()
+assert not Path("compliance/oscal/system-security-plan-apac-mas.yaml").exists()
+
+# 2. ControlRegistry + import-time HITL constants resolved from package.
+reg = ControlRegistry()
+assert reg.active_region == "APAC_MAS"
+assert "MAS FEAT" in reg.get_mapping(GovernanceControl.AGENT_CONFIDENCE_THRESHOLD)["primary_framework"]
+assert "APAC_MAS" in HITL_CITATIONS
+assert "APAC_MAS" in PII_RETENTION_AUTHORITY
+assert "APAC_MAS" in INJECTION_CITATION
+
+# 3. Threshold overlay resolved from package.
+thresh_path = regional_baseline_path("APAC_MAS")
+assert thresh_path.is_relative_to(pkg_dir.resolve())
+domains = load_regional_domains("APAC_MAS")
+assert "finance" in domains
+
+# 4. Residency rule falls back safely to in-tree residency.json for package region.
+rule = get_regional_rule("APAC_MAS")
+assert "asia-southeast1" in rule.allowed_locations
+
+# 5. Normative provider reads package baseline and writes fetched updates to cache_dir.
+stub = StubNormativeProvider()
+fetched = asyncio.run(stub.fetch_baseline("APAC_MAS"))
+assert fetched.is_valid
+
+class FakeProvider:
+    async def fetch_baseline(self, region: str) -> NormativeBaseline:
+        return NormativeBaseline(region=region, profile={"ok": True})
+
+daemon = NormativeProviderDaemon(provider=FakeProvider())
+asyncio.run(daemon.boot_fetch())
+assert (cache_dir / "APAC_MAS_BASELINE.json").exists()
+
+# 6. Exporter FrameworkRouter, region->framework key map, and export --check pass on relocated SSP.
+assert _REGION_TO_FRAMEWORK_KEY["APAC_MAS"] == "MAS_FEAT"
+router = FrameworkRouter.get("MAS_FEAT")
+assert router.framework_id == "MAS_FEAT"
+assert exporter_main(["export", "--check"]) == 0
+"""
+
+    env = dict(os.environ)
+    env["PYTHONPATH"] = f"{work_repo}{os.pathsep}{site_dir}"
+    env["CAGE_ENV"] = "test"
+    env["CAGE_DEPLOYMENT_REGION"] = "APAC_MAS"
+    env["CAGE_NORMATIVE_CACHE_DIR"] = str(cache_dir)
+    env["_TEST_PKG_DIR"] = str(pkg_dir)
+    env["_TEST_CACHE_DIR"] = str(cache_dir)
+    env.pop("CAGE_EXPECTED_JURISDICTIONS_SHA256", None)
+
+    res = subprocess.run(
+        [sys.executable, "-c", probe_script],
+        cwd=work_repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, f"stdout:\n{res.stdout}\nstderr:\n{res.stderr}"
+
+    # Tamper a packaged resource file and confirm cold startup fails closed with digest error.
+    tamper_target = pkg_dir / "data" / "thresholds" / "APAC_MAS_BASELINE.json"
+    tamper_target.write_text('{"tampered": true}\n', encoding="utf-8")
+    tamper_res = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from src.gateway.governance.schemas.regional_overlay import load_regional_domains; load_regional_domains('APAC_MAS')",
+        ],
+        cwd=work_repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert tamper_res.returncode != 0
+    assert "content_tree_sha256 mismatch" in tamper_res.stderr
