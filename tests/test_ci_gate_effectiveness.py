@@ -2660,3 +2660,65 @@ def test_poam_2026_258_group_aware_write_classification() -> None:
             ).gh_is_write
             is False
         ), read_cmd
+
+
+def test_poam_2026_257_dynamic_argument_assembly_staged_and_heredocs_safe() -> None:
+    """POAM-2026-257: dynamic assembly targeting guarded sinks routes to ask_findings,
+    while quoted stdin heredocs and standalone printf logging stay unflagged."""
+    adversarial_cases = [
+        "git commit -m \"$(printf '%s%s' clean msg)\"",
+        'A=part1; B=part2; git commit -m "$A$B"',
+        'eval "kubectl get pods"',
+        "echo aGVsbG8= | base64 -d | gh pr create --body-file -",
+        'MSG=$(printf "%s" "hello"); gh pr comment 1 -b "$MSG"',
+        'terraform apply -var="tag=$(echo x)"',
+    ]
+    for cmd in adversarial_cases:
+        outcome = check_command_payload_hygiene.audit_command_payloads_outcome(
+            cmd, prohibited_identifiers=["example-denied-token"]
+        )
+        assert not outcome.deny_violations, (
+            f"unexpected deny for clean-token cmd: {cmd}"
+        )
+        assert any("POAM-2026-257" in msg for msg in outcome.ask_findings), (
+            f"expected POAM-2026-257 ask_finding for {cmd}, got {outcome.ask_findings}"
+        )
+
+    benign_cases = [
+        "git commit -F - <<'EOF'\nUse printf and $HOME safely in commit notes\nEOF",
+        "gh pr create --title 'docs: summary' --body-file - <<'EOF'\nExplains base64 -d and $VAR safely\nEOF",
+        "printf '%s\\n' ok",
+        "git push origin main",
+    ]
+    for cmd in benign_cases:
+        outcome = check_command_payload_hygiene.audit_command_payloads_outcome(
+            cmd,
+            prohibited_identifiers=["example-denied-token"],
+            unpushed_commit_count=1,
+        )
+        assert not any("POAM-2026-257" in msg for msg in outcome.ask_findings), (
+            f"false positive POAM-2026-257 finding for benign cmd {cmd}: {outcome.ask_findings}"
+        )
+
+    # Scope boundary: quoted heredoc opened by a shell/interpreter is NOT redacted.
+    shell_heredoc = check_command_payload_hygiene.audit_command_payloads_outcome(
+        "bash <<'EOF'\necho ZWNobyBoaQo= | base64 -d\nEOF",
+        prohibited_identifiers=["example-denied-token"],
+    )
+    assert any("POAM-2026-257" in msg for msg in shell_heredoc.ask_findings)
+
+    spec = check_command_payload_hygiene.DYNAMIC_ASSEMBLY_DETECTOR_SPEC
+    assert set(spec) >= {
+        "guarded_sink_basenames",
+        "payload_var_flags",
+        "quoted_heredoc_start",
+        "shell_interpreter_heredoc",
+        "var_assign",
+        "var_concat",
+        "cmd_sub",
+        "encoding_wrapper",
+        "eval",
+        "printf",
+        "crude_sink",
+        "var_ref",
+    }

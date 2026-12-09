@@ -49,11 +49,13 @@ Shared Option-Set & Shape Contract (Lockstep with External Guard)
 
 from __future__ import annotations
 
+import re
 import shlex
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
@@ -97,6 +99,78 @@ _PLAIN_PATH_FLAGS = frozenset({"--body-file", "--input", "--notes-file", "--from
 _PR_TEMPLATE_FLAGS = frozenset({"--template", "-T"})
 _ENV_FILE_FLAGS = frozenset({"--env-file", "-f"})
 _API_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+_GUARDED_SINK_BASENAMES = frozenset(
+    {
+        "git",
+        "gh",
+        "kubectl",
+        "gcloud",
+        "terraform",
+        "helm",
+        "deploy_all.sh",
+        "deploy_bg.sh",
+        "staging_lifecycle.sh",
+    }
+)
+_QUOTED_HEREDOC_START_RE = re.compile(r"<<-?\s*(?:'([^'\n]+)'|\"([^\"\n]+)\")")
+_VAR_ASSIGN_RE = re.compile(
+    r"(?:^|[;&|()\s])(?:export\s+|local\s+)?([A-Za-z_][A-Za-z0-9_]*)="
+)
+_VAR_CONCAT_RE = re.compile(
+    r"(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*[^}]*\})"
+    r"[\"']{0,2}"
+    r"(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*[^}]*\})"
+)
+_CMD_SUB_RE = re.compile(r"\$\(|`")
+_ENCODING_WRAPPER_RE = re.compile(
+    r"\bbase64\s+(?:-[^\n]*d|--decode)\b|\bxxd\b|\bopenssl\s+enc\s+[^\n]*-d\b|"
+    r"\bpython(?:\d+(?:\.\d+)*)?\b[^\n]*-c\b[^\n]*\bb64decode\b"
+)
+_EVAL_RE = re.compile(r"(?:^|[;&|(\s])eval(?:\s|$)")
+_PRINTF_RE = re.compile(r"(?:^|[;&|(\s])printf(?:\s|$)")
+_CRUDE_SINK_RE = re.compile(
+    r"\b(git|gh|kubectl|gcloud|terraform|helm|deploy_all\.sh|deploy_bg\.sh|"
+    r"staging_lifecycle\.sh)\b"
+)
+_PAYLOAD_VAR_FLAGS = frozenset(
+    {
+        "-m",
+        "--message",
+        "-b",
+        "--body",
+        "-t",
+        "--title",
+        "-n",
+        "--notes",
+        "-F",
+        "--field",
+        "-f",
+        "--raw-field",
+    }
+)
+_VAR_REF_RE = re.compile(
+    r"\$([A-Za-z_][A-Za-z0-9_]*)|\$\{([A-Za-z_][A-Za-z0-9_]*)(?:[^}]*)\}"
+)
+
+
+_SHELL_INTERPRETER_HEREDOC_RE = re.compile(
+    r"\b(?:bash|sh|zsh|dash|ksh|eval|python(?:\d+(?:\.\d+)*)?)\b"
+)
+DYNAMIC_ASSEMBLY_DETECTOR_SPEC: dict[str, Any] = {
+    "guarded_sink_basenames": sorted(_GUARDED_SINK_BASENAMES),
+    "payload_var_flags": sorted(_PAYLOAD_VAR_FLAGS),
+    "quoted_heredoc_start": _QUOTED_HEREDOC_START_RE.pattern,
+    "shell_interpreter_heredoc": _SHELL_INTERPRETER_HEREDOC_RE.pattern,
+    "var_assign": _VAR_ASSIGN_RE.pattern,
+    "var_concat": _VAR_CONCAT_RE.pattern,
+    "cmd_sub": _CMD_SUB_RE.pattern,
+    "encoding_wrapper": _ENCODING_WRAPPER_RE.pattern,
+    "eval": _EVAL_RE.pattern,
+    "printf": _PRINTF_RE.pattern,
+    "crude_sink": _CRUDE_SINK_RE.pattern,
+    "var_ref": _VAR_REF_RE.pattern,
+}
 
 
 @dataclass(frozen=True)
@@ -185,6 +259,172 @@ def _is_gh_write_invocation(
     if group is None or verb is None:
         return False
     return verb in GH_GROUP_WRITE_VERBS.get(group, ())
+
+
+def _strip_quoted_heredocs(cmdline: str) -> str:
+    """Redact bodies of inert quoted data heredocs for dynamic-assembly detection.
+
+    Scope boundary (POAM-2026-257):
+    - Denylist / prohibited-token scanning ALWAYS inspects the unredacted raw
+      command line (quoted heredoc bodies never bypass secret/leak scanning).
+    - Redaction applies ONLY inside ``detect_dynamic_assembly_findings()`` for
+      non-shell data sinks (e.g. ``git commit -F - <<'EOF'``,
+      ``gh pr create --body-file - <<'EOF'``) where POSIX shells do not expand
+      ``$`` or ``$(...)`` inside quoted heredocs.
+    - Quoted heredocs opened on shell/interpreter lines (``bash <<'EOF'``,
+      ``sh <<'EOF'``, ``python3 <<'EOF'``, ``eval <<'EOF'``) are NOT redacted
+      so encoded/assembled payloads fed to an interpreter remain detected.
+    """
+    lines = cmdline.splitlines(keepends=True)
+    out: list[str] = []
+    delim: str | None = None
+    strip_tabs = False
+    for line in lines:
+        if delim is not None:
+            candidate = line.lstrip("\t") if strip_tabs else line
+            if candidate.rstrip("\r\n") == delim:
+                delim = None
+                out.append(line)
+            else:
+                out.append("\n" if line.endswith("\n") else "")
+            continue
+        out.append(line)
+        m = _QUOTED_HEREDOC_START_RE.search(line)
+        if m and not _SHELL_INTERPRETER_HEREDOC_RE.search(line[: m.start()]):
+            delim = m.group(1) or m.group(2)
+            strip_tabs = "<<-" in line[m.start() : m.end()]
+    return "".join(out)
+
+
+def _segment_has_guarded_sink(tokens: Sequence[str]) -> bool:
+    if not tokens:
+        return False
+    idx = 0
+    while idx < len(tokens) and (
+        re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tokens[idx])
+        or Path(tokens[idx]).name
+        in {
+            "sudo",
+            "env",
+            "command",
+            "exec",
+            "time",
+            "nohup",
+            "nice",
+            "builtin",
+            "caffeinate",
+        }
+    ):
+        idx += 1
+    if idx >= len(tokens):
+        return False
+    head = Path(tokens[idx]).name
+    if head in _GUARDED_SINK_BASENAMES:
+        return True
+    if _VAR_REF_RE.search(tokens[idx]) or _CMD_SUB_RE.search(tokens[idx]):
+        return True
+    if head in {"bash", "sh", "zsh", "dash", "ksh"} and any(
+        _CRUDE_SINK_RE.search(t) for t in tokens[idx + 1 :]
+    ):
+        return True
+    return False
+
+
+def detect_dynamic_assembly_findings(cmdline: str) -> list[str]:
+    """Detect POAM-2026-257 dynamic argument assembly targeting guarded sinks.
+
+    Surfaces ``printf`` assembly, ``eval``, encoding wrappers (``base64 -d`` /
+    ``xxd`` / inline ``b64decode``), command substitution, and split-literal
+    variable concatenation targeting ``git`` / ``gh`` / deployment sinks while
+    redacting inert quoted non-shell data heredoc bodies (``<<'EOF'``) and
+    leaving standalone ``printf`` logging unflagged. Intended for ``force_ask``
+    / observe-only staging (``ask_findings``).
+
+    Scope boundary: quoted data heredocs opened by ``git`` / ``gh`` are treated
+    as unexpanded text by ``detect_dynamic_assembly_findings()`` (still scanned
+    in full by literal denylist checks in :func:`_inspect_segment`), whereas
+    quoted heredocs fed directly into shells/interpreters (``bash <<'EOF'``,
+    ``sh <<'EOF'``) remain unredacted.
+    """
+    scan_text = _strip_quoted_heredocs(cmdline)
+    findings: list[str] = []
+
+    if _SHELL_INTERPRETER_HEREDOC_RE.search(scan_text) and _ENCODING_WRAPPER_RE.search(
+        scan_text
+    ):
+        findings.append(
+            "POAM-2026-257 dynamic assembly (force_ask): encoding wrapper inside shell/interpreter invocation"
+        )
+
+    try:
+        segments = _split_shell_segments(scan_text)
+    except ValueError:
+        segments = []
+
+    sink_segments = [seg for seg in segments if _segment_has_guarded_sink(seg)]
+    has_sink = bool(sink_segments) or bool(_CRUDE_SINK_RE.search(scan_text))
+    if not has_sink:
+        # Also catch shell-only dynamic execution such as `base64 -d | sh` or `eval "$cmd"`.
+        if _ENCODING_WRAPPER_RE.search(scan_text) and re.search(
+            r"\|\s*(?:sh|bash|zsh|dash|ksh|eval|xargs)\b", scan_text
+        ):
+            findings.append(
+                "POAM-2026-257 dynamic assembly (force_ask): encoding wrapper piped to shell/eval"
+            )
+        return findings
+
+    assigned_vars = set(_VAR_ASSIGN_RE.findall(scan_text))
+    if _EVAL_RE.search(scan_text):
+        findings.append(
+            "POAM-2026-257 dynamic assembly (force_ask): eval used with guarded sink"
+        )
+    if _PRINTF_RE.search(scan_text):
+        findings.append(
+            "POAM-2026-257 dynamic assembly (force_ask): printf formatting used with guarded sink"
+        )
+    if _ENCODING_WRAPPER_RE.search(scan_text):
+        findings.append(
+            "POAM-2026-257 dynamic assembly (force_ask): encoding wrapper used with guarded sink"
+        )
+
+    for seg in sink_segments:
+        seg_text = " ".join(seg)
+        if _CMD_SUB_RE.search(seg_text):
+            findings.append(
+                "POAM-2026-257 dynamic assembly (force_ask): command substitution in guarded sink"
+            )
+            break
+        if _VAR_CONCAT_RE.search(seg_text):
+            findings.append(
+                "POAM-2026-257 dynamic assembly (force_ask): split-literal variable concatenation in guarded sink"
+            )
+            break
+        if assigned_vars and any(
+            v in assigned_vars
+            for tok in seg
+            for m in _VAR_REF_RE.finditer(tok)
+            for v in (m.group(1) or m.group(2),)
+            if v
+        ):
+            findings.append(
+                "POAM-2026-257 dynamic assembly (force_ask): assigned variable expanded in guarded sink"
+            )
+            break
+        for i, tok in enumerate(seg):
+            flag = tok.split("=", 1)[0]
+            if flag in _PAYLOAD_VAR_FLAGS:
+                val = (
+                    tok.split("=", 1)[1]
+                    if "=" in tok
+                    else (seg[i + 1] if i + 1 < len(seg) else "")
+                )
+                if _VAR_REF_RE.search(val):
+                    findings.append(
+                        "POAM-2026-257 dynamic assembly (force_ask): unexpanded variable in guarded payload flag"
+                    )
+                    break
+
+    return findings
 
 
 def _git_repo_key(directory: Path) -> Path:
@@ -388,6 +628,7 @@ def audit_command_payloads_outcome(
     ask_findings: list[str] = []
     seen_gh_write: bool | None = None
     pending_commits: set[Path] = set()
+    ask_findings.extend(detect_dynamic_assembly_findings(cmdline))
     try:
         segments = _split_shell_segments(cmdline)
     except ValueError as exc:
@@ -508,6 +749,17 @@ def main() -> int:
         )
         if not push_denies:
             sys.stderr.write("ERROR: 0-commit git push failed to fail closed.\n")
+            return 1
+
+        dyn_outcome = audit_command_payloads_outcome(
+            'A="CANARY"; B="-SYNTH"; git commit -m "$A$B"',
+            cwd=tmp_path,
+            prohibited_identifiers=(sentinel,),
+        )
+        if dyn_outcome.deny_violations or not dyn_outcome.ask_findings:
+            sys.stderr.write(
+                f"ERROR: dynamic assembly routing invalid: {dyn_outcome}\n"
+            )
             return 1
 
     print(
