@@ -30,6 +30,12 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from enum import Enum
+from pathlib import Path
+
+from src.gateway.governance.jurisdiction.catalog import (
+    JurisdictionCatalogError,
+    load_supported_regions,
+)
 
 
 class DeploymentPosture(Enum):
@@ -162,9 +168,23 @@ def resolve_domain() -> str:
 
 REGION_ENV_VAR = "CAGE_DEPLOYMENT_REGION"
 
+
+def supported_regions(catalog_path: Path | None = None) -> frozenset[str]:
+    """Return deployment regions validated from ``config/jurisdictions.json``.
+
+    Fails closed with :class:`JurisdictionCatalogError` if the catalog is missing,
+    unreadable, invalid JSON, schema-invalid, empty, or fails digest verification.
+    """
+    return load_supported_regions(catalog_path)
+
+
 #: The deployment regions the kernel has a compliance profile and a
-#: jurisdiction entry for. A CAGE process runs under exactly one of them.
-SUPPORTED_REGIONS: frozenset[str] = frozenset({"US_FED", "EU_ECB", "APAC_MAS"})
+#: jurisdiction entry for, derived from ``config/jurisdictions.json``.
+#: A CAGE process runs under exactly one of them.
+SUPPORTED_REGIONS: frozenset[str] = supported_regions()
+
+#: Re-exported for callers inspecting catalog startup errors.
+__all_errors__ = (JurisdictionCatalogError,)
 
 #: The region a permissive posture (dev, test, CI) runs under when
 #: ``CAGE_DEPLOYMENT_REGION`` is unset. No enforcing posture has a default.

@@ -121,6 +121,8 @@ lint:
 	@uv run python scripts/check_model_free_install.py
 	@echo "==> Verifying CAGE Client SDK dual-tree parity..."
 	@uv run python scripts/check_client_sdk_sync.py --verbose
+	@echo "==> Verifying jurisdiction catalog schema and baseline lockstep..."
+	@uv run python scripts/check_jurisdiction_registry.py --verbose
 	@echo "==> Checking fail-closed test reachability markers (@pytest.mark.covers)..."
 	@uv run python scripts/check_fail_closed_coverage.py --verbose
 	@echo "✅ Lint checks passed."

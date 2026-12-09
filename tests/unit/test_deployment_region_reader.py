@@ -354,3 +354,68 @@ def test_envelope_region_is_resolved_when_built_not_at_import(
     monkeypatch.setenv(VAR_NAME, "LOCAL")
     with pytest.raises(DeploymentRegionError):
         IssuerMetadata()
+
+
+def test_supported_regions_is_derived_from_catalog_and_fails_closed_on_malformed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``SUPPORTED_REGIONS`` derives from ``config/jurisdictions.json`` and fails closed."""
+    from src.gateway.governance.jurisdiction import catalog as cat_mod
+
+    assert env_posture.supported_regions() == cat_mod.load_supported_regions()
+    assert SUPPORTED_REGIONS == env_posture.supported_regions()
+
+    with pytest.raises(cat_mod.JurisdictionCatalogError, match="not found"):
+        env_posture.supported_regions(tmp_path / "missing.json")
+
+    unreadable = tmp_path / "unreadable.json"
+    unreadable.write_text("{}", encoding="utf-8")
+    orig_read_text = Path.read_text
+    monkeypatch.setattr(
+        Path,
+        "read_text",
+        lambda self, *a, **kw: (
+            (_ for _ in ()).throw(PermissionError("denied"))
+            if self == unreadable
+            else orig_read_text(self, *a, **kw)
+        ),
+    )
+    with pytest.raises(cat_mod.JurisdictionCatalogError, match="unreadable"):
+        env_posture.supported_regions(unreadable)
+    monkeypatch.undo()
+
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{", encoding="utf-8")
+    with pytest.raises(cat_mod.JurisdictionCatalogError, match="invalid JSON"):
+        env_posture.supported_regions(bad_json)
+
+    empty_map = tmp_path / "empty.json"
+    empty_map.write_text(
+        '{"schema_version": "cage-jurisdictions/1", '
+        f'"manifest_sha256": "{cat_mod.compute_manifest_sha256({})}", '
+        '"jurisdictions": {}}',
+        encoding="utf-8",
+    )
+    with pytest.raises(cat_mod.JurisdictionCatalogError, match="zero regions"):
+        env_posture.supported_regions(empty_map)
+
+    import subprocess
+    import sys
+
+    # Verify cold process startup fails closed on import when DEFAULT_CATALOG_PATH is malformed
+    probe_code = (
+        "from pathlib import Path\n"
+        "from src.gateway.governance.jurisdiction import catalog\n"
+        f"catalog.DEFAULT_CATALOG_PATH = Path({str(tmp_path / 'absent.json')!r})\n"
+        "import src.gateway.governance.env_posture\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", probe_code],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode != 0
+    assert "JurisdictionCatalogError" in proc.stderr
+    assert "not found" in proc.stderr

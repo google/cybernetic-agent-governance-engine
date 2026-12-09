@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Enforce schema, digest, and bidirectional baseline/table lockstep for ``config/jurisdictions.json``.
+
+Verifies that:
+1. ``config/jurisdictions.json`` conforms to ``schemas/jurisdictions.schema.json``
+   (including Phase-1 ``trust_tier`` bounds and separated ``provenance``,
+   ``attestation``, and ``endorsement`` objects with ``additionalProperties: false``).
+2. ``catalog.load_catalog()`` validates JCS ``manifest_sha256``, Phase-1 rules,
+   and any ``package`` distribution entries without importing package code.
+3. Registered catalog regions stand in exact **bidirectional lockstep** across:
+   - expected in-tree core regions (``{"US_FED", "EU_ECB", "APAC_MAS"}``);
+   - ``config/compliance/*_BASELINE.json`` (including ``_region`` metadata);
+   - ``config/thresholds/*_BASELINE.json`` (including ``_region`` / ``jurisdiction``);
+   - ``config/compliance/residency.json`` (``regions``);
+   - ``src/gateway/governance/jurisdiction/registry.py`` (``JURISDICTIONS``);
+   - ``src/gateway/governance/oscal_ssp_exporter.py`` (``REGIONAL_PROFILES`` &
+     ``_REGION_TO_FRAMEWORK_KEY``); and
+   - ``src/gateway/governance/env_posture.py`` (``SUPPORTED_REGIONS``).
+
+Usage:
+    uv run python scripts/check_jurisdiction_registry.py --verbose
+
+Exit codes:
+    0 - Catalog schema, digest, and bidirectional lockstep checks passed.
+    1 - Schema violation, digest mismatch, or lockstep mismatch detected.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Iterable, Mapping
+from pathlib import Path
+from typing import Any
+
+from jsonschema import Draft202012Validator
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from src.gateway.governance.jurisdiction.catalog import (
+    JurisdictionCatalogError,
+    load_catalog,
+    verify_package_entry,
+)
+
+EXPECTED_CORE_REGIONS: frozenset[str] = frozenset({"US_FED", "EU_ECB", "APAC_MAS"})
+_BASELINE_SUFFIX = "_BASELINE.json"
+
+
+def _diff_region_sets(
+    *,
+    source_name: str,
+    source_regions: set[str],
+    target_name: str,
+    target_regions: set[str],
+) -> list[str]:
+    errors: list[str] = []
+    missing_in_target = sorted(source_regions - target_regions)
+    if missing_in_target:
+        errors.append(
+            f"Lockstep mismatch: {source_name} declares region(s) {missing_in_target} "
+            f"missing from {target_name}"
+        )
+    extra_in_target = sorted(target_regions - source_regions)
+    if extra_in_target:
+        errors.append(
+            f"Lockstep mismatch: {target_name} declares region(s) {extra_in_target} "
+            f"unregistered in {source_name}"
+        )
+    return errors
+
+
+def _discover_baseline_regions(
+    directory: Path, label: str
+) -> tuple[set[str], list[str]]:
+    if not directory.is_dir():
+        return set(), [f"Missing directory for {label}: {directory}"]
+    regions: set[str] = set()
+    errors: list[str] = []
+    for path in sorted(directory.glob(f"*{_BASELINE_SUFFIX}")):
+        region = path.name[: -len(_BASELINE_SUFFIX)]
+        if not region:
+            errors.append(f"Empty region prefix in {label} baseline file: {path}")
+            continue
+        regions.add(region)
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f"Unreadable or invalid JSON in {path}: {exc}")
+            continue
+        if not isinstance(doc, dict):
+            errors.append(f"{path} root must be a JSON object")
+            continue
+        declared_region = doc.get("_region")
+        if declared_region is not None and declared_region != region:
+            errors.append(
+                f"{path} _region={declared_region!r} disagrees with filename region {region!r}"
+            )
+    return regions, errors
+
+
+def check_jurisdiction_registry(
+    *,
+    repo_root: Path = _REPO_ROOT,
+    expected_regions: frozenset[str] | None = EXPECTED_CORE_REGIONS,
+    runtime_jurisdictions: Iterable[str] | None = None,
+    runtime_regional_profiles: Iterable[str] | None = None,
+    runtime_framework_keys: Mapping[str, str] | None = None,
+    runtime_supported_regions: Iterable[str] | None = None,
+    verbose: bool = False,
+) -> tuple[int, list[str]]:
+    """Run all catalog schema, digest, and bidirectional lockstep validations."""
+    errors: list[str] = []
+
+    catalog_path = repo_root / "config" / "jurisdictions.json"
+    schema_path = repo_root / "schemas" / "jurisdictions.schema.json"
+
+    if not schema_path.is_file():
+        return 1, [f"Jurisdiction schema file missing: {schema_path}"]
+    try:
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return 1, [
+            f"Jurisdiction schema unreadable or invalid JSON ({schema_path}): {exc}"
+        ]
+
+    if not catalog_path.is_file():
+        return 1, [f"Jurisdiction catalog file missing: {catalog_path}"]
+    try:
+        raw_catalog: Any = json.loads(catalog_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return 1, [
+            f"Jurisdiction catalog unreadable or invalid JSON ({catalog_path}): {exc}"
+        ]
+
+    validator = Draft202012Validator(schema)
+    for err in sorted(validator.iter_errors(raw_catalog), key=lambda e: list(e.path)):
+        loc = ".".join(str(p) for p in err.path) or "<root>"
+        errors.append(f"JSON Schema violation at {loc}: {err.message}")
+
+    try:
+        catalog = load_catalog(catalog_path)
+    except JurisdictionCatalogError as exc:
+        errors.append(str(exc))
+        return 1, errors
+
+    if errors:
+        return 1, errors
+
+    for entry in catalog.jurisdictions.values():
+        if entry.origin == "package":
+            try:
+                verify_package_entry(entry)
+            except JurisdictionCatalogError as exc:
+                errors.append(str(exc))
+
+    catalog_regions = set(catalog.jurisdictions.keys())
+
+    if expected_regions is not None:
+        errors.extend(
+            _diff_region_sets(
+                source_name="expected core regions",
+                source_regions=set(expected_regions),
+                target_name="config/jurisdictions.json",
+                target_regions=catalog_regions,
+            )
+        )
+
+    compliance_regions, compliance_errs = _discover_baseline_regions(
+        repo_root / "config" / "compliance", "compliance"
+    )
+    errors.extend(compliance_errs)
+    errors.extend(
+        _diff_region_sets(
+            source_name="config/jurisdictions.json",
+            source_regions=catalog_regions,
+            target_name="config/compliance/*_BASELINE.json",
+            target_regions=compliance_regions,
+        )
+    )
+
+    threshold_regions, threshold_errs = _discover_baseline_regions(
+        repo_root / "config" / "thresholds", "thresholds"
+    )
+    errors.extend(threshold_errs)
+    errors.extend(
+        _diff_region_sets(
+            source_name="config/jurisdictions.json",
+            source_regions=catalog_regions,
+            target_name="config/thresholds/*_BASELINE.json",
+            target_regions=threshold_regions,
+        )
+    )
+
+    residency_path = repo_root / "config" / "compliance" / "residency.json"
+    if not residency_path.is_file():
+        errors.append(f"Missing residency rules file: {residency_path}")
+    else:
+        try:
+            residency_doc = json.loads(residency_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f"Unreadable or invalid JSON in {residency_path}: {exc}")
+        else:
+            raw_res_regions = (
+                residency_doc.get("regions")
+                if isinstance(residency_doc, dict)
+                else None
+            )
+            if not isinstance(raw_res_regions, dict):
+                errors.append(f"{residency_path} must contain a 'regions' object")
+            else:
+                errors.extend(
+                    _diff_region_sets(
+                        source_name="config/jurisdictions.json",
+                        source_regions=catalog_regions,
+                        target_name="config/compliance/residency.json",
+                        target_regions=set(raw_res_regions.keys()),
+                    )
+                )
+
+    if runtime_jurisdictions is None:
+        from src.gateway.governance.jurisdiction.registry import JURISDICTIONS
+
+        reg_keys = set(JURISDICTIONS.keys())
+    else:
+        reg_keys = set(runtime_jurisdictions)
+    errors.extend(
+        _diff_region_sets(
+            source_name="config/jurisdictions.json",
+            source_regions=catalog_regions,
+            target_name="JURISDICTIONS (registry.py)",
+            target_regions=reg_keys,
+        )
+    )
+
+    if runtime_regional_profiles is None or runtime_framework_keys is None:
+        from src.gateway.governance.oscal_ssp_exporter import (
+            _REGION_TO_FRAMEWORK_KEY,
+            REGIONAL_PROFILES,
+        )
+
+        profile_keys = (
+            set(REGIONAL_PROFILES.keys())
+            if runtime_regional_profiles is None
+            else set(runtime_regional_profiles)
+        )
+        fw_keys_map: Mapping[str, str] = (
+            _REGION_TO_FRAMEWORK_KEY
+            if runtime_framework_keys is None
+            else runtime_framework_keys
+        )
+    else:
+        profile_keys = set(runtime_regional_profiles)
+        fw_keys_map = runtime_framework_keys
+
+    errors.extend(
+        _diff_region_sets(
+            source_name="config/jurisdictions.json",
+            source_regions=catalog_regions,
+            target_name="REGIONAL_PROFILES (oscal_ssp_exporter.py)",
+            target_regions=profile_keys,
+        )
+    )
+    errors.extend(
+        _diff_region_sets(
+            source_name="config/jurisdictions.json",
+            source_regions=catalog_regions,
+            target_name="_REGION_TO_FRAMEWORK_KEY (oscal_ssp_exporter.py)",
+            target_regions=set(fw_keys_map.keys()),
+        )
+    )
+    for region, entry in catalog.jurisdictions.items():
+        expected_fw = fw_keys_map.get(region)
+        if expected_fw is not None and entry.framework_key != expected_fw:
+            errors.append(
+                f"Framework key mismatch for {region!r}: config/jurisdictions.json declares "
+                f"{entry.framework_key!r}, _REGION_TO_FRAMEWORK_KEY declares {expected_fw!r}"
+            )
+
+    if runtime_supported_regions is None:
+        from src.gateway.governance.env_posture import SUPPORTED_REGIONS
+
+        sup_keys = set(SUPPORTED_REGIONS)
+    else:
+        sup_keys = set(runtime_supported_regions)
+    errors.extend(
+        _diff_region_sets(
+            source_name="config/jurisdictions.json",
+            source_regions=catalog_regions,
+            target_name="SUPPORTED_REGIONS (env_posture.py)",
+            target_regions=sup_keys,
+        )
+    )
+
+    if errors:
+        return 1, errors
+
+    if verbose:
+        print(
+            f"✅ Jurisdiction registry verified ({len(catalog_regions)} regions in lockstep: "
+            f"{sorted(catalog_regions)}; manifest_sha256={catalog.manifest_sha256[:16]})."
+        )
+    return 0, []
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point for the jurisdiction registry & lockstep gate."""
+    parser = argparse.ArgumentParser(
+        prog="check_jurisdiction_registry",
+        description="Verify config/jurisdictions.json schema, JCS digest, and baseline/table lockstep.",
+    )
+    parser.add_argument(
+        "--verbose",
+        "-v",
+        action="store_true",
+        help="Print summary when all checks pass.",
+    )
+    args = parser.parse_args(argv)
+    rc, errors = check_jurisdiction_registry(verbose=args.verbose)
+    if errors:
+        for err in errors:
+            print(f"❌ {err}", file=sys.stderr)
+        return rc
+    if not args.verbose:
+        print("OK: jurisdiction registry and baseline lockstep verified.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
