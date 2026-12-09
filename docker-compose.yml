@@ -21,16 +21,19 @@ services:
       - "--server"
       - "--log-level=info"
       - "--addr=:8181"
+      - "--authorization=basic"
       - "--ignore=.*"
       - "/policies"
+      - "/etc/opa/authz/system_authz.rego"
     # Bound to the internal Compose network only (no host port exposure; OP-1).
     volumes:
       # Mount ONLY the active domain's Rego bundle (single-domain-per-process
       # isolation matching infra/modules/opa_policy/main.tf: finance mounts
       # cage_finance/opa, healthcare mounts cage_healthcare/opa).
       - ./src/cage_${CAGE_DOMAIN:-finance}/opa:/policies:ro
+      - ./config/opa/system_authz.rego:/etc/opa/authz/system_authz.rego:ro
     healthcheck:
-      test: [ "CMD", "/opa", "check", "--ignore=.*", "/policies" ]
+      test: [ "CMD", "/opa", "check", "--ignore=.*", "/policies", "/etc/opa/authz/system_authz.rego" ]
       interval: 5s
       timeout: 3s
       retries: 5
