@@ -13,19 +13,35 @@
 # limitations under the License.
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from pydantic.config import JsonDict
 
-from src.gateway.governance.contracts import StrictFiniteFloat as _F
-
-_HI: JsonDict = {"monotonicity": "higher_is_stricter"}
-_LO: JsonDict = {"monotonicity": "lower_is_stricter"}
+from src.gateway.governance.contracts import (
+    MONOTONICITY_HIGHER_IS_STRICTER,
+    MONOTONICITY_LOWER_IS_STRICTER,
+    StrictFiniteFloat,
+)
 
 
 class HealthcareThresholds(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    min_therapeutic_concentration: _F = Field(5.0, gt=0, json_schema_extra=_HI)
-    toxic_ceiling_concentration: _F = Field(20.0, gt=0, json_schema_extra=_LO)
-    gamma: _F = Field(0.4, gt=0, lt=1, json_schema_extra=_LO)
+    min_therapeutic_concentration: StrictFiniteFloat = Field(
+        5.0,
+        gt=0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_HIGHER_IS_STRICTER},
+    )
+    toxic_ceiling_concentration: StrictFiniteFloat = Field(
+        20.0,
+        gt=0,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
+    )
+    gamma: StrictFiniteFloat = Field(
+        0.4,
+        gt=0,
+        lt=1,
+        allow_inf_nan=False,
+        json_schema_extra={"monotonicity": MONOTONICITY_LOWER_IS_STRICTER},
+    )
 
     @model_validator(mode="after")
     def _check(self) -> "HealthcareThresholds":

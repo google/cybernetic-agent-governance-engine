@@ -237,24 +237,77 @@ class TestHealthcarePlugin:
             f"Healthcare plugin should have no KMS imports, found in: {kms_violations}"
         )
 
-    def test_healthcare_plugin_line_count_under_500(self):
-        """Healthcare plugin stays under 500 source lines of Python.
+    def test_healthcare_capability_isolation_replaces_sloc_budget(self, tmp_path):
+        """POAM-2026-310: enforce direct Layer 2 capability isolation instead of a 500-SLOC proxy.
 
-        Counts non-blank, non-comment lines so the budget measures plugin
-        size rather than license headers or ``ruff format`` line wrapping.
+        Verifies both that ``src/cage_healthcare/`` carries zero allowlist exemptions
+        and zero violations under Gate G3's Layer 2 scanner, and that planted capability
+        violations fail closed with self-explaining capability messages.
         """
         from pathlib import Path
 
+        from scripts.check_import_boundaries import (
+            LAYER_2_KMS_SIGNER_ALLOWLIST,
+            LAYER_2_RECONCILIATION_ALLOWLIST,
+            LAYER_2_REDIS_ALLOWLIST,
+            check_layer2_boundaries,
+        )
+
+        for allowlist in (
+            LAYER_2_KMS_SIGNER_ALLOWLIST,
+            LAYER_2_RECONCILIATION_ALLOWLIST,
+            LAYER_2_REDIS_ALLOWLIST,
+        ):
+            assert not any("cage_healthcare" in p for p in allowlist), allowlist
+
         healthcare_dir = Path(__file__).parent.parent / "src" / "cage_healthcare"
+        violations = []
+        for py_file in sorted(healthcare_dir.rglob("*.py")):
+            violations.extend(check_layer2_boundaries(py_file))
+        assert violations == [], (
+            f"Unexpected healthcare capability violations: {violations}"
+        )
 
-        sloc = 0
-        for py_file in healthcare_dir.rglob("*.py"):
-            for line in py_file.read_text().splitlines():
-                stripped = line.strip()
-                if stripped and not stripped.startswith("#"):
-                    sloc += 1
-
-        assert sloc < 500, f"Healthcare plugin should be <500 SLOC, got {sloc}"
+        # Planted defects: every prohibited kernel capability and cross-layer import fails loudly.
+        planted_dir = tmp_path / "src" / "cage_healthcare"
+        planted_dir.mkdir(parents=True)
+        for idx, (snippet, expected_rule) in enumerate(
+            [
+                ("import google.cloud.kms\n", "kms"),
+                (
+                    "from src.gateway.governance.kms_signer import KMSGovernanceSigner\n",
+                    "kms_signer",
+                ),
+                (
+                    "from src.gateway.governance.reconciliation.trust import verify_snapshot_signature\n",
+                    "reconciliation",
+                ),
+                ("def probe(m): return m._is_fence_epoch_enabled()\n", "fence-epoch"),
+                (
+                    "from src.gateway.infrastructure.redis_client import sync_redis_client\n",
+                    "Redis",
+                ),
+                ("LUA = \"redis.call('SET', KEYS[1], '1')\"\n", "Redis Lua"),
+                (
+                    "from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey\n",
+                    "signing",
+                ),
+                (
+                    "from src.gateway.governance.routing_seal import generate_seal\n",
+                    "minting",
+                ),
+                ("import src.integrations.provider_01.provider\n", "Layer 2 → Layer 3"),
+            ]
+        ):
+            bad_file = planted_dir / f"planted_{idx}.py"
+            bad_file.write_text(snippet, encoding="utf-8")
+            found = check_layer2_boundaries(bad_file)
+            assert any(
+                expected_rule.lower() in v.rule_violated.lower() for v in found
+            ), (
+                snippet,
+                found,
+            )
 
     @pytest.mark.asyncio
     async def test_healthcare_dose_barrier_end_to_end_via_governor(self):
