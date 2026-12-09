@@ -227,6 +227,7 @@ async def _activate_domain() -> SymbolicGovernor:
     await governor.components.opa.verify_domain_policy(
         config.opa_package, config.opa_required_rules
     )
+    await governor.components.opa.verify_authz_immutable()
     _install_contributions(
         governor
     )  # after the handshake: never half-activate a domain

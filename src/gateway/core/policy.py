@@ -534,6 +534,9 @@ class OPAClient:
         self.auth_token = Config.OPA_AUTH_TOKEN
         self.cb = CircuitBreaker()
         self._package = package
+        self.authz_status: str = "not_checked"
+        self.authz_get_status_code: int | None = None
+        self.authz_put_refusal_code: int | None = None
         # HIGH-7 fix: pooled httpx.AsyncClient — created once, reused across requests.
         self._http_client: httpx.AsyncClient | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -693,6 +696,87 @@ class OPAClient:
             )
         logger.info(
             "✅ OPA package %s verified (rules: %s)", package, ", ".join(required_rules)
+        )
+
+    async def verify_authz_immutable(self) -> None:
+        """Fail closed unless OPA serves GET /v1/policies (200) and refuses PUT (401/403).
+
+        Positive control (``GET /v1/policies == 200``) proves OPA is alive and
+        serving over the configured endpoint (ruling out dead sockets or EACCES).
+        Negative control (``PUT /v1/policies/poam266_immutability_probe`` returning
+        HTTP ``401`` or ``403``) proves ``system.authz`` refuses runtime policy
+        writes from the gateway process (POAM-2026-266).
+        """
+        try:
+            base, _ = self._resolve_endpoint()
+        except Exception as exc:
+            self.authz_status = "failed"
+            self.authz_get_status_code = None
+            self.authz_put_refusal_code = None
+            raise OPAPolicyMismatchError(
+                f"cannot verify OPA policy immutability: {exc}"
+            ) from exc
+
+        headers: dict[str, str] = {}
+        if self.auth_token:
+            headers["Authorization"] = f"Bearer {self.auth_token}"
+
+        try:
+            get_resp = await self._get_client().get(
+                f"{base}/v1/policies", headers=headers, timeout=5.0
+            )
+            get_code = get_resp.status_code
+            get_payload = get_resp.json() if get_code == 200 else None
+        except Exception as exc:
+            self.authz_status = "failed"
+            self.authz_get_status_code = None
+            self.authz_put_refusal_code = None
+            raise OPAPolicyMismatchError(
+                f"cannot verify OPA policy immutability (GET /v1/policies failed): {exc}"
+            ) from exc
+
+        if get_code != 200 or not isinstance(
+            get_payload.get("result") if isinstance(get_payload, dict) else None, list
+        ):
+            self.authz_status = "failed"
+            self.authz_get_status_code = get_code
+            self.authz_put_refusal_code = None
+            raise OPAPolicyMismatchError(
+                f"OPA GET /v1/policies positive control failed (HTTP {get_code})"
+            )
+
+        put_headers = {**headers, "Content-Type": "text/plain"}
+        try:
+            put_resp = await self._get_client().put(
+                f"{base}/v1/policies/poam266_immutability_probe",
+                headers=put_headers,
+                content="package poam266.probe\ndefault allow := false\n",
+                timeout=5.0,
+            )
+            put_code = put_resp.status_code
+        except Exception as exc:
+            self.authz_status = "failed"
+            self.authz_get_status_code = get_code
+            self.authz_put_refusal_code = None
+            raise OPAPolicyMismatchError(
+                f"OPA PUT /v1/policies probe failed unexpectedly: {exc}"
+            ) from exc
+
+        if put_code not in (401, 403):
+            self.authz_status = "failed"
+            self.authz_get_status_code = get_code
+            self.authz_put_refusal_code = put_code
+            raise OPAPolicyMismatchError(
+                f"OPA failed to refuse policy write (PUT /v1/policies returned HTTP {put_code}; expected 401/403 from system.authz)"
+            )
+
+        self.authz_status = "verified_refused"
+        self.authz_get_status_code = get_code
+        self.authz_put_refusal_code = put_code
+        logger.info(
+            "✅ OPA policy immutability verified (GET /v1/policies=%d, PUT /v1/policies=%d)",
+            get_code,
+            put_code,
         )
 
     async def evaluate_policy(

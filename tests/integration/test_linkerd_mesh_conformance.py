@@ -68,6 +68,7 @@ pytestmark = [pytest.mark.integration]
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 MESH_POLICY_CHART_DIR = REPO_ROOT / "infra" / "modules" / "gateway" / "mesh-policy"
 FINANCE_REGO_PATH = REPO_ROOT / "src" / "cage_finance" / "opa" / "trade_governance.rego"
+SYSTEM_AUTHZ_REGO_PATH = REPO_ROOT / "config" / "opa" / "system_authz.rego"
 
 NAMESPACE = "governance-stack"
 VLLM_NAMESPACE = "vllm-inference"
@@ -291,6 +292,7 @@ def linkerd_mesh_fixture():
         },
         "data": {
             "trade_governance.rego": FINANCE_REGO_PATH.read_text(encoding="utf-8"),
+            "system_authz.rego": SYSTEM_AUTHZ_REGO_PATH.read_text(encoding="utf-8"),
         },
     }
     _kubectl("apply", "-f", "-", input_text=yaml.safe_dump(opa_configmap))
@@ -344,6 +346,7 @@ def linkerd_mesh_fixture():
                     - "--server"
                     - "--log-level=error"
                     - "--addr=127.0.0.1:8181"
+                    - "--authorization=basic"
                     - "--ignore=.*"
                     - "/policies"
                   securityContext:

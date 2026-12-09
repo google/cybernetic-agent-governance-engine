@@ -598,6 +598,9 @@ def _live_registered_server_inputs() -> dict[str, frozenset[str]]:
         ) -> None:
             return None
 
+        async def verify_authz_immutable(self) -> None:
+            return None
+
         async def close(self) -> None:
             return None
 
