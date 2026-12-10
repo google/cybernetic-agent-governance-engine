@@ -24,7 +24,7 @@ package, ``cryptography``, installed with the ``attest`` extra.
 
 from __future__ import annotations
 
-__version__ = "0.4.2"
+__version__ = "0.5.0"
 
 from .attestation import (  # noqa: E402
     ATTESTED_NOTICE,
@@ -104,6 +104,8 @@ from .report import (  # noqa: E402
 )
 from .runner import (  # noqa: E402
     INPUT_ASSERTION,
+    JURISDICTION_BUNDLE_SCHEMA_VERSION,
+    JURISDICTION_RULES,
     STREAM_RULES,
     TRACE_RULES,
     HttpRequester,
@@ -111,7 +113,9 @@ from .runner import (  # noqa: E402
     http_request,
     iter_stream_records,
     iter_trace_events,
+    parse_jurisdiction_bundle,
     verify_endpoint,
+    verify_jurisdiction,
     verify_stream,
     verify_trace,
 )
@@ -128,6 +132,8 @@ __all__ = [
     "GATEWAY_SEAL_KEY",
     "INPUT_ASSERTION",
     "ISSUERS",
+    "JURISDICTION_BUNDLE_SCHEMA_VERSION",
+    "JURISDICTION_RULES",
     "KNOWN_SIGNING_KEYS",
     "MODE_PROFILES",
     "OIDC_ENV_VAR",
@@ -187,6 +193,7 @@ __all__ = [
     "normalize_org",
     "parse_cloud_audit_log_entry",
     "parse_json_documents",
+    "parse_jurisdiction_bundle",
     "parse_parties",
     "run_diagnose_receipt",
     "strip_signature_fields",
@@ -194,6 +201,7 @@ __all__ = [
     "validate_report",
     "verify_audit_corroboration",
     "verify_endpoint",
+    "verify_jurisdiction",
     "verify_stream",
     "verify_token",
     "verify_trace",

@@ -16,6 +16,10 @@
     "provider-01-v0.2": {
       "author": ["github:google/cybernetic-agent-governance-engine"],
       "counterparty": []
+    },
+    "jurisdiction-v1": {
+      "author": ["github:google/cybernetic-agent-governance-engine"],
+      "counterparty": []
     }
   }
 }

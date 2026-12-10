@@ -87,6 +87,19 @@ REPORT_JSON="${SMOKE_TMP}/trace-report.json"
   --output "$REPORT_JSON"
 VERIFY_OUT="$("$WHEEL_VENV/bin/cage-conformance" verify-report "$REPORT_JSON")"
 grep -q "conformant=True" <<<"$VERIFY_OUT"
+JURIS_REPORT_JSON="${SMOKE_TMP}/jurisdiction-report.json"
+"$WHEEL_VENV/bin/cage-conformance" verify \
+  --jurisdiction src/cage_conformance/vectors/jurisdiction_v1.json \
+  --provider-id cage-conformance-wheel-smoke \
+  --adapter-author-org "Google LLC" \
+  --counterparty-org "Google LLC" \
+  --adapter-version "$CONF_VERSION" \
+  --adapter-commit "${COMMIT_SHA::12}" \
+  --runner-org "Google LLC" \
+  --runner-identity "ci-wheel-smoke@github-actions" \
+  --output "$JURIS_REPORT_JSON"
+VERIFY_JURIS_OUT="$("$WHEEL_VENV/bin/cage-conformance" verify-report "$JURIS_REPORT_JSON")"
+grep -q "conformant=True" <<<"$VERIFY_JURIS_OUT"
 "$WHEEL_VENV/bin/cage-conformance" diagnose-receipt \
   src/cage_conformance/vectors/actuator_01_readme_receipt.json >/dev/null
 

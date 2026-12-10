@@ -153,8 +153,8 @@ file):
 | Neither, with both roles pinned or no counterparty role | `INDEPENDENT_PARTY_VERIFIED` |
 | Neither, while a role's principals are unpinned | None: it could hold that role |
 
-The package pins the CAGE repository as the author of `trace-v1` and
-`stream-v1`, and leaves the counterparty, the deploying operator, unpinned. So
+The package pins the CAGE repository as the author of `trace-v1`,
+`stream-v1`, and `jurisdiction-v1`, and leaves the counterparty, the deploying operator, unpinned. So
 only a verifier who knows the operator can grant `COUNTERPARTY_VERIFIED` or
 `INDEPENDENT_PARTY_VERIFIED`, by passing its own pins with `--parties`:
 
@@ -192,6 +192,17 @@ nothing about who produced it. A report's own provenance therefore carries
 only the first two postures, and `verify-report` rejects a report that claims
 either of the others. Only an attested report earns them (above;
 `docs/architecture/CONFORMANCE_VERIFIER_SPEC.md` §3.1).
+
+## Verify a jurisdiction bundle
+
+Check a self-contained `cage-jurisdiction-bundle/1` JSON document against `jurisdiction-v1`:
+
+```bash
+cage-conformance verify --jurisdiction packages/cage-conformance/src/cage_conformance/vectors/jurisdiction_v1.json \
+  [provenance options as above] --output jurisdiction_report.json
+```
+
+`jurisdiction-v1` checks bundle structure, D2 manifest/disclosure invariants and JCS `manifest_sha256`, package `content_tree_sha256` and file SHA-256 digests, OSCAL 1.0.4 SSP/Profile structure, Lula v0.16.0 envelopes, non-stub Rego rules, and Python AST purity (using stdlib only). Kernel-owned runtime threshold rules (`cbf.gamma` polarity, `superset_required`, `overridden_paths`-to-`NormBinding` coverage, and anti-self-waiver) remain enforced solely by kernel `assemble_governor()`, so `--jurisdiction` notes declared override paths without duplicating or adjudicating kernel policy.
 
 ## Diagnose an `actuator_01` receipt
 

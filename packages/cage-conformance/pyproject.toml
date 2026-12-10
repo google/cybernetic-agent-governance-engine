@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cage-conformance"
-version = "0.4.2"
+version = "0.5.0"
 description = "Standalone conformance verifier for CAGE governance traces, evidence streams, and live endpoints"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -49,4 +49,4 @@ extend = "../../pyproject.toml"
 #     and tag conformance-v<version> must not yet exist.
 #   - "published": tag conformance-v<version> must exist and match
 #     packages/cage-conformance/src/cage_conformance/ byte-for-byte (zero post-tag drift).
-status = "published"
+status = "unreleased"

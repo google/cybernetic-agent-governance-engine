@@ -408,3 +408,59 @@ def test_proof_script_main_runs_and_asserts_clean(capsys) -> None:  # type: igno
     out = capsys.readouterr().out
     assert "All assertions passed" in out
     assert f"({EXPECTED_GATED_STATES} states)" in out
+
+
+def test_proof_script_generalizes_without_hardcoded_apac_mas_key(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """PR 5: model.main() must not require a hardcoded 'APAC_MAS' key and must check any zero-tier region."""
+    without_apac = {
+        k: v for k, v in model.JURISDICTION_TIERS.items() if k != "APAC_MAS"
+    }
+    monkeypatch.setattr(model, "JURISDICTION_TIERS", without_apac)
+    model.main()
+    out = capsys.readouterr().out
+    assert "All assertions passed" in out
+    assert "APAC_MAS" not in out
+
+    with_synth = dict(without_apac)
+    with_synth["ZZ_SYNTH"] = ()
+    monkeypatch.setattr(model, "JURISDICTION_TIERS", with_synth)
+    model.main()
+    synth_out = capsys.readouterr().out
+    assert "ZZ_SYNTH" in synth_out
+
+    orig_enumerate_region = model.enumerate_region
+
+    def _inflated_synth(region: str):  # type: ignore[no-untyped-def]
+        states = orig_enumerate_region(region)
+        if region == "ZZ_SYNTH":
+            sample = next(iter(states))
+            return states | {
+                model.State(
+                    phase="DENIED",
+                    tier_results=sample.tier_results,
+                    seal_present=False,
+                    resolved_allow=False,
+                    profile="POST_HITL",
+                )
+            }
+        return states
+
+    monkeypatch.setattr(model, "enumerate_region", _inflated_synth)
+    with pytest.raises(AssertionError, match="region ZZ_SYNTH without obligations"):
+        model.main()
+
+
+def test_packaged_conformance_model_is_byte_identical() -> None:
+    """SYNC_PAIRS invariant: proof/model.py and cage_conformance/model.py stay identical."""
+    pkg_model = (
+        _MODEL_PATH.parents[1]
+        / "packages"
+        / "cage-conformance"
+        / "src"
+        / "cage_conformance"
+        / "model.py"
+    )
+    assert _MODEL_PATH.read_bytes() == pkg_model.read_bytes()

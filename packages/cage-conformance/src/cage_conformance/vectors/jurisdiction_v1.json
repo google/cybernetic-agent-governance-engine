@@ -1,0 +1,401 @@
+{
+  "schema_version": "cage-jurisdiction-bundle/1",
+  "region": "REF_JURIS",
+  "catalog_entry": {
+    "origin": "package",
+    "trust_tier": "first_party_pinned",
+    "framework_key": "REF_SPEC",
+    "target_governing_version": "cage-policy-2.1.0",
+    "warrant_policy": "per_norm_declaration",
+    "obligation_factory": "none",
+    "runtime_metadata_path": "config/jurisdictions/REF_JURIS_RUNTIME.json",
+    "kind": "data",
+    "distribution": "cage-jurisdiction-ref-juris",
+    "version": "0.1.0",
+    "content_tree_sha256": "4e7ca7f2ee5c342de5c5590d8ea731107a7035af0f62634cf5c7167f3aa80ac7",
+    "artifacts": [
+      {
+        "logical": "config/thresholds/REF_JURIS_BASELINE.json",
+        "resource": "data/thresholds/REF_JURIS_BASELINE.json"
+      },
+      {
+        "logical": "config/compliance/REF_JURIS_BASELINE.json",
+        "resource": "data/compliance/REF_JURIS_BASELINE.json"
+      },
+      {
+        "logical": "config/oscal/framework_mappings/REF_SPEC.json",
+        "resource": "data/framework_mappings/REF_SPEC.json"
+      },
+      {
+        "logical": "config/compliance/residency.json",
+        "resource": "data/residency.json"
+      },
+      {
+        "logical": "config/jurisdictions/REF_JURIS_RUNTIME.json",
+        "resource": "data/runtime/REF_JURIS_RUNTIME.json"
+      },
+      {
+        "logical": "compliance/oscal/system-security-plan-ref-juris.yaml",
+        "resource": "data/oscal/system-security-plan-ref-juris.yaml"
+      },
+      {
+        "logical": "compliance/oscal/ref-profile.yaml",
+        "resource": "data/oscal/ref-profile.yaml"
+      },
+      {
+        "logical": "compliance/lula/lula-validation-ref-spec.yaml",
+        "resource": "data/lula/lula-validation-ref-spec.yaml"
+      }
+    ],
+    "provenance": {
+      "author": "cage-maintainers",
+      "publisher": "cage-maintainers",
+      "maintainer_standing": "first_party"
+    },
+    "attestation": {
+      "mode": "repo_sha256_pin",
+      "trust_anchor_ref": null,
+      "evidence_basis": "primary"
+    },
+    "endorsement": {
+      "level": "reference_only",
+      "legal_warranty": false
+    }
+  },
+  "catalog_manifest": {
+    "schema_version": "cage-jurisdictions/1",
+    "manifest_sha256": "06796fdea169f5d2a825b7bb4a4a8b7d4f4114b9b1f2e4b8ba25cebdd98587c5",
+    "jurisdictions": {
+      "REF_JURIS": {
+        "origin": "package",
+        "trust_tier": "first_party_pinned",
+        "framework_key": "REF_SPEC",
+        "target_governing_version": "cage-policy-2.1.0",
+        "warrant_policy": "per_norm_declaration",
+        "obligation_factory": "none",
+        "runtime_metadata_path": "config/jurisdictions/REF_JURIS_RUNTIME.json",
+        "kind": "data",
+        "distribution": "cage-jurisdiction-ref-juris",
+        "version": "0.1.0",
+        "content_tree_sha256": "4e7ca7f2ee5c342de5c5590d8ea731107a7035af0f62634cf5c7167f3aa80ac7",
+        "artifacts": [
+          {
+            "logical": "config/thresholds/REF_JURIS_BASELINE.json",
+            "resource": "data/thresholds/REF_JURIS_BASELINE.json"
+          },
+          {
+            "logical": "config/compliance/REF_JURIS_BASELINE.json",
+            "resource": "data/compliance/REF_JURIS_BASELINE.json"
+          },
+          {
+            "logical": "config/oscal/framework_mappings/REF_SPEC.json",
+            "resource": "data/framework_mappings/REF_SPEC.json"
+          },
+          {
+            "logical": "config/compliance/residency.json",
+            "resource": "data/residency.json"
+          },
+          {
+            "logical": "config/jurisdictions/REF_JURIS_RUNTIME.json",
+            "resource": "data/runtime/REF_JURIS_RUNTIME.json"
+          },
+          {
+            "logical": "compliance/oscal/system-security-plan-ref-juris.yaml",
+            "resource": "data/oscal/system-security-plan-ref-juris.yaml"
+          },
+          {
+            "logical": "compliance/oscal/ref-profile.yaml",
+            "resource": "data/oscal/ref-profile.yaml"
+          },
+          {
+            "logical": "compliance/lula/lula-validation-ref-spec.yaml",
+            "resource": "data/lula/lula-validation-ref-spec.yaml"
+          }
+        ],
+        "provenance": {
+          "author": "cage-maintainers",
+          "publisher": "cage-maintainers",
+          "maintainer_standing": "first_party"
+        },
+        "attestation": {
+          "mode": "repo_sha256_pin",
+          "trust_anchor_ref": null,
+          "evidence_basis": "primary"
+        },
+        "endorsement": {
+          "level": "reference_only",
+          "legal_warranty": false
+        }
+      }
+    }
+  },
+  "package_files": [
+    {
+      "resource": "__init__.py",
+      "sha256": "11a4721dcf69ae26841b8ed99db16ae97b9c90e6c62d0631a416436ba9cd8e01",
+      "content_b64": "IiIiU3ludGhldGljIHJlZmVyZW5jZSBqdXJpc2RpY3Rpb24gZGF0YSBwYWNrYWdlLiIiIgoKX192ZXJzaW9uX18gPSAiMC4xLjAiCg=="
+    },
+    {
+      "resource": "data/thresholds/REF_JURIS_BASELINE.json",
+      "sha256": "9ba167e7230c1e9371f403d1359c938e6211846905b724e0674c44f05f200ca8",
+      "content_b64": "ewogICJfcmVnaW9uIjogIlJFRl9KVVJJUyIsCiAgImRvbWFpbnMiOiB7CiAgICAiZmluYW5jZSI6IHsKICAgICAgImNvbmZpZGVuY2UiOiB7CiAgICAgICAgIm1pbl90cmFkZV9jb25maWRlbmNlIjogewogICAgICAgICAgInZhbHVlIjogMC45LAogICAgICAgICAgInJlcXVpcmVzX3dhcnJhbnQiOiBmYWxzZQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0KfQo=",
+      "logical": "config/thresholds/REF_JURIS_BASELINE.json"
+    },
+    {
+      "resource": "data/compliance/REF_JURIS_BASELINE.json",
+      "sha256": "47a97db7338704adc17bc8fa8ba896fa058150b297667fa142131059e5b3f67a",
+      "content_b64": "ewogICJfcmVnaW9uIjogIlJFRl9KVVJJUyIsCiAgIkNUUkxfUkVGXzAwMSI6IHsKICAgICJwcmltYXJ5X2ZyYW1ld29yayI6ICJSRUZfU1BFQyAxLjAiLAogICAgInNjb3BlIjogImFnZW50aWMiLAogICAgImRlc2NyaXB0aW9uIjogIlJlZmVyZW5jZSBjb250cm9sIGJhc2VsaW5lIGVudHJ5IGZvciBzdGFuZGFsb25lIGNvbmZvcm1hbmNlIHZlcmlmaWNhdGlvbi4iCiAgfQp9Cg==",
+      "logical": "config/compliance/REF_JURIS_BASELINE.json"
+    },
+    {
+      "resource": "data/framework_mappings/REF_SPEC.json",
+      "sha256": "af0a07509d80051489f8da9942d337638537869ccf346962196b15c9ae9246e0",
+      "content_b64": "ewogICJfZnJhbWV3b3JrX2lkIjogIlJFRl9TUEVDIiwKICAidWNhX21hcHBpbmdzIjogewogICAgIlVDQS0xIjogWwogICAgICAiUmVmIENvbnRyb2wgMSIKICAgIF0KICB9LAogICJjb250cm9sX2Rlc2NyaXB0aW9ucyI6IHsKICAgICJSZWYgQ29udHJvbCAxIjogIlN5bnRoZXRpYyBjb250cm9sIG1hcHBpbmciCiAgfQp9Cg==",
+      "logical": "config/oscal/framework_mappings/REF_SPEC.json"
+    },
+    {
+      "resource": "data/residency.json",
+      "sha256": "b1cf7ae145edc3cfe7ab66fecd5fc38c3bc683194f7612886c9b3db5f0c9d491",
+      "content_b64": "ewogICJyZWdpb25zIjogewogICAgIlJFRl9KVVJJUyI6IHsKICAgICAgImVudl92YXIiOiAiRVZJREVOQ0VfQ09MRF9TVE9SRV9CVUNLRVRfUkVGIiwKICAgICAgImFsbG93ZWRfbG9jYXRpb25zIjogWwogICAgICAgICJyZWYtcmVnaW9uMSIKICAgICAgXQogICAgfQogIH0KfQo=",
+      "logical": "config/compliance/residency.json"
+    },
+    {
+      "resource": "data/runtime/REF_JURIS_RUNTIME.json",
+      "sha256": "e1c1f250c80b8328fdfc9c8073f24f57c466fde45a6c3329206b04d76dbe758f",
+      "content_b64": "ewogICJzY2hlbWFfdmVyc2lvbiI6ICJjYWdlLWp1cmlzZGljdGlvbi1ydW50aW1lLzEiLAogICJyZWdpb24iOiAiUkVGX0pVUklTIiwKICAiaXNvX2NvbnRyb2wiOiB7CiAgICAic3Bhbl9hdHRyaWJ1dGUiOiAiY2FnZS5yZWZfY29udHJvbCIsCiAgICAiYW5uZXhfYV9jcm9zc3dhbGsiOiB7CiAgICAgICJDVFJMLTEiOiAiUkVGX1NQRUMgMS4wIgogICAgfSwKICAgICJldmVudF9jb250cm9sX21hcCI6IHt9CiAgfSwKICAiY29tcGxpYW5jZV9icmlkZ2UiOiB7CiAgICAiY29udHJvbHMiOiB7CiAgICAgICJSRUYtMSI6IHsKICAgICAgICAibmFtZSI6ICJSZWZlcmVuY2UgQ2hlY2siLAogICAgICAgICJzY29yZU5hbWUiOiAicmVmLlJFRl8xLnBhc3NlZCIsCiAgICAgICAgImlzb19jbGF1c2UiOiAiUkVGX1NQRUMgMS4wIiwKICAgICAgICAiZnJhbWV3b3JrcyI6IHsKICAgICAgICAgICJyZWZfc3BlYyI6ICJSRUZfU1BFQyAxLjAiCiAgICAgICAgfQogICAgICB9CiAgICB9LAogICAgInNsYV9zZWNvbmRzIjogewogICAgICAiUkVGLTEiOiA4NjQwMAogICAgfSwKICAgICJlbmNyeXB0aW9uX2NpdGF0aW9uIjogIlJFRl9TUEVDIDIuMSBlbmNyeXB0aW9uIGNvbnRyb2wiCiAgfSwKICAicHJpdmFjeSI6IHsKICAgICJlcmFzdXJlX2NpdGF0aW9uIjogIlJFRl9TUEVDIDMuMSByZXRlbnRpb24gY29udHJvbCIKICB9LAogICJldmlkZW5jZSI6IHsKICAgICJ3b3JtX2J1Y2tldF9lbnZfdmFyIjogIk9TQ0FMX1MzX0JVQ0tFVF9SRUZfSlVSSVMiCiAgfSwKICAid2ViaG9va19yZXNpZGVuY3kiOiB7CiAgICAiYWxsb3dlZF9yZWdpb25fc3VmZml4ZXMiOiBbCiAgICAgICJyZWYtcmVnaW9uMSIKICAgIF0KICB9Cn0K",
+      "logical": "config/jurisdictions/REF_JURIS_RUNTIME.json"
+    },
+    {
+      "resource": "data/oscal/system-security-plan-ref-juris.yaml",
+      "sha256": "64eb69257ae2936f99e5d4605fd30af4659e637232d81b9b6583f25355bc81ac",
+      "content_b64": "ewogICJzeXN0ZW0tc2VjdXJpdHktcGxhbiI6IHsKICAgICJ1dWlkIjogIjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSIsCiAgICAibWV0YWRhdGEiOiB7CiAgICAgICJ0aXRsZSI6ICJDQUdFIFJlZmVyZW5jZSBTeXN0ZW0gU2VjdXJpdHkgUGxhbiAoUkVGX0pVUklTKSIsCiAgICAgICJ2ZXJzaW9uIjogIjEuMC4wIiwKICAgICAgIm9zY2FsLXZlcnNpb24iOiAiMS4wLjQiLAogICAgICAicHJvcHMiOiBbCiAgICAgICAgewogICAgICAgICAgIm5hbWUiOiAiY2FnZS1kZXBsb3ltZW50LXJlZ2lvbiIsCiAgICAgICAgICAidmFsdWUiOiAiUkVGX0pVUklTIgogICAgICAgIH0KICAgICAgXQogICAgfSwKICAgICJpbXBvcnQtcHJvZmlsZSI6IHsKICAgICAgImhyZWYiOiAiLi9yZWYtcHJvZmlsZS55YW1sIgogICAgfSwKICAgICJzeXN0ZW0tY2hhcmFjdGVyaXN0aWNzIjogewogICAgICAic3lzdGVtLWlkcyI6IFsKICAgICAgICB7CiAgICAgICAgICAiaWQiOiAiY2FnZS1yZWYtanVyaXMiCiAgICAgICAgfQogICAgICBdLAogICAgICAic3lzdGVtLW5hbWUiOiAiQ3liZXJuZXRpYyBHb3Zlcm5hbmNlIEVuZ2luZSAoUkVGX0pVUklTKSIsCiAgICAgICJzZWN1cml0eS1zZW5zaXRpdml0eS1sZXZlbCI6ICJtb2RlcmF0ZSIsCiAgICAgICJzdGF0dXMiOiB7CiAgICAgICAgInN0YXRlIjogIm9wZXJhdGlvbmFsIgogICAgICB9CiAgICB9LAogICAgInN5c3RlbS1pbXBsZW1lbnRhdGlvbiI6IHsKICAgICAgImNvbXBvbmVudHMiOiBbCiAgICAgICAgewogICAgICAgICAgInV1aWQiOiAiMjIyMjIyMjItMjIyMi00MjIyLTgyMjItMjIyMjIyMjIyMjIyIiwKICAgICAgICAgICJ0eXBlIjogInNvZnR3YXJlIiwKICAgICAgICAgICJ0aXRsZSI6ICJDQUdFIEdvdmVybmFuY2UgR2F0ZXdheSIKICAgICAgICB9CiAgICAgIF0KICAgIH0sCiAgICAiY29udHJvbC1pbXBsZW1lbnRhdGlvbiI6IHsKICAgICAgImltcGxlbWVudGVkLXJlcXVpcmVtZW50cyI6IFsKICAgICAgICB7CiAgICAgICAgICAidXVpZCI6ICIzMzMzMzMzMy0zMzMzLTQzMzMtODMzMy0zMzMzMzMzMzMzMzMiLAogICAgICAgICAgImNvbnRyb2wtaWQiOiAicmVmLWN0cmwtMSIsCiAgICAgICAgICAiZGVzY3JpcHRpb24iOiAiUmVmZXJlbmNlIGltcGxlbWVudGVkIGNvbnRyb2wgZm9yIHN0YW5kYWxvbmUgdmVyaWZpY2F0aW9uLiIKICAgICAgICB9CiAgICAgIF0KICAgIH0KICB9Cn0K",
+      "logical": "compliance/oscal/system-security-plan-ref-juris.yaml"
+    },
+    {
+      "resource": "data/oscal/ref-profile.yaml",
+      "sha256": "fd39ff2eddb6ae34587ac5065bb5a74d66ebb3a553ef40e96a80cef93b653bdd",
+      "content_b64": "ewogICJvc2NhbC12ZXJzaW9uIjogIjEuMC40IiwKICAicHJvZmlsZSI6IHsKICAgICJ1dWlkIjogIjQ0NDQ0NDQ0LTQ0NDQtNDQ0NC04NDQ0LTQ0NDQ0NDQ0NDQ0NCIsCiAgICAibWV0YWRhdGEiOiB7CiAgICAgICJ0aXRsZSI6ICJDQUdFIFJlZmVyZW5jZSBDb21wbGlhbmNlIFByb2ZpbGUiLAogICAgICAidmVyc2lvbiI6ICIxLjAuMCIsCiAgICAgICJvc2NhbC12ZXJzaW9uIjogIjEuMC40IgogICAgfSwKICAgICJpbXBvcnRzIjogWwogICAgICB7CiAgICAgICAgImhyZWYiOiAiaHR0cHM6Ly9leGFtcGxlLmludmFsaWQvcmVmLWNhdGFsb2cuanNvbiIsCiAgICAgICAgImluY2x1ZGUtYWxsIjoge30KICAgICAgfQogICAgXQogIH0KfQo=",
+      "logical": "compliance/oscal/ref-profile.yaml"
+    },
+    {
+      "resource": "data/lula/lula-validation-ref-spec.yaml",
+      "sha256": "002f45b96447fd90fab7ace8b64d3185b3ad35523d42e1eecb982e844fc8aff8",
+      "content_b64": "ewogICJjb21wb25lbnQtZGVmaW5pdGlvbiI6IHsKICAgICJ1dWlkIjogIjU1NTU1NTU1LTU1NTUtNDU1NS04NTU1LTU1NTU1NTU1NTU1NSIsCiAgICAibWV0YWRhdGEiOiB7CiAgICAgICJ0aXRsZSI6ICJDQUdFIFZhbGlkYXRpb24gLSBSRUZfU1BFQyIsCiAgICAgICJ2ZXJzaW9uIjogIjEuMC4wIiwKICAgICAgIm9zY2FsLXZlcnNpb24iOiAiMS4xLjIiCiAgICB9LAogICAgImNvbXBvbmVudHMiOiBbCiAgICAgIHsKICAgICAgICAidXVpZCI6ICI2NjY2NjY2Ni02NjY2LTQ2NjYtODY2Ni02NjY2NjY2NjY2NjYiLAogICAgICAgICJ0eXBlIjogInNvZnR3YXJlIiwKICAgICAgICAidGl0bGUiOiAiQ0FHRSBHb3Zlcm5hbmNlIEdhdGV3YXkiLAogICAgICAgICJjb250cm9sLWltcGxlbWVudGF0aW9ucyI6IFsKICAgICAgICAgIHsKICAgICAgICAgICAgInV1aWQiOiAiNzc3Nzc3NzctNzc3Ny00Nzc3LTg3NzctNzc3Nzc3Nzc3Nzc3IiwKICAgICAgICAgICAgInNvdXJjZSI6ICJodHRwczovL2V4YW1wbGUuaW52YWxpZC9yZWYtc3BlYyIsCiAgICAgICAgICAgICJpbXBsZW1lbnRlZC1yZXF1aXJlbWVudHMiOiBbCiAgICAgICAgICAgICAgewogICAgICAgICAgICAgICAgInV1aWQiOiAiODg4ODg4ODgtODg4OC00ODg4LTg4ODgtODg4ODg4ODg4ODg4IiwKICAgICAgICAgICAgICAgICJjb250cm9sLWlkIjogInJlZi1jdHJsLTEiLAogICAgICAgICAgICAgICAgImRlc2NyaXB0aW9uIjogIkF1dG9tYXRlZCBMdWxhIHZlcmlmaWNhdGlvbiBmb3IgUkVGX1NQRUMuIgogICAgICAgICAgICAgIH0KICAgICAgICAgICAgXQogICAgICAgICAgfQogICAgICAgIF0KICAgICAgfQogICAgXSwKICAgICJiYWNrLW1hdHRlciI6IHsKICAgICAgInJlc291cmNlcyI6IFsKICAgICAgICB7CiAgICAgICAgICAidXVpZCI6ICI5OTk5OTk5OS05OTk5LTQ5OTktODk5OS05OTk5OTk5OTk5OTkiLAogICAgICAgICAgInRpdGxlIjogIkx1bGEgVmFsaWRhdGlvbiAtIFJFRl9TUEVDIiwKICAgICAgICAgICJkZXNjcmlwdGlvbiI6IHsKICAgICAgICAgICAgImRvbWFpbiI6IHsKICAgICAgICAgICAgICAidHlwZSI6ICJhcGkiLAogICAgICAgICAgICAgICJhcGktc3BlYyI6IHsKICAgICAgICAgICAgICAgICJyZXF1ZXN0cyI6IFsKICAgICAgICAgICAgICAgICAgewogICAgICAgICAgICAgICAgICAgICJuYW1lIjogInJlZl9zdGF0dXMiLAogICAgICAgICAgICAgICAgICAgICJ1cmwiOiAiaHR0cDovL2NvbXBsaWFuY2UtYnJpZGdlLmdvdmVybmFuY2Utc3RhY2suc3ZjLmNsdXN0ZXIubG9jYWwvdjEvY29tcGxpYW5jZS9yZWYiLAogICAgICAgICAgICAgICAgICAgICJtZXRob2QiOiAiR0VUIgogICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICBdCiAgICAgICAgICAgICAgfQogICAgICAgICAgICB9LAogICAgICAgICAgICAicHJvdmlkZXIiOiB7CiAgICAgICAgICAgICAgInR5cGUiOiAib3BhIiwKICAgICAgICAgICAgICAib3BhLXNwZWMiOiB7CiAgICAgICAgICAgICAgICAib3V0cHV0IjogewogICAgICAgICAgICAgICAgICAidmFsaWRhdGlvbiI6ICJsdWxhLnZhbGlkYXRlIgogICAgICAgICAgICAgICAgfSwKICAgICAgICAgICAgICAgICJyZWdvIjogInBhY2thZ2UgbHVsYVxuXG5pbXBvcnQgZnV0dXJlLmtleXdvcmRzLmlmXG5cbnZhbGlkYXRlIGlmIHtcbiAgY291bnQoaW5wdXQucmVmX3N0YXR1cykgPiAwXG4gIGlucHV0LnJlZl9zdGF0dXMuY29udHJvbHNfYWN0aXZlID09IHRydWVcbiAgaW5wdXQucmVmX3N0YXR1cy5ldmlkZW5jZV9hZ2Vfc2Vjb25kcyA8IDE3MjgwMFxufSIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIF0KICAgIH0KICB9Cn0K",
+      "logical": "compliance/lula/lula-validation-ref-spec.yaml"
+    }
+  ],
+  "compliance_baseline": {
+    "_region": "REF_JURIS",
+    "CTRL_REF_001": {
+      "primary_framework": "REF_SPEC 1.0",
+      "scope": "agentic",
+      "description": "Reference control baseline entry for standalone conformance verification."
+    }
+  },
+  "thresholds_baseline": {
+    "_region": "REF_JURIS",
+    "domains": {
+      "finance": {
+        "confidence": {
+          "min_trade_confidence": {
+            "value": 0.9,
+            "requires_warrant": false
+          }
+        }
+      }
+    }
+  },
+  "framework_mapping": {
+    "_framework_id": "REF_SPEC",
+    "uca_mappings": {
+      "UCA-1": [
+        "Ref Control 1"
+      ]
+    },
+    "control_descriptions": {
+      "Ref Control 1": "Synthetic control mapping"
+    }
+  },
+  "residency": {
+    "regions": {
+      "REF_JURIS": {
+        "env_var": "EVIDENCE_COLD_STORE_BUCKET_REF",
+        "allowed_locations": [
+          "ref-region1"
+        ]
+      }
+    }
+  },
+  "runtime_metadata": {
+    "schema_version": "cage-jurisdiction-runtime/1",
+    "region": "REF_JURIS",
+    "iso_control": {
+      "span_attribute": "cage.ref_control",
+      "annex_a_crosswalk": {
+        "CTRL-1": "REF_SPEC 1.0"
+      },
+      "event_control_map": {}
+    },
+    "compliance_bridge": {
+      "controls": {
+        "REF-1": {
+          "name": "Reference Check",
+          "scoreName": "ref.REF_1.passed",
+          "iso_clause": "REF_SPEC 1.0",
+          "frameworks": {
+            "ref_spec": "REF_SPEC 1.0"
+          }
+        }
+      },
+      "sla_seconds": {
+        "REF-1": 86400
+      },
+      "encryption_citation": "REF_SPEC 2.1 encryption control"
+    },
+    "privacy": {
+      "erasure_citation": "REF_SPEC 3.1 retention control"
+    },
+    "evidence": {
+      "worm_bucket_env_var": "OSCAL_S3_BUCKET_REF_JURIS"
+    },
+    "webhook_residency": {
+      "allowed_region_suffixes": [
+        "ref-region1"
+      ]
+    }
+  },
+  "oscal": {
+    "ssp": {
+      "system-security-plan": {
+        "uuid": "11111111-1111-4111-8111-111111111111",
+        "metadata": {
+          "title": "CAGE Reference System Security Plan (REF_JURIS)",
+          "version": "1.0.0",
+          "oscal-version": "1.0.4",
+          "props": [
+            {
+              "name": "cage-deployment-region",
+              "value": "REF_JURIS"
+            }
+          ]
+        },
+        "import-profile": {
+          "href": "./ref-profile.yaml"
+        },
+        "system-characteristics": {
+          "system-ids": [
+            {
+              "id": "cage-ref-juris"
+            }
+          ],
+          "system-name": "Cybernetic Governance Engine (REF_JURIS)",
+          "security-sensitivity-level": "moderate",
+          "status": {
+            "state": "operational"
+          }
+        },
+        "system-implementation": {
+          "components": [
+            {
+              "uuid": "22222222-2222-4222-8222-222222222222",
+              "type": "software",
+              "title": "CAGE Governance Gateway"
+            }
+          ]
+        },
+        "control-implementation": {
+          "implemented-requirements": [
+            {
+              "uuid": "33333333-3333-4333-8333-333333333333",
+              "control-id": "ref-ctrl-1",
+              "description": "Reference implemented control for standalone verification."
+            }
+          ]
+        }
+      }
+    },
+    "profile": {
+      "oscal-version": "1.0.4",
+      "profile": {
+        "uuid": "44444444-4444-4444-8444-444444444444",
+        "metadata": {
+          "title": "CAGE Reference Compliance Profile",
+          "version": "1.0.0",
+          "oscal-version": "1.0.4"
+        },
+        "imports": [
+          {
+            "href": "https://example.invalid/ref-catalog.json",
+            "include-all": {}
+          }
+        ]
+      }
+    }
+  },
+  "lula_validations": [
+    {
+      "name": "lula-validation-ref-spec.yaml",
+      "document": {
+        "component-definition": {
+          "uuid": "55555555-5555-4555-8555-555555555555",
+          "metadata": {
+            "title": "CAGE Validation - REF_SPEC",
+            "version": "1.0.0",
+            "oscal-version": "1.1.2"
+          },
+          "components": [
+            {
+              "uuid": "66666666-6666-4666-8666-666666666666",
+              "type": "software",
+              "title": "CAGE Governance Gateway",
+              "control-implementations": [
+                {
+                  "uuid": "77777777-7777-4777-8777-777777777777",
+                  "source": "https://example.invalid/ref-spec",
+                  "implemented-requirements": [
+                    {
+                      "uuid": "88888888-8888-4888-8888-888888888888",
+                      "control-id": "ref-ctrl-1",
+                      "description": "Automated Lula verification for REF_SPEC."
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "back-matter": {
+            "resources": [
+              {
+                "uuid": "99999999-9999-4999-8999-999999999999",
+                "title": "Lula Validation - REF_SPEC",
+                "description": {
+                  "domain": {
+                    "type": "api",
+                    "api-spec": {
+                      "requests": [
+                        {
+                          "name": "ref_status",
+                          "url": "http://compliance-bridge.governance-stack.svc.cluster.local/v1/compliance/ref",
+                          "method": "GET"
+                        }
+                      ]
+                    }
+                  },
+                  "provider": {
+                    "type": "opa",
+                    "opa-spec": {
+                      "output": {
+                        "validation": "lula.validate"
+                      },
+                      "rego": "package lula\n\nimport future.keywords.if\n\nvalidate if {\n  count(input.ref_status) > 0\n  input.ref_status.controls_active == true\n  input.ref_status.evidence_age_seconds < 172800\n}"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
