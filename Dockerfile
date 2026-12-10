@@ -116,25 +116,6 @@ COPY config /app/config
 COPY compliance /app/compliance
 COPY README.md /app/README.md
 
-# Parameterized single-posture Docker build support (D7; multi-posture CI defaults: all).
-ARG CAGE_BUILD_REGION=all
-ARG CAGE_BUILD_DOMAIN=all
-RUN case "${CAGE_BUILD_REGION}" in \
-      all|US_FED|EU_ECB|APAC_MAS) ;; \
-      *) echo "Invalid CAGE_BUILD_REGION=${CAGE_BUILD_REGION} (expected all|US_FED|EU_ECB|APAC_MAS)" >&2; exit 1 ;; \
-    esac \
- && case "${CAGE_BUILD_DOMAIN}" in \
-      all|finance|healthcare|physical_ai) ;; \
-      *) echo "Invalid CAGE_BUILD_DOMAIN=${CAGE_BUILD_DOMAIN} (expected all|finance|healthcare|physical_ai)" >&2; exit 1 ;; \
-    esac \
- && if [ "${CAGE_BUILD_DOMAIN}" != "all" ]; then \
-      for d in finance healthcare physical_ai; do \
-        [ "$d" = "${CAGE_BUILD_DOMAIN}" ] || rm -rf "/app/src/cage_${d}"; \
-      done; \
-    fi
-ENV CAGE_BUILD_REGION=${CAGE_BUILD_REGION}
-ENV CAGE_BUILD_DOMAIN=${CAGE_BUILD_DOMAIN}
-
 ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
 ENV PYTHONPATH=/app:/app/src

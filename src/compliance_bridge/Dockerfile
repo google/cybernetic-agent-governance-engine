@@ -113,20 +113,6 @@ COPY --chown=appuser:appuser config                 /app/config/
 COPY --chown=appuser:appuser compliance             /app/compliance/
 COPY --chown=appuser:appuser README.md              /app/README.md
 
-# Parameterized single-posture Docker build support (D7; multi-posture CI defaults: all).
-ARG CAGE_BUILD_REGION=all
-ARG CAGE_BUILD_DOMAIN=all
-RUN case "${CAGE_BUILD_REGION}" in \
-      all|US_FED|EU_ECB|APAC_MAS) ;; \
-      *) echo "Invalid CAGE_BUILD_REGION=${CAGE_BUILD_REGION} (expected all|US_FED|EU_ECB|APAC_MAS)" >&2; exit 1 ;; \
-    esac \
- && case "${CAGE_BUILD_DOMAIN}" in \
-      all|finance|healthcare|physical_ai) ;; \
-      *) echo "Invalid CAGE_BUILD_DOMAIN=${CAGE_BUILD_DOMAIN} (expected all|finance|healthcare|physical_ai)" >&2; exit 1 ;; \
-    esac
-ENV CAGE_BUILD_REGION=${CAGE_BUILD_REGION}
-ENV CAGE_BUILD_DOMAIN=${CAGE_BUILD_DOMAIN}
-
 # PYTHONPATH=/app allows both:
 #   - "compliance_bridge.main" (module at /app/compliance_bridge/)
 #   - "src.gateway.governance.defer_queue" (module at /app/src/gateway/)
