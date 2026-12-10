@@ -361,6 +361,89 @@ def test_poam_2026_200_precommit_audit_log_records_fail_and_pass_after_chained_e
     assert "leak_guard=pass" in lines_after[1]
 
 
+def test_precommit_bounded_pool_surfaces_failing_gate_and_exit_code(
+    clone: Clone,
+) -> None:
+    import sys
+
+    subprocess.run(
+        ["bash", str(INSTALLER)],
+        cwd=clone.work,
+        env=clone.env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    venv_bin = clone.work / ".venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    (venv_bin / "python").symlink_to(sys.executable)
+    for tool in ("ruff", "mypy"):
+        shim = venv_bin / tool
+        shim.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        shim.chmod(0o755)
+
+    scripts_dir = clone.work / "scripts"
+    scripts_dir.mkdir()
+    (scripts_dir / "check_import_boundaries.py").write_text(
+        "raise SystemExit(0)\n", encoding="utf-8"
+    )
+    failing_script = scripts_dir / "check_domain_literals.py"
+    failing_script.write_text(
+        'import sys\nsys.stderr.write("domain literal violation\\n")\nraise SystemExit(2)\n',
+        encoding="utf-8",
+    )
+
+    src_dir = clone.work / "src"
+    src_dir.mkdir()
+    (src_dir / "sample.py").write_text(
+        "# Copyright 2026 Google LLC\n# Apache License, Version 2.0\nVALUE = 1\n",
+        encoding="utf-8",
+    )
+
+    clone.git(
+        "add",
+        "scripts/check_import_boundaries.py",
+        "scripts/check_domain_literals.py",
+        "src/sample.py",
+    )
+    clone.env["CAGE_PRECOMMIT_WORKERS"] = "2"
+    rejected = clone.git(
+        "commit",
+        "-m",
+        "feat: fail domain literals in pool",
+        check=False,
+    )
+    assert rejected.returncode != 0
+    combined = _output(rejected)
+    assert "check_domain_literals.py" in combined
+    assert "domain literal violation" in combined
+
+    audit_log = clone.work / ".git" / "cage-precommit-audit.log"
+    fail_lines = audit_log.read_text(encoding="utf-8").splitlines()
+    assert len(fail_lines) == 1, fail_lines
+    assert "status=fail" in fail_lines[0]
+    assert "exit_code=2" in fail_lines[0]
+    assert "failed_gate=check_domain_literals.py" in fail_lines[0]
+    assert "gates=3/9" in fail_lines[0] or "gates=4/9" in fail_lines[0]
+
+    failing_script.write_text("raise SystemExit(0)\n", encoding="utf-8")
+    clone.git("add", "scripts/check_domain_literals.py")
+    accepted = clone.git(
+        "commit",
+        "-m",
+        "feat: pass pool after fix",
+        check=False,
+    )
+    assert accepted.returncode == 0, _output(accepted)
+    pass_lines = audit_log.read_text(encoding="utf-8").splitlines()
+    assert len(pass_lines) == 2, pass_lines
+    assert "status=pass" in pass_lines[1]
+    assert "exit_code=0" in pass_lines[1]
+    assert "gates=9/9" in pass_lines[1]
+    assert "failed_gate=" not in pass_lines[1]
+
+
 def test_dataplane_v2_reconcile_hook_chart_has_kube_system_namespace_guard() -> None:
     template_path = (
         Path(__file__).resolve().parents[1]

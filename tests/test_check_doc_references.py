@@ -1980,4 +1980,332 @@ def test_doc_scope_includes_poam_260_a2_snapshots() -> None:
     assert snapshots <= set(g9.DOC_SCOPE)
 
 
+def test_memoized_pinned_path_rejects_planted_defects_and_prevents_key_collisions(
+    history_repo: tuple[Path, str],
+) -> None:
+    """Batch/memoized git verification must never mask planted defects or collide across parent/path/commit."""
+    repo, deleting = history_repo
+    blob_oid = _git(repo, "rev-parse", f"{deleting}^:src/gone.py")
+    _git(repo, "checkout", "-q", "-b", "side")
+    (repo / "src").mkdir(parents=True, exist_ok=True)
+    (repo / "src" / "side_only.py").write_text("SIDE = 1\n", encoding="utf-8")
+    _git(repo, "add", "src/side_only.py")
+    _git(repo, "commit", "-q", "-m", "side")
+    side_commit = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "main")
+
+    # Prime valid pin first inside the same document, then plant mutations that share
+    # commit, path, parent, or commit prefix to prove keys remain isolated.
+    short = deleting[:8]
+    doc_text = "\n".join(
+        [
+            f"Valid pin: `{short}^:src/gone.py`",
+            f"Valid repeat: `{short}^:src/gone.py`",
+            f"Missing parent caret: `{short}:src/gone.py`",
+            f"Same commit missing path: `{short}^:src/never_existed.py`",
+            f"Non-ancestor commit: `{side_commit[:8]}:src/side_only.py`",
+            f"Blob OID as commit: `{blob_oid[:12]}:src/gone.py`",
+            "Missing commit OID: `deadbeef1234:src/gone.py`",
+        ]
+    )
+    issues = _audit(repo, doc_text)
+    by_line = {i.line_number: i for i in issues}
+    assert set(by_line) == {3, 4, 5, 6, 7}, [
+        (i.line_number, i.target, i.reason) for i in issues
+    ]
+    assert "does not exist at" in by_line[3].reason
+    assert "does not exist at" in by_line[4].reason
+    assert "not an ancestor of HEAD" in by_line[5].reason
+    assert "is not a commit in this repository" in by_line[6].reason
+    assert "is not a commit in this repository" in by_line[7].reason
+
+    # Merging side into main changes HEAD; next audit run must observe the new ancestry.
+    _git(repo, "merge", "-q", "--no-ff", "side", "-m", "merge side")
+    assert _audit(repo, f"Now reachable: `{side_commit[:8]}:src/side_only.py`") == []
+
+
+def test_memoized_python_symbol_and_anchor_checks_catch_mutations_and_preserve_stats(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run/content caches must detect planted symbol/subtoken mutations, file edits, and exact AnchorStats."""
+    monkeypatch.setattr(g9, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(g9, "STRICT_SYMBOL_ANCHORS", True)
+    g9._extract_structural_symbols_cached.cache_clear()
+    g9._python_top_level_defs_cached.cache_clear()
+
+    pkg_dir = tmp_path / "src" / "pkg"
+    pkg_dir.mkdir(parents=True)
+    mod_file = pkg_dir / "mod.py"
+    mod_file.write_text(
+        "class ValidCls:\n"
+        "    pass\n\n"
+        "def valid_fn() -> str:\n"
+        '    return "KEEP_TOKEN"\n',
+        encoding="utf-8",
+    )
+
+    doc = tmp_path / "doc.md"
+    doc.write_text(
+        "\n".join(
+            [
+                "First: `src/pkg/mod.py#valid_fn`",
+                "Repeat: `src/pkg/mod.py#valid_fn`",
+                "Tier2 ok: `src/pkg/mod.py#valid_fn:KEEP_TOKEN`",
+                "Tier2 repeat: `src/pkg/mod.py#valid_fn:KEEP_TOKEN`",
+                "Tier1 miss: `src/pkg/mod.py#missing_fn`",
+                "Tier2 miss: `src/pkg/mod.py#valid_fn:ABSENT_TOKEN`",
+                "PySym ok: `src.pkg.mod.ValidCls`",
+                "PySym miss: `src.pkg.mod.MissingCls`",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    stats = g9.AnchorStats()
+    issues = audit_markdown_file(doc, anchor_stats=stats)
+    assert [(i.line_number, i.reference_type, i.target) for i in issues] == [
+        (5, "File Path", "src/pkg/mod.py#missing_fn"),
+        (6, "File Path", "src/pkg/mod.py#valid_fn:ABSENT_TOKEN"),
+        (8, "Python Symbol", "src.pkg.mod.MissingCls"),
+    ]
+    # Repeated valid references still account cleanly in AnchorStats.
+    assert stats.tier1_structural == 2
+    assert stats.tier2_scoped_subtoken == 2
+
+    # Mutate file on disk to delete ValidCls -> cached AST definitions must invalidate via stat.
+    mod_file.write_text(
+        "def valid_fn() -> str:\n    return 'KEEP_TOKEN'\n",
+        encoding="utf-8",
+    )
+    ok, reason = g9.verify_python_symbol("src.pkg.mod.ValidCls")
+    assert ok is False
+    assert "ValidCls" in reason
+
+
+def test_memoized_census_holds_audit_catches_planted_defect_and_preserves_anchor_stats(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Memoized OSCAL census HOLDS audit must catch planted broken anchors across rows without dropping counts."""
+    import json
+
+    monkeypatch.setattr(g9, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(g9, "STRICT_SYMBOL_ANCHORS", True)
+    g9._extract_structural_symbols_cached.cache_clear()
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "gate.py").write_text(
+        "def enforce_gate() -> bool:\n    return True\n", encoding="utf-8"
+    )
+    (tmp_path / "compliance" / "oscal").mkdir(parents=True)
+    (tmp_path / "compliance" / "lula").mkdir(parents=True)
+    census = tmp_path / "compliance" / "oscal" / "evidence_claim_census.jsonl"
+    rows = [
+        {
+            "id": "C-1",
+            "verdict": "HOLDS",
+            "read_back": {"check": "src/gate.py#enforce_gate"},
+            "evidence_named": [],
+        },
+        {
+            "id": "C-2",
+            "verdict": "HOLDS",
+            "read_back": {"check": "src/gate.py#enforce_gate"},
+            "evidence_named": [],
+        },
+        {
+            "id": "C-3",
+            "verdict": "HOLDS",
+            "read_back": {"check": "src/gate.py#planted_missing_gate"},
+            "evidence_named": ["src/missing_gate_file.py"],
+        },
+    ]
+    census.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+    stats = g9.AnchorStats()
+    issues = g9.audit_oscal_and_lula_yaml(tmp_path, anchor_stats=stats)
+    assert stats.tier1_structural == 2
+    assert [(i.line_number, i.target) for i in issues] == [
+        (3, "src/gate.py#planted_missing_gate"),
+        (3, "src/missing_gate_file.py"),
+    ]
+
+
+def test_memoized_main_matches_uncached_failures_on_all_four_planted_defects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """End-to-end memoized main() must fail identically to uncached execution on broken pins, moved symbols, stale anchors, and failing census rows."""
+    import contextlib
+    import json
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+
+    (repo / "pyproject.toml").write_text(
+        '[project]\nversion = "1.0.0"\n', encoding="utf-8"
+    )
+    (repo / "src" / "pkg").mkdir(parents=True)
+    mod_py = repo / "src" / "pkg" / "mod.py"
+    new_mod_py = repo / "src" / "pkg" / "new_mod.py"
+    removed_py = repo / "src" / "pkg" / "removed.py"
+    mod_py.write_text(
+        "class MovedSymbol:\n"
+        "    pass\n\n"
+        "def stable_fn() -> str:\n"
+        '    return "ORIGINAL_TOKEN"\n\n'
+        "def renamed_fn() -> bool:\n"
+        "    return True\n",
+        encoding="utf-8",
+    )
+    removed_py.write_text("REMOVED = True\n", encoding="utf-8")
+    (repo / "compliance" / "oscal").mkdir(parents=True)
+    (repo / "compliance" / "lula").mkdir(parents=True)
+    (repo / "docs").mkdir()
+    (repo / "docs" / "BREAKING_CHANGES.md").write_text("# v1.x\n", encoding="utf-8")
+
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "initial")
+    valid_pin_commit = _git(repo, "rev-parse", "HEAD")
+
+    _git(repo, "checkout", "-q", "-b", "side")
+    (repo / "src" / "pkg" / "side.py").write_text("SIDE = 1\n", encoding="utf-8")
+    _git(repo, "add", "src/pkg/side.py")
+    _git(repo, "commit", "-q", "-m", "side")
+    side_commit = _git(repo, "rev-parse", "HEAD")
+
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "rm", "-q", "src/pkg/removed.py")
+    _git(repo, "commit", "-q", "-m", "remove file")
+    deleting_commit = _git(repo, "rev-parse", "HEAD")
+
+    # Baseline clean state (all references resolve before planting failures).
+    audit_a = repo / "docs" / "audit_a.md"
+    audit_b = repo / "docs" / "audit_b.md"
+    shared_refs = "\n".join(
+        [
+            f"- Pinned: `{deleting_commit[:8]}^:src/pkg/removed.py`",
+            "- PySym: `src.pkg.mod.MovedSymbol`",
+            "- Tier1: `src/pkg/mod.py#MovedSymbol`",
+            "- Tier2: `src/pkg/mod.py#stable_fn:ORIGINAL_TOKEN`",
+            "- FnAnchor: `src/pkg/mod.py#renamed_fn`",
+        ]
+    )
+    audit_a.write_text("# Audit A\n\n" + shared_refs + "\n", encoding="utf-8")
+    audit_b.write_text("# Audit B\n\n" + shared_refs + "\n", encoding="utf-8")
+
+    census_path = repo / "compliance" / "oscal" / "evidence_claim_census.jsonl"
+    clean_census_rows = [
+        {
+            "id": "PASS-1",
+            "verdict": "HOLDS",
+            "read_back": {"check": "src/pkg/mod.py#stable_fn"},
+            "evidence_named": [f"{valid_pin_commit[:8]}:src/pkg/mod.py"],
+        },
+        {
+            "id": "MOVED-1",
+            "verdict": "HOLDS",
+            "read_back": {"check": "src/pkg/mod.py#MovedSymbol"},
+            "evidence_named": ["src/pkg/mod.py"],
+        },
+        {
+            "id": "STALE-1",
+            "verdict": "HOLDS",
+            "read_back": {"check": "src/pkg/mod.py#renamed_fn"},
+            "evidence_named": ["src/pkg/mod.py#MovedSymbol"],
+        },
+    ]
+    census_path.write_text(
+        "\n".join(json.dumps(r) for r in clean_census_rows) + "\n", encoding="utf-8"
+    )
+
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(g9, "REPO_ROOT", repo)
+    monkeypatch.setattr(g9, "STRICT_SYMBOL_ANCHORS", True)
+    monkeypatch.setattr(g9, "DOC_SCOPE", ("docs",))
+
+    def _clear_caches() -> None:
+        g9._read_text_cached.cache_clear()
+        g9._strip_comments_in_span_cached.cache_clear()
+        g9._python_top_level_defs_cached.cache_clear()
+        g9._extract_structural_symbols_cached.cache_clear()
+        g9._get_python_file_symbols.cache_clear()
+        g9._get_python_symbol_spans.cache_clear()
+        g9._get_yaml_uuid_span.cache_clear()
+
+    _clear_caches()
+    clean_out = tmp_path / "clean.txt"
+    assert main(["--output", str(clean_out)]) == 0
+    assert "All documentation references, file paths, and symbols are valid." in (
+        clean_out.read_text(encoding="utf-8")
+    )
+
+    # Plant all four defects:
+    # 1. Broken pinned path (missing path at ancestor + non-ancestor commit, repeated across docs).
+    broken_pin_refs = "\n".join(
+        [
+            f"- MissingPin: `{deleting_commit[:8]}:src/pkg/removed.py`",
+            f"- NonAncestorPin: `{side_commit[:8]}:src/pkg/side.py`",
+            shared_refs,
+        ]
+    )
+    audit_a.write_text("# Audit A\n\n" + broken_pin_refs + "\n", encoding="utf-8")
+    audit_b.write_text("# Audit B\n\n" + broken_pin_refs + "\n", encoding="utf-8")
+
+    # 2. Moved symbol (MovedSymbol relocated to new_mod.py) + 3. Stale anchors + 4. Failing census rows.
+    new_mod_py.write_text("class MovedSymbol:\n    pass\n", encoding="utf-8")
+    mod_py.write_text(
+        "def stable_fn() -> str:\n"
+        '    return "CHANGED_TOKEN"\n\n'
+        "def replacement_fn() -> bool:\n"
+        "    return True\n",
+        encoding="utf-8",
+    )
+    failing_census_rows = [
+        clean_census_rows[0],
+        {
+            "id": "MOVED-1",
+            "verdict": "HOLDS",
+            "read_back": {"check": "src/pkg/mod.py#MovedSymbol"},
+            "evidence_named": ["src/pkg/missing_evidence_file.py"],
+        },
+        clean_census_rows[2],
+    ]
+    census_path.write_text(
+        "\n".join(json.dumps(r) for r in failing_census_rows) + "\n",
+        encoding="utf-8",
+    )
+
+    _clear_caches()
+    memoized_out = tmp_path / "memoized_fail.txt"
+    memoized_rc = main(["--output", str(memoized_out)])
+    memoized_text = memoized_out.read_text(encoding="utf-8")
+    assert memoized_rc == 1
+
+    # Sanity-check every failure category actually fired in both docs and the census.
+    for expected_substr in (
+        "docs/audit_a.md:",
+        "docs/audit_b.md:",
+        f"{deleting_commit[:8]}:src/pkg/removed.py",
+        f"{side_commit[:8]}:src/pkg/side.py",
+        "src.pkg.mod.MovedSymbol",
+        "src/pkg/mod.py#MovedSymbol",
+        "src/pkg/mod.py#stable_fn:ORIGINAL_TOKEN",
+        "src/pkg/mod.py#renamed_fn",
+        "compliance/oscal/evidence_claim_census.jsonl:",
+        "src/pkg/missing_evidence_file.py",
+    ):
+        assert expected_substr in memoized_text, (
+            f"Expected planted defect {expected_substr!r} in:\n{memoized_text}"
+        )
+
+    # Run completely uncached and prove exact output & exit-code parity on failure.
+    monkeypatch.setattr(g9, "_ensure_run_cache", contextlib.nullcontext)
+    _clear_caches()
+    uncached_out = tmp_path / "uncached_fail.txt"
+    uncached_rc = main(["--output", str(uncached_out)])
+    uncached_text = uncached_out.read_text(encoding="utf-8")
+    assert uncached_rc == memoized_rc == 1
+    assert memoized_text == uncached_text
+
+
 # Regression coverage binding: POAM-2026-224, POAM-2026-260

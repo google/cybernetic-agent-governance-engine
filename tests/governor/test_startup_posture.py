@@ -93,8 +93,25 @@ class _NeedsTier(ReadOnlyTier):
 
 
 @pytest.fixture()
-def healthy(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+def otel_tracer_provider(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    """Install a real SDK TracerProvider so posture tests stand alone on any worker."""
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+
+    monkeypatch.setenv("OTEL_TRACES_EXPORTER", "memory")
+    monkeypatch.setattr(trace, "_TRACER_PROVIDER", TracerProvider())
+    return monkeypatch
+
+
+@pytest.fixture()
+def healthy(
+    monkeypatch: pytest.MonkeyPatch,
+    otel_tracer_provider: pytest.MonkeyPatch,
+) -> pytest.MonkeyPatch:
     """Every probe healthy; each test breaks exactly one."""
+    from opentelemetry import trace
+
+    assert not isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider)
     monkeypatch.setattr(posture_mod, "_signer", lambda: _Signer())
     monkeypatch.setattr(posture_mod, "_redis", lambda: _Redis())
     monkeypatch.setattr(posture_mod, "_reconciler_verifier", lambda: _Verifier())

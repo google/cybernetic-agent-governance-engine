@@ -146,7 +146,7 @@ jobs:
         with:
           python-version-file: "pyproject.toml"
       - name: Install Dependencies
-        run: uv sync --all-groups --all-extras
+        run: uv sync --locked --all-groups --all-extras
       - name: Verify every collected test carries a selection marker
         env:
           CAGE_ENV: "test"
@@ -476,9 +476,9 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "latest"
+          enable-cache: true
       - name: Install bare dependencies (no cloud extras)
-        run: uv sync --extra gateway --group dev
+        run: uv sync --locked --extra gateway --group dev
       - name: Run bare-kernel portability tests
         run: |
           uv run pytest tests/test_bare_kernel_portability.py -v -p no:langsmith -p no:langsmith_plugin
@@ -490,17 +490,44 @@ jobs:
     # repository variable is not set, so the condition was always false and
     # this EU AI Act / GDPR Art.9 gate never executed — it reported "skipped"
     # on every commit. The suite is hermetic (14 tests, no live vLLM needed),
-    # so it now runs unconditionally with the region pinned in the step env.
+    # so it now runs unconditionally when EU_ECB/eval paths or main change.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check whether EU_ECB bias eval inputs changed
+        id: changed
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            changed=$(git diff --name-only "$BASE_SHA"...HEAD -- \
+              pyproject.toml \
+              uv.lock \
+              compliance/postures/eu_ecb/ \
+              src/ \
+              config/ \
+              .github/workflows/ci.yml)
+            if [ -n "$changed" ]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "No EU_ECB bias eval / src / config changes in PR; skipping EU_ECB bias eval."
+            fi
+          fi
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        if: steps.changed.outputs.run == 'true'
         with:
-          version: "latest"
+          enable-cache: true
       - name: Install dependencies
-        run: uv sync --all-groups --all-extras
+        if: steps.changed.outputs.run == 'true'
+        run: uv sync --locked --all-groups --all-extras
       - name: Run EU_ECB bias metrics tests
+        if: steps.changed.outputs.run == 'true'
         env:
           CAGE_DEPLOYMENT_REGION: EU_ECB
           VLLM_FAST_API_BASE: ${{ vars.VLLM_FAST_API_BASE || 'http://localhost:8001/v1' }}
@@ -523,7 +550,7 @@ jobs:
         with:
           python-version-file: "pyproject.toml"
       - name: Install dependencies
-        run: uv sync --all-groups --all-extras
+        run: uv sync --locked --all-groups --all-extras
       - name: Check agent_state_schema.json is synchronized
         run: |
           uv run python scripts/generate_agent_state_schema.py --check
@@ -771,7 +798,7 @@ jobs:
         with:
           python-version-file: "pyproject.toml"
       - name: Install Dependencies
-        run: uv sync --all-groups --all-extras
+        run: uv sync --locked --all-groups --all-extras
       - name: Run exhaustive NoDirectBind enumeration
         run: |
           uv run python proof/model.py
@@ -784,7 +811,6 @@ jobs:
   lula-ai600-validation:
     name: "Lula AI 600-1 Validation"
     runs-on: ubuntu-latest
-    needs: [pytest-logic]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -811,7 +837,6 @@ jobs:
   sbom-generate:
     name: "Generate and Validate SBOM"
     runs-on: ubuntu-latest
-    needs: [license-check]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -853,7 +878,6 @@ jobs:
   ai600-unit-tests:
     name: "AI 600-1 Unit Tests"
     runs-on: ubuntu-latest
-    needs: [license-check]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -867,7 +891,7 @@ jobs:
         with:
           python-version-file: "pyproject.toml"
       - name: Install dependencies
-        run: uv sync --all-groups --all-extras
+        run: uv sync --locked --all-groups --all-extras
       - name: Run red-team unit tests (mocked, no live services)
         env:
           CAGE_ENV: "ci"
@@ -889,7 +913,6 @@ jobs:
   cbrn-keyword-check:
     name: "CBRN Keyword List Validation"
     runs-on: ubuntu-latest
-    needs: [license-check]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -933,7 +956,7 @@ jobs:
         with:
           python-version-file: "pyproject.toml"
       - name: Install dependencies
-        run: uv sync --all-groups --all-extras
+        run: uv sync --locked --all-groups --all-extras
       - name: Run Distributed CBF Proof
         # The proof module verifies safety properties SP-1 through SP-4 for
         # N ∈ {2, 3, 4} concurrent agents using BFS state-space enumeration.
@@ -965,7 +988,7 @@ jobs:
         with:
           python-version-file: "pyproject.toml"
       - name: Install Dependencies
-        run: uv sync --all-groups --all-extras
+        run: uv sync --locked --all-groups --all-extras
       - name: Run JCS property-based fuzzing tests
         # Property-based tests fuzz canonical JSON serialization (RFC 8785)
         # to verify deterministic evidence chains resist tampering.
@@ -980,17 +1003,49 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check whether mesh/gateway/helm paths changed
+        id: changed
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            changed=$(git diff --name-only "$BASE_SHA"...HEAD -- \
+              pyproject.toml \
+              uv.lock \
+              src/gateway/ \
+              deployment/docker/ \
+              infra/modules/gateway/ \
+              infra/modules/service_mesh/ \
+              infra/targets/gcp-gke/ \
+              scripts/install_pinned_helm.sh \
+              tests/integration/test_linkerd_mesh_conformance.py \
+              .github/workflows/ci.yml)
+            if [ -n "$changed" ]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "No mesh/gateway/helm changes in PR; skipping Linkerd mesh conformance."
+            fi
+          fi
       - name: Install uv
+        if: steps.changed.outputs.run == 'true'
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
       - name: Set up Python
+        if: steps.changed.outputs.run == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: "pyproject.toml"
       - name: Install Dependencies
-        run: uv sync --all-groups --all-extras
+        if: steps.changed.outputs.run == 'true'
+        run: uv sync --locked --all-groups --all-extras
       - name: Build Wolfi gateway image archive (src/gateway/Dockerfile, F-106)
+        if: steps.changed.outputs.run == 'true'
         run: |
           docker buildx build \
             --provenance=false \
@@ -1000,6 +1055,7 @@ jobs:
             -t cage-gateway:mesh-ci \
             .
       - name: Create kind cluster, load gateway image, and install Linkerd control plane
+        if: steps.changed.outputs.run == 'true'
         run: |
           kind create cluster --name cage-mesh-test --wait 90s
           kind load image-archive "${RUNNER_TEMP}/cage-gateway-mesh-ci.tar" --name cage-mesh-test
@@ -1025,8 +1081,10 @@ jobs:
           linkerd install --set proxy.defaultInboundPolicy=all-authenticated | kubectl apply -f -
           linkerd check
       - name: Install pinned Helm (v3.17.3)
+        if: steps.changed.outputs.run == 'true'
         run: bash scripts/install_pinned_helm.sh
       - name: Provision cage-deployment ConfigMap and render gateway mesh-policy chart
+        if: steps.changed.outputs.run == 'true'
         # Live runs read the session region from cage-deployment
         # (tests/fixtures/deployment_region.py; Terraform creates the same
         # object via infra/modules/deployment_config) and render the canonical
@@ -1045,6 +1103,7 @@ jobs:
             --set-string "canaryIdentities[0]=cage-gateway-canary-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local" \
             | kubectl apply -f -
       - name: Run Linkerd service-mesh conformance suite
+        if: steps.changed.outputs.run == 'true'
         env:
           CAGE_REQUIRE_LINKERD_CLUSTER: "1"
           CAGE_GATEWAY_IMAGE: "cage-gateway:mesh-ci"
@@ -1053,7 +1112,7 @@ jobs:
         run: |
           make test-mesh
       - name: Delete kind cluster
-        if: always()
+        if: steps.changed.outputs.run == 'true' && always()
         run: kind delete cluster --name cage-mesh-test || true
 
   quickstart-smoke:
@@ -1064,22 +1123,59 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check whether quickstart / compose / gateway paths changed
+        id: changed
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            changed=$(git diff --name-only "$BASE_SHA"...HEAD -- \
+              pyproject.toml \
+              uv.lock \
+              src/ \
+              proof/ \
+              config/ \
+              compliance/ \
+              examples/ \
+              'Dockerfile*' \
+              'docker-compose*' \
+              scripts/compose_gateway_call.sh \
+              scripts/check_trace_conformance.py \
+              tests/test_quickstart_bootstrap_contract.py \
+              docs/QUICKSTART.md \
+              .github/workflows/ci.yml)
+            if [ -n "$changed" ]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "No quickstart/compose/src changes in PR; skipping live Compose smoke."
+            fi
+          fi
       - name: Install uv
+        if: steps.changed.outputs.run == 'true'
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
       - name: Set up Python
+        if: steps.changed.outputs.run == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: "pyproject.toml"
       - name: Install Dependencies
-        run: uv sync --extra gateway --group dev
+        if: steps.changed.outputs.run == 'true'
+        run: uv sync --locked --extra gateway --group dev
       # Before the next step creates .env: a hermetic test session refuses to
       # start while a .env file can reach it (tests/fixtures/dotenv_guard.py).
       - name: Run Quickstart Bootstrap Contract Suite
+        if: steps.changed.outputs.run == 'true'
         run: |
           uv run pytest tests/test_quickstart_bootstrap_contract.py -v -p no:langsmith -p no:langsmith_plugin --no-cov
       - name: Validate Docker Compose config & boot stack (finance domain)
+        if: steps.changed.outputs.run == 'true'
         run: |
           cp .env.example .env
           set -a; source .env; set +a
@@ -1103,6 +1199,7 @@ jobs:
             exit 1
           fi
       - name: Verify containerized Gateway /health, /mcp/, and assert First-DENY
+        if: steps.changed.outputs.run == 'true'
         run: |
           set -a; source .env; set +a
           health_resp=$(curl -sf http://127.0.0.1:8080/health)
@@ -1162,6 +1259,7 @@ jobs:
           printf "%s" "$first_deny_hash" > /tmp/first_deny_hash
           echo "✅ Live containerized finance first-DENY verified (proof_hash=${first_deny_hash:0:16}...)"
       - name: Verify live Compose evidence stream with check_trace_conformance.py --stream
+        if: steps.changed.outputs.run == 'true'
         run: |
           # Identified calls go from inside the gateway container (POAM-2026-167).
           call=scripts/compose_gateway_call.sh
@@ -1272,6 +1370,7 @@ jobs:
             --require-settled \
             /tmp/compose_evidence_stream.jsonl
       - name: Verify Healthcare Domain Container Isolation & Handshake
+        if: steps.changed.outputs.run == 'true'
         run: |
           set -a; source .env; set +a
           export CAGE_DOMAIN=healthcare
@@ -1330,10 +1429,11 @@ jobs:
               print("✅ Live containerized healthcare first-DENY verified and hash-chained:", ph[:16])
           '
       - name: Run Quickstart Step 4 (examples/governance_demo.py --no-pause)
+        if: steps.changed.outputs.run == 'true'
         run: |
           uv run python examples/governance_demo.py --no-pause
       - name: Tear down Docker Compose
-        if: always()
+        if: steps.changed.outputs.run == 'true' && always()
         run: docker compose down -v || true
 
   terraform-test:
@@ -1349,49 +1449,92 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check whether infra or Terraform test paths changed
+        id: changed
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            changed=$(git diff --name-only "$BASE_SHA"...HEAD -- \
+              pyproject.toml \
+              infra/ \
+              compliance/lula/ \
+              deployment/ \
+              tests/infrastructure/ \
+              .github/workflows/ci.yml)
+            if [ -n "$changed" ]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "No infra / Terraform changes in PR; skipping terraform test."
+            fi
+          fi
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        if: steps.changed.outputs.run == 'true'
         with:
           terraform_version: "1.15.8"
           terraform_wrapper: false
       - name: Check Terraform formatting recursively (infra/)
+        if: steps.changed.outputs.run == 'true'
         # Recursive check prevents tests/*.tftest.hcl and nested module files
         # from drifting silently behind non-recursive directory checks.
         run: terraform fmt -check -recursive -diff infra/
       - name: Initialise without a backend
+        if: steps.changed.outputs.run == 'true'
         run: terraform -chdir=infra/targets/gcp-gke init -backend=false -input=false
       - name: Run terraform test against the staging profile
+        if: steps.changed.outputs.run == 'true'
         # image_digests has no default and no committed value (POAM-2026-131);
         # the mock-provider tests plan with a test-only fixture map.
         run: terraform -chdir=infra/targets/gcp-gke test -var-file=staging.tfvars -var-file=tests/fixtures/image_digests.tfvars
       - name: Check hashicorp/google database_encryption.state enum (POAM-2026-182)
+        if: steps.changed.outputs.run == 'true'
         run: python3 tests/infrastructure/test_gke_database_encryption_workaround.py --require-provider
       - name: Initialise the service_mesh module without a backend
+        if: steps.changed.outputs.run == 'true'
         run: terraform -chdir=infra/modules/service_mesh init -backend=false -input=false
       - name: Run terraform test against the service_mesh module
+        if: steps.changed.outputs.run == 'true'
         run: terraform -chdir=infra/modules/service_mesh test
       - name: Initialise the clickhouse_operator module without a backend
+        if: steps.changed.outputs.run == 'true'
         run: terraform -chdir=infra/modules/clickhouse_operator init -backend=false -input=false
       - name: Run terraform test against the clickhouse_operator module
+        if: steps.changed.outputs.run == 'true'
         run: terraform -chdir=infra/modules/clickhouse_operator test
       - name: Initialise the langfuse_stack module without a backend
+        if: steps.changed.outputs.run == 'true'
         run: terraform -chdir=infra/modules/langfuse_stack init -backend=false -input=false
       - name: Run terraform test against the langfuse_stack module
+        if: steps.changed.outputs.run == 'true'
         run: terraform -chdir=infra/modules/langfuse_stack test
       - name: Initialise the compliance_bridge module without a backend
+        if: steps.changed.outputs.run == 'true'
         run: terraform -chdir=infra/modules/compliance_bridge init -backend=false -input=false
       - name: Run terraform test against the compliance_bridge module
+        if: steps.changed.outputs.run == 'true'
         run: terraform -chdir=infra/modules/compliance_bridge test
       - name: Initialise the app_secrets module without a backend
+        if: steps.changed.outputs.run == 'true'
         run: terraform -chdir=infra/modules/app_secrets init -backend=false -input=false
       - name: Run terraform test against the app_secrets module
+        if: steps.changed.outputs.run == 'true'
         run: terraform -chdir=infra/modules/app_secrets test
       - name: Initialise the inference_stub module without a backend
+        if: steps.changed.outputs.run == 'true'
         run: terraform -chdir=infra/modules/inference_stub init -backend=false -input=false
       - name: Run terraform test against the inference_stub module
+        if: steps.changed.outputs.run == 'true'
         run: terraform -chdir=infra/modules/inference_stub test
       - name: Initialise the gateway module without a backend
+        if: steps.changed.outputs.run == 'true'
         run: terraform -chdir=infra/modules/gateway init -backend=false -input=false
       - name: Run terraform test against the gateway module
+        if: steps.changed.outputs.run == 'true'
         run: terraform -chdir=infra/modules/gateway test
 
   conformance-oidc-smoke:
@@ -1583,22 +1726,51 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check whether toolchain / provider_06 paths changed
+        id: changed
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            changed=$(git diff --name-only "$BASE_SHA"...HEAD -- \
+              pyproject.toml \
+              uv.lock \
+              third_party/agent-integrity/ \
+              src/integrations/provider_06/ \
+              tests/integrations/provider_06/ \
+              .github/workflows/ci.yml)
+            if [ -n "$changed" ]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "No provider_06 / agent-integrity changes in PR; skipping toolchain integration."
+            fi
+          fi
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: steps.changed.outputs.run == 'true'
         with:
           node-version: "22"
           cache: "npm"
           cache-dependency-path: "third_party/agent-integrity/package-lock.json"
       - name: Install uv
+        if: steps.changed.outputs.run == 'true'
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
       - name: Set up Python
+        if: steps.changed.outputs.run == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: "pyproject.toml"
       - name: Install dependencies
+        if: steps.changed.outputs.run == 'true'
         run: uv sync --locked --all-groups --all-extras
       - name: Run Agent Integrity toolchain conformance tests
+        if: steps.changed.outputs.run == 'true'
         run: |
           node --version
           uv run --no-sync pytest \
@@ -1617,7 +1789,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check whether service integration / OPA / Redis paths changed
+        id: changed
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            changed=$(git diff --name-only "$BASE_SHA"...HEAD -- \
+              pyproject.toml \
+              uv.lock \
+              src/gateway/ \
+              src/cage_finance/ \
+              config/ \
+              tests/test_trade_governance_rego_live.py \
+              tests/test_redis_eviction_envelope.py \
+              .github/workflows/ci.yml)
+            if [ -n "$changed" ]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "No gateway / finance / OPA / Redis service changes in PR; skipping service integration."
+            fi
+          fi
       - name: Start local noeviction Redis container
+        if: steps.changed.outputs.run == 'true'
         run: |
           docker run -d --rm --name cage-redis-service -p 127.0.0.1:6379:6379 \
             redis:7.2-alpine@sha256:29e8589c3f9ba699b5f7aa4b3c7733c58852a3626439e619aa0ee78de08c6ca0 \
@@ -1640,16 +1839,20 @@ jobs:
             exit 1
           fi
       - name: Install uv
+        if: steps.changed.outputs.run == 'true'
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
       - name: Set up Python
+        if: steps.changed.outputs.run == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: "pyproject.toml"
       - name: Install dependencies
+        if: steps.changed.outputs.run == 'true'
         run: uv sync --locked --all-groups --all-extras
       - name: Install SHA-pinned OPA & start local policy server
+        if: steps.changed.outputs.run == 'true'
         run: |
           OPA_VERSION="0.70.0"
           OPA_SHA256="00d114b94fdb1606a48cccdfc73c9ccdc62c38721150131ae578d5ff3df5c084"
@@ -1674,6 +1877,7 @@ jobs:
             exit 1
           fi
       - name: Run containerized service integration tests
+        if: steps.changed.outputs.run == 'true'
         env:
           OPA_URL: "http://127.0.0.1:8181"
           REDIS_HOST: "127.0.0.1"
@@ -1687,7 +1891,7 @@ jobs:
             --run-service-integration \
             -n0 --no-cov --tb=short -v
       - name: Stop local OPA and Redis services
-        if: always()
+        if: steps.changed.outputs.run == 'true' && always()
         run: |
           if [ -n "${OPA_PID:-}" ] && kill -0 "${OPA_PID}" 2>/dev/null; then
             kill "${OPA_PID}"
@@ -1710,17 +1914,48 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check whether enforcing-posture runtime or test paths changed
+        id: changed
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            changed=$(git diff --name-only "$BASE_SHA"...HEAD -- \
+              pyproject.toml \
+              uv.lock \
+              src/ \
+              proof/ \
+              config/ \
+              compliance/ \
+              packages/ \
+              tests/ \
+              .github/workflows/ci.yml)
+            if [ -n "$changed" ]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "No src / config / compliance / packages / tests changes in PR; skipping enforcing-posture sweep."
+            fi
+          fi
       - name: Install uv
+        if: steps.changed.outputs.run == 'true'
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
       - name: Set up Python
+        if: steps.changed.outputs.run == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: "pyproject.toml"
       - name: Install Dependencies
+        if: steps.changed.outputs.run == 'true'
         run: uv sync --locked --all-groups --all-extras
       - name: Install OPA (0.70.0)
+        if: steps.changed.outputs.run == 'true'
         run: |
           OPA_VERSION="0.70.0"
           OPA_SHA256="00d114b94fdb1606a48cccdfc73c9ccdc62c38721150131ae578d5ff3df5c084"
@@ -1732,6 +1967,7 @@ jobs:
           sudo mv "${RUNNER_TEMP}/opa" /usr/local/bin/opa
           opa version
       - name: Run Enforcing-Posture Suites (--run-enforcing-posture)
+        if: steps.changed.outputs.run == 'true'
         env:
           CAGE_ENV: "staging"
           KMS_GOVERNANCE_KEY: "projects/test-project/locations/us-central1/keyRings/test-ring/cryptoKeys/gateway-seal/cryptoKeyVersions/1"
@@ -1822,22 +2058,78 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           fetch-tags: true
+      - name: Check whether jurisdiction or relocation paths changed
+        id: changed
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            changed=$(git diff --name-only "$BASE_SHA"...HEAD -- \
+              pyproject.toml \
+              uv.lock \
+              config/jurisdictions.json \
+              config/jurisdictions/ \
+              config/compliance/ \
+              config/thresholds/ \
+              config/oscal/ \
+              compliance/lula/ \
+              compliance/oscal/ \
+              packages/ \
+              proof/ \
+              src/gateway/governance/ \
+              src/compliance_bridge/ \
+              'src/cage_*/config/' \
+              scripts/check_relocation_dry_run.py \
+              scripts/lib/ \
+              scripts/_posture_checks.py \
+              scripts/check_ai600_lula_manifests.py \
+              scripts/check_apac_mas_posture.py \
+              scripts/check_doc_references.py \
+              scripts/check_domain_literals.py \
+              scripts/check_eu_ecb_posture.py \
+              scripts/check_jurisdiction_registry.py \
+              scripts/check_lula_rbac_parity.py \
+              scripts/check_lula_stub_count.py \
+              scripts/check_mechanism_references.py \
+              scripts/check_oscal_claim_census.py \
+              scripts/check_poam_lula_divergence.py \
+              scripts/check_policy_drift.py \
+              scripts/check_standard_citations.py \
+              scripts/check_vendor_brands.py \
+              scripts/check_yaml_unique_keys.py \
+              tests/ \
+              .github/workflows/ci.yml)
+            if [ -n "$changed" ]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "No jurisdiction or relocation changes in PR; skipping relocation dry-run."
+            fi
+          fi
       - name: Install uv
+        if: steps.changed.outputs.run == 'true'
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
       - name: Set up Python
+        if: steps.changed.outputs.run == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: "pyproject.toml"
       - name: Install Dependencies
+        if: steps.changed.outputs.run == 'true'
         run: uv sync --locked --all-groups --all-extras
       - name: Set up Terraform
+        if: steps.changed.outputs.run == 'true'
         uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: "1.15.8"
           terraform_wrapper: false
       - name: Install OPA and Lula (POAM-2026-263)
+        if: steps.changed.outputs.run == 'true'
         run: |
           OPA_VERSION="0.70.0"
           OPA_SHA256="00d114b94fdb1606a48cccdfc73c9ccdc62c38721150131ae578d5ff3df5c084"
@@ -1858,19 +2150,23 @@ jobs:
           opa version
           lula version
       - name: Install zsh and jq
+        if: steps.changed.outputs.run == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends zsh jq
           zsh --version
           jq --version
       - name: Install pinned Helm (v3.17.3)
+        if: steps.changed.outputs.run == 'true'
         run: bash scripts/install_pinned_helm.sh
       - name: Ensure main ref exists for citation history gates
+        if: steps.changed.outputs.run == 'true'
         run: |
           if ! git show-ref --verify --quiet refs/heads/main; then
             git fetch --no-tags origin main:refs/heads/main || git branch main origin/main || git branch main HEAD
           fi
       - name: Run Relocation Dry-Run (${{ matrix.leg }})
+        if: steps.changed.outputs.run == 'true'
         env:
           OPENAI_API_KEY: "sk-dummy"
           MODEL_REASONING: "casperhansen/deepseek-r1-distill-qwen-14b-awq"

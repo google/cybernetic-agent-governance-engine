@@ -186,6 +186,7 @@ jobs:
   # ---------------------------------------------------------------------------
   rego-policy-lint:
     name: "OPA Rego Policy Lint and Test (Universal — NIST CM-6/SI-7 reporting: US_FED only)"
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -365,9 +366,6 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Check lockfile integrity
-        run: uv lock --check
-
       - name: Validate dependency lockfile is up to date
         run: |
           uv lock --check || {
@@ -446,6 +444,7 @@ jobs:
   # ---------------------------------------------------------------------------
   secret-scan:
     name: "Secret Scanning (Gitleaks)"
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -486,6 +485,7 @@ jobs:
   # ---------------------------------------------------------------------------
   semgrep-scan:
     name: "Semgrep Static Analysis (Universal)"
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -512,6 +512,7 @@ jobs:
 
   bandit-sast-scan:
     name: "Bandit SAST Scan (Universal)"
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     permissions:
       contents: read

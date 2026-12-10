@@ -23,6 +23,7 @@ concurrency:
 
 on:
   push:
+    branches: [main]
     paths:
       - 'src/**'
       - 'infra/**'

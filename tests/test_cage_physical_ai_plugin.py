@@ -42,7 +42,7 @@ from src.cage_physical_ai.tiers.physical_consensus_tier import (
     PhysicalSafetyConsensusTier,
 )
 
-pytestmark = [pytest.mark.unit, pytest.mark.local]
+pytestmark = [pytest.mark.unit, pytest.mark.local, pytest.mark.physical_ai]
 
 
 class TestPhysicalAIPlugin:

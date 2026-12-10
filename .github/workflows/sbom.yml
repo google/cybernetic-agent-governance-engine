@@ -17,8 +17,8 @@ name: SBOM Generation
 # pull_request double-trigger consumes two identical sets of runners on
 # every push to an open PR (measured: 23.3 duplicated job-minutes per push).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.head_ref || (github.event_name == 'push' && github.sha || github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # POAM-006 / NIST SP 800-53 CM-8 / ISO 42001 §A.8.3
 # Generates CycloneDX SBOMs for all CAGE container images after each build.
