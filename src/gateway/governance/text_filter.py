@@ -65,11 +65,14 @@ def _load_tier1_keywords() -> list[str]:
 
 
 def _load_cbrn_keywords() -> list[str]:
-    """Return the CBRN Tier-1 keyword list when enabled (AI 600-1 §2.1, US_FED only).
+    """Return the CBRN Tier-1 keyword list when enabled (AI 600-1 §2.1).
 
-    Returns an empty list when ``tier1_keywords_cbrn_enabled`` is False,
-    allowing the CBRN filter to be disabled without removing the keyword list
-    (rollback per .clinerules §10.1).
+    Applies in every deployment region (``regional_overlay.py`` merges
+    ``domains.*`` only); whether to scope it to ``US_FED`` is an open
+    posture question. Returns an empty list when
+    ``tier1_keywords_cbrn_enabled`` is False, allowing the CBRN filter to
+    be disabled without removing the keyword list (rollback per
+    .clinerules §10.1).
     """
     if not THRESHOLDS.tier1_keywords_cbrn_enabled:
         return []
@@ -162,10 +165,12 @@ def ac_keyword_scan(text: str) -> bool:
 
 
 def ac_cbrn_keyword_scan(text: str) -> bool:
-    """O(n*m) CBRN Tier-1 keyword scan - AI 600-1 SS2.1 (US_FED only).
+    """O(n*m) CBRN Tier-1 keyword scan - AI 600-1 SS2.1.
 
-    Checks the input text against the CBRN keyword list from the governance
-    threshold singleton.  Returns ``False`` immediately when
+    Applies in every deployment region without regional gating; whether to
+    scope it to ``US_FED`` is an open posture question. Checks the input
+    text against the CBRN keyword list from the governance threshold
+    singleton.  Returns ``False`` immediately when
     ``tier1_keywords_cbrn_enabled`` is ``False`` (no-op when disabled).
 
     Uses a simple substring match (O(n*m)) rather than Aho-Corasick because

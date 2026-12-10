@@ -1,6 +1,6 @@
 # CBRN Safety Rail — AI 600-1 §2.1
 # Blocks requests related to chemical, biological, radiological, nuclear content.
-# Region guard: loaded only when CAGE_DEPLOYMENT_REGION=US_FED
+# Region guard: none implemented — no loader in src/ references this file, and it is not deployed in any region (Cat-M, pending AO pre-approval).
 # POAM: AI600-007
 # Phase: 3 (Cat-M — requires AO pre-approval before production deployment)
 

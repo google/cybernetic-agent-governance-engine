@@ -22,7 +22,7 @@ Validates:
 - ac_cbrn_keyword_scan() returns False when tier1_keywords_cbrn_enabled=False
 - _load_cbrn_keywords() returns empty list when disabled
 - THRESHOLDS.tier1_keywords_cbrn contains >= 10 terms (CI gate requirement)
-- THRESHOLDS.tier1_keywords_cbrn_enabled is True in US_FED baseline
+- THRESHOLDS.tier1_keywords_cbrn_enabled is True in global governance_thresholds.json (currently applies to all regions)
 """
 
 from __future__ import annotations
@@ -102,9 +102,9 @@ class TestCBRNThresholdSchema:
         )
 
     def test_cbrn_keywords_enabled(self):
-        """tier1_keywords_cbrn_enabled must be True in US_FED baseline."""
+        """tier1_keywords_cbrn_enabled must be True in global governance_thresholds.json."""
         assert THRESHOLDS.tier1_keywords_cbrn_enabled is True, (
-            "tier1_keywords_cbrn_enabled must be True for US_FED deployment"
+            "tier1_keywords_cbrn_enabled must be True (currently applies to all regions)"
         )
 
     def test_cbrn_keywords_are_uppercase(self):

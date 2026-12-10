@@ -438,7 +438,7 @@ The NeMo integration is now a complete subsystem with the following components:
 | [`src/integrations/nemo/actions.py`](../../src/integrations/nemo/actions.py) | Custom Colang actions: STPA check, CBF check, OPA check — injected via context to avoid re-entrant loops |
 | [`src/integrations/nemo/server.py`](../../src/integrations/nemo/server.py) | Standalone Colang runtime for external callers (`nemo-service` pod) |
 | [`src/integrations/nemo/vllm_client.py`](../../src/integrations/nemo/vllm_client.py) | Async vLLM client used by NeMo actions for LLM inference |
-| [`src/integrations/nemo/colang/cbrn_rails.co`](../../src/integrations/nemo/colang/cbrn_rails.co) | CBRN (Chemical, Biological, Radiological, Nuclear) content rails — US_FED only; Cat-M change requiring AO pre-approval |
+| [`src/integrations/nemo/colang/cbrn_rails.co`](../../src/integrations/nemo/colang/cbrn_rails.co) | CBRN (Chemical, Biological, Radiological, Nuclear) Colang draft rail — unwired (no loader in `src/`, not deployed in any region; Cat-M change requiring AO pre-approval). Tier-1 CBRN keyword screening in [`text_filter.py`](../../src/gateway/governance/text_filter.py) runs across all regions (`US_FED`-scoping open). |
 
 ### NIST AI 600-1 Compliance Gates (Phases 0–3)
 

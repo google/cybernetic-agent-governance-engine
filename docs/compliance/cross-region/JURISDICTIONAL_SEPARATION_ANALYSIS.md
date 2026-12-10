@@ -684,18 +684,21 @@ lifecycle {
 
 ---
 
-### DEP-22 🟡 MEDIUM — CBRN keyword check asserts `tier1_keywords_cbrn_enabled == True` universally
+### DEP-22 🟡 RECLASSIFIED — CBRN keyword list is globally active while compliance classification remains `US_FED`-tagged
 
 | Attribute | Value |
 |-----------|-------|
-| **File** | `.github/workflows/ci.yml:245` |
-| **Violation** | Type D — CI/CD Pipeline Conflation |
+| **File** | `.github/workflows/ci.yml:913-935` (formerly `:245`; assertion at `L932-L933`) |
+| **Violation** | Type D — CI/CD Pipeline & Classification Conflation |
 | **Severity** | MEDIUM |
 | **Rule Violated** | R-2 |
+| **Status** | 🟡 **RECLASSIFIED (`2026-12-10`)** — Truthfulness/documentation fix landed; universal vs. `US_FED` classification remains open (Option C follow-up). |
 
-**Issue:** The CBRN keyword check asserts `cfg.get('tier1_keywords_cbrn_enabled') == True` with a comment "for US_FED deployment", but this check runs unconditionally on all branches. If `tier1_keywords_cbrn_enabled` is `False` for an EU_ECB or APAC_MAS deployment, this CI job would fail for non-US deployments even though the configuration is intentionally different.
+**Issue:** The CBRN keyword check asserts `cfg.get('tier1_keywords_cbrn_enabled') == True` unconditionally on every branch. Previously, `_comment_cbrn` in [`config/governance_thresholds.json`](../../../config/governance_thresholds.json), [`src/gateway/governance/schemas/thresholds.py`](../../../src/gateway/governance/schemas/thresholds.py), [`src/gateway/governance/text_filter.py`](../../../src/gateway/governance/text_filter.py), [`src/integrations/nemo/colang/cbrn_rails.co`](../../../src/integrations/nemo/colang/cbrn_rails.co), [`COMPLIANCE.md`](../../../COMPLIANCE.md), [`GOVERNANCE_OVERVIEW.md`](../../governance/GOVERNANCE_OVERVIEW.md), and `.github/workflows/ci.yml:933` falsely claimed `US_FED`-only runtime scoping (and for `cbrn_rails.co`, a non-existent `CAGE_DEPLOYMENT_REGION=US_FED` loader guard), whereas [`text_filter.py`](../../../src/gateway/governance/text_filter.py) reads `THRESHOLDS.tier1_keywords_cbrn_enabled` globally in all regions and `cbrn_rails.co` has no loader in `src/` or `config/rails/` (not deployed in any region; Cat-M pending AO pre-approval).
 
-**Remediation:** Gate the `tier1_keywords_cbrn_enabled == True` assertion on `CAGE_DEPLOYMENT_REGION == 'US_FED'`.
+**Resolution status (`2026-12-10`):**
+- *Completed (Option A — truthfulness fix):* Corrected all config comments, docstrings, CI assertion messaging (`.github/workflows/ci.yml:932-933`), Colang/README notes, compliance docs, and tests ([`tests/test_text_filter_cbrn.py`](../../../tests/test_text_filter_cbrn.py), [`tests/test_nemo_cbrn_rails.py`](../../../tests/test_nemo_cbrn_rails.py)) to state actual runtime behavior (Tier-1 CBRN keyword screening active across all regions; `cbrn_rails.co` unwired and not deployed).
+- *Remaining (Option C follow-up):* Reconcile the formal compliance classification (`lula-validation-ai600-cbrn.yaml` region tag, US SSP statement `g7000021`, `evidence_claim_census.jsonl`, and universal control tables) so the keyword control's classification matches its global enforcement without reducing safety in `EU_ECB` / `APAC_MAS`.
 
 ---
 
