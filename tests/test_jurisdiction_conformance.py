@@ -55,8 +55,11 @@ from cage_conformance.cli import main as cli_main  # noqa: E402
 from cage_conformance.stream_invariants import jcs_bytes  # noqa: E402
 
 from src.gateway.governance.jurisdiction.catalog import (  # noqa: E402
+    JurisdictionCatalog,
     compute_content_tree_sha256,
     compute_manifest_sha256,
+    load_catalog,
+    resolve_logical_artifact,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
@@ -140,19 +143,36 @@ def _load_yaml_lula_as_json(path: Path) -> dict[str, Any]:
     return {"name": path.name, "document": doc}
 
 
-def _build_real_in_tree_bundle(
+def _build_real_region_bundle(
     *,
     region: str,
     ssp_rel: str,
     profile_rel: str,
     lula_rels: tuple[str, ...],
+    repo_root: Path = _REPO_ROOT,
 ) -> dict[str, Any]:
-    catalog = json.loads(
-        (_REPO_ROOT / "config" / "jurisdictions.json").read_text(encoding="utf-8")
-    )
-    entry = copy.deepcopy(catalog["jurisdictions"][region])
+    catalog_path = repo_root / "config" / "jurisdictions.json"
+    catalog_doc = json.loads(catalog_path.read_text(encoding="utf-8"))
+    catalog_obj: JurisdictionCatalog = load_catalog(catalog_path)
+    entry = copy.deepcopy(catalog_doc["jurisdictions"][region])
     fw_key = entry["framework_key"]
     fw_map = "NIST_SP800_53" if fw_key == "NIST" else fw_key
+
+    def _resolve_path(logical: str) -> Path:
+        return resolve_logical_artifact(
+            logical,
+            catalog=catalog_obj,
+            repo_root=repo_root,
+            allow_source_package_fallback=True,
+            allow_in_tree_fallback=True,
+        )
+
+    def _read_text(logical: str) -> str:
+        return _resolve_path(logical).read_text(encoding="utf-8")
+
+    def _read_bytes(logical: str) -> bytes:
+        return _resolve_path(logical).read_bytes()
+
     rel_paths = [
         f"config/compliance/{region}_BASELINE.json",
         f"config/thresholds/{region}_BASELINE.json",
@@ -164,48 +184,65 @@ def _build_real_in_tree_bundle(
         *lula_rels,
     ]
     artifact_digests = {
-        rel: hashlib.sha256((_REPO_ROOT / rel).read_bytes()).hexdigest()
-        for rel in rel_paths
+        rel: hashlib.sha256(_read_bytes(rel)).hexdigest() for rel in rel_paths
     }
-    return {
+    bundle: dict[str, Any] = {
         "schema_version": "cage-jurisdiction-bundle/1",
         "region": region,
         "catalog_entry": entry,
-        "catalog_manifest": catalog,
+        "catalog_manifest": catalog_doc,
         "artifact_digests": artifact_digests,
         "compliance_baseline": json.loads(
-            (_REPO_ROOT / f"config/compliance/{region}_BASELINE.json").read_text(
-                encoding="utf-8"
-            )
+            _read_text(f"config/compliance/{region}_BASELINE.json")
         ),
         "thresholds_baseline": json.loads(
-            (_REPO_ROOT / f"config/thresholds/{region}_BASELINE.json").read_text(
-                encoding="utf-8"
-            )
+            _read_text(f"config/thresholds/{region}_BASELINE.json")
         ),
         "framework_mapping": json.loads(
-            (_REPO_ROOT / f"config/oscal/framework_mappings/{fw_map}.json").read_text(
-                encoding="utf-8"
-            )
+            _read_text(f"config/oscal/framework_mappings/{fw_map}.json")
         ),
-        "residency": json.loads(
-            (_REPO_ROOT / "config/compliance/residency.json").read_text(
-                encoding="utf-8"
-            )
-        ),
-        "runtime_metadata": json.loads(
-            (_REPO_ROOT / entry["runtime_metadata_path"]).read_text(encoding="utf-8")
-        ),
+        "residency": json.loads(_read_text("config/compliance/residency.json")),
+        "runtime_metadata": json.loads(_read_text(entry["runtime_metadata_path"])),
         "oscal": {
-            "ssp": yaml.safe_load((_REPO_ROOT / ssp_rel).read_text(encoding="utf-8")),
-            "profile": yaml.safe_load(
-                (_REPO_ROOT / profile_rel).read_text(encoding="utf-8")
-            ),
+            "ssp": yaml.safe_load(_read_text(ssp_rel)),
+            "profile": yaml.safe_load(_read_text(profile_rel)),
         },
         "lula_validations": [
-            _load_yaml_lula_as_json(_REPO_ROOT / rel) for rel in lula_rels
+            _load_yaml_lula_as_json(_resolve_path(rel)) for rel in lula_rels
         ],
     }
+    if entry.get("origin") == "package":
+        artifacts = entry.get("artifacts", [])
+        res_to_logical = {m["resource"]: m["logical"] for m in artifacts}
+        first = artifacts[0]
+        first_phys = _resolve_path(first["logical"])
+        depth = len(Path(first["resource"]).parts)
+        pkg_root = first_phys.parents[depth - 1]
+        assert pkg_root / first["resource"] == first_phys
+        package_files: list[dict[str, Any]] = []
+        for phys in sorted(pkg_root.rglob("*")):
+            if not phys.is_file() or phys.is_symlink():
+                continue
+            rel_parts = phys.relative_to(pkg_root).parts
+            if any(
+                part == "__pycache__" or part.endswith(".dist-info")
+                for part in rel_parts
+            ):
+                continue
+            if phys.suffix in (".pyc", ".pyo", ".pth"):
+                continue
+            res = phys.relative_to(pkg_root).as_posix()
+            raw = phys.read_bytes()
+            pf_item: dict[str, Any] = {
+                "resource": res,
+                "content_b64": base64.b64encode(raw).decode("ascii"),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+            }
+            if res in res_to_logical:
+                pf_item["logical"] = res_to_logical[res]
+            package_files.append(pf_item)
+        bundle["package_files"] = package_files
+    return bundle
 
 
 def test_version_mode_profiles_and_parties_include_jurisdiction_v1() -> None:
@@ -313,7 +350,7 @@ def test_real_repo_jurisdiction_bundles_pass(
     profile_rel: str,
     lula_rels: tuple[str, ...],
 ) -> None:
-    bundle = _build_real_in_tree_bundle(
+    bundle = _build_real_region_bundle(
         region=region,
         ssp_rel=ssp_rel,
         profile_rel=profile_rel,
@@ -332,6 +369,18 @@ def test_real_apac_mas_d2_package_bundle_agrees_with_catalog_content_tree_digest
     tmp_path: Path,
 ) -> None:
     """PR 6b readiness: package bundle built from real APAC_MAS files verifies against catalog.py."""
+    catalog_path = _REPO_ROOT / "config" / "jurisdictions.json"
+    catalog_obj = load_catalog(catalog_path)
+
+    def _resolve(logical: str) -> Path:
+        return resolve_logical_artifact(
+            logical,
+            catalog=catalog_obj,
+            repo_root=_REPO_ROOT,
+            allow_source_package_fallback=True,
+            allow_in_tree_fallback=True,
+        )
+
     pkg_root = tmp_path / "cage_jurisdiction_apac_mas"
     logical_to_resource = {
         "config/compliance/APAC_MAS_BASELINE.json": "data/compliance/APAC_MAS_BASELINE.json",
@@ -359,7 +408,7 @@ def test_real_apac_mas_d2_package_bundle_agrees_with_catalog_content_tree_digest
         }
     )
     for logical, res in logical_to_resource.items():
-        raw = (_REPO_ROOT / logical).read_bytes()
+        raw = _resolve(logical).read_bytes()
         dst = pkg_root / res
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(raw)
@@ -373,9 +422,7 @@ def test_real_apac_mas_d2_package_bundle_agrees_with_catalog_content_tree_digest
         )
 
     expected_tree_sha = compute_content_tree_sha256(pkg_root)
-    catalog_raw = json.loads(
-        (_REPO_ROOT / "config" / "jurisdictions.json").read_text(encoding="utf-8")
-    )
+    catalog_raw = json.loads(catalog_path.read_text(encoding="utf-8"))
     apac_entry = copy.deepcopy(catalog_raw["jurisdictions"]["APAC_MAS"])
     apac_entry["origin"] = "package"
     apac_entry["trust_tier"] = "first_party_pinned"
@@ -404,43 +451,102 @@ def test_real_apac_mas_d2_package_bundle_agrees_with_catalog_content_tree_digest
         "catalog_manifest": catalog_raw,
         "package_files": package_files,
         "compliance_baseline": json.loads(
-            (_REPO_ROOT / "config/compliance/APAC_MAS_BASELINE.json").read_text(
+            _resolve("config/compliance/APAC_MAS_BASELINE.json").read_text(
                 encoding="utf-8"
             )
         ),
         "thresholds_baseline": json.loads(
-            (_REPO_ROOT / "config/thresholds/APAC_MAS_BASELINE.json").read_text(
+            _resolve("config/thresholds/APAC_MAS_BASELINE.json").read_text(
                 encoding="utf-8"
             )
         ),
         "framework_mapping": json.loads(
-            (_REPO_ROOT / "config/oscal/framework_mappings/MAS_FEAT.json").read_text(
+            _resolve("config/oscal/framework_mappings/MAS_FEAT.json").read_text(
                 encoding="utf-8"
             )
         ),
         "runtime_metadata": json.loads(
-            (_REPO_ROOT / "config/jurisdictions/APAC_MAS_RUNTIME.json").read_text(
+            _resolve("config/jurisdictions/APAC_MAS_RUNTIME.json").read_text(
                 encoding="utf-8"
             )
         ),
         "oscal": {
             "ssp": yaml.safe_load(
-                (
-                    _REPO_ROOT / "compliance/oscal/system-security-plan-apac-mas.yaml"
+                _resolve(
+                    "compliance/oscal/system-security-plan-apac-mas.yaml"
                 ).read_text(encoding="utf-8")
             ),
             "profile": yaml.safe_load(
-                (_REPO_ROOT / "compliance/oscal/mas-feat-profile.yaml").read_text(
+                _resolve("compliance/oscal/mas-feat-profile.yaml").read_text(
                     encoding="utf-8"
                 )
             ),
         },
         "lula_validations": [
-            _load_yaml_lula_as_json(_REPO_ROOT / rel) for rel in lula_rels
+            _load_yaml_lula_as_json(_resolve(rel)) for rel in lula_rels
         ],
     }
 
     digest = cc.InputDigest.of_bytes("apac_mas_package.json", jcs_bytes(bundle))
+    report = cc.verify_jurisdiction(
+        bundle, provenance=_jurisdiction_provenance(), inputs=(digest,)
+    )
+    assert report.conformant is True, [
+        f"{a.assertion_id}: {a.detail}" for a in report.assertions if not a.passed
+    ]
+
+
+def test_real_apac_mas_bundle_resolves_when_relocated_without_in_tree_files(
+    tmp_path: Path,
+) -> None:
+    """Bundle builder resolves APAC_MAS identically after relocation removes legacy files."""
+    from scripts.check_relocation_dry_run import relocate_apac_mas_tree
+
+    relocated_repo = tmp_path / "relocated_repo"
+    shutil.copytree(_REPO_ROOT / "config", relocated_repo / "config")
+    shutil.copytree(_REPO_ROOT / "compliance", relocated_repo / "compliance")
+    src_apac_pkg = _REPO_ROOT / "packages" / "cage-jurisdiction-apac-mas"
+    if src_apac_pkg.is_dir():
+        shutil.copytree(
+            src_apac_pkg,
+            relocated_repo / "packages" / "cage-jurisdiction-apac-mas",
+        )
+
+    catalog_doc = json.loads(
+        (relocated_repo / "config" / "jurisdictions.json").read_text(encoding="utf-8")
+    )
+    if catalog_doc["jurisdictions"]["APAC_MAS"]["origin"] == "in_tree":
+        site_dir = (
+            relocated_repo
+            / ".venv"
+            / "lib"
+            / f"python{sys.version_info.major}.{sys.version_info.minor}"
+            / "site-packages"
+        )
+        site_dir.mkdir(parents=True, exist_ok=True)
+        relocate_apac_mas_tree(relocated_repo)
+
+    assert not (
+        relocated_repo / "config" / "compliance" / "APAC_MAS_BASELINE.json"
+    ).exists()
+    assert not (
+        relocated_repo / "compliance" / "lula" / "lula-validation-mas-feat.yaml"
+    ).exists()
+
+    bundle = _build_real_region_bundle(
+        region="APAC_MAS",
+        ssp_rel="compliance/oscal/system-security-plan-apac-mas.yaml",
+        profile_rel="compliance/oscal/mas-feat-profile.yaml",
+        lula_rels=(
+            "compliance/lula/lula-validation-mas-feat.yaml",
+            "compliance/lula/lula-validation-mas-notice655.yaml",
+            "compliance/lula/lula-validation-mas-trm-s6.yaml",
+        ),
+        repo_root=relocated_repo,
+    )
+    assert bundle["catalog_entry"]["origin"] == "package"
+    assert bundle["package_files"]
+    digest = cc.InputDigest.of_bytes("apac_relocated.json", jcs_bytes(bundle))
     report = cc.verify_jurisdiction(
         bundle, provenance=_jurisdiction_provenance(), inputs=(digest,)
     )
