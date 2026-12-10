@@ -33,17 +33,30 @@ Verifies:
 
 from __future__ import annotations
 
+import copy
+import json
+from pathlib import Path
+
 import pytest
 
 from src.gateway.governance.env_posture import SUPPORTED_REGIONS, DeploymentRegionError
+from src.gateway.governance.evidence import residency as residency_mod
 from src.gateway.governance.evidence.factory import get_cold_store
 from src.gateway.governance.evidence.residency import (
     COLD_STORE_LOCATION_ENV_VAR,
     MissingBucketConfigError,
     ResidencyViolationError,
     clear_residency_cache,
+    get_regional_rule,
     load_residency_config,
     resolve_cold_store_bucket,
+)
+from src.gateway.governance.jurisdiction import catalog as catalog_mod
+from src.gateway.governance.jurisdiction.catalog import (
+    JurisdictionCatalogError,
+    compute_content_tree_sha256,
+    compute_manifest_sha256,
+    load_catalog,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
@@ -68,14 +81,274 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_residency_config_matches_supported_regions_without_prefixes_or_local() -> None:
-    """residency.json covers SUPPORTED_REGIONS only, with no prefix or LOCAL fields."""
+    """residency.json covers in_tree regions only; get_regional_rule covers all SUPPORTED_REGIONS."""
     cfg = load_residency_config()
     regions = cfg["regions"]
-    assert set(regions) == SUPPORTED_REGIONS
+    catalog = load_catalog()
+    in_tree_regions = {
+        r for r, e in catalog.jurisdictions.items() if e.origin == "in_tree"
+    }
+    package_regions = {
+        r for r, e in catalog.jurisdictions.items() if e.origin == "package"
+    }
+    assert set(regions) == in_tree_regions
+    for pkg_region in package_regions:
+        assert pkg_region not in regions
     for region, rule in regions.items():
         assert rule.get("allowed_locations"), region
         for retired in ("allowed_prefixes", "allow_prefixes", "default_bucket"):
             assert retired not in rule, (region, retired)
+
+    for region in sorted(SUPPORTED_REGIONS):
+        resolved = get_regional_rule(region)
+        assert resolved.allowed_locations, region
+        assert resolved.env_var, region
+
+
+def test_load_residency_config_refuses_in_tree_fallback_for_packaged_region() -> None:
+    """Option B + no fallback: load_residency_config(region='APAC_MAS') must fail closed."""
+    with pytest.raises(JurisdictionCatalogError, match="declares no artifact"):
+        load_residency_config(region="APAC_MAS")
+
+
+def _stage_residency_workspace(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    region: str,
+    origin: str,
+    include_in_tree_residency: bool,
+    include_cold_store: bool,
+) -> tuple[Path, Path]:
+    repo_root = tmp_path / "repo"
+    (repo_root / "config" / "compliance").mkdir(parents=True)
+    (repo_root / "config" / "jurisdictions").mkdir(parents=True)
+    real_repo = Path(__file__).resolve().parents[1]
+    real_catalog = json.loads(
+        (real_repo / "config" / "jurisdictions.json").read_text(encoding="utf-8")
+    )
+    entry = copy.deepcopy(real_catalog["jurisdictions"][region])
+
+    rt_sample = json.loads(
+        (real_repo / "config" / "jurisdictions" / "EU_ECB_RUNTIME.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    rt_sample["region"] = region
+    if include_cold_store:
+        rt_sample["evidence"]["cold_store"] = {
+            "jurisdiction": f"Test ({region})",
+            "env_var": "EVIDENCE_COLD_STORE_BUCKET_APAC",
+            "allowed_locations": [
+                "asia-southeast1",
+                "asia-southeast2",
+                "asia-east1",
+            ],
+        }
+        rt_sample["webhook_residency"]["allowed_region_suffixes"] = [
+            "asia-southeast1",
+            "asia-southeast2",
+        ]
+    else:
+        rt_sample["evidence"].pop("cold_store", None)
+        rt_sample["webhook_residency"]["allowed_region_suffixes"] = [
+            "asia-southeast1",
+        ]
+
+    if include_in_tree_residency:
+        (repo_root / "config" / "compliance" / "residency.json").write_text(
+            json.dumps(
+                {
+                    "regions": {
+                        region: {
+                            "jurisdiction": f"InTree ({region})",
+                            "env_var": "EVIDENCE_COLD_STORE_BUCKET_TEST",
+                            "allowed_locations": [
+                                "asia-southeast1",
+                                "asia-southeast2",
+                                "asia-east1",
+                            ],
+                        }
+                    }
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    else:
+        (repo_root / "config" / "compliance" / "residency.json").write_text(
+            json.dumps(
+                {
+                    "regions": {
+                        "OTHER_REGION": {
+                            "env_var": "X",
+                            "allowed_locations": ["us-central1"],
+                        }
+                    }
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+    if origin == "package":
+        site_dir = tmp_path / "site"
+        pkg_dir = site_dir / "cage_test_juris"
+        rt_rel = f"data/jurisdictions/{region}_RUNTIME.json"
+        rt_file = pkg_dir / rt_rel
+        rt_file.parent.mkdir(parents=True, exist_ok=True)
+        rt_file.write_text(json.dumps(rt_sample, indent=2) + "\n", encoding="utf-8")
+        dist_info = site_dir / "cage_test_juris-0.1.0.dist-info"
+        dist_info.mkdir(parents=True)
+        (dist_info / "METADATA").write_text(
+            "Metadata-Version: 2.1\nName: cage-test-juris\nVersion: 0.1.0\n",
+            encoding="utf-8",
+        )
+        (dist_info / "RECORD").write_text("", encoding="utf-8")
+        entry.update(
+            {
+                "origin": "package",
+                "kind": "data",
+                "trust_tier": "first_party_pinned",
+                "distribution": "cage-test-juris",
+                "version": "0.1.0",
+                "content_tree_sha256": compute_content_tree_sha256(pkg_dir),
+                "runtime_metadata_path": f"config/jurisdictions/{region}_RUNTIME.json",
+                "artifacts": [
+                    {
+                        "logical": f"config/jurisdictions/{region}_RUNTIME.json",
+                        "resource": rt_rel,
+                    }
+                ],
+            }
+        )
+        monkeypatch.syspath_prepend(str(site_dir))
+    else:
+        for pkg_key in (
+            "kind",
+            "distribution",
+            "version",
+            "content_tree_sha256",
+            "artifacts",
+        ):
+            entry.pop(pkg_key, None)
+        entry["origin"] = "in_tree"
+        entry["trust_tier"] = "core"
+        entry["runtime_metadata_path"] = f"config/jurisdictions/{region}_RUNTIME.json"
+        (repo_root / "config" / "jurisdictions" / f"{region}_RUNTIME.json").write_text(
+            json.dumps(rt_sample, indent=2) + "\n", encoding="utf-8"
+        )
+
+    cat_path = repo_root / "config" / "jurisdictions.json"
+    cat_doc = {
+        "schema_version": "cage-jurisdictions/1",
+        "manifest_sha256": compute_manifest_sha256({region: entry}),
+        "jurisdictions": {region: entry},
+    }
+    cat_path.write_text(json.dumps(cat_doc, indent=2) + "\n", encoding="utf-8")
+
+    res_path = repo_root / "config" / "compliance" / "residency.json"
+    monkeypatch.setattr(catalog_mod, "_REPO_ROOT", repo_root)
+    monkeypatch.setattr(catalog_mod, "DEFAULT_CATALOG_PATH", cat_path)
+    monkeypatch.setattr(residency_mod, "_REPO_RESIDENCY_PATH", res_path)
+    monkeypatch.setattr(residency_mod, "_DEFAULT_CONFIG_PATH", res_path)
+    catalog_mod._CATALOG_CACHE.clear()
+    catalog_mod._RUNTIME_METADATA_CACHE.clear()
+    clear_residency_cache()
+    return repo_root, res_path
+
+
+def test_get_regional_rule_resolves_package_without_residency_json_and_fails_on_both_or_neither(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Option B semantics: package reads evidence.cold_store; both or neither fails closed."""
+    # 1. Package with cold_store and NO residency.json entry succeeds (even if residency.json absent).
+    _, res_ok = _stage_residency_workspace(
+        tmp_path / "pkg_ok",
+        monkeypatch,
+        region="APAC_MAS",
+        origin="package",
+        include_in_tree_residency=False,
+        include_cold_store=True,
+    )
+    res_ok.unlink()
+    rule = get_regional_rule("APAC_MAS")
+    assert rule.env_var == "EVIDENCE_COLD_STORE_BUCKET_APAC"
+    assert "asia-east1" in rule.allowed_locations
+
+    # 2. Both exist on package -> fails closed with Shadowed semantics (even with warm cache).
+    _stage_residency_workspace(
+        tmp_path / "pkg_both",
+        monkeypatch,
+        region="APAC_MAS",
+        origin="package",
+        include_in_tree_residency=True,
+        include_cold_store=True,
+    )
+    load_residency_config()
+    with pytest.raises(
+        ResidencyViolationError, match="Shadowed in-tree artifact still exists"
+    ):
+        get_regional_rule("APAC_MAS")
+
+    # 3. Package omits cold_store while residency.json still holds it -> shadowed fail closed.
+    _stage_residency_workspace(
+        tmp_path / "pkg_shadow_only",
+        monkeypatch,
+        region="APAC_MAS",
+        origin="package",
+        include_in_tree_residency=True,
+        include_cold_store=False,
+    )
+    with pytest.raises(
+        ResidencyViolationError, match="Shadowed in-tree artifact still exists"
+    ):
+        get_regional_rule("APAC_MAS")
+
+    # 4. Neither exists on package -> fails closed.
+    _stage_residency_workspace(
+        tmp_path / "pkg_neither",
+        monkeypatch,
+        region="APAC_MAS",
+        origin="package",
+        include_in_tree_residency=False,
+        include_cold_store=False,
+    )
+    with pytest.raises(
+        ResidencyViolationError,
+        match="defines neither packaged 'evidence.cold_store' nor in-tree residency rule",
+    ):
+        get_regional_rule("APAC_MAS")
+
+    # 5. Both exist on in_tree -> fails closed.
+    _stage_residency_workspace(
+        tmp_path / "intree_both",
+        monkeypatch,
+        region="EU_ECB",
+        origin="in_tree",
+        include_in_tree_residency=True,
+        include_cold_store=True,
+    )
+    with pytest.raises(
+        ResidencyViolationError, match="Shadowed in-tree artifact still exists"
+    ):
+        get_regional_rule("EU_ECB")
+
+    # 6. Neither exists on in_tree -> fails closed.
+    _stage_residency_workspace(
+        tmp_path / "intree_neither",
+        monkeypatch,
+        region="EU_ECB",
+        origin="in_tree",
+        include_in_tree_residency=False,
+        include_cold_store=False,
+    )
+    with pytest.raises(
+        ResidencyViolationError, match="Unknown deployment region 'EU_ECB'"
+    ):
+        get_regional_rule("EU_ECB")
 
 
 @pytest.mark.parametrize(

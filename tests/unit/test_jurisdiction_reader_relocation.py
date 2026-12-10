@@ -198,9 +198,45 @@ assert thresh_path.is_relative_to(pkg_dir.resolve())
 domains = load_regional_domains("APAC_MAS")
 assert "finance" in domains
 
-# 4. Residency rule falls back safely to in-tree residency.json for package region.
+# 4. Residency rule resolves from packaged APAC_MAS_RUNTIME.json (no residency.json fallback).
+from src.gateway.governance.evidence.residency import load_residency_config
+from src.gateway.governance.jurisdiction.catalog import JurisdictionCatalogError
+from src.compliance_bridge.governance_webhook import WebhookRegistry
+
+assert "APAC_MAS" not in load_residency_config()["regions"]
+try:
+    load_residency_config(region="APAC_MAS")
+except JurisdictionCatalogError:
+    pass
+else:
+    raise AssertionError("load_residency_config(region='APAC_MAS') must fail closed")
+
 rule = get_regional_rule("APAC_MAS")
-assert "asia-southeast1" in rule.allowed_locations
+assert rule.env_var == "EVIDENCE_COLD_STORE_BUCKET_APAC"
+assert set(rule.allowed_locations) == {
+    "asia-southeast1",
+    "asia-southeast2",
+    "asia-east1",
+    "ap-southeast-1",
+    "ap-southeast-2",
+}
+
+os.environ["CAGE_ENV"] = "production"
+wh_reg = WebhookRegistry()
+wh_reg._check_region_guard("https://svc.asia-southeast1.run.app/events")
+wh_reg._check_region_guard("https://svc.asia-southeast2.run.app/events")
+for blocked_loc in ("asia-east1", "ap-southeast-1", "ap-southeast-2"):
+    try:
+        wh_reg._check_region_guard(f"https://svc.{blocked_loc}.run.app/events")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(f"Webhook allowed cold-store-only location {blocked_loc}")
+os.environ["CAGE_ENV"] = "test"
+
+# Removing config/compliance/residency.json still leaves APAC_MAS package rule resolvable.
+Path("config/compliance/residency.json").unlink()
+assert get_regional_rule("APAC_MAS").env_var == "EVIDENCE_COLD_STORE_BUCKET_APAC"
 
 # 5. Normative provider reads package baseline and writes fetched updates to cache_dir.
 stub = StubNormativeProvider()
@@ -243,6 +279,7 @@ assert exporter_main(["export", "--check"]) == 0
 
     # Tamper a packaged resource file and confirm cold startup fails closed with digest error.
     tamper_target = pkg_dir / "data" / "thresholds" / "APAC_MAS_BASELINE.json"
+    orig_thresh = tamper_target.read_text(encoding="utf-8")
     tamper_target.write_text('{"tampered": true}\n', encoding="utf-8")
     tamper_res = subprocess.run(
         [
@@ -258,3 +295,21 @@ assert exporter_main(["export", "--check"]) == 0
     )
     assert tamper_res.returncode != 0
     assert "content_tree_sha256 mismatch" in tamper_res.stderr
+
+    tamper_target.write_text(orig_thresh, encoding="utf-8")
+    rt_pkg_file = pkg_dir / "data" / "jurisdictions" / "APAC_MAS_RUNTIME.json"
+    rt_pkg_file.write_text('{"tampered": true}\n', encoding="utf-8")
+    rt_tamper_res = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from src.gateway.governance.evidence.residency import get_regional_rule; get_regional_rule('APAC_MAS')",
+        ],
+        cwd=work_repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert rt_tamper_res.returncode != 0
+    assert "content_tree_sha256 mismatch" in rt_tamper_res.stderr

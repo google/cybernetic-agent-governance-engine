@@ -456,6 +456,41 @@ def _check_bundle_structure(
                 runtime_meta[sub_key], Mapping
             ):
                 errors.append(f"runtime_metadata.{sub_key} must be a JSON object")
+        ev_obj = runtime_meta.get("evidence")
+        if isinstance(ev_obj, Mapping) and "cold_store" in ev_obj:
+            cs_obj = ev_obj["cold_store"]
+            if not isinstance(cs_obj, Mapping):
+                errors.append(
+                    "runtime_metadata.evidence.cold_store must be a JSON object"
+                )
+            else:
+                _check_exact_keys(
+                    cs_obj,
+                    required=frozenset(
+                        {"jurisdiction", "env_var", "allowed_locations"}
+                    ),
+                    allowed=frozenset({"jurisdiction", "env_var", "allowed_locations"}),
+                    ctx="runtime_metadata.evidence.cold_store",
+                    errors=errors,
+                )
+                for req_str_key in ("jurisdiction", "env_var"):
+                    if req_str_key in cs_obj and not _is_nonempty_str(
+                        cs_obj.get(req_str_key)
+                    ):
+                        errors.append(
+                            f"runtime_metadata.evidence.cold_store.{req_str_key} "
+                            "must be a non-empty string"
+                        )
+                locs = cs_obj.get("allowed_locations")
+                if (
+                    not isinstance(locs, list)
+                    or not locs
+                    or not all(_is_nonempty_str(x) for x in locs)
+                ):
+                    errors.append(
+                        "runtime_metadata.evidence.cold_store.allowed_locations "
+                        "must be a non-empty list of strings"
+                    )
 
     if errors:
         return False, _format_errors(errors), checked, region

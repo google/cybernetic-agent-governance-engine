@@ -32,10 +32,21 @@
     "erasure_citation": "MAS Notice 655 §4.3 (data protection and audit logging)"
   },
   "evidence": {
-    "worm_bucket_env_var": "OSCAL_S3_BUCKET_APAC_MAS"
+    "worm_bucket_env_var": "OSCAL_S3_BUCKET_APAC_MAS",
+    "cold_store": {
+      "jurisdiction": "Asia-Pacific (Monetary Authority of Singapore / MAS TRM §4.2)",
+      "env_var": "EVIDENCE_COLD_STORE_BUCKET_APAC",
+      "allowed_locations": [
+        "asia-southeast1",
+        "asia-southeast2",
+        "asia-east1",
+        "ap-southeast-1",
+        "ap-southeast-2"
+      ]
+    }
   },
   "webhook_residency": {
-    "_comment": "Authored runtime allowlist for governance_webhook.py; deliberately narrower than config/compliance/residency.json cold-storage locations and must not be widened to match residency.json.",
+    "_comment": "Authored runtime allowlist for governance_webhook.py; deliberately strictly narrower than evidence.cold_store.allowed_locations and must not be widened to match cold-storage locations.",
     "allowed_region_suffixes": [
       "asia-southeast1",
       "asia-southeast2"
