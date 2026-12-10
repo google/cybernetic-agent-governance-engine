@@ -16,9 +16,11 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.metadata
 import json
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -213,6 +215,20 @@ def test_sbom_workflow_verifies_built_images_omit_packages_and_expose_d1_metadat
     assert "test ! -d /app/packages" in run_block
     assert 'importlib.metadata.distribution("cage-jurisdiction-apac-mas")' in run_block
     assert "cage_jurisdiction_apac_mas" in run_block
+
+    # Parse and execute the extracted Python -c payload so indentation/syntax errors fail locally.
+    tokens = shlex.split(run_block)
+    c_idx = tokens.index("/app/.venv/bin/python")
+    assert tokens[c_idx + 2] == "-c"
+    py_payload = tokens[c_idx + 3]
+    ast.parse(py_payload)
+    proc = subprocess.run(
+        [sys.executable, "-c", py_payload],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
 def test_dockerfiles_omit_untested_d7_build_arg_conditionals() -> None:
