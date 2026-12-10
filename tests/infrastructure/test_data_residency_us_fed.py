@@ -42,11 +42,19 @@ import pathlib
 
 import pytest
 
+from src.gateway.governance.jurisdiction.catalog import (
+    resolve_artifact,
+    resolve_framework_mapping,
+)
+
 # Paths under test
-_THRESHOLDS_DIR = pathlib.Path("config/thresholds")
-_US_FED_THRESHOLDS = _THRESHOLDS_DIR / "US_FED_BASELINE.json"
-_US_FED_COMPLIANCE = pathlib.Path("config/compliance/US_FED_BASELINE.json")
-_NIST_MAPPING = pathlib.Path("config/oscal/framework_mappings/NIST_SP800_53.json")
+_US_FED_THRESHOLDS = resolve_artifact(
+    "US_FED", "config/thresholds/US_FED_BASELINE.json"
+)
+_US_FED_COMPLIANCE = resolve_artifact(
+    "US_FED", "config/compliance/US_FED_BASELINE.json"
+)
+_NIST_MAPPING = resolve_framework_mapping("NIST", "NIST_SP800_53")
 
 
 # ---------------------------------------------------------------------------
@@ -55,9 +63,8 @@ _NIST_MAPPING = pathlib.Path("config/oscal/framework_mappings/NIST_SP800_53.json
 
 
 def _load_json(path: pathlib.Path) -> dict:
-    """Load and parse a JSON file; skip if not found."""
-    if not path.exists():
-        pytest.skip(f"{path} not found — skipping test")
+    """Load and parse a JSON file, failing closed if absent."""
+    assert path.exists(), f"{path} not found — required regional baseline artifact"
     return json.loads(path.read_text())
 
 
@@ -153,22 +160,21 @@ class TestUSFEDDataResidency:
     def test_all_thresholds_baselines_quarantine_unread_keys(self) -> None:
         """PR 0 Items 4-5: unread top-level keys and _hitl duplicates must not appear top-level."""
         forbidden_top_level = {"feat", "tier1_keywords", "governance_controls", "_hitl"}
-        for name in (
-            "US_FED_BASELINE.json",
-            "EU_ECB_BASELINE.json",
-            "APAC_MAS_BASELINE.json",
-        ):
-            data = _load_json(_THRESHOLDS_DIR / name)
+        for region in ("US_FED", "EU_ECB", "APAC_MAS"):
+            path = resolve_artifact(region, f"config/thresholds/{region}_BASELINE.json")
+            data = _load_json(path)
             leaked = forbidden_top_level & data.keys()
             assert not leaked, (
-                f"{name} has forbidden top-level keys {sorted(leaked)}; "
+                f"{region}_BASELINE.json has forbidden top-level keys {sorted(leaked)}; "
                 "unread documentation keys belong under _documentation and _hitl belongs only in config/compliance/"
             )
             docs = data.get("_documentation")
             assert isinstance(docs, dict) and docs, (
-                f"{name} must quarantine non-runtime metadata under _documentation"
+                f"{region}_BASELINE.json must quarantine non-runtime metadata under _documentation"
             )
-        eu_data = _load_json(_THRESHOLDS_DIR / "EU_ECB_BASELINE.json")
+        eu_data = _load_json(
+            resolve_artifact("EU_ECB", "config/thresholds/EU_ECB_BASELINE.json")
+        )
         # Only fria.fria_reassessment_interval_days is read at runtime by eu_ai_act/__init__.py.
         assert set(eu_data["fria"].keys()) <= {
             "fria_reassessment_interval_days",
@@ -237,27 +243,18 @@ class TestUSFEDDataResidency:
     # ------------------------------------------------------------------
 
     def test_thresholds_directory_contains_us_fed_baseline(self) -> None:
-        """config/thresholds/ must include US_FED_BASELINE.json."""
-        assert _THRESHOLDS_DIR.exists(), f"{_THRESHOLDS_DIR} directory does not exist"
-        baseline_files = [
-            f.name for f in _THRESHOLDS_DIR.iterdir() if f.suffix == ".json"
-        ]
-        assert "US_FED_BASELINE.json" in baseline_files, (
-            f"config/thresholds/ must contain US_FED_BASELINE.json. "
-            f"Found: {baseline_files}"
-        )
+        """US_FED threshold baseline must resolve via the jurisdiction catalog."""
+        resolved = resolve_artifact("US_FED", "config/thresholds/US_FED_BASELINE.json")
+        assert resolved.is_file(), f"US_FED_BASELINE.json not found at {resolved}"
 
     def test_thresholds_directory_has_all_three_regions(self) -> None:
-        """config/thresholds/ must contain baseline files for all three regions."""
-        assert _THRESHOLDS_DIR.exists(), f"{_THRESHOLDS_DIR} directory does not exist"
-        json_files = {f.name for f in _THRESHOLDS_DIR.iterdir() if f.suffix == ".json"}
-        for expected in (
-            "US_FED_BASELINE.json",
-            "EU_ECB_BASELINE.json",
-            "APAC_MAS_BASELINE.json",
-        ):
-            assert expected in json_files, (
-                f"config/thresholds/ must contain {expected}. Found: {json_files}"
+        """Threshold baseline files must resolve for all three supported regions."""
+        for region in ("US_FED", "EU_ECB", "APAC_MAS"):
+            resolved = resolve_artifact(
+                region, f"config/thresholds/{region}_BASELINE.json"
+            )
+            assert resolved.is_file(), (
+                f"Threshold baseline for {region} not found at {resolved}"
             )
 
     # ------------------------------------------------------------------

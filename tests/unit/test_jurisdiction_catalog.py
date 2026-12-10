@@ -88,10 +88,10 @@ def test_live_catalog_validates_against_d2_schema_and_all_regions_in_tree() -> N
     Draft202012Validator(schema).validate(raw)
 
     catalog = load_catalog(CATALOG_PATH)
-    assert catalog.supported_regions == frozenset({"US_FED", "EU_ECB", "APAC_MAS"})
+    assert frozenset({"US_FED", "EU_ECB", "APAC_MAS"}) <= catalog.supported_regions
     for entry in catalog.jurisdictions.values():
-        assert entry.origin == "in_tree"
-        assert entry.trust_tier == "core"
+        expected_tier = "core" if entry.origin == "in_tree" else "first_party_pinned"
+        assert entry.trust_tier == expected_tier
         assert entry.endorsement.level == "reference_only"
         assert entry.endorsement.legal_warranty is False
         assert entry.provenance.maintainer_standing == "first_party"
@@ -491,3 +491,174 @@ def test_resolve_artifact_and_framework_mapping_for_verified_package(
         == residency.resolve()
     )
     assert framework_keys_by_region(catalog=catalog) == {"APAC_MAS": "MAS_FEAT"}
+
+
+def test_d3_logical_resolver_iterates_and_maps_package_without_hardcoded_region(
+    tmp_path: Path,
+) -> None:
+    """D3 resolver discovers, maps, and rejects conflicts cleanly without knowing the region."""
+    from src.gateway.governance.jurisdiction.catalog import (
+        iter_resolved_artifacts,
+        logical_path_for_physical,
+        resolve_logical_artifact,
+    )
+
+    repo = tmp_path / "repo"
+    (repo / "config" / "compliance").mkdir(parents=True)
+    (repo / "config" / "thresholds").mkdir(parents=True)
+    (repo / "compliance" / "lula").mkdir(parents=True)
+
+    # In-tree artifacts for US_FED
+    us_comp = repo / "config" / "compliance" / "US_FED_BASELINE.json"
+    us_comp.write_text('{"_region": "US_FED"}', encoding="utf-8")
+    (repo / "config" / "compliance" / "lula-unrelated.txt").write_text(
+        "ignored", encoding="utf-8"
+    )
+    us_lula = repo / "compliance" / "lula" / "lula-validation-ac2.yaml"
+    us_lula.write_text("control: ac-2\n", encoding="utf-8")
+
+    # Package artifacts for APAC_MAS under workspace packages/
+    pkg_root = (
+        repo
+        / "packages"
+        / "cage-jurisdiction-apac-mas"
+        / "src"
+        / "cage_jurisdiction_apac_mas"
+    )
+    (pkg_root / "data" / "compliance").mkdir(parents=True)
+    (pkg_root / "data" / "lula").mkdir(parents=True)
+    apac_comp = pkg_root / "data" / "compliance" / "APAC_MAS_BASELINE.json"
+    apac_comp.write_text('{"_region": "APAC_MAS"}', encoding="utf-8")
+    apac_lula = pkg_root / "data" / "lula" / "lula-validation-mas-feat.yaml"
+    apac_lula.write_text("control: mas-feat\n", encoding="utf-8")
+
+    def _pkg_entry(
+        region: str,
+        fw_key: str,
+        dist: str,
+        digest: str,
+        artifacts: list[dict[str, str]],
+    ) -> dict[str, Any]:
+        entry = copy.deepcopy(_base_in_tree_entry(fw_key))
+        entry.update(
+            {
+                "origin": "package",
+                "trust_tier": "first_party_pinned",
+                "kind": "data",
+                "distribution": dist,
+                "version": "0.1.0",
+                "content_tree_sha256": digest,
+                "artifacts": artifacts,
+                "attestation": {
+                    "mode": "repo_sha256_pin",
+                    "trust_anchor_ref": None,
+                    "evidence_basis": "primary",
+                },
+            }
+        )
+        return entry
+
+    apac_artifacts = [
+        {
+            "logical": "config/compliance/APAC_MAS_BASELINE.json",
+            "resource": "data/compliance/APAC_MAS_BASELINE.json",
+        },
+        {
+            "logical": "compliance/lula/lula-validation-mas-feat.yaml",
+            "resource": "data/lula/lula-validation-mas-feat.yaml",
+        },
+    ]
+    entries = {
+        "US_FED": _base_in_tree_entry("NIST"),
+        "APAC_MAS": _pkg_entry(
+            "APAC_MAS",
+            "MAS_FEAT",
+            "cage-jurisdiction-apac-mas",
+            compute_content_tree_sha256(pkg_root),
+            apac_artifacts,
+        ),
+    }
+    catalog_path = repo / "config" / "jurisdictions.json"
+    _write_json(catalog_path, _wrap_catalog(entries))
+
+    # Logical path resolution works for both in-tree and package without naming region
+    assert (
+        resolve_logical_artifact(
+            "config/compliance/APAC_MAS_BASELINE.json", repo_root=repo
+        )
+        == apac_comp.resolve()
+    )
+    assert (
+        resolve_logical_artifact(
+            "config/compliance/US_FED_BASELINE.json", repo_root=repo
+        )
+        == us_comp.resolve()
+    )
+    with pytest.raises(JurisdictionCatalogError, match="declares logical path"):
+        resolve_logical_artifact(
+            "config/compliance/US_FED_BASELINE.json",
+            repo_root=repo,
+            allow_in_tree_fallback=False,
+        )
+
+    # Iteration merges package + in-tree logically without leaking packages/
+    baseline_pairs = iter_resolved_artifacts(
+        "config/compliance",
+        filename_glob="*_BASELINE.json",
+        recursive=False,
+        repo_root=repo,
+    )
+    assert [logical for logical, _ in baseline_pairs] == [
+        "config/compliance/APAC_MAS_BASELINE.json",
+        "config/compliance/US_FED_BASELINE.json",
+    ]
+    lula_pairs = iter_resolved_artifacts(
+        "compliance/lula",
+        filename_glob="lula-validation-*.yaml",
+        recursive=False,
+        repo_root=repo,
+    )
+    assert [logical for logical, _ in lula_pairs] == [
+        "compliance/lula/lula-validation-ac2.yaml",
+        "compliance/lula/lula-validation-mas-feat.yaml",
+    ]
+
+    # Reverse mapping maps physical package payload back to canonical logical path
+    assert (
+        logical_path_for_physical(apac_lula, repo_root=repo)
+        == "compliance/lula/lula-validation-mas-feat.yaml"
+    )
+    assert (
+        logical_path_for_physical(us_lula, repo_root=repo)
+        == "compliance/lula/lula-validation-ac2.yaml"
+    )
+
+    # Duplicate logical claim across two package entries fails closed
+    dup_pkg_root = (
+        repo
+        / "packages"
+        / "cage-jurisdiction-eu-ecb"
+        / "src"
+        / "cage_jurisdiction_eu_ecb"
+    )
+    (dup_pkg_root / "data" / "compliance").mkdir(parents=True)
+    (dup_pkg_root / "data" / "compliance" / "APAC_MAS_BASELINE.json").write_text(
+        "{}", encoding="utf-8"
+    )
+    entries["EU_ECB"] = _pkg_entry(
+        "EU_ECB",
+        "EU_AI_ACT",
+        "cage-jurisdiction-eu-ecb",
+        compute_content_tree_sha256(dup_pkg_root),
+        [
+            {
+                "logical": "config/compliance/APAC_MAS_BASELINE.json",
+                "resource": "data/compliance/APAC_MAS_BASELINE.json",
+            }
+        ],
+    )
+    _write_json(catalog_path, _wrap_catalog(entries))
+    with pytest.raises(JurisdictionCatalogError, match="multiple packages"):
+        resolve_logical_artifact(
+            "config/compliance/APAC_MAS_BASELINE.json", repo_root=repo
+        )

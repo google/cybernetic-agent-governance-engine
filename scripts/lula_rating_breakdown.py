@@ -64,8 +64,34 @@ def rated_active(readme_text: str) -> set[str]:
     return names
 
 
+def _resolve_not_evaluated_manifest(
+    lula_dir: Path, name: str, extra_lula_dirs: Iterable[Path] = ()
+) -> Path:
+    """Resolve a skipped manifest in ``lula_dir``, extra dirs, or package data/lula/."""
+    direct = lula_dir / name
+    if direct.is_file():
+        return direct
+    for extra in extra_lula_dirs:
+        cand = Path(extra) / name
+        if cand.is_file():
+            return cand
+    resolved = lula_dir.resolve()
+    if resolved.name == "lula" and resolved.parent.name == "compliance":
+        packages_dir = resolved.parent.parent / "packages"
+        if packages_dir.is_dir():
+            matches = sorted(packages_dir.glob(f"*/src/*/data/lula/{name}"))
+            for m in matches:
+                if m.is_file():
+                    return m
+    return direct
+
+
 def build_breakdown(
-    lula_dir: Path, evaluated: Iterable[str], not_evaluated: Iterable[str]
+    lula_dir: Path,
+    evaluated: Iterable[str],
+    not_evaluated: Iterable[str],
+    *,
+    extra_lula_dirs: Iterable[Path] = (),
 ) -> dict[str, Any]:
     """Split ``evaluated`` by README rating and ``not_evaluated`` by header.
 
@@ -81,7 +107,10 @@ def build_breakdown(
     planned: list[str] = []
     not_applicable: list[str] = []
     for name in sorted(set(not_evaluated)):
-        text = (lula_dir / name).read_text(encoding="utf-8")
+        manifest_path = _resolve_not_evaluated_manifest(
+            lula_dir, name, extra_lula_dirs=extra_lula_dirs
+        )
+        text = manifest_path.read_text(encoding="utf-8")
         if _NOT_APPLICABLE_HEADER_RE.search(text):
             not_applicable.append(name)
         elif _PLANNED_HEADER_RE.search(text):
@@ -126,6 +155,13 @@ def main(argv: list[str] | None = None) -> int:
         "--lula-dir", type=Path, required=True, help="the compliance/lula directory"
     )
     parser.add_argument(
+        "--extra-lula-dir",
+        type=Path,
+        action="append",
+        default=[],
+        help="additional directory holding relocated lula-validation-*.yaml manifests",
+    )
+    parser.add_argument(
         "--evaluated",
         nargs="*",
         default=[],
@@ -141,7 +177,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     try:
-        breakdown = build_breakdown(args.lula_dir, args.evaluated, args.not_evaluated)
+        breakdown = build_breakdown(
+            args.lula_dir,
+            args.evaluated,
+            args.not_evaluated,
+            extra_lula_dirs=args.extra_lula_dir,
+        )
     except (OSError, ValueError) as exc:
         print(f"lula_rating_breakdown: {exc}", file=sys.stderr)
         return 1

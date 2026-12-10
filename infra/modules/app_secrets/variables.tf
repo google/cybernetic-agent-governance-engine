@@ -122,12 +122,12 @@ variable "model_reasoning" {
 # always pass cage_deployment_region explicitly. A missing value now causes a
 # Terraform plan error rather than silently applying US_FED compliance posture.
 variable "cage_deployment_region" {
-  description = "CAGE deployment region compliance profile (US_FED, EU_ECB, APAC_MAS). Must be passed explicitly from the parent module — no default to prevent silent US_FED posture on non-US deployments."
+  description = "CAGE deployment region compliance profile registered in config/jurisdictions.json (e.g. US_FED, EU_ECB, APAC_MAS). Must be passed explicitly from the parent module — no default to prevent silent US_FED posture on non-US deployments."
   type        = string
 
   validation {
-    condition     = contains(["US_FED", "EU_ECB", "APAC_MAS"], var.cage_deployment_region)
-    error_message = "cage_deployment_region must be one of: US_FED, EU_ECB, APAC_MAS."
+    condition     = contains(keys(jsondecode(file("${path.module}/../../../config/jurisdictions.json")).jurisdictions), var.cage_deployment_region)
+    error_message = "cage_deployment_region must be registered in config/jurisdictions.json (e.g. US_FED, EU_ECB, APAC_MAS)."
   }
 }
 

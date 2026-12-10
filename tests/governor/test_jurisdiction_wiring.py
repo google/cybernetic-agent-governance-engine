@@ -207,7 +207,16 @@ def _domain_stage_names(governor: SymbolicGovernor) -> list[str]:
 
 
 def test_jurisdiction_table_covers_exactly_the_three_regions() -> None:
-    assert set(JURISDICTIONS) == {"US_FED", "APAC_MAS", "EU_ECB"}
+    from src.gateway.governance.jurisdiction.catalog import load_catalog
+
+    catalog = load_catalog()
+    assert {"US_FED", "APAC_MAS", "EU_ECB"} <= set(JURISDICTIONS)
+    assert set(JURISDICTIONS) == set(catalog.jurisdictions)
+    for region in set(JURISDICTIONS) - {"US_FED", "APAC_MAS", "EU_ECB"}:
+        contrib = resolve_jurisdiction(region)
+        assert contrib.tiers == () and contrib.runtime_requirements == (), (
+            f"Data-only extension region {region!r} must not declare unverified obligations"
+        )
 
 
 @pytest.mark.parametrize("region", ["US_FED", "APAC_MAS"])

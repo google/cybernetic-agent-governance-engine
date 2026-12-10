@@ -1043,10 +1043,18 @@ def test_gate_lula_manifests_and_readme_count_catches_planted_defect(
     monkeypatch.chdir(tmp_path)
     assert check_ai600_lula_manifests.main() == 1
 
-    # Verify disk count vs README unique reference count on real repo
-    disk_files = sorted(
-        (REPO_ROOT / "compliance" / "lula").glob("lula-validation-*.yaml")
-    )
+    # Verify disk/package corpus count vs README unique reference count on real repo
+    from src.gateway.governance.jurisdiction.catalog import iter_resolved_artifacts
+
+    disk_files = [
+        phys
+        for _, phys in iter_resolved_artifacts(
+            "compliance/lula",
+            filename_glob="lula-validation-*.yaml",
+            recursive=False,
+            repo_root=REPO_ROOT,
+        )
+    ]
     readme_text = (REPO_ROOT / "compliance" / "lula" / "README.md").read_text(
         encoding="utf-8"
     )
@@ -1491,10 +1499,18 @@ def test_retired_compliance_matrix_folded_into_staging_lifecycle_gate_w(
     )
 
     # Every Lula manifest targets a live-cluster domain (kubernetes or api), evaluated in Gate W Phase 3.
+    from src.gateway.governance.jurisdiction.catalog import iter_resolved_artifacts
+
     domain_type = re.compile(r"domain:\s*\n\s*type:\s*([A-Za-z0-9_-]+)")
-    manifests = sorted(
-        (REPO_ROOT / "compliance" / "lula").glob("lula-validation-*.yaml")
-    )
+    manifests = [
+        phys
+        for _, phys in iter_resolved_artifacts(
+            "compliance/lula",
+            filename_glob="lula-validation-*.yaml",
+            recursive=False,
+            repo_root=REPO_ROOT,
+        )
+    ]
     assert len(manifests) >= 30, f"found only {len(manifests)} Lula manifests"
     for manifest in manifests:
         types = set(domain_type.findall(manifest.read_text(encoding="utf-8")))
@@ -2306,7 +2322,7 @@ def test_gate_ci_workflow_binary_pinning_and_least_privilege_posture() -> None:
     sbom_on = sbom_yaml.get("on", sbom_yaml.get(True))
     expected_sbom_paths = {
         "src/**",
-        "packages/cage-client/**",
+        "packages/**",
         "config/**",
         "compliance/**",
         "Dockerfile*",

@@ -32,11 +32,30 @@ import sys
 
 import yaml
 
+_SCRIPT_REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+
 
 def main() -> int:
-    manifests = sorted(
-        pathlib.Path("compliance/lula").glob("lula-validation-ai600-*.yaml")
+    cwd = pathlib.Path.cwd().resolve()
+    root = (
+        cwd
+        if (cwd / "compliance").is_dir() or (cwd / "packages").is_dir()
+        else _SCRIPT_REPO_ROOT
     )
+    for import_root in (root, _SCRIPT_REPO_ROOT):
+        if str(import_root) not in sys.path and (import_root / "src").is_dir():
+            sys.path.insert(0, str(import_root))
+    from src.gateway.governance.jurisdiction.catalog import iter_resolved_artifacts
+
+    pairs = iter_resolved_artifacts(
+        "compliance/lula",
+        filename_glob="lula-validation-ai600-*.yaml",
+        recursive=False,
+        repo_root=root,
+        allow_source_package_fallback=True,
+        allow_absent_catalog_for_explicit_root=True,
+    )
+    manifests = [phys for _, phys in pairs if phys.is_file()]
     if not manifests:
         print("ERROR: no AI 600-1 Lula manifests found")
         return 1

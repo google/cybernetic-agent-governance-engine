@@ -65,6 +65,8 @@ import atexit
 import functools
 import io
 import json
+import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -73,14 +75,59 @@ import tempfile
 import tokenize
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import tomllib
 import yaml
 
+_SCRIPT_REPO_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = Path.cwd().resolve()
 STRICT_SYMBOL_ANCHORS = False
+
+
+def _resolve_repo_or_package_path(
+    repo_root: Path, rel_path: str, *, allow_in_tree_fallback: bool = True
+) -> Path:
+    """Resolve a repo-relative path on disk or via D3 catalog package ownership."""
+    norm = rel_path.removeprefix("./")
+    direct = repo_root / norm
+    if direct.exists():
+        return direct
+    for import_root in (repo_root, _SCRIPT_REPO_ROOT):
+        if str(import_root) not in sys.path and (import_root / "src").is_dir():
+            sys.path.insert(0, str(import_root))
+    from src.gateway.governance.jurisdiction.catalog import (
+        JurisdictionCatalogError,
+        _load_active_catalog,
+        resolve_logical_artifact,
+    )
+
+    try:
+        active_catalog, root = _load_active_catalog(
+            repo_root=repo_root, allow_absent_for_explicit_root=True
+        )
+        if active_catalog is None:
+            return direct
+        norm_clean = "/".join(p for p in norm.split("/") if p not in ("", "."))
+        declared = {
+            mapping.logical
+            for entry in active_catalog.jurisdictions.values()
+            if entry.origin == "package"
+            for mapping in entry.artifacts
+        }
+        if norm_clean not in declared:
+            return direct
+        return resolve_logical_artifact(
+            norm,
+            catalog=active_catalog,
+            repo_root=root,
+            allow_source_package_fallback=True,
+            allow_in_tree_fallback=allow_in_tree_fallback,
+            allow_absent_catalog_for_explicit_root=True,
+        )
+    except JurisdictionCatalogError:
+        return direct
 
 
 class _DuplicateKeyRejectingLoader(yaml.SafeLoader):
@@ -554,6 +601,22 @@ def _resolve_candidate_path(
                 if has_file_anchor and not resolved.is_file():
                     continue
                 return resolved
+        except Exception:
+            continue
+
+    resolved_repo = REPO_ROOT.resolve()
+    for cand in candidates:
+        try:
+            norm_abs = Path(os.path.normpath(cand))
+            if norm_abs.is_relative_to(resolved_repo):
+                logical = norm_abs.relative_to(resolved_repo).as_posix()
+                pkg_resolved = _resolve_repo_or_package_path(
+                    resolved_repo, logical, allow_in_tree_fallback=False
+                )
+                if pkg_resolved.exists():
+                    if has_file_anchor and not pkg_resolved.is_file():
+                        continue
+                    return pkg_resolved.resolve()
         except Exception:
             continue
     return None
@@ -3041,7 +3104,7 @@ def audit_markdown_file(
 
 
 CENSUS_ID_PATTERN = re.compile(
-    r"(?:compliance/oscal/)?(?P<cid>(?:"
+    r"(?:(?:compliance/oscal|packages/[A-Za-z0-9_.-]+/src/[A-Za-z0-9_]+/data/oscal)/)?(?P<cid>(?:"
     r"system-security-plan(?:-eu-ecb|-apac-mas)?\.yaml"
     r"|(?:sp800-53-)?component-definition\.yaml"
     r"|components/cage_client_sdk\.yaml"
@@ -3254,7 +3317,7 @@ def _audit_oscal_prose_paths(
         if full_cand in seen_checked:
             continue
         seen_checked.add(full_cand)
-        resolved_cand = (repo_root / cand).resolve()
+        resolved_cand = _resolve_repo_or_package_path(repo_root, cand).resolve()
         if not resolved_cand.exists():
             issues.append(
                 Issue(
@@ -3351,7 +3414,30 @@ def _walk_oscal_node(
                     norm_href = clean_href.removeprefix("./")
                     rel_cand = y_file.parent / clean_href
                     root_cand = root / norm_href
-                    if not rel_cand.exists() and not root_cand.exists():
+                    pkg_root_cand = _resolve_repo_or_package_path(root, norm_href)
+                    logical_rel_ok = False
+                    if (
+                        not rel_cand.exists()
+                        and not root_cand.exists()
+                        and not pkg_root_cand.exists()
+                    ):
+                        y_logical = _logical_oscal_or_lula_path(y_file, root)
+                        logical_dir = posixpath.dirname(y_logical)
+                        joined_logical = posixpath.normpath(
+                            f"{logical_dir}/{clean_href}" if logical_dir else clean_href
+                        )
+                        if not joined_logical.startswith(
+                            ".."
+                        ) and not joined_logical.startswith("/"):
+                            logical_rel_ok = _resolve_repo_or_package_path(
+                                root, joined_logical
+                            ).exists()
+                    if (
+                        not rel_cand.exists()
+                        and not root_cand.exists()
+                        and not pkg_root_cand.exists()
+                        and not logical_rel_ok
+                    ):
                         issues.append(
                             Issue(
                                 y_file,
@@ -3443,6 +3529,56 @@ def _audit_census_holds_paths(
     return issues
 
 
+def _logical_oscal_or_lula_path(y_file: Path, root: Path) -> str:
+    """Map an in-tree or package-relocated OSCAL/Lula YAML file back to its logical repo path."""
+    for import_root in (root, _SCRIPT_REPO_ROOT):
+        if str(import_root) not in sys.path and (import_root / "src").is_dir():
+            sys.path.insert(0, str(import_root))
+    from src.gateway.governance.jurisdiction.catalog import (
+        JurisdictionCatalogError,
+        logical_path_for_physical,
+    )
+
+    try:
+        return logical_path_for_physical(
+            y_file,
+            repo_root=root,
+            allow_source_package_fallback=True,
+            allow_absent_catalog_for_explicit_root=True,
+        )
+    except JurisdictionCatalogError:
+        resolved_root = root.resolve()
+        resolved_file = y_file.resolve()
+        if resolved_file.is_relative_to(resolved_root):
+            return resolved_file.relative_to(resolved_root).as_posix()
+        return y_file.name
+
+
+def _discover_audit_yaml_files(root: Path, directory_prefix: str) -> list[Path]:
+    """Discover `.yaml` / `.yml` files under *directory_prefix* across in-tree and package roots."""
+    for import_root in (root, _SCRIPT_REPO_ROOT):
+        if str(import_root) not in sys.path and (import_root / "src").is_dir():
+            sys.path.insert(0, str(import_root))
+    from src.gateway.governance.jurisdiction.catalog import iter_resolved_artifacts
+
+    pairs = iter_resolved_artifacts(
+        directory_prefix,
+        filename_glob="*",
+        recursive=False,
+        repo_root=root,
+        allow_source_package_fallback=True,
+        allow_absent_catalog_for_explicit_root=True,
+    )
+    return sorted(
+        (
+            phys.resolve()
+            for logical, phys in pairs
+            if PurePosixPath(logical).suffix in {".yaml", ".yml"} and phys.is_file()
+        ),
+        key=lambda p: p.as_posix(),
+    )
+
+
 def audit_oscal_and_lula_yaml(
     repo_root: Path | None = None,
     scoped_files: list[Path] | None = None,
@@ -3454,21 +3590,12 @@ def audit_oscal_and_lula_yaml(
     root = (repo_root or REPO_ROOT).resolve()
     issues: list[Issue] = []
     oscal_dir = root / "compliance" / "oscal"
-    lula_dir = root / "compliance" / "lula"
     scope_set = (
         {p.resolve() for p in scoped_files} if scoped_files is not None else None
     )
 
-    oscal_files = (
-        sorted(p.resolve() for p in oscal_dir.glob("*.y*ml") if p.is_file())
-        if oscal_dir.is_dir()
-        else []
-    )
-    lula_files = (
-        sorted(p.resolve() for p in lula_dir.glob("*.y*ml") if p.is_file())
-        if lula_dir.is_dir()
-        else []
-    )
+    oscal_files = _discover_audit_yaml_files(root, "compliance/oscal")
+    lula_files = _discover_audit_yaml_files(root, "compliance/lula")
     if scope_set is not None:
         oscal_files = [p for p in oscal_files if p in scope_set]
         lula_files = [p for p in lula_files if p in scope_set]
@@ -3615,12 +3742,22 @@ def _resolve_scoped_yaml_files(path_args: list[str]) -> tuple[bool, list[Path]]:
     root = REPO_ROOT.resolve()
     oscal_dir = (root / "compliance" / "oscal").resolve()
     lula_dir = (root / "compliance" / "lula").resolve()
+    packages_dir = (root / "packages").resolve()
     matched: list[Path] = []
     for raw_path in path_args:
         cand = Path(raw_path)
         prefix = cand.resolve() if cand.is_absolute() else (root / cand).resolve()
         if prefix.is_file() and prefix.suffix in {".yaml", ".yml", ".jsonl"}:
-            if oscal_dir in prefix.parents or lula_dir in prefix.parents:
+            if (
+                oscal_dir in prefix.parents
+                or lula_dir in prefix.parents
+                or (
+                    packages_dir in prefix.parents
+                    and _logical_oscal_or_lula_path(prefix, root).startswith(
+                        ("compliance/oscal/", "compliance/lula/")
+                    )
+                )
+            ):
                 matched.append(prefix)
         elif prefix.is_dir():
             for y_dir in (oscal_dir, lula_dir):
@@ -3629,13 +3766,28 @@ def _resolve_scoped_yaml_files(path_args: list[str]) -> tuple[bool, list[Path]]:
                     or prefix in y_dir.parents
                     or y_dir in prefix.parents
                 ):
-                    scan_root = prefix if y_dir in prefix.parents else y_dir
-                    matched.extend(
-                        p.resolve() for p in scan_root.glob("*.y*ml") if p.is_file()
+                    dir_prefix = (
+                        "compliance/oscal" if y_dir == oscal_dir else "compliance/lula"
                     )
+                    if prefix in y_dir.parents or prefix == y_dir:
+                        matched.extend(_discover_audit_yaml_files(root, dir_prefix))
+                    else:
+                        matched.extend(
+                            p.resolve() for p in prefix.glob("*.y*ml") if p.is_file()
+                        )
                     matched.extend(
-                        p.resolve() for p in scan_root.glob("*.jsonl") if p.is_file()
+                        p.resolve()
+                        for p in (prefix if y_dir in prefix.parents else y_dir).glob(
+                            "*.jsonl"
+                        )
+                        if p.is_file()
                     )
+            if prefix == packages_dir or packages_dir in prefix.parents:
+                for p in sorted(prefix.rglob("*.y*ml")):
+                    if p.is_file() and _logical_oscal_or_lula_path(p, root).startswith(
+                        ("compliance/oscal/", "compliance/lula/")
+                    ):
+                        matched.append(p.resolve())
     deduped = sorted(set(matched))
     return bool(deduped), deduped
 

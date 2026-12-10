@@ -188,13 +188,20 @@ def _iter_prod_py_files(repo_root: Path) -> list[Path]:
     src_root = repo_root / "src"
     if not src_root.is_dir():
         raise RuntimeError(f"missing src/ directory under {repo_root}")
+    search_roots = [src_root]
+    packages_dir = repo_root / "packages"
+    if packages_dir.is_dir():
+        for pkg_src in sorted(packages_dir.glob("*/src")):
+            if pkg_src.is_dir():
+                search_roots.append(pkg_src)
     files: list[Path] = []
-    for path in sorted(src_root.rglob("*.py")):
-        rel = path.relative_to(repo_root).as_posix()
-        if "__pycache__" in rel or "/tests/" in f"/{rel}":
-            continue
-        files.append(path)
-    return files
+    for scan_root in search_roots:
+        for path in sorted(scan_root.rglob("*.py")):
+            rel = path.relative_to(repo_root).as_posix()
+            if "__pycache__" in rel or "/tests/" in f"/{rel}":
+                continue
+            files.append(path)
+    return sorted(files)
 
 
 def _uca_id_to_code(uca_id: str) -> str:

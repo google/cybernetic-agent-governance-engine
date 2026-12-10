@@ -1017,10 +1017,12 @@ class TestUcaMappings:
         self, ssp_name: str, framework_id: str
     ) -> None:
         """POAM-2026-188: no committed SA-11 block carries an empty ``→ <FW>:`` line."""
+        from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
+
         ssp = yaml.safe_load(
-            (
-                Path(__file__).resolve().parents[1] / "compliance" / "oscal" / ssp_name
-            ).read_text(encoding="utf-8")
+            resolve_logical_artifact(f"compliance/oscal/{ssp_name}").read_text(
+                encoding="utf-8"
+            )
         )
         reqs = ssp["system-security-plan"]["control-implementation"][
             "implemented-requirements"
@@ -1265,10 +1267,18 @@ class TestPhaseEPlatformNarratives:
 class TestRegionalSspExportAndCheck:
     """Verify regional SSPs carry _STPA_IMPL_UUID and export --check catches drift."""
 
+    from src.gateway.governance.jurisdiction.catalog import (
+        resolve_artifact as _resolve_artifact,
+    )
+
     _ROOT = Path(__file__).resolve().parents[1]
-    _EU_SSP_PATH = _ROOT / "compliance" / "oscal" / "system-security-plan-eu-ecb.yaml"
-    _APAC_SSP_PATH = (
-        _ROOT / "compliance" / "oscal" / "system-security-plan-apac-mas.yaml"
+    _EU_SSP_PATH = _resolve_artifact(
+        "EU_ECB", "compliance/oscal/system-security-plan-eu-ecb.yaml", repo_root=_ROOT
+    )
+    _APAC_SSP_PATH = _resolve_artifact(
+        "APAC_MAS",
+        "compliance/oscal/system-security-plan-apac-mas.yaml",
+        repo_root=_ROOT,
     )
 
     def test_committed_regional_ssps_carry_stpa_impl_uuid_and_pass_check(self) -> None:
@@ -1733,8 +1743,10 @@ class TestNarrativeSources:
         """Every field a narrative source sets is what the committed YAML says,
         so a hand edit to an exporter-owned block shows up here and in
         ``export --check``."""
+        from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
+
         root = Path(__file__).resolve().parents[1]
-        target = root / "compliance" / "oscal" / output
+        target = resolve_logical_artifact(f"compliance/oscal/{output}", repo_root=root)
         source = narrative_source_for(target)
         if source is None:
             pytest.skip(f"{output} has no narrative source")

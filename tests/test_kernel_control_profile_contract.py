@@ -80,7 +80,12 @@ def test_scan_finds_the_cbf_control() -> None:
 
 @pytest.mark.parametrize("region", sorted(SUPPORTED_REGIONS))
 def test_every_strict_kernel_control_is_in_the_baseline(region: str) -> None:
-    baseline = json.loads((_BASELINES / f"{region}_BASELINE.json").read_text())
+    from src.gateway.governance.jurisdiction.catalog import resolve_artifact
+
+    baseline_path = resolve_artifact(
+        region, f"config/compliance/{region}_BASELINE.json"
+    )
+    baseline = json.loads(baseline_path.read_text())
     missing = sorted(
         c.value for c in _strictly_resolved_kernel_controls() if c.value not in baseline
     )

@@ -1,0 +1,296 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Unit tests for ``scripts/check_relocation_dry_run.py`` evaluation rules."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from scripts import check_relocation_dry_run as dry_run
+from scripts.lib import jurisdiction_relocation as jr
+
+pytestmark = [pytest.mark.unit, pytest.mark.local]
+
+
+def _case(outcome: str = "passed", msg: str = "") -> jr.CaseResult:
+    return jr.CaseResult(outcome=outcome, message=msg)
+
+
+def test_mutation_detectors_cover_all_planned_relocated_artifacts() -> None:
+    assert set(dry_run.MUTATION_DETECTORS) == set(jr.MUTATIONS_BY_KEY)
+    for key, (test_files, gate_names) in dry_run.MUTATION_DETECTORS.items():
+        assert test_files or gate_names, f"{key} must name at least one candidate"
+        for gate_name in gate_names:
+            assert gate_name in dry_run.GATE_BY_NAME, f"unknown gate {gate_name!r}"
+
+
+def test_extract_scan_counts_parses_gate_totals() -> None:
+    out = (
+        "Auditing 190 documentation files...\n"
+        "Scanned 33 manifest(s)\n"
+        "Scanning 78 YAML file(s) (6193 mappings)\n"
+    )
+    counts = dry_run.extract_scan_counts(out)
+    assert counts["docs_audited"] == ("190",)
+    assert counts["manifests_scanned"] == ("33",)
+    assert counts["yaml_keys_files"] == ("78", "6193")
+
+
+def test_normalize_gate_output_maps_relocated_paths_and_registry_digest() -> None:
+    tree = Path("/tmp/fake-relocated")
+    workdir = Path("/tmp")
+    raw = (
+        f"{tree}/.venv/lib/python3.12/site-packages/cage_jurisdiction_apac_mas"
+        "/data/compliance/APAC_MAS_BASELINE.json\n"
+        f"{tree}/packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas"
+        "/data/thresholds/APAC_MAS_BASELINE.json\n"
+        "Temp: /tmp/matplotlib-ab12_xy\n"
+        "manifest_sha256=deadbeef01234567\n"
+    )
+    norm = dry_run.normalize_gate_output_for_parity(
+        "check_jurisdiction_registry", raw, tree, workdir
+    )
+    assert "<TREE>/config/compliance/APAC_MAS_BASELINE.json" in norm
+    assert "<TREE>/config/thresholds/APAC_MAS_BASELINE.json" in norm
+    assert "matplotlib-<TMP>" in norm
+    assert "manifest_sha256=<SHA>" in norm
+
+
+def test_evaluate_parity_allows_new_package_file_growth_but_rejects_drops() -> None:
+    ids = ["tests/a.py::test_1"]
+    res = {"tests/a.py::test_1": _case("passed")}
+    u_vb = dry_run.GateResult(
+        name="check_vendor_brands",
+        rc=0,
+        expected_rc=0,
+        normalized_output="Gate G8 PASSED: No forbidden vendor brands in 1097 Python files or 1307 paths.",
+        scan_counts={"vendor_brands_files": ("1097", "1307")},
+    )
+    r_vb_grown = dry_run.GateResult(
+        name="check_vendor_brands",
+        rc=0,
+        expected_rc=0,
+        normalized_output="Gate G8 PASSED: No forbidden vendor brands in 1098 Python files or 1325 paths.",
+        scan_counts={"vendor_brands_files": ("1098", "1325")},
+    )
+    assert (
+        dry_run.evaluate_parity_results(
+            untouched_collected=ids,
+            relocated_collected=ids,
+            untouched_results=res,
+            relocated_results=res,
+            untouched_gates={"check_vendor_brands": u_vb},
+            relocated_gates={"check_vendor_brands": r_vb_grown},
+            probe_outputs=("same", "same"),
+        ).all_errors()
+        == []
+    )
+    r_vb_dropped = dry_run.GateResult(
+        name="check_vendor_brands",
+        rc=0,
+        expected_rc=0,
+        normalized_output="Gate G8 PASSED: No forbidden vendor brands in 1096 Python files or 1300 paths.",
+        scan_counts={"vendor_brands_files": ("1096", "1300")},
+    )
+    errs = dry_run.evaluate_parity_results(
+        untouched_collected=ids,
+        relocated_collected=ids,
+        untouched_results=res,
+        relocated_results=res,
+        untouched_gates={"check_vendor_brands": u_vb},
+        relocated_gates={"check_vendor_brands": r_vb_dropped},
+        probe_outputs=("same", "same"),
+    ).all_errors()
+    assert any("scanned count diverged" in e for e in errs)
+
+
+def test_evaluate_parity_results_passes_on_clean_parity() -> None:
+    ids = ["tests/a.py::test_1", "tests/b.py::test_2"]
+    res = {i: _case("passed") for i in ids}
+    gate = dry_run.GateResult(
+        name="check_yaml_unique_keys",
+        rc=0,
+        expected_rc=0,
+        normalized_output="Scanning 78 YAML file(s) (6193 mappings)",
+        scan_counts={"yaml_keys_files": ("78", "6193")},
+    )
+    report = dry_run.evaluate_parity_results(
+        untouched_collected=ids,
+        relocated_collected=ids,
+        untouched_results=res,
+        relocated_results=res,
+        untouched_gates={"check_yaml_unique_keys": gate},
+        relocated_gates={"check_yaml_unique_keys": gate},
+        byte_mismatches=(),
+        probe_outputs=('{"APAC_MAS": {}}', '{"APAC_MAS": {}}'),
+    )
+    assert report.all_errors() == []
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected_fragment"),
+    [
+        (
+            {
+                "relocated_collected": ["tests/a.py::test_1"],
+            },
+            "vanished collected node IDs",
+        ),
+        (
+            {
+                "relocated_results": {
+                    "tests/a.py::test_1": _case("passed"),
+                    "tests/b.py::test_2": _case("skipped", "missing file"),
+                },
+            },
+            "introduced new skip(s)",
+        ),
+        (
+            {
+                "relocated_results": {
+                    "tests/a.py::test_1": _case("passed"),
+                    "tests/b.py::test_2": _case("failure", "boom"),
+                },
+            },
+            "failing/errored test(s)",
+        ),
+        (
+            {
+                "untouched_results": {
+                    "tests/a.py::test_1": _case("passed"),
+                    "tests/b.py::test_2": _case("failure", "preexisting"),
+                },
+                "relocated_results": {
+                    "tests/a.py::test_1": _case("passed"),
+                    "tests/b.py::test_2": _case("failure", "preexisting"),
+                },
+            },
+            "unexpected non-green test(s)",
+        ),
+        (
+            {
+                "relocated_gates": {
+                    "check_yaml_unique_keys": dry_run.GateResult(
+                        name="check_yaml_unique_keys",
+                        rc=0,
+                        expected_rc=0,
+                        normalized_output="Scanning 70 YAML file(s) (5900 mappings)",
+                        scan_counts={"yaml_keys_files": ("70", "5900")},
+                    )
+                },
+            },
+            "scanned count diverged",
+        ),
+        (
+            {"byte_mismatches": ("Byte parity mismatch for ssp.yaml",)},
+            "Byte parity mismatch",
+        ),
+        (
+            {"probe_outputs": ('{"APAC_MAS": {"a": 1}}', '{"APAC_MAS": {"a": 2}}')},
+            "Runtime citation probe diverged",
+        ),
+        (
+            {"lost_detections": ("Mutation 'lula_mas_feat' test detector lost",)},
+            "lost",
+        ),
+        (
+            {"unguarded_mutations": ("Mutation 'oscal_profile' fired 0 detectors",)},
+            "fired 0 detectors",
+        ),
+    ],
+)
+def test_evaluate_parity_results_fails_closed_on_every_drift_class(
+    kwargs: dict, expected_fragment: str
+) -> None:
+    ids = ["tests/a.py::test_1", "tests/b.py::test_2"]
+    base_res = {i: _case("passed") for i in ids}
+    base_gate = dry_run.GateResult(
+        name="check_yaml_unique_keys",
+        rc=0,
+        expected_rc=0,
+        normalized_output="Scanning 78 YAML file(s) (6193 mappings)",
+        scan_counts={"yaml_keys_files": ("78", "6193")},
+    )
+    defaults: dict = {
+        "untouched_collected": ids,
+        "relocated_collected": ids,
+        "untouched_results": base_res,
+        "relocated_results": base_res,
+        "untouched_gates": {"check_yaml_unique_keys": base_gate},
+        "relocated_gates": {"check_yaml_unique_keys": base_gate},
+        "probe_outputs": ("same", "same"),
+    }
+    defaults.update(kwargs)
+    errs = dry_run.evaluate_parity_results(**defaults).all_errors()
+    assert any(expected_fragment in err for err in errs), errs
+
+
+def test_evaluate_extension_results_enforces_fixture_only_passing_additions() -> None:
+    base_ids = ["tests/a.py::test_ok[APAC_MAS]"]
+    ext_ids = [*base_ids, "tests/a.py::test_ok[ZZ_SYNTH]"]
+    base_res = {base_ids[0]: _case("passed")}
+    ext_res = {n: _case("passed") for n in ext_ids}
+    ok_gate = dry_run.GateResult("check_jurisdiction_registry", 0, 0, "ok")
+
+    assert (
+        dry_run.evaluate_extension_results(
+            baseline_collected=base_ids,
+            extension_collected=ext_ids,
+            baseline_results=base_res,
+            extension_results=ext_res,
+            extension_gates={"check_jurisdiction_registry": ok_gate},
+        ).all_errors()
+        == []
+    )
+
+    # Non-fixture addition fails
+    bad_ext_ids = [*ext_ids, "tests/a.py::test_unrelated"]
+    bad_errs = dry_run.evaluate_extension_results(
+        baseline_collected=base_ids,
+        extension_collected=bad_ext_ids,
+        baseline_results=base_res,
+        extension_results={n: _case("passed") for n in bad_ext_ids},
+        extension_gates={"check_jurisdiction_registry": ok_gate},
+    ).all_errors()
+    assert any("not naming fixture region" in e for e in bad_errs)
+
+    # Skipped fixture addition fails
+    skip_errs = dry_run.evaluate_extension_results(
+        baseline_collected=base_ids,
+        extension_collected=ext_ids,
+        baseline_results=base_res,
+        extension_results={
+            base_ids[0]: _case("passed"),
+            ext_ids[1]: _case("skipped", "masked"),
+        },
+        extension_gates={"check_jurisdiction_registry": ok_gate},
+    ).all_errors()
+    assert any("fixture test(s) skipped" in e for e in skip_errs)
+
+    # Failing extension gate fails
+    gate_errs = dry_run.evaluate_extension_results(
+        baseline_collected=base_ids,
+        extension_collected=ext_ids,
+        baseline_results=base_res,
+        extension_results=ext_res,
+        extension_gates={
+            "check_jurisdiction_registry": dry_run.GateResult(
+                "check_jurisdiction_registry", 1, 0, "fail"
+            )
+        },
+    ).all_errors()
+    assert any("Extension gate" in e for e in gate_errs)

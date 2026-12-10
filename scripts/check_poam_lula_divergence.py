@@ -65,6 +65,59 @@ from typing import Any
 
 import yaml
 
+_SCRIPT_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _resolve_repo_path(repo_root: Path, rel_path: str) -> Path:
+    """Resolve a repo-relative path directly on disk or via D3 catalog package ownership."""
+    norm = rel_path.removeprefix("./")
+    direct = repo_root / norm
+    if direct.exists():
+        return direct
+    for import_root in (repo_root, _SCRIPT_REPO_ROOT):
+        if str(import_root) not in sys.path and (import_root / "src").is_dir():
+            sys.path.insert(0, str(import_root))
+    from src.gateway.governance.jurisdiction.catalog import (
+        JurisdictionCatalogError,
+        resolve_logical_artifact,
+    )
+
+    try:
+        return resolve_logical_artifact(
+            norm,
+            repo_root=repo_root,
+            allow_source_package_fallback=True,
+            allow_in_tree_fallback=True,
+            allow_absent_catalog_for_explicit_root=True,
+        )
+    except JurisdictionCatalogError:
+        return direct
+
+
+def _to_logical_rel(repo_root: Path, rel_path: str) -> str:
+    """Map a possibly relocated package path back to its logical repo-relative path."""
+    norm = rel_path.removeprefix("./")
+    if not norm.startswith("packages/"):
+        return norm
+    for import_root in (repo_root, _SCRIPT_REPO_ROOT):
+        if str(import_root) not in sys.path and (import_root / "src").is_dir():
+            sys.path.insert(0, str(import_root))
+    from src.gateway.governance.jurisdiction.catalog import (
+        JurisdictionCatalogError,
+        logical_path_for_physical,
+    )
+
+    try:
+        return logical_path_for_physical(
+            repo_root / norm,
+            repo_root=repo_root,
+            allow_source_package_fallback=True,
+            allow_absent_catalog_for_explicit_root=True,
+        )
+    except JurisdictionCatalogError:
+        return norm
+
+
 PRIMARY_POAM_REL = "docs/POAM.md"
 POAM_INDEX_REL = "docs/compliance/cross-region/POAM_INDEX.md"
 REGIONAL_POAM_RELS: tuple[str, ...] = (
@@ -339,6 +392,7 @@ _RUNNABLE_PATH_RE = re.compile(
     r"tests/[A-Za-z0-9_./-]+\.py"
     r"|infra/[A-Za-z0-9_./-]+\.tftest\.hcl"
     r"|compliance/lula/lula-validation-[A-Za-z0-9_-]+\.yaml"
+    r"|packages/[A-Za-z0-9_./-]+/lula-validation-[A-Za-z0-9_-]+\.yaml"
     r"|scripts/check_[A-Za-z0-9_]+\.py"
     r"|\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml"
     r")"
@@ -1239,14 +1293,15 @@ def _load_active_lula_set(repo_root: Path) -> tuple[set[str], list[str]]:
 def _validate_active_lula_manifest(
     repo_root: Path, rel_path: str, active_lula: set[str]
 ) -> tuple[bool, str]:
-    if rel_path not in active_lula:
+    logical_rel = _to_logical_rel(repo_root, rel_path)
+    if logical_rel not in active_lula:
         return (
             False,
-            f"{rel_path} is a stub or unlisted in {LULA_README_REL} (not Active)",
+            f"{logical_rel} is a stub or unlisted in {LULA_README_REL} (not Active)",
         )
-    full = repo_root / rel_path
+    full = _resolve_repo_path(repo_root, logical_rel)
     if not full.is_file():
-        return False, f"{rel_path} does not exist"
+        return False, f"{logical_rel} does not exist"
     raw = full.read_text(encoding="utf-8")
     if "TODO: STUB" in raw or "default validate = true" in raw:
         return False, f"{rel_path} contains stub Rego/TODO markers"
@@ -1380,10 +1435,11 @@ def _collect_runnable_evidence(
     bound_runnable: list[str] = []
     diagnostics: list[str] = []
 
-    for rel in candidates:
-        full = repo_root / rel
+    for raw_rel in candidates:
+        rel = _to_logical_rel(repo_root, raw_rel)
+        full = _resolve_repo_path(repo_root, rel)
         if not full.is_file():
-            diagnostics.append(f"{rel} (missing on disk)")
+            diagnostics.append(f"{raw_rel} (missing on disk)")
             continue
         file_text = full.read_text(encoding="utf-8", errors="replace")
 
@@ -1863,7 +1919,7 @@ def _audit_oscal_checks(
                 unpinned = census_mod.PINNED_READ_BACK_REPO_PATH_RE.sub(" ", text_frag)
                 for pm in census_mod.READ_BACK_REPO_PATH_RE.finditer(unpinned):
                     rel_p = pm.group(1)
-                    if not (repo_root / rel_p).exists():
+                    if not _resolve_repo_path(repo_root, rel_p).exists():
                         errors.append(
                             f"[Check 4: HOLDS Path] OSCAL {rid} (status={status_ex!r}): "
                             f"HOLDS claim references missing file {rel_p!r}"
@@ -1958,8 +2014,9 @@ def _audit_oscal_checks(
         candidates = _extract_unpinned_runnable_candidates(blob)
         pr_ci_runnable_ok = False
         active_lula_ok = False
-        for rel in candidates:
-            full = repo_root / rel
+        for raw_rel in candidates:
+            rel = _to_logical_rel(repo_root, raw_rel)
+            full = _resolve_repo_path(repo_root, rel)
             if not full.is_file():
                 continue
             if rel in meta_tests:

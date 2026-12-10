@@ -96,8 +96,10 @@ from src.gateway.governance.env_posture import (
 from src.gateway.governance.jurisdiction.catalog import (
     JurisdictionCatalogError,
     framework_keys_by_region,
+    load_catalog,
     resolve_artifact,
     resolve_framework_mapping,
+    resolve_logical_artifact,
 )
 from src.gateway.governance.stpa_compiler import (
     ControlStructureModel,
@@ -114,12 +116,18 @@ logger = logging.getLogger("oscal_ssp_exporter")
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_INPUT_DIR = _REPO_ROOT / "config" / "stpa"
-_DEFAULT_SSP = _REPO_ROOT / "compliance" / "oscal" / "system-security-plan.yaml"
-_DEFAULT_EU_SSP = (
-    _REPO_ROOT / "compliance" / "oscal" / "system-security-plan-eu-ecb.yaml"
+_DEFAULT_SSP = resolve_artifact(
+    "US_FED", "compliance/oscal/system-security-plan.yaml", allow_in_tree_fallback=True
 )
-_DEFAULT_APAC_SSP = (
-    _REPO_ROOT / "compliance" / "oscal" / "system-security-plan-apac-mas.yaml"
+_DEFAULT_EU_SSP = resolve_artifact(
+    "EU_ECB",
+    "compliance/oscal/system-security-plan-eu-ecb.yaml",
+    allow_in_tree_fallback=True,
+)
+_DEFAULT_APAC_SSP = resolve_artifact(
+    "APAC_MAS",
+    "compliance/oscal/system-security-plan-apac-mas.yaml",
+    allow_in_tree_fallback=True,
 )
 _DEFAULT_COMP_DEF = _REPO_ROOT / "compliance" / "oscal" / "component-definition.yaml"
 _DEFAULT_PATCH_OUT = (
@@ -203,7 +211,7 @@ _FTRA_SI10_DESCRIPTION = (
 # Maps CAGE_DEPLOYMENT_REGION values to OSCAL profile paths and framework metadata.
 # Each entry drives both the profile import-href in the SSP and the FrameworkRouter
 # selection for UCA cross-walk narrative generation.
-REGIONAL_PROFILES: dict[str, dict] = {
+_CORE_REGIONAL_PROFILES: dict[str, dict[str, str]] = {
     "US_FED": {
         "profile_path": "compliance/oscal/sp800053-profile.yaml",
         "ssp_path": "compliance/oscal/system-security-plan.yaml",
@@ -226,6 +234,42 @@ REGIONAL_PROFILES: dict[str, dict] = {
         "coverage_metric": "mas_feat_coverage_pct",
     },
 }
+
+
+def _build_regional_profiles() -> dict[str, dict[str, str]]:
+    """Build ``REGIONAL_PROFILES`` from the validated jurisdiction catalog."""
+    profiles: dict[str, dict[str, str]] = {}
+    for region, entry in load_catalog().jurisdictions.items():
+        if region in _CORE_REGIONAL_PROFILES:
+            profiles[region] = dict(_CORE_REGIONAL_PROFILES[region])
+            continue
+        slug = region.lower().replace("_", "-")
+        fw_slug = entry.framework_key.lower().replace("_", "-")
+        declared_logicals = [m.logical for m in entry.artifacts]
+        profile_path = next(
+            (p for p in declared_logicals if p.endswith("-profile.yaml")),
+            f"compliance/oscal/{slug}-profile.yaml",
+        )
+        ssp_path = next(
+            (
+                p
+                for p in declared_logicals
+                if Path(p).name.startswith("system-security-plan-")
+                and p.endswith(".yaml")
+            ),
+            f"compliance/oscal/system-security-plan-{slug}.yaml",
+        )
+        profiles[region] = {
+            "profile_path": profile_path,
+            "ssp_path": ssp_path,
+            "framework": entry.framework_key,
+            "framework_id": fw_slug,
+            "coverage_metric": f"{entry.framework_key.lower()}_coverage_pct",
+        }
+    return profiles
+
+
+REGIONAL_PROFILES: dict[str, dict] = _build_regional_profiles()
 
 # Maps CAGE_DEPLOYMENT_REGION to the FrameworkRouter key derived from catalog.
 _REGION_TO_FRAMEWORK_KEY: dict[str, str] = framework_keys_by_region()
@@ -551,12 +595,23 @@ _OSCAL_MAPPINGS_DIR: Path = _DEFAULT_OSCAL_MAPPINGS_DIR
 # Canonical framework ID → JSON filename stem mapping.
 # To add a new jurisdiction: drop a JSON file into the mappings dir and add
 # an entry here.  Zero Python changes required in generate_ssp_patch().
-_FRAMEWORK_FILE_MAP: dict[str, str] = {
+_CORE_FRAMEWORK_FILE_MAP: dict[str, str] = {
     "NIST": "NIST_SP800_53",
     "ISO42001": "ISO_42001",
     "EU_AI_ACT": "EU_AI_ACT",
     "MAS_FEAT": "MAS_FEAT",
 }
+
+
+def _build_framework_file_map() -> dict[str, str]:
+    mapping = dict(_CORE_FRAMEWORK_FILE_MAP)
+    for fw_key in framework_keys_by_region().values():
+        norm = fw_key.strip().upper()
+        mapping.setdefault(norm, fw_key.strip())
+    return mapping
+
+
+_FRAMEWORK_FILE_MAP: dict[str, str] = _build_framework_file_map()
 
 #: Generators an ``all`` enforcement entry stands for. stpa_compiler.py emits
 #: OPA, NeMo and Python output for ``all``; LangGraph and sandbox output need
@@ -2070,6 +2125,27 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _resolve_cli_ssp_path(raw_ssp: Path) -> Path:
+    """Resolve explicit ``--ssp`` argument, supporting catalog-relocated logical paths."""
+    if raw_ssp.is_file():
+        return raw_ssp
+    rel_logical: str | None = None
+    if raw_ssp.is_absolute():
+        resolved_root = _REPO_ROOT.resolve()
+        candidate_abs = raw_ssp.resolve()
+        if candidate_abs.is_relative_to(resolved_root):
+            rel_logical = candidate_abs.relative_to(resolved_root).as_posix()
+    else:
+        rel_logical = raw_ssp.as_posix()
+    if rel_logical:
+        return resolve_logical_artifact(
+            rel_logical,
+            allow_source_package_fallback=False,
+            allow_in_tree_fallback=True,
+        )
+    return raw_ssp
+
+
 def cmd_export(args: argparse.Namespace) -> int:
     # ---------------------------------------------------------------------------
     # Multi-jurisdiction SSP router — resolve region and target SSP path.
@@ -2087,7 +2163,7 @@ def cmd_export(args: argparse.Namespace) -> int:
             regional_profile = get_regional_profile(region)
             ssp_path = resolve_artifact(region, regional_profile["ssp_path"])
         else:
-            ssp_path = args.ssp
+            ssp_path = _resolve_cli_ssp_path(args.ssp)
             inferred_region = _infer_region_from_ssp(ssp_path)
             region = (
                 inferred_region

@@ -346,6 +346,11 @@ def check_freshness(
 
     if verbose:
         print(f"Source:  {source_label} ({len(source_files)} file(s))")
+    else:
+        print(
+            f"Scanned {len(source_files)} STPA source file(s) and "
+            f"{len(_GENERATED_ARTIFACTS)} generated artifact(s)."
+        )
 
     try:
         verdicts = check_content(regenerated)

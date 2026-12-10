@@ -228,7 +228,7 @@ jobs:
       - name: Verify fail-closed test reachability (@pytest.mark.covers)
         run: uv run --no-sync python scripts/check_fail_closed_coverage.py --verify-coverage .coverage --verbose
       - name: Run Bandit SAST (medium+ severity)
-        run: uv run --no-sync bandit -r src/ scripts/ packages/cage-client/src/ packages/cage-conformance/src/ proof/ deployment/ -c pyproject.toml -ll -ii
+        run: uv run --no-sync bandit -r src/ scripts/ packages/*/src/ proof/ deployment/ -c pyproject.toml -ll -ii
 
   lint:
     name: "Lint"
@@ -258,7 +258,7 @@ jobs:
       - name: Ruff format check
         run: uv run ruff format --check .
       - name: Mypy type check
-        run: uv run mypy src/ scripts/ proof/ packages/cage-client/src/ packages/cage-conformance/src/ deployment/
+        run: uv run mypy src/ scripts/ proof/ packages/*/src/ deployment/
       - name: Import boundary check (G3 - Layer 1 → Layer 2/3/4 + reverse scan)
         # PR B (domain extraction) established clean layer isolation.
         # This gate blocks any Layer 1 (gateway) → Layer 2 (cage_*) imports.
@@ -806,17 +806,7 @@ jobs:
       - name: Enforce Lula stub count downward-only baseline & POAM linkage
         run: uv run --no-sync python scripts/check_lula_stub_count.py
       - name: Assert lula manifest count matches README
-        run: |
-          DISK_COUNT=$(ls compliance/lula/lula-validation-*.yaml 2>/dev/null | wc -l | tr -d ' ')
-          # Count unique filenames referenced in README (grep -c counts lines, not unique names).
-          README_COUNT=$(grep -o 'lula-validation-[a-z0-9_-]*\.yaml' compliance/lula/README.md | sort -u | wc -l | tr -d ' ')
-          echo "Manifests on disk (compliance/lula/): $DISK_COUNT"
-          echo "Unique manifests referenced in README: $README_COUNT"
-          if [ "$DISK_COUNT" != "$README_COUNT" ]; then
-            echo "ERROR: Manifest count mismatch. Add new manifests to compliance/lula/README.md or move drafts to compliance/lula/drafts/."
-            exit 1
-          fi
-          echo "OK: manifest count consistent ($DISK_COUNT)"
+        run: uv run --no-sync python scripts/check_lula_stub_count.py --check-readme-count
 
   sbom-generate:
     name: "Generate and Validate SBOM"
@@ -1815,3 +1805,84 @@ jobs:
             tests/unit/test_quarantine_state_and_nemo_routes.py \
             tests/unit/test_unknown_actuation_mutants.py \
             tests/unit/test_wave1a_server_hardening.py
+
+  relocation-dry-run:
+    name: "Jurisdiction Relocation Dry-Run (${{ matrix.leg }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [parity, extension]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: "pyproject.toml"
+      - name: Install Dependencies
+        run: uv sync --locked --all-groups --all-extras
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.15.8"
+          terraform_wrapper: false
+      - name: Install OPA and Lula (POAM-2026-263)
+        run: |
+          OPA_VERSION="0.70.0"
+          OPA_SHA256="00d114b94fdb1606a48cccdfc73c9ccdc62c38721150131ae578d5ff3df5c084"
+          LULA_VERSION="0.16.0"
+          LULA_SHA256="5581257b6d0bf446e0a6ca3598de1697565f343f40e73055d0320a11d3a8c25e"
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 5 --retry-connrefused \
+            -o "${RUNNER_TEMP}/opa" \
+            "https://openpolicyagent.org/downloads/v${OPA_VERSION}/opa_linux_amd64_static"
+          echo "${OPA_SHA256}  ${RUNNER_TEMP}/opa" | sha256sum -c -
+          chmod 0755 "${RUNNER_TEMP}/opa"
+          sudo mv "${RUNNER_TEMP}/opa" /usr/local/bin/opa
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 5 --retry-connrefused \
+            -o "${RUNNER_TEMP}/lula" \
+            "https://github.com/defenseunicorns-labs/lula1/releases/download/v${LULA_VERSION}/lula_v${LULA_VERSION}_Linux_amd64"
+          echo "${LULA_SHA256}  ${RUNNER_TEMP}/lula" | sha256sum -c -
+          chmod 0755 "${RUNNER_TEMP}/lula"
+          sudo mv "${RUNNER_TEMP}/lula" /usr/local/bin/lula
+          opa version
+          lula version
+      - name: Install zsh and jq
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zsh jq
+          zsh --version
+          jq --version
+      - name: Install pinned Helm (v3.17.3)
+        run: bash scripts/install_pinned_helm.sh
+      - name: Ensure main ref exists for citation history gates
+        run: |
+          if ! git show-ref --verify --quiet refs/heads/main; then
+            git fetch --no-tags origin main:refs/heads/main || git branch main origin/main || git branch main HEAD
+          fi
+      - name: Run Relocation Dry-Run (${{ matrix.leg }})
+        env:
+          OPENAI_API_KEY: "sk-dummy"
+          MODEL_REASONING: "casperhansen/deepseek-r1-distill-qwen-14b-awq"
+          MODEL_FAST: "Qwen/Qwen2.5-7B-Instruct"
+          VLLM_API_KEY: "dummy"
+          VLLM_GATEWAY_URL: "http://localhost:8081/v1"
+          REDIS_URL: "redis://localhost:6379/0"
+          OPA_URL: "http://localhost:8181"
+          LANGFUSE_HOST: "http://localhost:3000"
+          LANGFUSE_PUBLIC_KEY: "pk-dummy"
+          LANGFUSE_SECRET_KEY: "sk-dummy"
+        run: |
+          uv run --offline --no-sync python scripts/check_relocation_dry_run.py \
+            --leg "${{ matrix.leg }}" \
+            --workers 4

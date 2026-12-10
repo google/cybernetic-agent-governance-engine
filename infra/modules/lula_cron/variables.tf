@@ -47,9 +47,14 @@ variable "schedule" {
   default     = "0 */6 * * *"
 }
 
-variable "lula_manifests_dir" {
-  description = "Filesystem directory containing compliance/lula/lula-validation-*.yaml manifests."
-  type        = string
+variable "lula_manifests_dirs" {
+  description = "Filesystem directories containing lula-validation-*.yaml manifests (in-tree compliance/lula and any package data/lula roots)."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.lula_manifests_dirs) > 0
+    error_message = "lula_manifests_dirs must include at least one directory."
+  }
 }
 
 variable "compliance_bridge_events_url" {

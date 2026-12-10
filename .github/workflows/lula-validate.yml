@@ -27,11 +27,15 @@ on:
       - 'src/**'
       - 'infra/**'
       - 'compliance/lula/**'
+      - 'packages/**'
+      - 'config/jurisdictions*'
   pull_request:
     paths:
       - 'src/**'
       - 'infra/**'
       - 'compliance/lula/**'
+      - 'packages/**'
+      - 'config/jurisdictions*'
 
 # Default least-privilege permissions for every job in this workflow.
 permissions:

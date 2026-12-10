@@ -1279,9 +1279,45 @@ def scan_repo(root: Path, tables: dict[str, Table]) -> list[Violation]:
 # END STANDARD_CITATION_DETECTOR
 
 
+def _in_logical_scan_scope(logical: str) -> bool:
+    """Return True iff ``logical`` falls within ``SCAN_FILES``, ``SCAN_DIRS``, or ``SRC_DIR``."""
+    if logical in SCAN_FILES:
+        return True
+    for prefix in (*SCAN_DIRS, SRC_DIR):
+        if logical == prefix or logical.startswith(f"{prefix}/"):
+            return True
+    return False
+
+
 def _resolve_scan_relpath(root: Path, path: Path) -> str:
-    """Resolve scanned file path to its canonical logical repo-relative POSIX path."""
-    return path.relative_to(root).as_posix()
+    """Resolve scanned file path to its canonical logical repo-relative POSIX path.
+
+    D3 invariant: scope follows the logical path. Files walked under
+    ``packages/`` whose catalog-mapped logical path (such as
+    ``config/compliance/`` or ``config/thresholds/``) falls outside ``SCAN_DIRS``
+    were never in scan scope in-tree and must not enter scope upon relocation.
+    """
+    resolved_root = root.resolve()
+    resolved_path = path.resolve()
+    if resolved_path.is_relative_to(resolved_root):
+        rel = resolved_path.relative_to(resolved_root).as_posix()
+        if not rel.startswith("packages/"):
+            return rel
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    from src.gateway.governance.jurisdiction.catalog import logical_path_for_physical
+
+    logical = logical_path_for_physical(
+        resolved_path,
+        repo_root=resolved_root,
+        allow_source_package_fallback=True,
+        allow_absent_catalog_for_explicit_root=True,
+    )
+    if not _in_logical_scan_scope(logical):
+        # Routed to an EXCLUDED_PREFIXES directory so frozen scan_repo() skips it
+        # without altering # BEGIN...# END STANDARD_CITATION_DETECTOR or baseline.
+        return f"compliance/archive/.out-of-scope-logical/{logical}"
+    return logical
 
 
 # ---------------------------------------------------------------------------

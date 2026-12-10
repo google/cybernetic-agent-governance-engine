@@ -32,6 +32,8 @@ on:
     paths:
       - 'config/compliance/**'
       - 'config/thresholds/**'
+      - 'config/jurisdictions*'
+      - 'packages/**'
       - 'src/cage_*/config/compliance/**'
       - 'src/cage_*/config/thresholds/**'
       - 'src/gateway/governance/**'

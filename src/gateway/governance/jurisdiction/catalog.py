@@ -23,6 +23,7 @@ conformance gates.
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import importlib.metadata
 import json
@@ -30,7 +31,7 @@ import os
 import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any
 
@@ -554,6 +555,10 @@ def _parse_entry(region: Any, raw_entry: Any, path_label: str) -> JurisdictionEn
     )
 
 
+_CATALOG_CACHE: dict[tuple[str, str, str], JurisdictionCatalog] = {}
+_MAX_CATALOG_CACHE_ENTRIES = 64
+
+
 def load_catalog(
     catalog_path: Path | None = None,
     *,
@@ -574,11 +579,20 @@ def load_catalog(
             f"Jurisdiction catalog path is a directory, not a file: {path}"
         )
     try:
-        raw_text = path.read_text(encoding="utf-8")
+        raw_bytes = path.read_bytes()
+        raw_text = raw_bytes.decode("utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise JurisdictionCatalogError(
             f"Jurisdiction catalog file is unreadable ({path}): {exc}"
         ) from exc
+
+    env_source = os.environ if env is None else env
+    expected_pin = (env_source.get(EXPECTED_MANIFEST_ENV_VAR) or "").strip()
+    raw_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+    cache_key = (str(path.resolve()), raw_sha256, expected_pin)
+    cached = _CATALOG_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
 
     try:
         raw = json.loads(raw_text)
@@ -645,19 +659,21 @@ def load_catalog(
             f"declared {manifest_sha256}, computed {computed_sha256}"
         )
 
-    env_source = os.environ if env is None else env
-    expected_pin = (env_source.get(EXPECTED_MANIFEST_ENV_VAR) or "").strip()
     if expected_pin and expected_pin != computed_sha256:
         raise JurisdictionCatalogError(
             f"Jurisdiction catalog {EXPECTED_MANIFEST_ENV_VAR} pin mismatch: "
             f"expected {expected_pin}, catalog manifest_sha256 is {computed_sha256}"
         )
 
-    return JurisdictionCatalog(
+    result = JurisdictionCatalog(
         schema_version=SCHEMA_VERSION,
         manifest_sha256=computed_sha256,
         jurisdictions=MappingProxyType(parsed_entries),
     )
+    if len(_CATALOG_CACHE) >= _MAX_CATALOG_CACHE_ENTRIES:
+        _CATALOG_CACHE.clear()
+    _CATALOG_CACHE[cache_key] = result
+    return result
 
 
 def load_supported_regions(
@@ -711,6 +727,90 @@ def _verify_contained_path(base_root: Path, candidate: Path, *, label: str) -> P
     return resolved_target
 
 
+def _resolve_repo_root(repo_root: Path | None) -> Path:
+    return _REPO_ROOT if repo_root is None else Path(repo_root)
+
+
+def _load_active_catalog(
+    *,
+    catalog: JurisdictionCatalog | None = None,
+    catalog_path: Path | None = None,
+    repo_root: Path | None = None,
+    allow_absent_for_explicit_root: bool = False,
+) -> tuple[JurisdictionCatalog | None, Path]:
+    """Load the active jurisdiction catalog alongside its repository root."""
+    root = _resolve_repo_root(repo_root)
+    if catalog is not None:
+        return catalog, root
+    if catalog_path is not None:
+        return load_catalog(catalog_path), root
+    if repo_root is not None:
+        candidate = root / "config" / "jurisdictions.json"
+        if not candidate.exists() and allow_absent_for_explicit_root:
+            return None, root
+        return load_catalog(candidate), root
+    return load_catalog(), root
+
+
+def _source_package_root(entry: JurisdictionEntry, repo_root: Path) -> Path | None:
+    """Return the workspace ``packages/<dist>/src/<import_pkg>`` directory if present."""
+    if entry.distribution is None:
+        return None
+    import_pkg = entry.distribution.replace("-", "_")
+    candidate = repo_root / "packages" / entry.distribution / "src" / import_pkg
+    if candidate.is_symlink():
+        raise JurisdictionCatalogError(
+            f"Symlinked jurisdiction package root forbidden: {candidate}"
+        )
+    if candidate.is_dir():
+        return candidate
+    return None
+
+
+def _package_roots_for_entry(
+    entry: JurisdictionEntry,
+    *,
+    repo_root: Path,
+    expected_governing_version: str | None = None,
+    require_non_editable: bool = True,
+    allow_source_package_fallback: bool = True,
+) -> list[Path]:
+    """Resolve and digest-verify payload root(s) for a ``package`` catalog entry."""
+    is_explicit_foreign_root = repo_root.resolve() != _REPO_ROOT.resolve()
+    src_root = (
+        _source_package_root(entry, repo_root)
+        if allow_source_package_fallback
+        else None
+    )
+    if src_root is not None and is_explicit_foreign_root:
+        if (
+            expected_governing_version is not None
+            and entry.target_governing_version != expected_governing_version
+        ):
+            raise JurisdictionCatalogError(
+                f"Region {entry.region!r} target_governing_version mismatch: "
+                f"expected {expected_governing_version!r}, got {entry.target_governing_version!r}"
+            )
+        return [_verify_package_payload_root(entry, src_root)]
+
+    roots: list[Path] = []
+    if src_root is not None:
+        roots.append(_verify_package_payload_root(entry, src_root))
+    try:
+        installed_root = verify_package_entry(
+            entry,
+            expected_governing_version=expected_governing_version,
+            require_non_editable=require_non_editable,
+        )
+    except JurisdictionCatalogError as exc:
+        if allow_source_package_fallback and roots and "is not installed" in str(exc):
+            return roots
+        raise
+    if all(existing.resolve() != installed_root.resolve() for existing in roots):
+        roots.insert(0, installed_root)
+    return roots
+
+
 def resolve_in_tree_artifact(
     logical_path: str | Path,
     *,
@@ -718,7 +818,7 @@ def resolve_in_tree_artifact(
 ) -> Path:
     """Resolve an ``in_tree`` logical path safely beneath ``repo_root``."""
     normalized = _normalize_logical_path(logical_path)
-    root = _REPO_ROOT if repo_root is None else Path(repo_root)
+    root = _resolve_repo_root(repo_root)
     candidate = root / normalized
     return _verify_contained_path(root, candidate, label="in-tree artifact")
 
@@ -741,10 +841,13 @@ def resolve_artifact(
     before returning the located path.
     """
     normalized = _normalize_logical_path(logical_path)
-    active_catalog = load_catalog(catalog_path) if catalog is None else catalog
+    active_catalog, root = _load_active_catalog(
+        catalog=catalog, catalog_path=catalog_path, repo_root=repo_root
+    )
+    assert active_catalog is not None
     entry = active_catalog.entry_for(region)
     if entry.origin == "in_tree":
-        return resolve_in_tree_artifact(normalized, repo_root=repo_root)
+        return resolve_in_tree_artifact(normalized, repo_root=root)
 
     pkg_root = verify_package_entry(
         entry,
@@ -761,11 +864,251 @@ def resolve_artifact(
             )
 
     if allow_in_tree_fallback:
-        return resolve_in_tree_artifact(normalized, repo_root=repo_root)
+        return resolve_in_tree_artifact(normalized, repo_root=root)
 
     raise JurisdictionCatalogError(
         f"Jurisdiction package {entry.distribution!r} (region {region!r}) "
         f"declares no artifact for logical path {normalized!r}"
+    )
+
+
+def resolve_logical_artifact(
+    logical_path: str | Path,
+    *,
+    catalog: JurisdictionCatalog | None = None,
+    catalog_path: Path | None = None,
+    repo_root: Path | None = None,
+    allow_source_package_fallback: bool = True,
+    allow_in_tree_fallback: bool = True,
+    allow_absent_catalog_for_explicit_root: bool = False,
+) -> Path:
+    """Resolve any ``logical_path`` via D3 catalog ownership (package first, then in-tree).
+
+    Unlike ``resolve_artifact(region, ...)``, callers (repo gates, conformance
+    tooling, exporters accepting ``--ssp``, and tests) do not need to know the
+    owning region beforehand. Fails closed if two ``package`` entries claim the
+    same logical path, if package digest/containment verification fails, or if
+    ``allow_in_tree_fallback=False`` and no package claims the path.
+    """
+    normalized = _normalize_logical_path(logical_path)
+    active_catalog, root = _load_active_catalog(
+        catalog=catalog,
+        catalog_path=catalog_path,
+        repo_root=repo_root,
+        allow_absent_for_explicit_root=allow_absent_catalog_for_explicit_root,
+    )
+
+    matches: list[tuple[str, Path]] = []
+    if active_catalog is not None:
+        for region, entry in active_catalog.jurisdictions.items():
+            if entry.origin != "package":
+                continue
+            for mapping in entry.artifacts:
+                if _normalize_logical_path(mapping.logical) != normalized:
+                    continue
+                pkg_roots = _package_roots_for_entry(
+                    entry,
+                    repo_root=root,
+                    allow_source_package_fallback=allow_source_package_fallback,
+                )
+                pkg_root = pkg_roots[0]
+                resolved = _verify_contained_path(
+                    pkg_root,
+                    pkg_root / _normalize_logical_path(mapping.resource),
+                    label=f"jurisdiction resource {mapping.resource!r}",
+                )
+                matches.append((region, resolved))
+
+    if len(matches) > 1:
+        owners = [region for region, _ in matches]
+        raise JurisdictionCatalogError(
+            f"Ambiguous logical artifact {normalized!r} claimed by multiple packages: {owners}"
+        )
+    if matches:
+        return matches[0][1]
+
+    if allow_in_tree_fallback:
+        return resolve_in_tree_artifact(normalized, repo_root=root)
+
+    raise JurisdictionCatalogError(
+        f"No jurisdiction package declares logical path {normalized!r}"
+    )
+
+
+def _matches_prefix_and_glob(
+    logical: str,
+    *,
+    prefix: str,
+    filename_glob: str,
+    recursive: bool,
+) -> bool:
+    if prefix:
+        if not logical.startswith(prefix + "/"):
+            return False
+        remainder = logical[len(prefix) + 1 :]
+    else:
+        remainder = logical
+    if not remainder:
+        return False
+    if not recursive and "/" in remainder:
+        return False
+    return fnmatch.fnmatchcase(PurePosixPath(logical).name, filename_glob)
+
+
+def iter_resolved_artifacts(
+    directory_prefix: str | Path = "",
+    *,
+    filename_glob: str = "*",
+    recursive: bool = True,
+    catalog: JurisdictionCatalog | None = None,
+    catalog_path: Path | None = None,
+    repo_root: Path | None = None,
+    allow_source_package_fallback: bool = True,
+    allow_absent_catalog_for_explicit_root: bool = False,
+) -> list[tuple[str, Path]]:
+    """Discover ``(logical_path, physical_path)`` pairs across in-tree and package roots.
+
+    When an entry has ``origin == "package"``, its declared artifacts are resolved
+    from the verified package root (installed distribution or workspace source
+    package when ``allow_source_package_fallback=True``) under their canonical
+    ``logical`` repo-relative paths. Remaining files under ``repo_root / directory_prefix``
+    are discovered in-tree without duplicating package-owned logical paths.
+    """
+    prefix_raw = (
+        directory_prefix.as_posix()
+        if isinstance(directory_prefix, Path)
+        else str(directory_prefix)
+    ).strip()
+    prefix = (
+        "" if prefix_raw in ("", ".", "./") else _normalize_logical_path(prefix_raw)
+    )
+
+    active_catalog, root = _load_active_catalog(
+        catalog=catalog,
+        catalog_path=catalog_path,
+        repo_root=repo_root,
+        allow_absent_for_explicit_root=allow_absent_catalog_for_explicit_root,
+    )
+
+    by_logical: dict[str, Path] = {}
+    if active_catalog is not None:
+        for entry in active_catalog.jurisdictions.values():
+            if entry.origin != "package":
+                continue
+            has_candidate = any(
+                _matches_prefix_and_glob(
+                    _normalize_logical_path(mapping.logical),
+                    prefix=prefix,
+                    filename_glob=filename_glob,
+                    recursive=recursive,
+                )
+                for mapping in entry.artifacts
+            )
+            if not has_candidate:
+                continue
+            pkg_roots = _package_roots_for_entry(
+                entry,
+                repo_root=root,
+                allow_source_package_fallback=allow_source_package_fallback,
+            )
+            pkg_root = pkg_roots[0]
+            for mapping in entry.artifacts:
+                logical = _normalize_logical_path(mapping.logical)
+                if not _matches_prefix_and_glob(
+                    logical,
+                    prefix=prefix,
+                    filename_glob=filename_glob,
+                    recursive=recursive,
+                ):
+                    continue
+                target = _verify_contained_path(
+                    pkg_root,
+                    pkg_root / _normalize_logical_path(mapping.resource),
+                    label=f"jurisdiction resource {mapping.resource!r}",
+                )
+                if not target.is_file():
+                    raise JurisdictionCatalogError(
+                        f"Jurisdiction package {entry.distribution!r} missing declared resource {mapping.resource!r}"
+                    )
+                if logical in by_logical:
+                    raise JurisdictionCatalogError(
+                        f"Duplicate package claim for logical artifact {logical!r}"
+                    )
+                by_logical[logical] = target
+
+    scan_base = root / prefix if prefix else root
+    if scan_base.is_symlink():
+        raise JurisdictionCatalogError(
+            f"Symlinked directory forbidden during artifact discovery: {scan_base}"
+        )
+    if scan_base.is_dir():
+        candidates = (
+            sorted(scan_base.rglob("*")) if recursive else sorted(scan_base.iterdir())
+        )
+        resolved_root = root.resolve()
+        for cand in candidates:
+            if cand.is_symlink() or not cand.is_file():
+                continue
+            resolved_cand = cand.resolve()
+            if not resolved_cand.is_relative_to(resolved_root):
+                raise JurisdictionCatalogError(
+                    f"Path escape detected during artifact discovery: {cand}"
+                )
+            logical = resolved_cand.relative_to(resolved_root).as_posix()
+            if not prefix and logical.startswith("packages/"):
+                continue
+            if not _matches_prefix_and_glob(
+                logical,
+                prefix=prefix,
+                filename_glob=filename_glob,
+                recursive=recursive,
+            ):
+                continue
+            by_logical.setdefault(logical, resolved_cand)
+
+    return sorted(by_logical.items(), key=lambda item: item[0])
+
+
+def logical_path_for_physical(
+    path: str | Path,
+    *,
+    catalog: JurisdictionCatalog | None = None,
+    catalog_path: Path | None = None,
+    repo_root: Path | None = None,
+    allow_source_package_fallback: bool = True,
+    allow_absent_catalog_for_explicit_root: bool = False,
+) -> str:
+    """Map an in-tree or relocated package payload ``path`` to its canonical logical path."""
+    active_catalog, root = _load_active_catalog(
+        catalog=catalog,
+        catalog_path=catalog_path,
+        repo_root=repo_root,
+        allow_absent_for_explicit_root=allow_absent_catalog_for_explicit_root,
+    )
+    resolved_target = Path(path).resolve()
+    if active_catalog is not None:
+        for entry in active_catalog.jurisdictions.values():
+            if entry.origin != "package":
+                continue
+            pkg_roots = _package_roots_for_entry(
+                entry,
+                repo_root=root,
+                allow_source_package_fallback=allow_source_package_fallback,
+            )
+            for pkg_root in pkg_roots:
+                resolved_pkg_root = pkg_root.resolve()
+                if not resolved_target.is_relative_to(resolved_pkg_root):
+                    continue
+                rel_in_pkg = resolved_target.relative_to(resolved_pkg_root).as_posix()
+                for mapping in entry.artifacts:
+                    if _normalize_logical_path(mapping.resource) == rel_in_pkg:
+                        return _normalize_logical_path(mapping.logical)
+
+    resolved_root = root.resolve()
+    if resolved_target.is_relative_to(resolved_root):
+        return resolved_target.relative_to(resolved_root).as_posix()
+    raise JurisdictionCatalogError(
+        f"Path {path!r} does not reside under repo root {root} or any active jurisdiction package"
     )
 
 
@@ -782,17 +1125,20 @@ def resolve_framework_mapping(
     logical = _normalize_logical_path(
         f"config/oscal/framework_mappings/{file_stem}.json"
     )
-    active_catalog = load_catalog(catalog_path) if catalog is None else catalog
+    active_catalog, root = _load_active_catalog(
+        catalog=catalog, catalog_path=catalog_path, repo_root=repo_root
+    )
+    assert active_catalog is not None
     for entry in active_catalog.jurisdictions.values():
         if entry.framework_key.strip().upper() == fid:
             return resolve_artifact(
                 entry.region,
                 logical,
                 catalog=active_catalog,
-                repo_root=repo_root,
+                repo_root=root,
                 allow_in_tree_fallback=True,
             )
-    return resolve_in_tree_artifact(logical, repo_root=repo_root)
+    return resolve_in_tree_artifact(logical, repo_root=root)
 
 
 def framework_keys_by_region(
@@ -973,7 +1319,10 @@ def load_runtime_metadata(
 ) -> RuntimeMetadata:
     """Load and validate per-region runtime metadata via the jurisdiction catalog."""
     normalized_region = region.strip().upper()
-    active_catalog = load_catalog(catalog_path) if catalog is None else catalog
+    active_catalog, root = _load_active_catalog(
+        catalog=catalog, catalog_path=catalog_path, repo_root=repo_root
+    )
+    assert active_catalog is not None
     entry = active_catalog.entry_for(normalized_region)
     if not entry.runtime_metadata_path:
         raise JurisdictionCatalogError(
@@ -984,7 +1333,7 @@ def load_runtime_metadata(
         entry.runtime_metadata_path,
         catalog=active_catalog,
         catalog_path=catalog_path,
-        repo_root=repo_root,
+        repo_root=root,
     )
     if not target_path.exists() or not target_path.is_file():
         raise JurisdictionCatalogError(
@@ -1034,7 +1383,10 @@ def load_runtime_metadata_optional(
     if not isinstance(region, str) or not region.strip():
         return None
     normalized_region = region.strip().upper()
-    active_catalog = load_catalog(catalog_path) if catalog is None else catalog
+    active_catalog, root = _load_active_catalog(
+        catalog=catalog, catalog_path=catalog_path, repo_root=repo_root
+    )
+    assert active_catalog is not None
     entry = active_catalog.jurisdictions.get(normalized_region)
     if entry is None:
         return None
@@ -1044,7 +1396,7 @@ def load_runtime_metadata_optional(
         normalized_region,
         catalog=active_catalog,
         catalog_path=catalog_path,
-        repo_root=repo_root,
+        repo_root=root,
     )
 
 
@@ -1094,6 +1446,46 @@ def compute_content_tree_sha256(package_root: Path) -> str:
         )
     entries.sort(key=lambda item: item[0])
     return hashlib.sha256(bytes(canonicalize(entries))).hexdigest()
+
+
+def _verify_package_payload_root(
+    entry: JurisdictionEntry,
+    pkg_root: Path,
+) -> Path:
+    """Verify containment, ``content_tree_sha256``, and declared resources for a package root."""
+    if not pkg_root.exists() or not pkg_root.is_dir():
+        raise JurisdictionCatalogError(
+            f"Jurisdiction package {entry.distribution!r} payload root missing: {pkg_root}"
+        )
+    if pkg_root.is_symlink():
+        raise JurisdictionCatalogError(
+            f"Symlinked jurisdiction package root forbidden: {pkg_root}"
+        )
+
+    actual_tree_digest = compute_content_tree_sha256(pkg_root)
+    if actual_tree_digest != entry.content_tree_sha256:
+        raise JurisdictionCatalogError(
+            f"Jurisdiction package {entry.distribution!r} content_tree_sha256 mismatch: "
+            f"expected {entry.content_tree_sha256}, computed {actual_tree_digest}"
+        )
+
+    resolved_root = pkg_root.resolve()
+    for mapping in entry.artifacts:
+        target = pkg_root / mapping.resource
+        if target.is_symlink():
+            raise JurisdictionCatalogError(
+                f"Symlinked jurisdiction resource forbidden: {target}"
+            )
+        if not target.exists() or not target.is_file():
+            raise JurisdictionCatalogError(
+                f"Jurisdiction package {entry.distribution!r} missing declared resource {mapping.resource!r}"
+            )
+        if not target.resolve().is_relative_to(resolved_root):
+            raise JurisdictionCatalogError(
+                f"Jurisdiction resource path escape rejected: {target}"
+            )
+
+    return pkg_root
 
 
 def verify_package_entry(
@@ -1153,39 +1545,7 @@ def verify_package_entry(
 
     import_pkg = entry.distribution.replace("-", "_")
     pkg_root = Path(str(dist.locate_file(import_pkg)))
-    if not pkg_root.exists() or not pkg_root.is_dir():
-        raise JurisdictionCatalogError(
-            f"Jurisdiction package {entry.distribution!r} payload root missing: {pkg_root}"
-        )
-    if pkg_root.is_symlink():
-        raise JurisdictionCatalogError(
-            f"Symlinked jurisdiction package root forbidden: {pkg_root}"
-        )
-
-    actual_tree_digest = compute_content_tree_sha256(pkg_root)
-    if actual_tree_digest != entry.content_tree_sha256:
-        raise JurisdictionCatalogError(
-            f"Jurisdiction package {entry.distribution!r} content_tree_sha256 mismatch: "
-            f"expected {entry.content_tree_sha256}, computed {actual_tree_digest}"
-        )
-
-    resolved_root = pkg_root.resolve()
-    for mapping in entry.artifacts:
-        target = pkg_root / mapping.resource
-        if target.is_symlink():
-            raise JurisdictionCatalogError(
-                f"Symlinked jurisdiction resource forbidden: {target}"
-            )
-        if not target.exists() or not target.is_file():
-            raise JurisdictionCatalogError(
-                f"Jurisdiction package {entry.distribution!r} missing declared resource {mapping.resource!r}"
-            )
-        if not target.resolve().is_relative_to(resolved_root):
-            raise JurisdictionCatalogError(
-                f"Jurisdiction resource path escape rejected: {target}"
-            )
-
-    return pkg_root
+    return _verify_package_payload_root(entry, pkg_root)
 
 
 def verify_single_posture_startup(

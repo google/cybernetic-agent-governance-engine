@@ -206,6 +206,11 @@ def main() -> int:
         (integrations_dir, INTEGRATIONS_FORBIDDEN_LITERALS, frozenset()),
         (scripts_dir, FORBIDDEN_LITERALS, frozenset(SCRIPTS_EXCLUDED_FILES)),
     ]
+    packages_dir = repo_root / "packages"
+    if packages_dir.is_dir():
+        for pkg_src in sorted(packages_dir.glob("cage-jurisdiction-*/src")):
+            if pkg_src.is_dir():
+                scan_targets.append((pkg_src, FORBIDDEN_LITERALS, frozenset()))
 
     for target_dir, literals, extra_excluded in scan_targets:
         if not target_dir.exists():

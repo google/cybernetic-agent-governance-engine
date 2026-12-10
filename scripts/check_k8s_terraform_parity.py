@@ -1639,7 +1639,20 @@ def _active_lula_manifests(repo_root: Path) -> tuple[Path, ...] | None:
     names = _sibling_script("lula_rating_breakdown").rated_active(
         readme.read_text(encoding="utf-8")
     )
-    return tuple(repo_root / LULA_DIR_REL / name for name in sorted(names))
+    if str(DEFAULT_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(DEFAULT_REPO_ROOT))
+    from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
+
+    return tuple(
+        resolve_logical_artifact(
+            f"compliance/lula/{name}",
+            repo_root=repo_root,
+            allow_source_package_fallback=True,
+            allow_in_tree_fallback=True,
+            allow_absent_catalog_for_explicit_root=True,
+        )
+        for name in sorted(names)
+    )
 
 
 def _lula_orphans(

@@ -222,12 +222,21 @@ def test_governance_control_enum_covers_all_registry_keys():
     one profile and always have a GovernanceControl enum member.
     """
     from src.gateway.governance.constants import GovernanceControl
+    from src.gateway.governance.jurisdiction.catalog import iter_resolved_artifacts
 
     enum_values = {member.value for member in GovernanceControl}
 
-    # Collect all CTRL_* keys across all regional profiles
+    # Collect all CTRL_* keys across all regional profiles (in-tree + package)
     all_registry_keys: set[str] = set()
-    profile_files = list(_COMPLIANCE_DIR.glob("*_BASELINE.json"))
+    profile_files = [
+        phys
+        for _, phys in iter_resolved_artifacts(
+            "config/compliance",
+            filename_glob="*_BASELINE.json",
+            recursive=False,
+            repo_root=_REPO_ROOT,
+        )
+    ]
     assert profile_files, (
         f"No regional compliance profiles found in {_COMPLIANCE_DIR}. "
         f"Expected at least one *_BASELINE.json file."

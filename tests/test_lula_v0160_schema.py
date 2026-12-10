@@ -40,7 +40,17 @@ SCHEMA_PATH = LULA_DIR / "schemas" / "lula_v0160_validation.schema.json"
 
 
 def _all_lula_files() -> list[Path]:
-    return sorted(LULA_DIR.glob("lula-validation-*.yaml"))
+    from src.gateway.governance.jurisdiction.catalog import iter_resolved_artifacts
+
+    return [
+        phys
+        for _, phys in iter_resolved_artifacts(
+            "compliance/lula",
+            filename_glob="lula-validation-*.yaml",
+            recursive=False,
+            repo_root=REPO_ROOT,
+        )
+    ]
 
 
 def test_all_33_lula_validation_manifests_exist() -> None:

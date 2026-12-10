@@ -67,7 +67,7 @@ def _closure_allowlist(repo_root: Path) -> set[str]:
 def _committed_split() -> tuple[list[str], list[str]]:
     evaluated: list[str] = []
     skipped: list[str] = []
-    for path in sorted(LULA_DIR.glob("lula-validation-*.yaml")):
+    for path in stub_count.discover_lula_manifests(REPO_ROOT):
         status = stub_count.extract_cage_status(path.read_text(encoding="utf-8"))
         (evaluated if status == "active" else skipped).append(path.name)
     return evaluated, skipped
@@ -101,6 +101,9 @@ def test_committed_tree_breakdown_accounts_for_every_manifest() -> None:
     evaluated, skipped = _committed_split()
     result = breakdown_mod.build_breakdown(LULA_DIR, evaluated, skipped)
     allowlist = _closure_allowlist(REPO_ROOT)
+    manifests_by_name = {
+        p.name: p for p in stub_count.discover_lula_manifests(REPO_ROOT)
+    }
 
     # A manifest rated Active that the run skips would be closure evidence
     # nothing evaluates.
@@ -111,7 +114,7 @@ def test_committed_tree_breakdown_accounts_for_every_manifest() -> None:
         name
         for name in skipped
         if stub_count.has_not_applicable_header(
-            (LULA_DIR / name).read_text(encoding="utf-8")
+            manifests_by_name[name].read_text(encoding="utf-8")
         )
     }
     assert result["counts"] == {
