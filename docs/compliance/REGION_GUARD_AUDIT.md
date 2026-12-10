@@ -67,7 +67,7 @@
 |------|---------|
 | `config/compliance/US_FED_BASELINE.json` | US_FED control mapping |
 | `config/compliance/EU_ECB_BASELINE.json` | EU_ECB control mapping |
-| `config/compliance/APAC_MAS_BASELINE.json` | APAC_MAS control mapping |
+| `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/compliance/APAC_MAS_BASELINE.json` | APAC_MAS control mapping |
 | `config/settings.py` | Global env-var configuration |
 
 **Infrastructure:**
@@ -123,7 +123,7 @@ def _get_worm_bucket(self) -> str:
     return bucket_map.get(region, os.environ.get("OSCAL_S3_BUCKET", ""))
 ```
 
-`CAGE_DEPLOYMENT_REGION` is read at lines 256 and 367 to stamp the region on the UCA record and select the correct WORM bucket. The three env vars (`OSCAL_S3_BUCKET_US_FED`, `OSCAL_S3_BUCKET_EU_ECB`, `OSCAL_S3_BUCKET_APAC_MAS`) are declared in the regional baseline JSON files (`CTRL_TQP_007.worm_bucket_env_var`) and confirmed in `config/compliance/EU_ECB_BASELINE.json` line 111 and `config/compliance/APAC_MAS_BASELINE.json` line 93.
+`CAGE_DEPLOYMENT_REGION` is read at lines 256 and 367 to stamp the region on the UCA record and select the correct WORM bucket. The three env vars (`OSCAL_S3_BUCKET_US_FED`, `OSCAL_S3_BUCKET_EU_ECB`, `OSCAL_S3_BUCKET_APAC_MAS`) are declared in the regional baseline JSON files (`CTRL_TQP_007.worm_bucket_env_var`) and confirmed in `config/compliance/EU_ECB_BASELINE.json` line 111 and `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/compliance/APAC_MAS_BASELINE.json` line 93.
 
 **Baseline confirmation:** `EU_ECB_BASELINE.json` line 112 declares `"data_residency": "europe-west1"`; `APAC_MAS_BASELINE.json` line 94 declares `"data_residency": "asia-southeast1"`.
 
@@ -468,7 +468,7 @@ The EU_ECB baseline correctly identifies SR 26-2 as having no legal force in EU 
 
 ### 5.2 APAC_MAS Baseline
 
-**File:** `config/compliance/APAC_MAS_BASELINE.json`
+**File:** `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/compliance/APAC_MAS_BASELINE.json`
 
 **Sentinel locations found:**
 

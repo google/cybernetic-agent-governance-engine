@@ -26,6 +26,10 @@ Runs two clean scratch-tree legs from ``--source`` at ``--rev``:
    across the suite, matching gate exit codes / normalized outputs / scanned
    counts, byte-identical logical compliance artifacts, identical runtime
    citations, and zero lost defect detections across all 8 planted mutations.
+   Once ``APAC_MAS`` already has ``origin: "package"`` at ``--rev`` (post-6b),
+   ``parity`` verifies the live relocated tree end-to-end (installed-package
+   resolution, full pytest suite, all gates, and all 8 planted mutations) or
+   compares against an explicit ``--untouched-rev`` baseline.
 
 2. **extension**:
    Builds an ``extension`` tree on top of ``relocated`` with a data-only
@@ -361,6 +365,33 @@ class ExtensionReport:
         return errs
 
 
+@dataclass(frozen=True)
+class PostRelocationReport:
+    """Structured parity-leg outcome once ``APAC_MAS`` is already ``origin='package'``."""
+
+    unexpected_failures: tuple[str, ...]
+    gate_failures: tuple[str, ...]
+    missing_artifacts: tuple[str, ...]
+    shadowed_legacy_files: tuple[str, ...]
+    probe_error: str | None
+    unguarded_mutations: tuple[str, ...]
+
+    def all_errors(self) -> list[str]:
+        errs: list[str] = []
+        if self.unexpected_failures:
+            errs.append(
+                f"Post-relocation tree had unexpected non-green test(s) "
+                f"({len(self.unexpected_failures)}): {list(self.unexpected_failures[:15])}"
+            )
+        errs.extend(self.gate_failures)
+        errs.extend(self.missing_artifacts)
+        errs.extend(self.shadowed_legacy_files)
+        if self.probe_error:
+            errs.append(self.probe_error)
+        errs.extend(self.unguarded_mutations)
+        return errs
+
+
 def extract_scan_counts(text: str) -> dict[str, tuple[str, ...]]:
     """Extract deterministic scanned-file/entity counts from gate output."""
     counts: dict[str, tuple[str, ...]] = {}
@@ -569,6 +600,46 @@ def evaluate_extension_results(
     )
 
 
+def evaluate_post_relocation_results(
+    *,
+    collected: Sequence[str],
+    results: Mapping[str, jr.CaseResult],
+    serial_results: Mapping[str, jr.CaseResult] | None = None,
+    allowed_failures: Iterable[str] = (),
+    gates: Mapping[str, GateResult] | None = None,
+    missing_artifacts: Sequence[str] = (),
+    shadowed_legacy_files: Sequence[str] = (),
+    probe_error: str | None = None,
+    unguarded_mutations: Sequence[str] = (),
+) -> PostRelocationReport:
+    """Pure evaluation of post-6b live relocated verification criteria."""
+    eff = dict(results)
+    if serial_results:
+        for nodeid, res in serial_results.items():
+            eff[nodeid] = res
+    allowed = set(allowed_failures)
+    unexpected_failures = sorted(
+        {
+            *(n for n, r in eff.items() if r.bad and n not in allowed),
+            *(n for n in collected if results and n not in eff and n not in allowed),
+        }
+    )
+    gate_failures: list[str] = []
+    for name, gate in sorted((gates or {}).items()):
+        if gate.rc != gate.expected_rc:
+            gate_failures.append(
+                f"Gate {name!r} exited {gate.rc} in relocated tree (expected {gate.expected_rc})"
+            )
+    return PostRelocationReport(
+        unexpected_failures=tuple(unexpected_failures),
+        gate_failures=tuple(gate_failures),
+        missing_artifacts=tuple(missing_artifacts),
+        shadowed_legacy_files=tuple(shadowed_legacy_files),
+        probe_error=probe_error,
+        unguarded_mutations=tuple(unguarded_mutations),
+    )
+
+
 def _run_cmd(
     argv: Sequence[str],
     *,
@@ -717,6 +788,10 @@ def refresh_relocated_apac_metadata(tree: Path) -> None:
     shutil.copytree(src_pkg_dir, dst_pkg_dir)
 
     dist_info = site_packages / f"{APAC_IMPORT_PKG}-{APAC_PKG_VERSION}.dist-info"
+    direct_url_path = dist_info / "direct_url.json"
+    direct_url_bytes = (
+        direct_url_path.read_bytes() if direct_url_path.is_file() else None
+    )
     if dist_info.exists():
         shutil.rmtree(dist_info)
     dist_info.mkdir(parents=True)
@@ -729,6 +804,8 @@ def refresh_relocated_apac_metadata(tree: Path) -> None:
         encoding="utf-8",
     )
     (dist_info / "RECORD").write_text("", encoding="utf-8")
+    if direct_url_bytes is not None:
+        direct_url_path.write_bytes(direct_url_bytes)
 
     artifact_mappings = [
         {
@@ -768,8 +845,51 @@ def refresh_relocated_apac_metadata(tree: Path) -> None:
     catalog_path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
 
 
+def _expected_relocated_payload_paths() -> tuple[str, ...]:
+    runtime_rel = f"{APAC_PKG_DIR_REL}/src/{APAC_IMPORT_PKG}/{APAC_RUNTIME_RESOURCE}"
+    return (*(art.relocated for art in jr.ARTIFACTS), runtime_rel)
+
+
+def _shadowed_legacy_apac_files(tree: Path) -> list[str]:
+    legacy_paths = (*(art.legacy for art in jr.ARTIFACTS), APAC_RUNTIME_LOGICAL)
+    return sorted(rel for rel in legacy_paths if (tree / rel).exists())
+
+
+def is_apac_mas_relocated(tree: Path) -> bool:
+    """Return True when ``APAC_MAS`` is already ``origin == 'package'`` in ``tree``.
+
+    Fails closed if legacy in-tree files coexist with ``origin == 'package'`` or if
+    any relocated package payload file is absent.
+    """
+    catalog_path = tree / "config" / "jurisdictions.json"
+    doc = json.loads(catalog_path.read_text(encoding="utf-8"))
+    apac = doc.get("jurisdictions", {}).get("APAC_MAS")
+    if not isinstance(apac, Mapping):
+        raise RuntimeError(f"Missing APAC_MAS entry in {catalog_path}")
+    origin = apac.get("origin")
+    if origin == "in_tree":
+        return False
+    if origin != "package":
+        raise RuntimeError(f"Unexpected APAC_MAS origin {origin!r} in {catalog_path}")
+    shadowed = _shadowed_legacy_apac_files(tree)
+    if shadowed:
+        raise RuntimeError(
+            f"Mixed APAC_MAS state in {tree}: legacy file(s) coexist with origin='package': {shadowed}"
+        )
+    missing = sorted(
+        rel for rel in _expected_relocated_payload_paths() if not (tree / rel).is_file()
+    )
+    if missing:
+        raise RuntimeError(
+            f"Incomplete APAC_MAS package relocation in {tree}: missing {missing}"
+        )
+    return True
+
+
 def relocate_apac_mas_tree(tree: Path) -> None:
     """Apply PR 6b APAC_MAS package relocation inside scratch checkout ``tree``."""
+    if is_apac_mas_relocated(tree):
+        return
     pkg_dir = tree / APAC_PKG_DIR_REL
     import_pkg = pkg_dir / "src" / APAC_IMPORT_PKG
     pkg_dir.mkdir(parents=True, exist_ok=True)
@@ -1201,21 +1321,29 @@ def _verify_mutations(
             u_base_all = f_u_base.result()
             r_base_all = f_r_base.result()
 
+    u_relocated = is_apac_mas_relocated(untouched)
+    r_relocated = is_apac_mas_relocated(relocated)
+
     for key, (candidate_targets, candidate_gate_names) in MUTATION_DETECTORS.items():
         print(f"  [mutation] planting {key}...")
         mutation = jr.MUTATIONS_BY_KEY[key]
         artifact = jr.ARTIFACTS_BY_KEY[key]
-        u_target = untouched / artifact.legacy
-        r_target = relocated / artifact.relocated
+        u_target = untouched / (artifact.relocated if u_relocated else artifact.legacy)
+        r_target = relocated / (artifact.relocated if r_relocated else artifact.legacy)
         u_orig = u_target.read_text(encoding="utf-8")
         r_orig = r_target.read_text(encoding="utf-8")
+        u_cat_path = untouched / "config" / "jurisdictions.json"
+        u_cat_orig = u_cat_path.read_text(encoding="utf-8")
         r_cat_path = relocated / "config" / "jurisdictions.json"
         r_cat_orig = r_cat_path.read_text(encoding="utf-8")
 
         try:
             u_target.write_text(mutation.apply(u_orig), encoding="utf-8")
             r_target.write_text(mutation.apply(r_orig), encoding="utf-8")
-            refresh_relocated_apac_metadata(relocated)
+            if u_relocated:
+                refresh_relocated_apac_metadata(untouched)
+            if r_relocated:
+                refresh_relocated_apac_metadata(relocated)
 
             with ThreadPoolExecutor(max_workers=2) as pool:
                 f_u_mut = pool.submit(
@@ -1310,10 +1438,119 @@ def _verify_mutations(
         finally:
             u_target.write_text(u_orig, encoding="utf-8")
             r_target.write_text(r_orig, encoding="utf-8")
+            u_cat_path.write_text(u_cat_orig, encoding="utf-8")
             r_cat_path.write_text(r_cat_orig, encoding="utf-8")
-            refresh_relocated_apac_metadata(relocated)
+            if u_relocated:
+                refresh_relocated_apac_metadata(untouched)
+            if r_relocated:
+                refresh_relocated_apac_metadata(relocated)
 
     return lost, unguarded
+
+
+def _check_relocated_logical_artifacts(relocated: Path) -> list[str]:
+    missing: list[str] = []
+    census_paths = sorted(
+        p.relative_to(relocated).as_posix()
+        for p in (relocated / "compliance" / "oscal").rglob("*.jsonl")
+    )
+    # Include both regional SSPs and all moved APAC_MAS logical paths.
+    logical_paths = sorted(
+        {
+            *BYTE_PARITY_LOGICAL_PATHS,
+            *census_paths,
+            *(art.legacy for art in jr.ARTIFACTS),
+            APAC_RUNTIME_LOGICAL,
+        }
+    )
+    for logical in logical_paths:
+        try:
+            resolved = resolve_logical_artifact(
+                logical,
+                repo_root=relocated,
+                allow_source_package_fallback=True,
+                allow_in_tree_fallback=True,
+            )
+        except JurisdictionCatalogError as exc:
+            missing.append(f"Logical artifact lookup failed for {logical}: {exc}")
+            continue
+        if not resolved.is_file():
+            missing.append(f"Resolved artifact file missing for {logical}: {resolved}")
+    return missing
+
+
+def _verify_post_relocation_mutations(
+    *,
+    relocated: Path,
+    workdir: Path,
+    r_env: Mapping[str, str],
+    r_collected: Sequence[str],
+    r_base_all: Mapping[str, jr.CaseResult],
+    r_gates: Mapping[str, GateResult],
+    logs_dir: Path,
+) -> list[str]:
+    """Verify all 8 planted defects still fire >= 1 detector on relocated ``HEAD``."""
+    unguarded: list[str] = []
+    for key, (candidate_targets, candidate_gate_names) in MUTATION_DETECTORS.items():
+        print(f"  [mutation] planting {key}...")
+        mutation = jr.MUTATIONS_BY_KEY[key]
+        artifact = jr.ARTIFACTS_BY_KEY[key]
+        r_target = relocated / artifact.relocated
+        r_orig = r_target.read_text(encoding="utf-8")
+        r_cat_path = relocated / "config" / "jurisdictions.json"
+        r_cat_orig = r_cat_path.read_text(encoding="utf-8")
+        try:
+            r_target.write_text(mutation.apply(r_orig), encoding="utf-8")
+            refresh_relocated_apac_metadata(relocated)
+
+            r_mut_res = _run_serial_nodeids(
+                relocated,
+                r_env,
+                candidate_targets,
+                collected=r_collected,
+                tag=f"mut_post_{key}",
+                logs_dir=logs_dir,
+            )
+            detectors = 0
+            for nodeid in sorted(r_mut_res):
+                base_r = r_base_all.get(nodeid)
+                mut_r = r_mut_res.get(nodeid)
+                if (
+                    base_r is not None
+                    and mut_r is not None
+                    and base_r.outcome == "passed"
+                    and mut_r.bad
+                ):
+                    detectors += 1
+
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                r_gate_futs = {
+                    gn: pool.submit(
+                        _run_gate, relocated, workdir, r_env, GATE_BY_NAME[gn]
+                    )
+                    for gn in candidate_gate_names
+                }
+                for gate_name in candidate_gate_names:
+                    spec = GATE_BY_NAME[gate_name]
+                    r_base_g = r_gates.get(gate_name) or _run_gate(
+                        relocated, workdir, r_env, spec
+                    )
+                    r_mut_g = r_gate_futs[gate_name].result()
+                    if (
+                        jr.rc_outcome(r_base_g.rc, spec.expected_rc) == "passed"
+                        and jr.rc_outcome(r_mut_g.rc, spec.expected_rc) == "failed"
+                    ):
+                        detectors += 1
+
+            if detectors == 0:
+                unguarded.append(
+                    f"Mutation {key!r} fired 0 detectors in relocated tree"
+                )
+        finally:
+            r_target.write_text(r_orig, encoding="utf-8")
+            r_cat_path.write_text(r_cat_orig, encoding="utf-8")
+            refresh_relocated_apac_metadata(relocated)
+    return unguarded
 
 
 def _prepare_parity_trees(
@@ -1321,11 +1558,13 @@ def _prepare_parity_trees(
 ) -> tuple[Path, Path, dict[str, str], dict[str, str]]:
     untouched = workdir / "trees" / "untouched"
     relocated = workdir / "trees" / "relocated"
+    untouched_rev = args.untouched_rev or args.rev
+    untouched_snapshot = False if args.untouched_rev else args.snapshot_worktree
     clone_tree(
         source=args.source,
         dest=untouched,
-        rev=args.rev,
-        snapshot_worktree=args.snapshot_worktree,
+        rev=untouched_rev,
+        snapshot_worktree=untouched_snapshot,
     )
     clone_tree(
         source=args.source,
@@ -1344,16 +1583,153 @@ def _prepare_parity_trees(
         f_u.result()
         f_r.result()
 
-    relocate_apac_mas_tree(relocated)
+    if not is_apac_mas_relocated(relocated):
+        relocate_apac_mas_tree(relocated)
     u_env = _tree_env(untouched, workdir, name="untouched")
     r_env = _tree_env(relocated, workdir, name="relocated")
     return untouched, relocated, u_env, r_env
+
+
+def _run_post_relocation_parity_leg(
+    args: argparse.Namespace, workdir: Path, logs_dir: Path
+) -> list[str]:
+    relocated = workdir / "trees" / "relocated"
+    clone_tree(
+        source=args.source,
+        dest=relocated,
+        rev=args.rev,
+        snapshot_worktree=args.snapshot_worktree,
+    )
+    setup_venv(relocated, workdir, name="relocated", offline=args.offline)
+    shadowed = _shadowed_legacy_apac_files(relocated)
+    if not shadowed:
+        is_apac_mas_relocated(relocated)
+    r_env = _tree_env(relocated, workdir, name="relocated")
+
+    print("[parity/post-6b] collecting tests in relocated tree...")
+    r_collected = _collect_nodeids(relocated, r_env, args.test_paths)
+    r_results: dict[str, jr.CaseResult] = {}
+    serial_r: dict[str, jr.CaseResult] = {}
+    if not args.skip_suite:
+        print(f"[parity/post-6b] running pytest suite ({len(r_collected)} tests)...")
+        r_results = _run_pytest_with_recovery(
+            relocated,
+            r_env,
+            r_collected,
+            tag="post6b_r",
+            logs_dir=logs_dir,
+            workers=args.workers,
+            targets=args.test_paths or (),
+        )
+        allowed = set(args.allow_untouched_failure)
+        bad_ids = sorted(
+            n for n, res in r_results.items() if res.bad and n not in allowed
+        )
+        if bad_ids:
+            print(
+                f"[parity/post-6b] serially re-running {len(bad_ids)} failing test(s)..."
+            )
+            serial_r = _run_serial_nodeids(
+                relocated,
+                r_env,
+                bad_ids,
+                collected=r_collected,
+                tag="post6b_serial_r",
+                logs_dir=logs_dir,
+            )
+
+    print(f"[parity/post-6b] running {len(ALL_EXACT_GATES)} CI and exporter gates...")
+    r_gates: dict[str, GateResult] = {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        r_futs = {
+            spec.name: pool.submit(_run_gate, relocated, workdir, r_env, spec)
+            for spec in ALL_EXACT_GATES
+        }
+        for spec in ALL_EXACT_GATES:
+            r_gates[spec.name] = r_futs[spec.name].result()
+
+    missing_artifacts = _check_relocated_logical_artifacts(relocated)
+    probe_error: str | None = None
+    try:
+        _run_probe(relocated, r_env, verify_installed_dist=True)
+    except RuntimeError as exc:
+        probe_error = str(exc)
+
+    unguarded: list[str] = []
+    if not args.skip_mutations:
+        if r_results:
+            r_base_all = dict(r_results)
+        else:
+            all_targets = sorted(
+                {
+                    target
+                    for targets, _ in MUTATION_DETECTORS.values()
+                    for target in targets
+                }
+            )
+            r_base_all = _run_serial_nodeids(
+                relocated,
+                r_env,
+                all_targets,
+                collected=r_collected,
+                tag="post6b_mut_base",
+                logs_dir=logs_dir,
+            )
+        print(
+            f"[parity/post-6b] verifying all {len(MUTATION_DETECTORS)} planted mutations..."
+        )
+        unguarded = _verify_post_relocation_mutations(
+            relocated=relocated,
+            workdir=workdir,
+            r_env=r_env,
+            r_collected=r_collected,
+            r_base_all=r_base_all,
+            r_gates=r_gates,
+            logs_dir=logs_dir,
+        )
+
+    shadowed_msgs = [
+        f"Shadowed legacy APAC_MAS file still on disk: {p}" for p in shadowed
+    ]
+    report = evaluate_post_relocation_results(
+        collected=r_collected,
+        results=r_results,
+        serial_results=serial_r,
+        allowed_failures=args.allow_untouched_failure,
+        gates=r_gates,
+        missing_artifacts=missing_artifacts,
+        shadowed_legacy_files=shadowed_msgs,
+        probe_error=probe_error,
+        unguarded_mutations=unguarded,
+    )
+    return report.all_errors()
 
 
 def run_parity_leg(args: argparse.Namespace, workdir: Path) -> list[str]:
     """Execute the full parity leg comparing untouched HEAD vs relocated APAC_MAS."""
     logs_dir = workdir / "logs" / "parity"
     logs_dir.mkdir(parents=True, exist_ok=True)
+    if args.untouched_rev is None and args.rev == "HEAD" and not args.snapshot_worktree:
+        probe_catalog = args.source / "config" / "jurisdictions.json"
+        if probe_catalog.is_file():
+            doc = json.loads(probe_catalog.read_text(encoding="utf-8"))
+            if (
+                doc.get("jurisdictions", {}).get("APAC_MAS", {}).get("origin")
+                == "package"
+            ):
+                return _run_post_relocation_parity_leg(args, workdir, logs_dir)
+    probe_dir = workdir / "trees" / "_probe_rev"
+    if args.untouched_rev is None:
+        clone_tree(
+            source=args.source,
+            dest=probe_dir,
+            rev=args.rev,
+            snapshot_worktree=args.snapshot_worktree,
+        )
+        already_relocated = is_apac_mas_relocated(probe_dir)
+        shutil.rmtree(probe_dir, ignore_errors=True)
+        if already_relocated:
+            return _run_post_relocation_parity_leg(args, workdir, logs_dir)
     untouched, relocated, u_env, r_env = _prepare_parity_trees(args, workdir)
 
     print("[parity] collecting tests in untouched and relocated trees...")
@@ -1613,6 +1989,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--rev", default="HEAD", help="Git revision to clone (default: HEAD)."
+    )
+    parser.add_argument(
+        "--untouched-rev",
+        default=None,
+        help="Optional git revision for the untouched baseline tree (cross-revision parity).",
     )
     parser.add_argument(
         "--snapshot-worktree",

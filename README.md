@@ -182,7 +182,7 @@ Jurisdiction and geography are coupled at deployment and in every enforcing runt
 |---|---|---|
 | `US_FED` | NIST SP 800-53 Rev 5, NIST AI 600-1, SR 26-2 | [`US_FED_BASELINE.json`](config/thresholds/US_FED_BASELINE.json) |
 | `EU_ECB` | EU AI Act, GDPR, DORA | [`EU_ECB_BASELINE.json`](config/thresholds/EU_ECB_BASELINE.json) |
-| `APAC_MAS` | MAS FEAT, MAS Notice 655, MAS TRM | [`APAC_MAS_BASELINE.json`](config/thresholds/APAC_MAS_BASELINE.json) |
+| `APAC_MAS` | MAS FEAT, MAS Notice 655, MAS TRM | [`APAC_MAS_BASELINE.json`](packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/thresholds/APAC_MAS_BASELINE.json) |
 
 ISO/IEC 42001 is the baseline in all three. Each regional file overrides the kernel defaults in [`config/governance_thresholds.json`](config/governance_thresholds.json), and [`config/compliance/`](config/compliance/) holds the control mappings.
 

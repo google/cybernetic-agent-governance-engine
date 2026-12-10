@@ -116,11 +116,11 @@ CAGE_DEPLOYMENT_REGION=APAC_MAS uv run pytest tests/ -m apac_mas -v
 - ✅ Terraform prod tfvars reference `asia-southeast1`
 
 **Compliance Artifacts Verified:**
-- `config/compliance/APAC_MAS_BASELINE.json`
+- `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/compliance/APAC_MAS_BASELINE.json`
 - `infra/targets/gcp-gke/apac-prod.tfvars`
-- `compliance/lula/lula-validation-mas-feat.yaml`
-- `compliance/lula/lula-validation-mas-notice655.yaml`
-- `compliance/lula/lula-validation-mas-trm-s6.yaml`
+- `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/lula/lula-validation-mas-feat.yaml`
+- `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/lula/lula-validation-mas-notice655.yaml`
+- `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/lula/lula-validation-mas-trm-s6.yaml`
 
 ---
 
@@ -277,7 +277,7 @@ Validated via `scripts/check_lula_stub_count.py` and `scripts/check_poam_lula_di
 | **ISO 42001** | `config/oscal/framework_mappings/ISO_42001.json`, `compliance/oscal/component-definition.yaml` | ✅ Present (corrected under `POAM-2026-121`; original report cited a nonexistent JSON component path) |
 | **NIST SP 800-53** | `config/oscal/framework_mappings/NIST_SP800_53.json` | ✅ Present |
 | **EU AI Act** | `config/oscal/framework_mappings/EU_AI_ACT.json` | ✅ Present |
-| **MAS FEAT** | `config/oscal/framework_mappings/MAS_FEAT.json` | ✅ Present |
+| **MAS FEAT** | `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/framework_mappings/MAS_FEAT.json` | ✅ Present |
 
 ---
 
@@ -287,7 +287,7 @@ Validated via `scripts/check_lula_stub_count.py` and `scripts/check_poam_lula_di
 |--------|---------------|-----------------|--------|
 | **US_FED** | `config/compliance/US_FED_BASELINE.json` | `config/thresholds/US_FED_BASELINE.json` | ✅ Valid |
 | **EU_ECB** | `config/compliance/EU_ECB_BASELINE.json` | `config/thresholds/EU_ECB_BASELINE.json` | ✅ Valid |
-| **APAC_MAS** | `config/compliance/APAC_MAS_BASELINE.json` | `config/thresholds/APAC_MAS_BASELINE.json` | ✅ Valid |
+| **APAC_MAS** | `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/compliance/APAC_MAS_BASELINE.json` | `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/thresholds/APAC_MAS_BASELINE.json` | ✅ Valid |
 
 All baseline files are valid JSON and contain required sections (`hitl`, `stpa`, `consensus`, `cbf`, `jurisdiction`).
 

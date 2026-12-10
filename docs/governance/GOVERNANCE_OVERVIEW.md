@@ -460,7 +460,7 @@ CAGE v3.0.1 ships separate OSCAL SSPs and Lula manifests for each deployment reg
 |--------|-----------|----------------|
 | **US_FED** | [`compliance/oscal/system-security-plan.yaml`](../../compliance/oscal/system-security-plan.yaml) | SP 800-53 + NIST AI 600-1 manifests |
 | **EU_ECB** | [`compliance/oscal/system-security-plan-eu-ecb.yaml`](../../compliance/oscal/system-security-plan-eu-ecb.yaml) | EU AI Act / GDPR / DORA manifests |
-| **APAC_MAS** | [`compliance/oscal/system-security-plan-apac-mas.yaml`](../../compliance/oscal/system-security-plan-apac-mas.yaml) | MAS FEAT / Notice 655 / TRM manifests |
+| **APAC_MAS** | [`packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/system-security-plan-apac-mas.yaml`](../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/system-security-plan-apac-mas.yaml) | MAS FEAT / Notice 655 / TRM manifests |
 
 Region selection is controlled exclusively by `CAGE_DEPLOYMENT_REGION`. No code changes are required to switch regions.
 

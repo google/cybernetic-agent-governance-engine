@@ -360,7 +360,7 @@ _The following documents constitute the NIST RMF authorization package and relat
 | Component Definition         | `compliance/oscal/component-definition.yaml`                          | OSCAL machine-readable control implementation statements (ISO 42001 AIMS) | ✅ Exists |
 | System Security Plan — US_FED | `compliance/oscal/system-security-plan.yaml`                         | OSCAL SSP — NIST SP 800-53 Rev 5 HIGH + NIST AI 600-1     | ✅ Exists |
 | System Security Plan — EU_ECB | `compliance/oscal/system-security-plan-eu-ecb.yaml`                  | OSCAL SSP — EU AI Act / GDPR Art. 22 / DORA               | ✅ Exists |
-| System Security Plan — APAC_MAS | `compliance/oscal/system-security-plan-apac-mas.yaml`              | OSCAL SSP — MAS FEAT / MAS Notice 655 / MAS TRM §6.3      | ✅ Exists |
+| System Security Plan — APAC_MAS | `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/system-security-plan-apac-mas.yaml` | OSCAL SSP — MAS FEAT / MAS Notice 655 / MAS TRM §6.3      | ✅ Exists |
 | Assessment Results           | [`compliance/archive/lula-assessment-results-2026-08-29.yaml`](../../compliance/archive/lula-assessment-results-2026-08-29.yaml) | Historical pre-v0.16 snapshot archived (`POAM-2026-276`); live regeneration pending `POAM-2026-265`/`266` | ⬜ Archived |
 | Assessment Plan              | None: no OSCAL assessment plan has been written                        | OSCAL assessment plan                                      | ⬜ Not created |
 | POA&M (OSCAL)                | None: the POA&M is maintained in Markdown ([`docs/POAM.md`](../../docs/POAM.md)) | OSCAL POA&M representation                                 | ⬜ Not created |

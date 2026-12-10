@@ -116,7 +116,7 @@ Three production profiles are implemented and loadable via `CAGE_DEPLOYMENT_REGI
 | ---------- | ----------------------------------- | ---------------------------- | ---------------- |
 | `US_FED`   | [`US_FED_BASELINE.json`](../../config/compliance/US_FED_BASELINE.json)     | SR 26-2 / ISO 42001          | 5                |
 | `EU_ECB`   | [`EU_ECB_BASELINE.json`](../../config/compliance/EU_ECB_BASELINE.json)     | EU AI Act / DORA / GDPR      | 6 (+FRIA)        |
-| `APAC_MAS` | [`APAC_MAS_BASELINE.json`](../../config/compliance/APAC_MAS_BASELINE.json) | MAS FEAT / MAS TRM / ISO 42001 | 5              |
+| `APAC_MAS` | [`APAC_MAS_BASELINE.json`](../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/compliance/APAC_MAS_BASELINE.json) | MAS FEAT / MAS TRM / ISO 42001 | 5              |
 
 **Runtime behavior:** Setting `CAGE_DEPLOYMENT_REGION=EU_ECB` causes the ControlRegistry to load the EU profile at container startup. All `GovernanceError` payloads, OTel span attributes, SIEM emissions, and OSCAL findings automatically reference EU AI Act citations instead of SR 26-2 — with zero code changes.
 

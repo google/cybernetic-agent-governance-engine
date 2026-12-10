@@ -61,9 +61,9 @@ In this project, Lula validations (`compliance/lula/lula-validation-*.yaml`) eva
 
 | Validation File                                                              | Control          | Standard             | Region Scope | Status  | Description                                                                |
 | ---------------------------------------------------------------------------- | ---------------- | -------------------- | ------------ | ------- | -------------------------------------------------------------------------- |
-| [`lula-validation-mas-feat.yaml`](lula-validation-mas-feat.yaml)             | MAS FEAT         | MAS FEAT Principles  | APAC_MAS     | ⚪ Adopter-Operated (`not-applicable`) | Institutional Fairness, Ethics, Accountability, Transparency — illustrative template (`demographic_parity_gap ≤ 0.08`, 180-day report) |
-| [`lula-validation-mas-notice655.yaml`](lula-validation-mas-notice655.yaml)   | MAS Notice 655   | MAS Notice 655       | APAC_MAS     | ⚪ Adopter-Operated (`not-applicable`) | Institutional Technology Risk Management — illustrative template (`data_residency_region = "asia-southeast1"`) |
-| [`lula-validation-mas-trm-s6.yaml`](lula-validation-mas-trm-s6.yaml)         | MAS TRM §6.3     | MAS TRM              | APAC_MAS     | ⚪ Adopter-Operated (`not-applicable`) | Institutional AI/ML MRM Boundary — illustrative template (`0.96` runtime floor enforced under `ctrl-agt-001`) |
+| [`lula-validation-mas-feat.yaml`](../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/lula/lula-validation-mas-feat.yaml)             | MAS FEAT         | MAS FEAT Principles  | APAC_MAS     | ⚪ Adopter-Operated (`not-applicable`) | Institutional Fairness, Ethics, Accountability, Transparency — illustrative template (`demographic_parity_gap ≤ 0.08`, 180-day report) |
+| [`lula-validation-mas-notice655.yaml`](../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/lula/lula-validation-mas-notice655.yaml)   | MAS Notice 655   | MAS Notice 655       | APAC_MAS     | ⚪ Adopter-Operated (`not-applicable`) | Institutional Technology Risk Management — illustrative template (`data_residency_region = "asia-southeast1"`) |
+| [`lula-validation-mas-trm-s6.yaml`](../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/lula/lula-validation-mas-trm-s6.yaml)         | MAS TRM §6.3     | MAS TRM              | APAC_MAS     | ⚪ Adopter-Operated (`not-applicable`) | Institutional AI/ML MRM Boundary — illustrative template (`0.96` runtime floor enforced under `ctrl-agt-001`) |
 
 **Legend:**
 
@@ -120,7 +120,7 @@ Each deployment region has a dedicated OSCAL System Security Plan:
 |--------|----------|------------|
 | **US_FED** | [`compliance/oscal/system-security-plan.yaml`](../oscal/system-security-plan.yaml) | NIST SP 800-53 Rev 5 HIGH + NIST AI 600-1 |
 | **EU_ECB** | [`compliance/oscal/system-security-plan-eu-ecb.yaml`](../oscal/system-security-plan-eu-ecb.yaml) | EU AI Act / GDPR Art. 22 / DORA |
-| **APAC_MAS** | [`compliance/oscal/system-security-plan-apac-mas.yaml`](../oscal/system-security-plan-apac-mas.yaml) | MAS FEAT / MAS Notice 655 / MAS TRM §6.3 |
+| **APAC_MAS** | [`packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/system-security-plan-apac-mas.yaml`](../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/system-security-plan-apac-mas.yaml) | MAS FEAT / MAS Notice 655 / MAS TRM §6.3 |
 
 `CAGE_DEPLOYMENT_REGION` selects which SSP applies. It does not select manifests: `CronJob/lula-audit` ([`infra/modules/lula_cron/`](../../infra/modules/lula_cron/main.tf)) mounts every manifest that carries no `# cage-status: planned` or `# cage-status: not-applicable` header, whatever the region.
 
@@ -273,5 +273,5 @@ See [`compliance/continuous-monitoring/ISCM_STRATEGY.md`](../continuous-monitori
 - [`deployment/docker/Dockerfile.lula`](../../deployment/docker/Dockerfile.lula) — Lula container image
 - [`compliance/oscal/system-security-plan.yaml`](../oscal/system-security-plan.yaml) — US_FED SSP (NIST SP 800-53 Rev 5 HIGH)
 - [`compliance/oscal/system-security-plan-eu-ecb.yaml`](../oscal/system-security-plan-eu-ecb.yaml) — EU_ECB SSP (EU AI Act / GDPR / DORA)
-- [`compliance/oscal/system-security-plan-apac-mas.yaml`](../oscal/system-security-plan-apac-mas.yaml) — APAC_MAS SSP (MAS FEAT / Notice 655 / TRM)
+- [`packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/system-security-plan-apac-mas.yaml`](../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/system-security-plan-apac-mas.yaml) — APAC_MAS SSP (MAS FEAT / Notice 655 / TRM)
 - [`compliance/cross-region/JURISDICTIONAL_SEPARATION_ANALYSIS.md`](../../docs/compliance/cross-region/JURISDICTIONAL_SEPARATION_ANALYSIS.md) — Phase 4 compliance artifact findings (CA-01 through CA-08)

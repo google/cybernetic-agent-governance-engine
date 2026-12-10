@@ -45,14 +45,14 @@ uv run --no-sync python scripts/measure_jurisdiction_relocation.py \
 
 | Key | Legacy path (untouched tree) | Relocated path |
 |---|---|---|
-| `thresholds_baseline` | [`config/thresholds/APAC_MAS_BASELINE.json`](../../config/thresholds/APAC_MAS_BASELINE.json) | `<data>/thresholds/APAC_MAS_BASELINE.json` |
-| `compliance_baseline` | [`config/compliance/APAC_MAS_BASELINE.json`](../../config/compliance/APAC_MAS_BASELINE.json) | `<data>/compliance/APAC_MAS_BASELINE.json` |
-| `framework_mapping` | [`config/oscal/framework_mappings/MAS_FEAT.json`](../../config/oscal/framework_mappings/MAS_FEAT.json) | `<data>/framework_mappings/MAS_FEAT.json` |
-| `oscal_profile` | [`compliance/oscal/mas-feat-profile.yaml`](../../compliance/oscal/mas-feat-profile.yaml) | `<data>/oscal/mas-feat-profile.yaml` |
-| `oscal_ssp` | [`compliance/oscal/system-security-plan-apac-mas.yaml`](../../compliance/oscal/system-security-plan-apac-mas.yaml) | `<data>/oscal/system-security-plan-apac-mas.yaml` |
-| `lula_mas_feat` | [`compliance/lula/lula-validation-mas-feat.yaml`](../../compliance/lula/lula-validation-mas-feat.yaml) | `<data>/lula/lula-validation-mas-feat.yaml` |
-| `lula_mas_notice655` | [`compliance/lula/lula-validation-mas-notice655.yaml`](../../compliance/lula/lula-validation-mas-notice655.yaml) | `<data>/lula/lula-validation-mas-notice655.yaml` |
-| `lula_mas_trm_s6` | [`compliance/lula/lula-validation-mas-trm-s6.yaml`](../../compliance/lula/lula-validation-mas-trm-s6.yaml) | `<data>/lula/lula-validation-mas-trm-s6.yaml` |
+| `thresholds_baseline` | `6047cd37:config/thresholds/APAC_MAS_BASELINE.json` | `<data>/thresholds/APAC_MAS_BASELINE.json` |
+| `compliance_baseline` | `6047cd37:config/compliance/APAC_MAS_BASELINE.json` | `<data>/compliance/APAC_MAS_BASELINE.json` |
+| `framework_mapping` | `6047cd37:config/oscal/framework_mappings/MAS_FEAT.json` | `<data>/framework_mappings/MAS_FEAT.json` |
+| `oscal_profile` | `6047cd37:compliance/oscal/mas-feat-profile.yaml` | `<data>/oscal/mas-feat-profile.yaml` |
+| `oscal_ssp` | `6047cd37:compliance/oscal/system-security-plan-apac-mas.yaml` | `<data>/oscal/system-security-plan-apac-mas.yaml` |
+| `lula_mas_feat` | `6047cd37:compliance/lula/lula-validation-mas-feat.yaml` | `<data>/lula/lula-validation-mas-feat.yaml` |
+| `lula_mas_notice655` | `6047cd37:compliance/lula/lula-validation-mas-notice655.yaml` | `<data>/lula/lula-validation-mas-notice655.yaml` |
+| `lula_mas_trm_s6` | `6047cd37:compliance/lula/lula-validation-mas-trm-s6.yaml` | `<data>/lula/lula-validation-mas-trm-s6.yaml` |
 
 ---
 
