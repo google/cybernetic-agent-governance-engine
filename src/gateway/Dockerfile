@@ -53,8 +53,9 @@ ENV UV_PYTHON=/usr/bin/python3.12 \
     UV_PYTHON_DOWNLOADS=never \
     UV_LINK_MODE=copy
 
-# Copy dependency definitions — both files required for uv sync --frozen
+# Copy dependency definitions and standalone jurisdiction data package — both files required for uv sync --frozen
 COPY pyproject.toml uv.lock ./
+COPY packages/cage-jurisdiction-apac-mas /app/packages/cage-jurisdiction-apac-mas
 
 # Create virtual env for the gateway using the system interpreter
 RUN uv venv --python /usr/bin/python3.12 /app/.venv
@@ -98,7 +99,24 @@ COPY config /app/config
 COPY README.md /app/README.md
 
 # Install the project itself into the venv so entry-point metadata exists in the image.
-RUN uv pip install --python /app/.venv --no-deps .
+# Parameterized single-posture domain selection (D7) and builder packages/ cleanup run before runtime copy.
+ARG CAGE_BUILD_REGION=all
+ARG CAGE_BUILD_DOMAIN=all
+RUN case "${CAGE_BUILD_REGION}" in \
+      all|US_FED|EU_ECB|APAC_MAS) ;; \
+      *) echo "Invalid CAGE_BUILD_REGION=${CAGE_BUILD_REGION} (expected all|US_FED|EU_ECB|APAC_MAS)" >&2; exit 1 ;; \
+    esac \
+ && case "${CAGE_BUILD_DOMAIN}" in \
+      all|finance|healthcare|physical_ai) ;; \
+      *) echo "Invalid CAGE_BUILD_DOMAIN=${CAGE_BUILD_DOMAIN} (expected all|finance|healthcare|physical_ai)" >&2; exit 1 ;; \
+    esac \
+ && if [ "${CAGE_BUILD_DOMAIN}" != "all" ]; then \
+      for d in finance healthcare physical_ai; do \
+        [ "$d" = "${CAGE_BUILD_DOMAIN}" ] || rm -rf "/app/src/cage_${d}"; \
+      done; \
+    fi
+RUN uv pip install --python /app/.venv --no-deps . \
+ && rm -rf /app/packages
 
 # ---------------------------------------------------------------------------
 # Stage 2 — runtime
@@ -116,6 +134,11 @@ RUN apk upgrade --no-cache \
 
 # Keep /app root-owned (root:root) so runtime appuser (UID 1000) cannot mutate code or venv.
 COPY --from=builder /app /app
+
+ARG CAGE_BUILD_REGION=all
+ARG CAGE_BUILD_DOMAIN=all
+ENV CAGE_BUILD_REGION=${CAGE_BUILD_REGION}
+ENV CAGE_BUILD_DOMAIN=${CAGE_BUILD_DOMAIN}
 
 # Environment Variables
 ENV VIRTUAL_ENV=/app/.venv

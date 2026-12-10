@@ -483,6 +483,11 @@ requires-dist = [
 provides-extras = ["langgraph", "http2", "all"]
 
 [[package]]
+name = "cage-jurisdiction-apac-mas"
+version = "0.1.0"
+source = { directory = "packages/cage-jurisdiction-apac-mas" }
+
+[[package]]
 name = "catalogue"
 version = "2.0.10"
 source = { registry = "https://pypi.org/simple" }
@@ -903,6 +908,7 @@ source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
     { name = "cachetools" },
+    { name = "cage-jurisdiction-apac-mas" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "httptools" },
@@ -1041,6 +1047,7 @@ requires-dist = [
     { name = "boto3", marker = "extra == 's3'", specifier = ">=1.35.0" },
     { name = "cachetools", specifier = ">=5.5.0" },
     { name = "cage-client", marker = "extra == 'advisor'", directory = "packages/cage-client" },
+    { name = "cage-jurisdiction-apac-mas", directory = "packages/cage-jurisdiction-apac-mas" },
     { name = "clickhouse-connect", marker = "extra == 'clickhouse'", specifier = ">=0.7.0" },
     { name = "cryptography", specifier = ">=50.0.0" },
     { name = "cybernetic-governance-engine", extras = ["finance"], marker = "extra == 'advisor'" },

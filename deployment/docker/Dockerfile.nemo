@@ -42,11 +42,12 @@ ENV UV_PYTHON=/usr/bin/python3.12 \
     UV_PYTHON_DOWNLOADS=never \
     UV_LINK_MODE=copy
 
-# Copy dependency definitions and standalone cage-client package source (builder
-# only — uv builds a non-editable wheel into /app/.venv; packages/ is never copied
-# into the runtime stage).
+# Copy dependency definitions and standalone workspace package sources (builder
+# only — uv builds non-editable wheels into /app/.venv; packages/ is removed
+# before copying into the runtime stage).
 COPY pyproject.toml uv.lock ./
 COPY packages/cage-client /app/packages/cage-client
+COPY packages/cage-jurisdiction-apac-mas /app/packages/cage-jurisdiction-apac-mas
 
 # Create virtual env
 RUN uv venv
@@ -82,8 +83,10 @@ RUN uv tool run --from grpcio-tools==1.81.1 python -m grpc_tools.protoc \
   sed -i 's/^import nemo_pb2 as nemo__pb2$/from src.gateway.protos import nemo_pb2 as nemo__pb2/' \
   /app/src/gateway/protos/nemo_pb2_grpc.py
 
-# Install the project itself so entry-point metadata exists in the image.
-RUN uv pip install --no-deps .
+# Install the project itself so entry-point metadata exists in the image,
+# then drop builder workspace sources before copying /app to runtime.
+RUN uv pip install --no-deps . \
+ && rm -rf /app/packages
 
 # ---------------------------------------------------------------------------
 # Stage 2 — runtime

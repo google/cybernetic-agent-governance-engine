@@ -56,11 +56,12 @@ RUN uv venv /app/.venv
 ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Copy dependency definitions and standalone cage-client package source (builder
-# only — uv builds a non-editable wheel into /app/.venv/lib/.../site-packages;
+# Copy dependency definitions and standalone workspace package sources (builder
+# only — uv builds non-editable wheels into /app/.venv/lib/.../site-packages;
 # packages/ is never copied into the runtime stage).
 COPY pyproject.toml uv.lock ./
 COPY packages/cage-client /app/packages/cage-client
+COPY packages/cage-jurisdiction-apac-mas /app/packages/cage-jurisdiction-apac-mas
 
 # Install locked dependencies exactly as resolved by uv lock.
 # --frozen enforces the lockfile; --no-dev skips test/lint extras.
@@ -114,6 +115,25 @@ COPY src/integrations /app/src/integrations
 COPY config /app/config
 COPY compliance /app/compliance
 COPY README.md /app/README.md
+
+# Parameterized single-posture Docker build support (D7; multi-posture CI defaults: all).
+ARG CAGE_BUILD_REGION=all
+ARG CAGE_BUILD_DOMAIN=all
+RUN case "${CAGE_BUILD_REGION}" in \
+      all|US_FED|EU_ECB|APAC_MAS) ;; \
+      *) echo "Invalid CAGE_BUILD_REGION=${CAGE_BUILD_REGION} (expected all|US_FED|EU_ECB|APAC_MAS)" >&2; exit 1 ;; \
+    esac \
+ && case "${CAGE_BUILD_DOMAIN}" in \
+      all|finance|healthcare|physical_ai) ;; \
+      *) echo "Invalid CAGE_BUILD_DOMAIN=${CAGE_BUILD_DOMAIN} (expected all|finance|healthcare|physical_ai)" >&2; exit 1 ;; \
+    esac \
+ && if [ "${CAGE_BUILD_DOMAIN}" != "all" ]; then \
+      for d in finance healthcare physical_ai; do \
+        [ "$d" = "${CAGE_BUILD_DOMAIN}" ] || rm -rf "/app/src/cage_${d}"; \
+      done; \
+    fi
+ENV CAGE_BUILD_REGION=${CAGE_BUILD_REGION}
+ENV CAGE_BUILD_DOMAIN=${CAGE_BUILD_DOMAIN}
 
 ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:$PATH"

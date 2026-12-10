@@ -56,6 +56,7 @@ ENV UV_PYTHON=/usr/bin/python3.12 \
 # Copy dependency definitions — both files required for uv sync --frozen.
 # Build context must be the monorepo root so pyproject.toml and uv.lock are reachable.
 COPY pyproject.toml uv.lock ./
+COPY packages/cage-jurisdiction-apac-mas ./packages/cage-jurisdiction-apac-mas
 
 # Install locked dependencies exactly as resolved by uv lock.
 # --frozen enforces the lockfile; --no-dev skips test/lint extras.
@@ -70,7 +71,13 @@ COPY pyproject.toml uv.lock ./
 # --extra langfuse pulls the langfuse SDK
 # --extra inference pulls the OpenAI-compatible client for the remediation
 #   advisory and AARM narratives (no longer in the base install, POAM-2026-168)
-RUN uv sync --frozen --no-dev --no-install-project --no-build --extra compliance --extra langfuse --extra inference
+# C2 offline wheel build for non-editable path dependency (zero C compiler needed).
+RUN uv sync --frozen --no-dev --no-install-project --no-build \
+      --no-install-package cage-jurisdiction-apac-mas \
+      --extra compliance --extra langfuse --extra inference
+RUN uv build --wheel --out-dir /wheels packages/cage-jurisdiction-apac-mas \
+ && uv pip install --no-deps --python /app/.venv /wheels/*.whl \
+ && rm -rf /wheels /app/packages
 
 # ---------------------------------------------------------------------------
 # Stage 2 — runtime
@@ -105,6 +112,20 @@ COPY --chown=appuser:appuser src/integrations       /app/src/integrations/
 COPY --chown=appuser:appuser config                 /app/config/
 COPY --chown=appuser:appuser compliance             /app/compliance/
 COPY --chown=appuser:appuser README.md              /app/README.md
+
+# Parameterized single-posture Docker build support (D7; multi-posture CI defaults: all).
+ARG CAGE_BUILD_REGION=all
+ARG CAGE_BUILD_DOMAIN=all
+RUN case "${CAGE_BUILD_REGION}" in \
+      all|US_FED|EU_ECB|APAC_MAS) ;; \
+      *) echo "Invalid CAGE_BUILD_REGION=${CAGE_BUILD_REGION} (expected all|US_FED|EU_ECB|APAC_MAS)" >&2; exit 1 ;; \
+    esac \
+ && case "${CAGE_BUILD_DOMAIN}" in \
+      all|finance|healthcare|physical_ai) ;; \
+      *) echo "Invalid CAGE_BUILD_DOMAIN=${CAGE_BUILD_DOMAIN} (expected all|finance|healthcare|physical_ai)" >&2; exit 1 ;; \
+    esac
+ENV CAGE_BUILD_REGION=${CAGE_BUILD_REGION}
+ENV CAGE_BUILD_DOMAIN=${CAGE_BUILD_DOMAIN}
 
 # PYTHONPATH=/app allows both:
 #   - "compliance_bridge.main" (module at /app/compliance_bridge/)
