@@ -62,6 +62,8 @@ from __future__ import annotations
 import argparse
 import ast
 import atexit
+import contextlib
+import contextvars
 import functools
 import io
 import json
@@ -73,7 +75,8 @@ import subprocess
 import sys
 import tempfile
 import tokenize
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -86,13 +89,83 @@ REPO_ROOT = Path.cwd().resolve()
 STRICT_SYMBOL_ANCHORS = False
 
 
+@dataclass
+class _DocRefRunCache:
+    """Per-invocation cache active strictly inside an audit run (never leaked across runs)."""
+
+    batch_procs: dict[Path, subprocess.Popen[str]] = field(default_factory=dict)
+    ancestors: dict[Path, frozenset[str] | None] = field(default_factory=dict)
+    commit_checks: dict[tuple[Path, str], tuple[bool, str]] = field(
+        default_factory=dict
+    )
+    pinned_paths: dict[tuple[Path, str, str, str], tuple[bool, str]] = field(
+        default_factory=dict
+    )
+    pinned_tf_addrs: dict[tuple[Path, str, str], set[str]] = field(default_factory=dict)
+    active_catalog_declared: dict[Path, tuple[Any, Path, frozenset[str]] | None] = (
+        field(default_factory=dict)
+    )
+    pkg_paths: dict[tuple[Path, str, bool], Path] = field(default_factory=dict)
+    candidate_paths: dict[tuple[Path, Path, str, bool, bool], Path | None] = field(
+        default_factory=dict
+    )
+    anchor_checks: dict[
+        tuple[Path, str, str, bool, bool], tuple[bool, str, int, int]
+    ] = field(default_factory=dict)
+    py_symbol_checks: dict[tuple[Path, str], tuple[bool, str]] = field(
+        default_factory=dict
+    )
+
+    def close(self) -> None:
+        for proc in self.batch_procs.values():
+            try:
+                if proc.stdin is not None:
+                    proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=2)
+        self.batch_procs.clear()
+
+
+_ACTIVE_RUN_CACHE: contextvars.ContextVar[_DocRefRunCache | None] = (
+    contextvars.ContextVar("_ACTIVE_RUN_CACHE", default=None)
+)
+
+
+@contextlib.contextmanager
+def _ensure_run_cache() -> Iterator[_DocRefRunCache]:
+    existing = _ACTIVE_RUN_CACHE.get()
+    if existing is not None:
+        yield existing
+        return
+    cache = _DocRefRunCache()
+    token = _ACTIVE_RUN_CACHE.set(cache)
+    try:
+        yield cache
+    finally:
+        _ACTIVE_RUN_CACHE.reset(token)
+        cache.close()
+
+
 def _resolve_repo_or_package_path(
     repo_root: Path, rel_path: str, *, allow_in_tree_fallback: bool = True
 ) -> Path:
     """Resolve a repo-relative path on disk or via D3 catalog package ownership."""
+    run_cache = _ACTIVE_RUN_CACHE.get()
     norm = rel_path.removeprefix("./")
     direct = repo_root / norm
+    if run_cache is not None:
+        cache_key = (repo_root, norm, allow_in_tree_fallback)
+        cached = run_cache.pkg_paths.get(cache_key)
+        if cached is not None:
+            return cached
     if direct.exists():
+        if run_cache is not None:
+            run_cache.pkg_paths[(repo_root, norm, allow_in_tree_fallback)] = direct
         return direct
     for import_root in (repo_root, _SCRIPT_REPO_ROOT):
         if str(import_root) not in sys.path and (import_root / "src").is_dir():
@@ -104,21 +177,49 @@ def _resolve_repo_or_package_path(
     )
 
     try:
-        active_catalog, root = _load_active_catalog(
-            repo_root=repo_root, allow_absent_for_explicit_root=True
-        )
-        if active_catalog is None:
-            return direct
+        if run_cache is not None:
+            root_resolved = repo_root.resolve()
+            if root_resolved not in run_cache.active_catalog_declared:
+                active_catalog, root = _load_active_catalog(
+                    repo_root=repo_root, allow_absent_for_explicit_root=True
+                )
+                if active_catalog is None:
+                    run_cache.active_catalog_declared[root_resolved] = None
+                else:
+                    declared = frozenset(
+                        mapping.logical
+                        for entry in active_catalog.jurisdictions.values()
+                        if entry.origin == "package"
+                        for mapping in entry.artifacts
+                    )
+                    run_cache.active_catalog_declared[root_resolved] = (
+                        active_catalog,
+                        root,
+                        declared,
+                    )
+            cat_info = run_cache.active_catalog_declared[root_resolved]
+            if cat_info is None:
+                run_cache.pkg_paths[(repo_root, norm, allow_in_tree_fallback)] = direct
+                return direct
+            active_catalog, root, declared = cat_info
+        else:
+            active_catalog, root = _load_active_catalog(
+                repo_root=repo_root, allow_absent_for_explicit_root=True
+            )
+            if active_catalog is None:
+                return direct
+            declared = frozenset(
+                mapping.logical
+                for entry in active_catalog.jurisdictions.values()
+                if entry.origin == "package"
+                for mapping in entry.artifacts
+            )
         norm_clean = "/".join(p for p in norm.split("/") if p not in ("", "."))
-        declared = {
-            mapping.logical
-            for entry in active_catalog.jurisdictions.values()
-            if entry.origin == "package"
-            for mapping in entry.artifacts
-        }
         if norm_clean not in declared:
+            if run_cache is not None:
+                run_cache.pkg_paths[(repo_root, norm, allow_in_tree_fallback)] = direct
             return direct
-        return resolve_logical_artifact(
+        resolved = resolve_logical_artifact(
             norm,
             catalog=active_catalog,
             repo_root=root,
@@ -126,7 +227,12 @@ def _resolve_repo_or_package_path(
             allow_in_tree_fallback=allow_in_tree_fallback,
             allow_absent_catalog_for_explicit_root=True,
         )
+        if run_cache is not None:
+            run_cache.pkg_paths[(repo_root, norm, allow_in_tree_fallback)] = resolved
+        return resolved
     except JurisdictionCatalogError:
+        if run_cache is not None:
+            run_cache.pkg_paths[(repo_root, norm, allow_in_tree_fallback)] = direct
         return direct
 
 
@@ -496,6 +602,26 @@ def is_template_or_pattern(text: str) -> bool:
     return False
 
 
+@functools.lru_cache(maxsize=2048)
+def _read_text_cached(resolved_path: Path, mtime_ns: int, size: int) -> str | None:
+    del mtime_ns, size
+    try:
+        return resolved_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _file_lines(resolved_path: Path) -> list[str] | None:
+    try:
+        st = resolved_path.stat()
+    except OSError:
+        return None
+    text = _read_text_cached(resolved_path.resolve(), st.st_mtime_ns, st.st_size)
+    if text is None:
+        return None
+    return text.splitlines()
+
+
 def _validate_line_anchor(
     resolved_path: Path, target_path_str: str, *, allow_colon: bool = False
 ) -> tuple[bool, str]:
@@ -514,9 +640,9 @@ def _validate_line_anchor(
             f"Line anchor '{anchor_label}' targets directory '{resolved_path.name}', not a file",
         )
     try:
-        file_lines = resolved_path.read_text(
-            encoding="utf-8", errors="replace"
-        ).splitlines()
+        file_lines = _file_lines(resolved_path)
+        if file_lines is None:
+            raise OSError(f"unreadable file: {resolved_path}")
         total_lines = len(file_lines)
     except Exception as err:
         return (
@@ -574,6 +700,17 @@ def _resolve_candidate_path(
     ):
         return None
 
+    has_file_anchor = bool(
+        LINE_ANCHOR_PATTERN.search(stripped_target)
+        or COLON_LINE_SPEC_PATTERN.match(stripped_target)
+        or HASH_SYMBOL_ANCHOR_PATTERN.search(stripped_target)
+        or DOUBLE_COLON_ANCHOR_PATTERN.match(stripped_target)
+    )
+    run_cache = _ACTIVE_RUN_CACHE.get()
+    cand_key = (REPO_ROOT, base_dir, clean_target, has_file_anchor, markdown_link)
+    if run_cache is not None and cand_key in run_cache.candidate_paths:
+        return run_cache.candidate_paths[cand_key]
+
     if markdown_link:
         candidates = (
             [REPO_ROOT / clean_target.lstrip("/")]
@@ -588,18 +725,14 @@ def _resolve_candidate_path(
             else [REPO_ROOT / norm, base_dir / clean_target]
         )
 
-    has_file_anchor = bool(
-        LINE_ANCHOR_PATTERN.search(stripped_target)
-        or COLON_LINE_SPEC_PATTERN.match(stripped_target)
-        or HASH_SYMBOL_ANCHOR_PATTERN.search(stripped_target)
-        or DOUBLE_COLON_ANCHOR_PATTERN.match(stripped_target)
-    )
     for cand in candidates:
         try:
             resolved = cand.resolve()
             if resolved.exists():
                 if has_file_anchor and not resolved.is_file():
                     continue
+                if run_cache is not None:
+                    run_cache.candidate_paths[cand_key] = resolved
                 return resolved
         except Exception:
             continue
@@ -616,9 +749,14 @@ def _resolve_candidate_path(
                 if pkg_resolved.exists():
                     if has_file_anchor and not pkg_resolved.is_file():
                         continue
-                    return pkg_resolved.resolve()
+                    resolved_pkg = pkg_resolved.resolve()
+                    if run_cache is not None:
+                        run_cache.candidate_paths[cand_key] = resolved_pkg
+                    return resolved_pkg
         except Exception:
             continue
+    if run_cache is not None:
+        run_cache.candidate_paths[cand_key] = None
     return None
 
 
@@ -631,6 +769,24 @@ def _validate_resolved_path_anchors(
     anchor_stats: AnchorStats | None = None,
 ) -> tuple[bool, str]:
     """Validate optional line, ::symbol, or #symbol anchors against an existing resolved path."""
+    run_cache = _ACTIVE_RUN_CACHE.get()
+    anchor_key = (
+        resolved,
+        clean_target,
+        stripped_target,
+        allow_colon_anchor,
+        STRICT_SYMBOL_ANCHORS,
+    )
+    if run_cache is not None and anchor_key in run_cache.anchor_checks:
+        cached_ok, cached_reason, d_tier1, d_tier2 = run_cache.anchor_checks[anchor_key]
+        if anchor_stats is not None:
+            anchor_stats.tier1_structural += d_tier1
+            anchor_stats.tier2_scoped_subtoken += d_tier2
+        return cached_ok, cached_reason
+
+    local_stats = AnchorStats() if run_cache is not None else None
+    stats_target = local_stats if local_stats is not None else anchor_stats
+
     line_match = LINE_ANCHOR_PATTERN.search(stripped_target)
     colon_line_match = (
         COLON_LINE_SPEC_PATTERN.match(stripped_target)
@@ -644,40 +800,53 @@ def _validate_resolved_path_anchors(
                 if line_match
                 else f":{colon_line_match.group('spec')}"  # type: ignore[union-attr]
             )
-            return (
+            res = (
                 False,
                 f"Unpinned line-number anchor '{anchor_lbl}' is forbidden on live file "
                 f"'{resolved.name}'; use a structural symbol anchor (#symbol or ::symbol) "
                 f"or pin to '<sha>:{clean_target}'",
             )
-        return _validate_line_anchor(
-            resolved, stripped_target, allow_colon=allow_colon_anchor
+        else:
+            res = _validate_line_anchor(
+                resolved, stripped_target, allow_colon=allow_colon_anchor
+            )
+    else:
+        dbl_match = (
+            DOUBLE_COLON_ANCHOR_PATTERN.match(stripped_target)
+            if allow_colon_anchor
+            else None
         )
+        if dbl_match is not None:
+            res = resolve_symbol_anchor(
+                resolved,
+                dbl_match.group("anchor"),
+                subtoken_sep="#",
+                anchor_stats=stats_target,
+            )
+        else:
+            hash_match = HASH_SYMBOL_ANCHOR_PATTERN.search(stripped_target)
+            if hash_match is not None:
+                raw_anchor = hash_match.group("anchor")
+                res = resolve_symbol_anchor(
+                    resolved,
+                    raw_anchor,
+                    subtoken_sep=":",
+                    anchor_stats=stats_target,
+                )
+            else:
+                res = (True, "")
 
-    dbl_match = (
-        DOUBLE_COLON_ANCHOR_PATTERN.match(stripped_target)
-        if allow_colon_anchor
-        else None
-    )
-    if dbl_match is not None:
-        return resolve_symbol_anchor(
-            resolved,
-            dbl_match.group("anchor"),
-            subtoken_sep="#",
-            anchor_stats=anchor_stats,
+    if run_cache is not None and local_stats is not None:
+        run_cache.anchor_checks[anchor_key] = (
+            res[0],
+            res[1],
+            local_stats.tier1_structural,
+            local_stats.tier2_scoped_subtoken,
         )
-
-    hash_match = HASH_SYMBOL_ANCHOR_PATTERN.search(stripped_target)
-    if hash_match is not None:
-        raw_anchor = hash_match.group("anchor")
-        return resolve_symbol_anchor(
-            resolved,
-            raw_anchor,
-            subtoken_sep=":",
-            anchor_stats=anchor_stats,
-        )
-
-    return True, ""
+        if anchor_stats is not None:
+            anchor_stats.tier1_structural += local_stats.tier1_structural
+            anchor_stats.tier2_scoped_subtoken += local_stats.tier2_scoped_subtoken
+    return res
 
 
 def verify_file_path(
@@ -752,19 +921,142 @@ def _history_unavailable(repo_root: Path) -> str:
     return ""
 
 
-def verify_pinned_path(commit: str, parent: str, path: str) -> tuple[bool, str]:
-    """Verify `<commit>[^]:<path>`: an ancestor of HEAD whose tree holds *path*."""
-    unavailable = _history_unavailable(REPO_ROOT)
+_DEFAULT_GIT = _git
+
+
+def _batch_git_object(
+    run_cache: _DocRefRunCache, repo_root: Path, spec: str
+) -> tuple[bool, str, str]:
+    """Return ``(ok, oid, obj_type)`` via persistent ``git cat-file --batch-check``."""
+    if (
+        _git is not _DEFAULT_GIT
+        or not spec
+        or "\n" in spec
+        or "\r" in spec
+        or spec.startswith("-")
+    ):
+        return False, "", "fallback"
+    git_bin = shutil.which("git")
+    if git_bin is None:
+        return False, "", "fallback"
+    resolved_root = repo_root.resolve()
+    proc = run_cache.batch_procs.get(resolved_root)
+    if proc is None or proc.poll() is not None:
+        proc = subprocess.Popen(
+            [git_bin, "cat-file", "--batch-check"],
+            cwd=resolved_root,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            bufsize=1,
+        )
+        run_cache.batch_procs[resolved_root] = proc
+    if proc.stdin is None or proc.stdout is None:
+        return False, "", "fallback"
+    try:
+        proc.stdin.write(spec + "\n")
+        proc.stdin.flush()
+        resp = proc.stdout.readline()
+    except OSError:
+        return False, "", "fallback"
+    if not resp:
+        return False, "", "fallback"
+    stripped = resp.rstrip("\r\n")
+    if stripped.endswith((" missing", " ambiguous", " excluded")):
+        return False, "", "missing"
+    parts = stripped.rsplit(" ", 2)
+    if (
+        len(parts) == 3
+        and len(parts[0]) >= 40
+        and parts[2].isdigit()
+        and all(ch in "0123456789abcdef" for ch in parts[0].lower())
+    ):
+        return True, parts[0], parts[1]
+    return False, "", "fallback"
+
+
+def _head_ancestors(
+    run_cache: _DocRefRunCache, repo_root: Path
+) -> frozenset[str] | None:
+    if _git is not _DEFAULT_GIT:
+        return None
+    resolved_root = repo_root.resolve()
+    if resolved_root not in run_cache.ancestors:
+        ok, out = _git(resolved_root, "rev-list", "HEAD")
+        run_cache.ancestors[resolved_root] = (
+            frozenset(out.splitlines()) if ok and out else None
+        )
+    return run_cache.ancestors[resolved_root]
+
+
+def _verify_pinned_path_uncached(
+    repo_root: Path, commit: str, parent: str, path: str
+) -> tuple[bool, str]:
+    unavailable = _history_unavailable(repo_root)
     if unavailable:
         return False, unavailable
-    if not _git(REPO_ROOT, "cat-file", "-e", f"{commit}^{{commit}}")[0]:
-        return False, f"'{commit}' is not a commit in this repository"
-    if not _git(REPO_ROOT, "merge-base", "--is-ancestor", commit, "HEAD")[0]:
-        return False, f"commit '{commit}' is not an ancestor of HEAD"
+    run_cache = _ACTIVE_RUN_CACHE.get()
+    if run_cache is None:
+        if not _git(repo_root, "cat-file", "-e", f"{commit}^{{commit}}")[0]:
+            return False, f"'{commit}' is not a commit in this repository"
+        if not _git(repo_root, "merge-base", "--is-ancestor", commit, "HEAD")[0]:
+            return False, f"commit '{commit}' is not an ancestor of HEAD"
+        revision = f"{commit}{parent}"
+        if not _git(repo_root, "cat-file", "-e", f"{revision}:{path}")[0]:
+            return False, f"'{path}' does not exist at {revision}"
+        return True, ""
+
+    resolved_root = repo_root.resolve()
+    commit_key = (resolved_root, commit)
+    commit_status = run_cache.commit_checks.get(commit_key)
+    if commit_status is None:
+        b_ok, oid, obj_type = _batch_git_object(
+            run_cache, resolved_root, f"{commit}^{{commit}}"
+        )
+        if obj_type == "fallback":
+            is_commit = _git(repo_root, "cat-file", "-e", f"{commit}^{{commit}}")[0]
+            oid = ""
+        else:
+            is_commit = b_ok and obj_type == "commit"
+        if not is_commit:
+            commit_status = (False, f"'{commit}' is not a commit in this repository")
+        else:
+            ancestors = _head_ancestors(run_cache, resolved_root)
+            if ancestors is not None and oid:
+                is_anc = oid in ancestors
+            else:
+                is_anc = _git(repo_root, "merge-base", "--is-ancestor", commit, "HEAD")[
+                    0
+                ]
+            if not is_anc:
+                commit_status = (
+                    False,
+                    f"commit '{commit}' is not an ancestor of HEAD",
+                )
+            else:
+                commit_status = (True, "")
+        run_cache.commit_checks[commit_key] = commit_status
+
+    if not commit_status[0]:
+        return commit_status
+
     revision = f"{commit}{parent}"
-    if not _git(REPO_ROOT, "cat-file", "-e", f"{revision}:{path}")[0]:
+    p_ok, _oid, p_type = _batch_git_object(
+        run_cache, resolved_root, f"{revision}:{path}"
+    )
+    if p_type == "fallback":
+        exists = _git(repo_root, "cat-file", "-e", f"{revision}:{path}")[0]
+    else:
+        exists = p_ok and p_type in {"blob", "tree", "commit"}
+    if not exists:
         return False, f"'{path}' does not exist at {revision}"
     return True, ""
+
+
+def verify_pinned_path(commit: str, parent: str, path: str) -> tuple[bool, str]:
+    """Verify `<commit>[^]:<path>`: an ancestor of HEAD whose tree holds *path*."""
+    return _verify_pinned_path_in_root(REPO_ROOT, commit, parent, path)
 
 
 _PIN_BLOB_ROOT: list[Path] = []
@@ -1056,7 +1348,7 @@ def verify_terraform_snippet(
     return None
 
 
-@functools.lru_cache(maxsize=256)
+@functools.lru_cache(maxsize=2048)
 def _get_python_file_symbols(py_path: Path, _depth: int = 0) -> set[str]:
     """Collect defined, imported, attribute, and identifier-constant symbols from a Python file."""
     try:
@@ -1095,7 +1387,7 @@ def _get_python_file_symbols(py_path: Path, _depth: int = 0) -> set[str]:
     return syms
 
 
-@functools.lru_cache(maxsize=256)
+@functools.lru_cache(maxsize=2048)
 def _get_python_symbol_spans(py_path: Path) -> list[tuple[str, int, int]]:
     """Return (name, start_line, end_line) for functions and classes in a Python file."""
     try:
@@ -1110,7 +1402,7 @@ def _get_python_symbol_spans(py_path: Path) -> list[tuple[str, int, int]]:
     return spans
 
 
-@functools.lru_cache(maxsize=64)
+@functools.lru_cache(maxsize=512)
 def _get_yaml_uuid_span(yaml_path: Path, uuid_str: str) -> tuple[int, int] | None:
     """Return the (start_line, end_line) of a `- uuid: <uuid_str>` list item in a YAML file."""
     try:
@@ -1909,14 +2201,14 @@ def _strip_line_comments_outside_quotes(
     return "\n".join(cleaned_lines)
 
 
-def _strip_comments_in_span(resolved_path: Path, start_line: int, end_line: int) -> str:
-    """Return non-comment source lines in [start_line, end_line] for Tier 2 subtoken checks."""
-    try:
-        all_lines = resolved_path.read_text(
-            encoding="utf-8", errors="replace"
-        ).splitlines(keepends=True)
-    except OSError:
+@functools.lru_cache(maxsize=1024)
+def _strip_comments_in_span_cached(
+    resolved_path: Path, mtime_ns: int, size: int, start_line: int, end_line: int
+) -> str:
+    text = _read_text_cached(resolved_path, mtime_ns, size)
+    if text is None:
         return ""
+    all_lines = text.splitlines(keepends=True)
     snippet = "".join(all_lines[max(0, start_line - 1) : end_line])
     suffix = resolved_path.suffix.lower()
     if suffix == ".py":
@@ -1963,6 +2255,17 @@ def _strip_comments_in_span(resolved_path: Path, start_line: int, end_line: int)
             snippet, allow_hash=True, allow_slash=False, allow_sql_dash=False
         )
     return snippet
+
+
+def _strip_comments_in_span(resolved_path: Path, start_line: int, end_line: int) -> str:
+    """Return non-comment source lines in [start_line, end_line] for Tier 2 subtoken checks."""
+    try:
+        st = resolved_path.stat()
+    except OSError:
+        return ""
+    return _strip_comments_in_span_cached(
+        resolved_path.resolve(), st.st_mtime_ns, st.st_size, start_line, end_line
+    )
 
 
 def resolve_symbol_anchor(
@@ -2071,6 +2374,31 @@ def resolve_symbol_anchor(
     return True, ""
 
 
+@functools.lru_cache(maxsize=1024)
+def _python_top_level_defs_cached(
+    resolved_path: Path, mtime_ns: int, size: int
+) -> tuple[bool, frozenset[str] | str]:
+    del mtime_ns, size
+    try:
+        tree = ast.parse(resolved_path.read_text(encoding="utf-8"))
+        top_level_defs = {
+            node.name
+            for node in tree.body
+            if isinstance(
+                node,
+                (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+            )
+        }
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        top_level_defs.add(target.id)
+        return True, frozenset(top_level_defs)
+    except Exception as err:
+        return False, str(err)
+
+
 def verify_python_symbol(symbol_str: str) -> tuple[bool, str]:
     """Verify qualified module.Symbol references (e.g. src.gateway.symbolic_governor.SymbolicGovernor)."""
     if is_template_or_pattern(symbol_str):
@@ -2080,6 +2408,12 @@ def verify_python_symbol(symbol_str: str) -> tuple[bool, str]:
     if len(parts) < 2 or parts[0] not in {"src", "tests"}:
         return True, ""
 
+    run_cache = _ACTIVE_RUN_CACHE.get()
+    sym_key = (REPO_ROOT, symbol_str)
+    if run_cache is not None and sym_key in run_cache.py_symbol_checks:
+        return run_cache.py_symbol_checks[sym_key]
+
+    result: tuple[bool, str] | None = None
     for i in range(len(parts), 0, -1):
         candidate_path = REPO_ROOT.joinpath(*parts[:i])
         candidate_file = candidate_path.with_suffix(".py")
@@ -2092,41 +2426,46 @@ def verify_python_symbol(symbol_str: str) -> tuple[bool, str]:
             if candidate_init.is_file():
                 candidate_file = candidate_init
             elif candidate_path.is_dir() and not candidate_file.is_file():
-                return True, ""
+                result = (True, "")
+                break
             symbol_name = ".".join(parts[i:])
             if not symbol_name:
-                return True, ""
+                result = (True, "")
+                break
 
             try:
-                tree = ast.parse(candidate_file.read_text(encoding="utf-8"))
-                top_level_defs = {
-                    node.name
-                    for node in tree.body
-                    if isinstance(
-                        node,
-                        (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
-                    )
-                }
-                for node in tree.body:
-                    if isinstance(node, ast.Assign):
-                        for target in node.targets:
-                            if isinstance(target, ast.Name):
-                                top_level_defs.add(target.id)
-
-                root_symbol = symbol_name.split(".")[0]
-                if root_symbol not in top_level_defs:
-                    return (
-                        False,
-                        f"Symbol '{root_symbol}' not found in {candidate_file.relative_to(REPO_ROOT)}",
-                    )
-                return True, ""
+                st = candidate_file.stat()
+                ok, payload = _python_top_level_defs_cached(
+                    candidate_file.resolve(), st.st_mtime_ns, st.st_size
+                )
             except Exception as err:
-                return (
+                result = (
                     False,
                     f"Failed to parse {candidate_file.relative_to(REPO_ROOT)}: {err}",
                 )
+                break
+            if not ok:
+                result = (
+                    False,
+                    f"Failed to parse {candidate_file.relative_to(REPO_ROOT)}: {payload}",
+                )
+                break
+            assert isinstance(payload, frozenset)
+            root_symbol = symbol_name.split(".")[0]
+            if root_symbol not in payload:
+                result = (
+                    False,
+                    f"Symbol '{root_symbol}' not found in {candidate_file.relative_to(REPO_ROOT)}",
+                )
+                break
+            result = (True, "")
+            break
 
-    return False, f"Could not resolve module path for symbol '{symbol_str}'"
+    if result is None:
+        result = (False, f"Could not resolve module path for symbol '{symbol_str}'")
+    if run_cache is not None:
+        run_cache.py_symbol_checks[sym_key] = result
+    return result
 
 
 def _audit_line_references_and_contextual_symbols(
@@ -2762,7 +3101,9 @@ def _check_pinned_lines(
     contain at least one non-generic clause token. Generic tokens may
     corroborate a citation alongside a specific identifier, never alone.
     """
-    flines = blob.read_text(encoding="utf-8", errors="replace").splitlines()
+    flines = _file_lines(blob)
+    if flines is None:
+        flines = []
     total = len(flines)
     for start, end in spans:
         if start < 1 or end < start or end > total:
@@ -2899,6 +3240,16 @@ def audit_markdown_file(
     anchor_stats: AnchorStats | None = None,
 ) -> list[Issue]:
     """Scan a single markdown file for broken file paths, links, and code symbols."""
+    with _ensure_run_cache() as run_cache:
+        return _audit_markdown_file_in_run(path, run_cache, anchor_stats=anchor_stats)
+
+
+def _audit_markdown_file_in_run(
+    path: Path,
+    run_cache: _DocRefRunCache,
+    *,
+    anchor_stats: AnchorStats | None = None,
+) -> list[Issue]:
     issues: list[Issue] = []
     try:
         content = path.read_text(encoding="utf-8")
@@ -2927,10 +3278,16 @@ def audit_markdown_file(
             pm = PINNED_PATH_PATTERN.match(cm.group(1).strip())
             if pm and pm["path"].endswith(".tf"):
                 rev = f"{pm['commit']}{pm['parent']}"
-                ok, out = _git(REPO_ROOT, "show", f"{rev}:{pm['path']}")
-                if ok:
-                    for blk in _parse_tf_blocks(out, Path(pm["path"])):
-                        pinned_tf_addrs.add(blk.address)
+                tf_key = (REPO_ROOT.resolve(), rev, pm["path"])
+                addrs = run_cache.pinned_tf_addrs.get(tf_key)
+                if addrs is None:
+                    addrs = set()
+                    ok, out = _git(REPO_ROOT, "show", f"{rev}:{pm['path']}")
+                    if ok:
+                        for blk in _parse_tf_blocks(out, Path(pm["path"])):
+                            addrs.add(blk.address)
+                    run_cache.pinned_tf_addrs[tf_key] = addrs
+                pinned_tf_addrs.update(addrs)
 
         # 1. Standard Markdown links: [Text](target)
         local_link_labels: list[tuple[int, int]] = []
@@ -3249,17 +3606,16 @@ def _audit_ring3_census_claims(path: Path, lines: list[str]) -> list[Issue]:
 def _verify_pinned_path_in_root(
     repo_root: Path, commit: str, parent: str, path: str
 ) -> tuple[bool, str]:
-    unavailable = _history_unavailable(repo_root)
-    if unavailable:
-        return False, unavailable
-    if not _git(repo_root, "cat-file", "-e", f"{commit}^{{commit}}")[0]:
-        return False, f"'{commit}' is not a commit in this repository"
-    if not _git(repo_root, "merge-base", "--is-ancestor", commit, "HEAD")[0]:
-        return False, f"commit '{commit}' is not an ancestor of HEAD"
-    revision = f"{commit}{parent}"
-    if not _git(repo_root, "cat-file", "-e", f"{revision}:{path}")[0]:
-        return False, f"'{path}' does not exist at {revision}"
-    return True, ""
+    run_cache = _ACTIVE_RUN_CACHE.get()
+    if run_cache is None:
+        return _verify_pinned_path_uncached(repo_root, commit, parent, path)
+    key = (repo_root.resolve(), commit, parent, path)
+    cached = run_cache.pinned_paths.get(key)
+    if cached is not None:
+        return cached
+    res = _verify_pinned_path_uncached(repo_root, commit, parent, path)
+    run_cache.pinned_paths[key] = res
+    return res
 
 
 def _find_line_1(raw_lines: list[str], needle: str) -> int:
@@ -3587,6 +3943,20 @@ def audit_oscal_and_lula_yaml(
 ) -> list[Issue]:
     """Validate duplicate-key-free YAML syntax, #uuid hrefs, local hrefs, and narrative paths
     across `compliance/oscal/*.yaml`, `compliance/lula/*.yaml`, and HOLDS census rows."""
+    with _ensure_run_cache():
+        return _audit_oscal_and_lula_yaml_in_run(
+            repo_root=repo_root,
+            scoped_files=scoped_files,
+            anchor_stats=anchor_stats,
+        )
+
+
+def _audit_oscal_and_lula_yaml_in_run(
+    repo_root: Path | None = None,
+    scoped_files: list[Path] | None = None,
+    *,
+    anchor_stats: AnchorStats | None = None,
+) -> list[Issue]:
     root = (repo_root or REPO_ROOT).resolve()
     issues: list[Issue] = []
     oscal_dir = root / "compliance" / "oscal"
@@ -4125,19 +4495,20 @@ def main(argv: list[str] | None = None) -> int:
             print(msg)
         return 1
 
-    for f in files:
-        file_issues = audit_markdown_file(f, anchor_stats=anchor_stats)
-        all_issues.extend(file_issues)
+    with _ensure_run_cache():
+        for f in files:
+            file_issues = audit_markdown_file(f, anchor_stats=anchor_stats)
+            all_issues.extend(file_issues)
 
-    if run_yaml:
-        all_issues.extend(
-            audit_oscal_and_lula_yaml(
-                REPO_ROOT, scoped_files=scoped_yaml, anchor_stats=anchor_stats
+        if run_yaml:
+            all_issues.extend(
+                audit_oscal_and_lula_yaml(
+                    REPO_ROOT, scoped_files=scoped_yaml, anchor_stats=anchor_stats
+                )
             )
-        )
 
-    if not args.path:
-        all_issues.extend(audit_version_hygiene(REPO_ROOT))
+        if not args.path:
+            all_issues.extend(audit_version_hygiene(REPO_ROOT))
 
     out_lines: list[str] = [
         f"Anchor accounting: structural_anchors={anchor_stats.tier1_structural}, "

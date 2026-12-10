@@ -174,6 +174,40 @@ def test_wheel_smoke_triggers_and_lockfile_constraints() -> None:
         assert '--constraint "$LOCK_CONSTRAINTS"' in text
 
 
+def test_relocation_dry_run_pr_path_gating_and_push_unconditional() -> None:
+    """`relocation-dry-run` must be path-gated on PRs and unconditional on push: main."""
+    ci_data = yaml.safe_load(CI_YML_PATH.read_text(encoding="utf-8"))
+    job = ci_data["jobs"]["relocation-dry-run"]
+    assert job.get("if") is None
+
+    steps = job["steps"]
+    assert steps[0]["with"]["fetch-depth"] == 0
+
+    changed_step = steps[1]
+    assert changed_step["id"] == "changed"
+    diff_run = changed_step["run"]
+    assert 'if [ "$EVENT_NAME" != "pull_request" ]; then' in diff_run
+    assert 'echo "run=true" >> "$GITHUB_OUTPUT"' in diff_run
+    assert 'echo "run=false" >> "$GITHUB_OUTPUT"' in diff_run
+    assert 'git diff --name-only "$BASE_SHA"...HEAD --' in diff_run
+    for needle in (
+        "config/jurisdictions.json",
+        "packages/",
+        "proof/",
+        "scripts/check_relocation_dry_run.py",
+        "scripts/lib/",
+        "src/gateway/governance/",
+        "compliance/lula/",
+        "tests/",
+        ".github/workflows/ci.yml",
+    ):
+        assert needle in diff_run
+
+    for step in steps[2:]:
+        assert step.get("if") == "steps.changed.outputs.run == 'true'", step.get("name")
+    assert "scripts/check_relocation_dry_run.py" in steps[-1]["run"]
+
+
 def test_command_payload_hygiene_runs_standalone_without_pythonpath() -> None:
     """`scripts/check_command_payload_hygiene.py` must run cleanly without PYTHONPATH=. set."""
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}

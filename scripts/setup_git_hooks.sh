@@ -181,7 +181,7 @@ existing_lines: list[str] = []
 if log_path.is_file():
     existing_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
 
-had_leak_guard = False
+had_leak_guard = os.environ.get("CAGE_LEAK_GUARD") == "pass"
 premature_marker = f"\tbranch={branch}\ttree={tree}\tgates=9/9\tleak_guard=pass"
 if existing_lines and premature_marker in existing_lines[-1]:
     existing_lines.pop()
@@ -230,23 +230,119 @@ run_gate "ruff_check" "${repo_ruff}" check .
 run_gate "ruff_format" "${repo_ruff}" format --check .
 run_gate "mypy" "${repo_mypy}" src/ scripts/ proof/ packages/*/src/ deployment/
 
+pool_specs=()
 for gate_script in "${gate_scripts[@]}"; do
   if [[ -f "${gate_script}" ]]; then
-    run_gate "${gate_script#scripts/}" "${repo_py}" "${gate_script}"
+    pool_specs+=("${gate_script}")
   fi
 done
 
 if [[ -f "scripts/check_ftra_registry_staleness.py" ]]; then
-  run_gate "check_ftra_registry_staleness.py" "${repo_py}" scripts/check_ftra_registry_staleness.py --strict
+  pool_specs+=("scripts/check_ftra_registry_staleness.py --strict")
 fi
 
 if [[ -f "scripts/check_oscal_claim_census.py" ]]; then
-  run_gate "check_oscal_claim_census.py" "${repo_py}" scripts/check_oscal_claim_census.py \
-    --verify-rendered docs/compliance/OSCAL_EVIDENCE_CLAIM_REGISTER.md
+  pool_specs+=("scripts/check_oscal_claim_census.py --verify-rendered docs/compliance/OSCAL_EVIDENCE_CLAIM_REGISTER.md")
 fi
 
 if [[ -f "scripts/generate_agent_state_schema.py" ]]; then
-  run_gate "generate_agent_state_schema.py" "${repo_py}" scripts/generate_agent_state_schema.py --check
+  pool_specs+=("scripts/generate_agent_state_schema.py --check")
+fi
+
+if [[ "${#pool_specs[@]}" -gt 0 ]]; then
+  current_gate="gate_pool"
+  POOL_PROGRESS_FILE="${inline_progress_file}" \
+  POOL_PYTHON="${repo_py}" \
+  "${repo_py}" - "${pool_specs[@]}" <<'POOL_PY'
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import os
+import pathlib
+import shlex
+import subprocess
+import sys
+
+progress_path = pathlib.Path(os.environ["POOL_PROGRESS_FILE"])
+repo_py = os.environ["POOL_PYTHON"]
+specs = sys.argv[1:]
+
+# Schedule slowest read-only checks first so tail latency packs cleanly.
+slow_rank = {
+    "scripts/check_standard_citations.py": 0,
+    "scripts/check_producer_consumer_keys.py": 1,
+    "scripts/check_doc_references.py": 2,
+    "scripts/check_stpa_freshness.py": 3,
+    "scripts/check_policy_drift.py": 4,
+    "scripts/check_ftra_registry_staleness.py": 5,
+    "scripts/check_poam_lula_divergence.py": 6,
+    "scripts/check_scan_normalization.py": 7,
+    "scripts/check_fail_closed_coverage.py": 8,
+    "scripts/check_vendor_brands.py": 9,
+    "scripts/check_violation_quarantine_ledger.py": 10,
+    "scripts/check_posture_guard_integrity.py": 11,
+    "scripts/check_oscal_claim_census.py": 12,
+    "scripts/check_daemon_lifespans.py": 13,
+    "scripts/check_mechanism_references.py": 14,
+    "scripts/check_k8s_terraform_parity.py": 15,
+}
+
+
+def _gate_name(spec: str) -> str:
+    return pathlib.Path(shlex.split(spec)[0]).name
+
+
+def _priority(item: tuple[int, str]) -> tuple[int, int]:
+    idx, spec = item
+    script = shlex.split(spec)[0]
+    return (slow_rank.get(script, 100), idx)
+
+
+raw_workers = os.environ.get("CAGE_PRECOMMIT_WORKERS", "")
+if raw_workers.isdigit() and int(raw_workers) >= 1:
+    workers = min(int(raw_workers), len(specs), 16)
+else:
+    workers = min(max(2, os.cpu_count() or 4), len(specs), 8)
+
+
+def _run_one(spec: str) -> tuple[str, subprocess.CompletedProcess[str]]:
+    argv = [repo_py, *shlex.split(spec)]
+    proc = subprocess.run(argv, capture_output=True, text=True, check=False)
+    return spec, proc
+
+
+progress_path.write_text("0\n" + _gate_name(specs[0]) + "\n", encoding="utf-8")
+
+passed = 0
+failures: list[tuple[str, int, str, str]] = []
+ordered = [spec for _, spec in sorted(enumerate(specs), key=_priority)]
+
+with ThreadPoolExecutor(max_workers=workers) as pool:
+    futures = [pool.submit(_run_one, spec) for spec in ordered]
+    for fut in as_completed(futures):
+        spec, proc = fut.result()
+        gate_label = _gate_name(spec)
+        if proc.returncode == 0:
+            passed += 1
+            current = failures[0][0] if failures else gate_label
+            progress_path.write_text(f"{passed}\n{current}\n", encoding="utf-8")
+        else:
+            failures.append((gate_label, proc.returncode, proc.stdout, proc.stderr))
+            for pending in futures:
+                pending.cancel()
+            progress_path.write_text(
+                f"{passed}\n{failures[0][0]}\n", encoding="utf-8"
+            )
+
+if failures:
+    for gate_label, rc, out, err in failures:
+        sys.stderr.write(f"❌  pre-commit gate failed ({gate_label}, rc={rc}):\n")
+        if out:
+            sys.stderr.write(out if out.endswith("\n") else out + "\n")
+        if err:
+            sys.stderr.write(err if err.endswith("\n") else err + "\n")
+    sys.exit(failures[0][1] or 1)
+POOL_PY
+  : > "${inline_progress_file}"
+  gates_passed=$((gates_passed + ${#pool_specs[@]}))
 fi
 
 INLINE_PROGRESS_FILE="${inline_progress_file}" "${repo_py}" - <<'PY'
