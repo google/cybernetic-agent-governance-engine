@@ -38,6 +38,8 @@ dependencies = [
     # version even though aiohttp is pulled in transitively.
     "aiohttp>=3.14.4",
     "prometheus-client>=0.20.0",
+    # Non-editable workspace jurisdiction data package (Phase 1 PR 6a packaging seam)
+    "cage-jurisdiction-apac-mas==0.1.0",
 ]
 
 # The kernel uses asyncio.timeout (src/gateway/governance/kms_signer.py) and
@@ -348,6 +350,7 @@ override-dependencies = [
 
 [tool.uv.sources]
 cage-client = { path = "packages/cage-client", editable = false }
+cage-jurisdiction-apac-mas = { path = "packages/cage-jurisdiction-apac-mas", editable = false }
 en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 
 [project.scripts]

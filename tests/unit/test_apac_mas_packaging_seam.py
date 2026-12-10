@@ -1,0 +1,209 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Packaging-seam contract tests for ``cage-jurisdiction-apac-mas`` (Phase 1 PR 6a)."""
+
+from __future__ import annotations
+
+import importlib.metadata
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import tomllib
+
+pytestmark = [pytest.mark.unit, pytest.mark.local]
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+PKG_ROOT = REPO_ROOT / "packages" / "cage-jurisdiction-apac-mas"
+
+SIX_DOCKERFILES: tuple[Path, ...] = (
+    REPO_ROOT / "Dockerfile",
+    REPO_ROOT / "deployment" / "docker" / "Dockerfile.nemo",
+    REPO_ROOT / "deployment" / "docker" / "Dockerfile.local-dev",
+    REPO_ROOT / "src" / "gateway" / "Dockerfile",
+    REPO_ROOT / "src" / "integrations" / "inference_stub" / "Dockerfile",
+    REPO_ROOT / "src" / "compliance_bridge" / "Dockerfile",
+)
+
+D7_PARAMETERIZED_DOCKERFILES: tuple[Path, ...] = (
+    REPO_ROOT / "Dockerfile",
+    REPO_ROOT / "src" / "gateway" / "Dockerfile",
+    REPO_ROOT / "src" / "compliance_bridge" / "Dockerfile",
+)
+
+
+def _joined_instructions(dockerfile: Path) -> list[str]:
+    raw = dockerfile.read_text(encoding="utf-8").replace("\\\n", " ")
+    return [
+        line.strip()
+        for line in raw.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
+def test_apac_mas_package_skeleton_and_lockfile_contract() -> None:
+    """Package metadata, root pyproject pin, and uv.lock agree on non-editable packaging."""
+    pkg_pyproject = tomllib.loads((PKG_ROOT / "pyproject.toml").read_text("utf-8"))
+    assert pkg_pyproject["build-system"]["build-backend"] == "uv_build"
+    assert pkg_pyproject["build-system"]["requires"] == ["uv_build>=0.12.2,<0.14"]
+
+    pkg_project = pkg_pyproject["project"]
+    assert pkg_project["name"] == "cage-jurisdiction-apac-mas"
+    assert pkg_project["version"] == "0.1.0"
+    assert pkg_project.get("dependencies", []) == []
+
+    assert (PKG_ROOT / "LICENSE").is_file()
+    import_pkg = PKG_ROOT / "src" / "cage_jurisdiction_apac_mas"
+    assert (import_pkg / "__init__.py").is_file()
+    assert (import_pkg / "data").is_dir()
+
+    root_pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text("utf-8"))
+    deps: list[str] = root_pyproject["project"]["dependencies"]
+    assert any(d.startswith("cage-jurisdiction-apac-mas==") for d in deps), deps
+
+    sources = root_pyproject["tool"]["uv"]["sources"]
+    assert sources["cage-jurisdiction-apac-mas"] == {
+        "path": "packages/cage-jurisdiction-apac-mas",
+        "editable": False,
+    }
+
+    lock_data = tomllib.loads((REPO_ROOT / "uv.lock").read_text("utf-8"))
+    matches = [
+        pkg
+        for pkg in lock_data.get("package", [])
+        if pkg.get("name") == "cage-jurisdiction-apac-mas"
+    ]
+    assert len(matches) == 1
+    assert matches[0]["version"] == "0.1.0"
+    assert matches[0]["source"] == {"directory": "packages/cage-jurisdiction-apac-mas"}
+
+
+def test_installed_apac_mas_dist_exposes_data_without_importing_module() -> None:
+    """D1: installed dist exposes data/ via importlib.metadata with no module import."""
+    dist = importlib.metadata.distribution("cage-jurisdiction-apac-mas")
+    assert dist.version == "0.1.0"
+
+    direct_url_raw = dist.read_text("direct_url.json")
+    if direct_url_raw is not None:
+        direct_url = json.loads(direct_url_raw)
+        assert direct_url.get("dir_info", {}).get("editable") is not True, direct_url
+
+    located_root = Path(str(dist.locate_file("cage_jurisdiction_apac_mas")))
+    assert located_root.is_dir(), located_root
+    assert (located_root / "data").is_dir(), list(located_root.iterdir())
+
+    probe = (
+        "import importlib.metadata, pathlib, sys; "
+        "dist = importlib.metadata.distribution('cage-jurisdiction-apac-mas'); "
+        "root = pathlib.Path(str(dist.locate_file('cage_jurisdiction_apac_mas'))); "
+        "assert (root / 'data').is_dir(); "
+        "assert 'cage_jurisdiction_apac_mas' not in sys.modules"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_all_six_dockerfiles_wire_apac_mas_package_and_strip_builder_sources() -> None:
+    """All 6 Dockerfiles COPY the package before uv sync and never ship /app/packages."""
+    for dockerfile in SIX_DOCKERFILES:
+        instructions = _joined_instructions(dockerfile)
+        copy_idx = next(
+            (
+                i
+                for i, line in enumerate(instructions)
+                if line.startswith("COPY ")
+                and "packages/cage-jurisdiction-apac-mas" in line
+            ),
+            None,
+        )
+        sync_idx = next(
+            (
+                i
+                for i, line in enumerate(instructions)
+                if line.startswith("RUN ") and re.search(r"\buv\s+sync\b", line)
+            ),
+            None,
+        )
+        rel = dockerfile.relative_to(REPO_ROOT).as_posix()
+        assert copy_idx is not None, (
+            f"{rel} missing COPY for cage-jurisdiction-apac-mas"
+        )
+        assert sync_idx is not None, f"{rel} missing uv sync"
+        assert copy_idx < sync_idx, f"{rel} must COPY package before uv sync"
+
+        for line in instructions:
+            if line.startswith("COPY "):
+                assert "{" not in line, f"{rel} uses brace expansion in COPY: {line}"
+
+    # 3 images using COPY --from=builder /app /app + local-dev must strip /app/packages
+    for dockerfile in (
+        REPO_ROOT / "src" / "gateway" / "Dockerfile",
+        REPO_ROOT / "deployment" / "docker" / "Dockerfile.nemo",
+        REPO_ROOT / "src" / "integrations" / "inference_stub" / "Dockerfile",
+        REPO_ROOT / "deployment" / "docker" / "Dockerfile.local-dev",
+    ):
+        instructions = _joined_instructions(dockerfile)
+        assert any(
+            "rm -rf" in line and "/app/packages" in line for line in instructions
+        ), f"{dockerfile.relative_to(REPO_ROOT)} must remove /app/packages"
+
+    # C2 offline build recipe for compliance_bridge
+    cb_instructions = _joined_instructions(
+        REPO_ROOT / "src" / "compliance_bridge" / "Dockerfile"
+    )
+    cb_sync = next(
+        line
+        for line in cb_instructions
+        if line.startswith("RUN ") and re.search(r"\buv\s+sync\b", line)
+    )
+    for required_flag in (
+        "--frozen",
+        "--no-dev",
+        "--no-install-project",
+        "--no-build",
+        "--no-install-package cage-jurisdiction-apac-mas",
+        "--extra compliance",
+        "--extra langfuse",
+        "--extra inference",
+    ):
+        assert required_flag in cb_sync, cb_sync
+
+    assert any(
+        "uv build --wheel --out-dir /wheels packages/cage-jurisdiction-apac-mas" in line
+        and "uv pip install --no-deps --python /app/.venv /wheels/*.whl" in line
+        and "rm -rf /wheels /app/packages" in line
+        for line in cb_instructions
+    ), "compliance_bridge/Dockerfile missing C2 wheel build/install/cleanup step"
+
+
+def test_d7_single_posture_build_args_preserve_multi_posture_defaults() -> None:
+    """D7 CAGE_BUILD_REGION / CAGE_BUILD_DOMAIN args default cleanly to multi-posture."""
+    for dockerfile in D7_PARAMETERIZED_DOCKERFILES:
+        text = dockerfile.read_text(encoding="utf-8")
+        rel = dockerfile.relative_to(REPO_ROOT).as_posix()
+        assert "ARG CAGE_BUILD_REGION=all" in text, rel
+        assert "ARG CAGE_BUILD_DOMAIN=all" in text, rel
+        assert "ENV CAGE_BUILD_REGION=${CAGE_BUILD_REGION}" in text, rel
+        assert "ENV CAGE_BUILD_DOMAIN=${CAGE_BUILD_DOMAIN}" in text, rel
+        assert "all|US_FED|EU_ECB|APAC_MAS" in text, rel
+        assert "all|finance|healthcare|physical_ai" in text, rel

@@ -30,6 +30,7 @@ ENV UV_PYTHON=/usr/bin/python3.12 \
     UV_LINK_MODE=copy
 
 COPY pyproject.toml uv.lock ./
+COPY packages/cage-jurisdiction-apac-mas /app/packages/cage-jurisdiction-apac-mas
 RUN uv venv --python /usr/bin/python3.12 /app/.venv
 ENV VIRTUAL_ENV=/app/.venv \
     UV_PYTHON=/app/.venv/bin/python \
@@ -40,6 +41,7 @@ RUN uv sync --frozen --no-dev --extra gateway --no-install-project
 COPY src/__init__.py /app/src/__init__.py
 COPY src/integrations/__init__.py /app/src/integrations/__init__.py
 COPY src/integrations/inference_stub /app/src/integrations/inference_stub
+RUN rm -rf /app/packages
 
 FROM ${WOLFI_BASE}
 

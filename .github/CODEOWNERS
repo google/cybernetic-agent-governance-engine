@@ -31,6 +31,7 @@
 /docs/CAGE_OPEN_INTEROP_SPEC.md         @lahlfors
 /docs/architecture/                     @lahlfors
 /packages/cage-client/                  @lahlfors
+/packages/cage-jurisdiction-*/          @lahlfors
 
 # Layer 2 — Domain Plugins
 /src/cage_finance/                      @lahlfors
