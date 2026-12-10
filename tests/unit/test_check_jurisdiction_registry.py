@@ -85,6 +85,19 @@ def _clone_config_tree(tmp_path: Path) -> Path:
                     resolve_artifact(region, logical, repo_root=REPO_ROOT), dst
                 )
         if isinstance(entry, dict) and entry.get("origin") == "package":
+            rt_file = tmp_path / "config" / "jurisdictions" / f"{region}_RUNTIME.json"
+            rt_doc = json.loads(rt_file.read_text(encoding="utf-8"))
+            cold_store = rt_doc.get("evidence", {}).pop("cold_store", None)
+            if isinstance(cold_store, dict):
+                rt_file.write_text(
+                    json.dumps(rt_doc, indent=2) + "\n", encoding="utf-8"
+                )
+                res_path = tmp_path / "config" / "compliance" / "residency.json"
+                res_doc = json.loads(res_path.read_text(encoding="utf-8"))
+                res_doc.setdefault("regions", {})[region] = cold_store
+                res_path.write_text(
+                    json.dumps(res_doc, indent=2) + "\n", encoding="utf-8"
+                )
             for pkg_only_key in (
                 "kind",
                 "distribution",
@@ -264,3 +277,253 @@ def test_planted_partial_correspondence_when_baselines_exist_but_runtime_table_o
         exact_expected_regions=False,
     )
     assert rc_ext == 0, errors_ext
+
+
+def _clone_package_repo_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, Path]:
+    """Clone config/, schemas/, and an isolated packaged APAC_MAS dist into tmp_path."""
+    from src.gateway.governance.jurisdiction import catalog as cat_mod
+    from src.gateway.governance.jurisdiction.catalog import compute_content_tree_sha256
+
+    test_dist = "cage-test-apac-mas"
+    test_import_pkg = "cage_test_apac_mas"
+    root = tmp_path / "repo"
+    site_dir = tmp_path / "site_packages"
+
+    (root / "config").mkdir(parents=True, exist_ok=True)
+    (root / "schemas").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(
+        REPO_ROOT / "config" / "jurisdictions.json",
+        root / "config" / "jurisdictions.json",
+    )
+    shutil.copy2(
+        REPO_ROOT / "schemas" / "jurisdictions.schema.json",
+        root / "schemas" / "jurisdictions.schema.json",
+    )
+    shutil.copy2(
+        REPO_ROOT / "schemas" / "jurisdiction_runtime.schema.json",
+        root / "schemas" / "jurisdiction_runtime.schema.json",
+    )
+    shutil.copytree(
+        REPO_ROOT / "config" / "jurisdictions", root / "config" / "jurisdictions"
+    )
+    shutil.copytree(REPO_ROOT / "config" / "compliance", root / "config" / "compliance")
+    shutil.copytree(REPO_ROOT / "config" / "thresholds", root / "config" / "thresholds")
+
+    src_pkg = (
+        REPO_ROOT
+        / "packages"
+        / "cage-jurisdiction-apac-mas"
+        / "src"
+        / "cage_jurisdiction_apac_mas"
+    )
+    repo_pkg_dir = root / "packages" / test_dist / "src" / test_import_pkg
+    shutil.copytree(src_pkg, repo_pkg_dir)
+
+    installed_pkg_dir = site_dir / test_import_pkg
+    shutil.copytree(src_pkg, installed_pkg_dir)
+    dist_info = site_dir / f"{test_import_pkg}-0.1.0.dist-info"
+    dist_info.mkdir(parents=True)
+    (dist_info / "METADATA").write_text(
+        f"Metadata-Version: 2.1\nName: {test_dist}\nVersion: 0.1.0\n",
+        encoding="utf-8",
+    )
+    (dist_info / "RECORD").write_text("", encoding="utf-8")
+
+    monkeypatch.syspath_prepend(str(site_dir))
+    cat_mod._CATALOG_CACHE.clear()
+    cat_mod._RUNTIME_METADATA_CACHE.clear()
+
+    def _update_apac(j: dict[str, Any]) -> None:
+        j["APAC_MAS"]["distribution"] = test_dist
+        j["APAC_MAS"]["content_tree_sha256"] = compute_content_tree_sha256(repo_pkg_dir)
+
+    _rewrite_catalog(root, _update_apac)
+    return root, site_dir
+
+
+def _refresh_cloned_apac_digest(root: Path, site_dir: Path) -> None:
+    from src.gateway.governance.jurisdiction import catalog as cat_mod
+    from src.gateway.governance.jurisdiction.catalog import compute_content_tree_sha256
+
+    test_dist = "cage-test-apac-mas"
+    test_import_pkg = "cage_test_apac_mas"
+    repo_pkg_dir = root / "packages" / test_dist / "src" / test_import_pkg
+    installed_pkg_dir = site_dir / test_import_pkg
+    shutil.rmtree(installed_pkg_dir)
+    shutil.copytree(repo_pkg_dir, installed_pkg_dir)
+    cat_mod._CATALOG_CACHE.clear()
+    cat_mod._RUNTIME_METADATA_CACHE.clear()
+    new_sha = compute_content_tree_sha256(repo_pkg_dir)
+    _rewrite_catalog(
+        root, lambda j: j["APAC_MAS"].__setitem__("content_tree_sha256", new_sha)
+    )
+
+
+def test_package_residency_shadowing_and_missing_cold_store_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Shadowed residency.json entry, duplicated cold_store, or missing cold_store fails."""
+    # 1. Re-adding APAC_MAS into residency.json alongside package entry fails closed.
+    root_shadow, _ = _clone_package_repo_tree(tmp_path / "shadow_pkg", monkeypatch)
+    res_path = root_shadow / "config" / "compliance" / "residency.json"
+    res_doc = json.loads(res_path.read_text(encoding="utf-8"))
+    res_doc["regions"]["APAC_MAS"] = copy.deepcopy(res_doc["regions"]["EU_ECB"])
+    res_path.write_text(json.dumps(res_doc, indent=2) + "\n", encoding="utf-8")
+    rc, errs = check_jurisdiction_registry(
+        repo_root=root_shadow,
+        runtime_jurisdictions=EXPECTED_CORE_REGIONS,
+        runtime_regional_profiles=EXPECTED_CORE_REGIONS,
+        runtime_framework_keys=FW_MAP,
+        runtime_supported_regions=EXPECTED_CORE_REGIONS,
+    )
+    assert rc == 1
+    assert any(
+        "Shadowed in-tree artifact still exists" in e and "APAC_MAS" in e for e in errs
+    ), errs
+
+    # 2. Adding evidence.cold_store onto an in_tree runtime file fails closed.
+    root_intree_dup, _ = _clone_package_repo_tree(
+        tmp_path / "shadow_intree", monkeypatch
+    )
+    us_rt = root_intree_dup / "config" / "jurisdictions" / "US_FED_RUNTIME.json"
+    us_doc = json.loads(us_rt.read_text(encoding="utf-8"))
+    us_doc["evidence"]["cold_store"] = {
+        "jurisdiction": "US",
+        "env_var": "EVIDENCE_COLD_STORE_BUCKET_US",
+        "allowed_locations": [
+            "us-central1",
+            "us-east1",
+            "us-east4",
+            "us-west1",
+            "us-east-1",
+        ],
+    }
+    us_rt.write_text(json.dumps(us_doc, indent=2) + "\n", encoding="utf-8")
+    rc2, errs2 = check_jurisdiction_registry(
+        repo_root=root_intree_dup,
+        runtime_jurisdictions=EXPECTED_CORE_REGIONS,
+        runtime_regional_profiles=EXPECTED_CORE_REGIONS,
+        runtime_framework_keys=FW_MAP,
+        runtime_supported_regions=EXPECTED_CORE_REGIONS,
+    )
+    assert rc2 == 1
+    assert any(
+        "Shadowed cold-store residency rule exists" in e and "US_FED" in e
+        for e in errs2
+    ), errs2
+
+    # 3. Removing evidence.cold_store from packaged APAC_MAS_RUNTIME.json fails closed.
+    root_missing, site_missing = _clone_package_repo_tree(
+        tmp_path / "missing_cold_store", monkeypatch
+    )
+    apac_rt = (
+        root_missing
+        / "packages"
+        / "cage-test-apac-mas"
+        / "src"
+        / "cage_test_apac_mas"
+        / "data"
+        / "jurisdictions"
+        / "APAC_MAS_RUNTIME.json"
+    )
+    apac_doc = json.loads(apac_rt.read_text(encoding="utf-8"))
+    del apac_doc["evidence"]["cold_store"]
+    apac_rt.write_text(json.dumps(apac_doc, indent=2) + "\n", encoding="utf-8")
+    _refresh_cloned_apac_digest(root_missing, site_missing)
+    rc3, errs3 = check_jurisdiction_registry(
+        repo_root=root_missing,
+        runtime_jurisdictions=EXPECTED_CORE_REGIONS,
+        runtime_regional_profiles=EXPECTED_CORE_REGIONS,
+        runtime_framework_keys=FW_MAP,
+        runtime_supported_regions=EXPECTED_CORE_REGIONS,
+    )
+    assert rc3 == 1
+    assert any(
+        "missing required evidence.cold_store" in e and "APAC_MAS" in e for e in errs3
+    ), errs3
+
+
+@pytest.mark.parametrize(
+    "mutation_kind",
+    [
+        "widen_apac_webhook_to_cold_store",
+        "narrow_apac_cold_store_to_match_webhook",
+        "disjoint_smaller_apac_webhook",
+        "widen_eu_webhook_to_cold_store",
+        "narrow_eu_cold_store_to_match_webhook",
+        "disjoint_smaller_eu_webhook",
+    ],
+)
+def test_planted_webhook_and_cold_store_subset_mutations_fail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation_kind: str
+) -> None:
+    """Planted widening, inverse cold-store narrowing, and smaller disjoint mutations all fail."""
+    root, site_dir = _clone_package_repo_tree(tmp_path, monkeypatch)
+    apac_rt = (
+        root
+        / "packages"
+        / "cage-test-apac-mas"
+        / "src"
+        / "cage_test_apac_mas"
+        / "data"
+        / "jurisdictions"
+        / "APAC_MAS_RUNTIME.json"
+    )
+    eu_rt = root / "config" / "jurisdictions" / "EU_ECB_RUNTIME.json"
+    res_path = root / "config" / "compliance" / "residency.json"
+
+    if mutation_kind == "widen_apac_webhook_to_cold_store":
+        doc = json.loads(apac_rt.read_text(encoding="utf-8"))
+        doc["webhook_residency"]["allowed_region_suffixes"] = list(
+            doc["evidence"]["cold_store"]["allowed_locations"]
+        )
+        apac_rt.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        _refresh_cloned_apac_digest(root, site_dir)
+    elif mutation_kind == "narrow_apac_cold_store_to_match_webhook":
+        doc = json.loads(apac_rt.read_text(encoding="utf-8"))
+        doc["evidence"]["cold_store"]["allowed_locations"] = list(
+            doc["webhook_residency"]["allowed_region_suffixes"]
+        )
+        apac_rt.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        _refresh_cloned_apac_digest(root, site_dir)
+    elif mutation_kind == "disjoint_smaller_apac_webhook":
+        doc = json.loads(apac_rt.read_text(encoding="utf-8"))
+        doc["webhook_residency"]["allowed_region_suffixes"] = [
+            "asia-southeast1",
+            "us-central1",
+        ]
+        apac_rt.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        _refresh_cloned_apac_digest(root, site_dir)
+    elif mutation_kind == "widen_eu_webhook_to_cold_store":
+        res_doc = json.loads(res_path.read_text(encoding="utf-8"))
+        eu_doc = json.loads(eu_rt.read_text(encoding="utf-8"))
+        eu_doc["webhook_residency"]["allowed_region_suffixes"] = list(
+            res_doc["regions"]["EU_ECB"]["allowed_locations"]
+        )
+        eu_rt.write_text(json.dumps(eu_doc, indent=2) + "\n", encoding="utf-8")
+    elif mutation_kind == "narrow_eu_cold_store_to_match_webhook":
+        eu_doc = json.loads(eu_rt.read_text(encoding="utf-8"))
+        res_doc = json.loads(res_path.read_text(encoding="utf-8"))
+        res_doc["regions"]["EU_ECB"]["allowed_locations"] = list(
+            eu_doc["webhook_residency"]["allowed_region_suffixes"]
+        )
+        res_path.write_text(json.dumps(res_doc, indent=2) + "\n", encoding="utf-8")
+    elif mutation_kind == "disjoint_smaller_eu_webhook":
+        eu_doc = json.loads(eu_rt.read_text(encoding="utf-8"))
+        eu_doc["webhook_residency"]["allowed_region_suffixes"] = [
+            "europe-west1",
+            "us-central1",
+        ]
+        eu_rt.write_text(json.dumps(eu_doc, indent=2) + "\n", encoding="utf-8")
+
+    rc, errs = check_jurisdiction_registry(
+        repo_root=root,
+        runtime_jurisdictions=EXPECTED_CORE_REGIONS,
+        runtime_regional_profiles=EXPECTED_CORE_REGIONS,
+        runtime_framework_keys=FW_MAP,
+        runtime_supported_regions=EXPECTED_CORE_REGIONS,
+    )
+    assert rc == 1
+    assert any("webhook" in e.lower() for e in errs), errs

@@ -170,6 +170,15 @@ class JurisdictionEntry:
 
 
 @dataclass(frozen=True)
+class ColdStoreResidency:
+    """Validated cold-storage evidence residency rule from runtime metadata."""
+
+    jurisdiction: str
+    env_var: str
+    allowed_locations: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class RuntimeMetadata:
     """Validated per-region runtime governance & compliance metadata."""
 
@@ -184,6 +193,7 @@ class RuntimeMetadata:
     erasure_citation: str | None
     worm_bucket_env_var: str
     webhook_allowed_region_suffixes: tuple[str, ...]
+    cold_store: ColdStoreResidency | None = None
 
 
 @dataclass(frozen=True)
@@ -1275,11 +1285,62 @@ def _parse_runtime_metadata_doc(
         erasure_citation = None
 
     evidence_obj = _require_mapping(doc.get("evidence"), field="evidence", ctx=ctx)
+    _check_exact_keys(
+        evidence_obj,
+        required=frozenset({"worm_bucket_env_var"}),
+        allowed=frozenset({"worm_bucket_env_var", "cold_store"}),
+        ctx=f"{ctx}.evidence",
+    )
     worm_bucket_env_var = _require_nonempty_str(
         evidence_obj.get("worm_bucket_env_var"),
         field="evidence.worm_bucket_env_var",
         ctx=ctx,
     )
+    cold_store: ColdStoreResidency | None = None
+    if "cold_store" in evidence_obj and evidence_obj["cold_store"] is not None:
+        cs_ctx = f"{ctx}.evidence.cold_store"
+        cs_obj = _require_mapping(
+            evidence_obj["cold_store"], field="evidence.cold_store", ctx=ctx
+        )
+        _check_exact_keys(
+            cs_obj,
+            required=frozenset({"jurisdiction", "env_var", "allowed_locations"}),
+            allowed=frozenset({"jurisdiction", "env_var", "allowed_locations"}),
+            ctx=cs_ctx,
+        )
+        cs_jurisdiction = _require_nonempty_str(
+            cs_obj.get("jurisdiction"), field="jurisdiction", ctx=cs_ctx
+        )
+        cs_env_var = _require_nonempty_str(
+            cs_obj.get("env_var"), field="env_var", ctx=cs_ctx
+        )
+        if not REGION_KEY_RE.fullmatch(cs_env_var):
+            raise JurisdictionCatalogError(
+                f"Runtime metadata schema invalid ({cs_ctx}): "
+                f"'env_var' ({cs_env_var!r}) must match {REGION_KEY_RE.pattern}"
+            )
+        raw_locs = cs_obj.get("allowed_locations")
+        if not isinstance(raw_locs, list) or not raw_locs:
+            raise JurisdictionCatalogError(
+                f"Runtime metadata schema invalid ({cs_ctx}): "
+                "'allowed_locations' must be a non-empty list"
+            )
+        normalized_locs = tuple(
+            _require_nonempty_str(loc, field="allowed_locations[]", ctx=cs_ctx)
+            .strip()
+            .lower()
+            for loc in raw_locs
+        )
+        if len(set(normalized_locs)) != len(normalized_locs):
+            raise JurisdictionCatalogError(
+                f"Runtime metadata schema invalid ({cs_ctx}): "
+                "'allowed_locations' must not contain duplicate entries"
+            )
+        cold_store = ColdStoreResidency(
+            jurisdiction=cs_jurisdiction,
+            env_var=cs_env_var,
+            allowed_locations=normalized_locs,
+        )
 
     webhook_obj = _require_mapping(
         doc.get("webhook_residency"), field="webhook_residency", ctx=ctx
@@ -1295,6 +1356,23 @@ def _parse_runtime_metadata_doc(
         for s in suffixes_raw
     )
 
+    if cold_store is not None:
+        webhook_set = {s.strip().lower() for s in suffixes}
+        cold_set = set(cold_store.allowed_locations)
+        extra_webhook = sorted(webhook_set - cold_set)
+        if extra_webhook:
+            raise JurisdictionCatalogError(
+                f"Runtime metadata webhook_residency violation ({ctx}): "
+                f"allowed_region_suffixes contains location(s) {extra_webhook} outside "
+                "evidence.cold_store.allowed_locations"
+            )
+        if webhook_set == cold_set:
+            raise JurisdictionCatalogError(
+                f"Runtime metadata webhook_residency violation ({ctx}): "
+                "allowed_region_suffixes equals evidence.cold_store.allowed_locations; "
+                "webhook allowlist must remain strictly narrower (webhook < cold_store)"
+            )
+
     return RuntimeMetadata(
         schema_version=schema_ver,
         region=region,
@@ -1307,6 +1385,7 @@ def _parse_runtime_metadata_doc(
         erasure_citation=erasure_citation,
         worm_bucket_env_var=worm_bucket_env_var,
         webhook_allowed_region_suffixes=suffixes,
+        cold_store=cold_store,
     )
 
 

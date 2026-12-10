@@ -393,14 +393,41 @@ class TestRegionGuard:
     ):
         monkeypatch.setenv("CAGE_ENV", "production")
         registry = _make_registry(region="APAC_MAS")
-        webhook_id = asyncio.run(
-            registry.register(
-                endpoint_url="https://svc.asia-southeast1.run.app/events",
-                event_types=["CBF_VIOLATION"],
-                secret="test-secret",
+        for loc in ("asia-southeast1", "asia-southeast2"):
+            webhook_id = asyncio.run(
+                registry.register(
+                    endpoint_url=f"https://svc.{loc}.run.app/events",
+                    event_types=["CBF_VIOLATION"],
+                    secret="test-secret",
+                )
             )
-        )
-        assert webhook_id is not None
+            assert webhook_id is not None
+
+    @pytest.mark.parametrize("posture", ["production", "staging"])
+    @pytest.mark.parametrize(
+        "cold_store_only_loc",
+        ["asia-east1", "ap-southeast-1", "ap-southeast-2"],
+    )
+    def test_apac_mas_rejects_cold_store_only_locations_for_webhook(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        posture: str,
+        cold_store_only_loc: str,
+    ) -> None:
+        """Webhook allowlist stays strictly narrower than APAC_MAS cold-store locations."""
+        from src.gateway.governance.evidence.residency import get_regional_rule
+
+        assert cold_store_only_loc in get_regional_rule("APAC_MAS").allowed_locations
+        monkeypatch.setenv("CAGE_ENV", posture)
+        registry = _make_registry(region="APAC_MAS")
+        with pytest.raises(ValueError, match="region guard"):
+            asyncio.run(
+                registry.register(
+                    endpoint_url=f"https://svc.{cold_store_only_loc}.run.app/events",
+                    event_types=["CBF_VIOLATION"],
+                    secret="test-secret",
+                )
+            )
 
     def test_eu_ecb_allows_region_as_subdomain_label_under_allowed_domain(
         self, monkeypatch: pytest.MonkeyPatch

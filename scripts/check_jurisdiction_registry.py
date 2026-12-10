@@ -25,7 +25,10 @@ Verifies that:
    - expected in-tree core regions (``{"US_FED", "EU_ECB", "APAC_MAS"}``);
    - ``config/compliance/*_BASELINE.json`` (including ``_region`` metadata);
    - ``config/thresholds/*_BASELINE.json`` (including ``_region`` / ``jurisdiction``);
-   - ``config/compliance/residency.json`` (``regions``);
+   - ``config/compliance/residency.json`` (``regions``, ``in_tree`` regions only) vs.
+     packaged ``evidence.cold_store`` inside ``*_RUNTIME.json`` (``package`` regions only),
+     failing closed on shadowed/missing entries and enforcing strict subset narrowing
+     ``set(webhook_residency.allowed_region_suffixes) < set(cold_store.allowed_locations)``;
    - ``src/gateway/governance/jurisdiction/registry.py`` (``JURISDICTIONS``);
    - ``src/gateway/governance/oscal_ssp_exporter.py`` (``REGIONAL_PROFILES`` &
      ``_REGION_TO_FRAMEWORK_KEY``); and
@@ -57,6 +60,7 @@ if str(_REPO_ROOT) not in sys.path:
 from src.gateway.governance.jurisdiction.catalog import (
     JurisdictionCatalog,
     JurisdictionCatalogError,
+    RuntimeMetadata,
     iter_resolved_artifacts,
     load_catalog,
     load_runtime_metadata,
@@ -244,6 +248,7 @@ def check_jurisdiction_registry(
     if errors:
         return 1, errors
 
+    loaded_runtime_by_region: dict[str, RuntimeMetadata] = {}
     for region, entry in catalog.jurisdictions.items():
         if entry.origin == "package":
             if not (
@@ -270,7 +275,7 @@ def check_jurisdiction_registry(
             )
         else:
             try:
-                load_runtime_metadata(
+                loaded_runtime_by_region[region] = load_runtime_metadata(
                     region,
                     catalog=catalog,
                     catalog_path=catalog_path,
@@ -356,30 +361,96 @@ def check_jurisdiction_registry(
         )
     )
 
+    in_tree_regions = {
+        r for r, e in catalog.jurisdictions.items() if e.origin == "in_tree"
+    }
+    package_regions = {
+        r for r, e in catalog.jurisdictions.items() if e.origin == "package"
+    }
+    raw_res_regions: dict[str, Any] = {}
     residency_path = repo_root / "config" / "compliance" / "residency.json"
     if not residency_path.is_file():
-        errors.append(f"Missing residency rules file: {residency_path}")
+        if in_tree_regions:
+            errors.append(f"Missing residency rules file: {residency_path}")
     else:
         try:
             residency_doc = json.loads(residency_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             errors.append(f"Unreadable or invalid JSON in {residency_path}: {exc}")
         else:
-            raw_res_regions = (
+            parsed_res_regions = (
                 residency_doc.get("regions")
                 if isinstance(residency_doc, dict)
                 else None
             )
-            if not isinstance(raw_res_regions, dict):
+            if not isinstance(parsed_res_regions, dict):
                 errors.append(f"{residency_path} must contain a 'regions' object")
             else:
+                raw_res_regions = parsed_res_regions
+                for pkg_region in sorted(package_regions & set(raw_res_regions)):
+                    errors.append(
+                        f"Shadowed in-tree artifact still exists for package region "
+                        f"{pkg_region!r}: config/compliance/residency.json (regions.{pkg_region})"
+                    )
                 errors.extend(
                     _diff_region_sets(
-                        source_name="config/jurisdictions.json",
-                        source_regions=catalog_regions,
+                        source_name="in-tree catalog regions (config/jurisdictions.json)",
+                        source_regions=in_tree_regions,
                         target_name="config/compliance/residency.json",
                         target_regions=set(raw_res_regions.keys()),
                     )
+                )
+
+    for region, entry in catalog.jurisdictions.items():
+        rt_meta = loaded_runtime_by_region.get(region)
+        cold_store_locations: set[str] | None = None
+        if entry.origin == "package":
+            if rt_meta is not None:
+                if rt_meta.cold_store is None:
+                    errors.append(
+                        f"Package region {region!r} missing required evidence.cold_store "
+                        f"in {entry.runtime_metadata_path}"
+                    )
+                else:
+                    cold_store_locations = set(rt_meta.cold_store.allowed_locations)
+        else:
+            if rt_meta is not None and rt_meta.cold_store is not None:
+                errors.append(
+                    f"Shadowed cold-store residency rule exists for in-tree region {region!r}: "
+                    f"{entry.runtime_metadata_path} defines evidence.cold_store alongside "
+                    "config/compliance/residency.json"
+                )
+            res_rule = raw_res_regions.get(region)
+            if isinstance(res_rule, dict):
+                locs = res_rule.get("allowed_locations")
+                if (
+                    isinstance(locs, list)
+                    and locs
+                    and all(isinstance(loc, str) and loc.strip() for loc in locs)
+                ):
+                    cold_store_locations = {loc.strip().lower() for loc in locs}
+                else:
+                    errors.append(
+                        f"config/compliance/residency.json regions.{region}.allowed_locations "
+                        "must be a non-empty list of non-empty strings"
+                    )
+
+        if rt_meta is not None and cold_store_locations is not None:
+            webhook_set = {
+                s.strip().lower() for s in rt_meta.webhook_allowed_region_suffixes
+            }
+            extra_webhook = sorted(webhook_set - cold_store_locations)
+            if extra_webhook:
+                errors.append(
+                    f"Webhook residency invariant violation for {region!r}: "
+                    f"webhook_residency.allowed_region_suffixes contains {extra_webhook} "
+                    "outside cold-storage allowed_locations"
+                )
+            elif webhook_set == cold_store_locations:
+                errors.append(
+                    f"Webhook residency invariant violation for {region!r}: "
+                    "webhook_residency.allowed_region_suffixes equals cold-storage "
+                    f"allowed_locations ({sorted(webhook_set)}); webhook allowlist must remain strictly narrower"
                 )
 
     if runtime_jurisdictions is None:

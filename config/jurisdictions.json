@@ -1,6 +1,6 @@
 {
   "schema_version": "cage-jurisdictions/1",
-  "manifest_sha256": "34a4e4bed944613497ba710ba2b5b4b760cf0926083ef72d6d767c819d87fd3d",
+  "manifest_sha256": "56e5c83138e3d2efafdada0173a113c85f8993efa78456850a95f76eb6306f5f",
   "jurisdictions": {
     "US_FED": {
       "origin": "in_tree",
@@ -72,7 +72,7 @@
       "kind": "data",
       "distribution": "cage-jurisdiction-apac-mas",
       "version": "0.1.0",
-      "content_tree_sha256": "d8922920d2c8f73eae016cece0dd64905752c2216fc6a6859a5dc1b15640f903",
+      "content_tree_sha256": "fe0549b0dc99dbc89ee1358b338089a4e1856bf0ea2acb50755fc9fa9f553f7a",
       "artifacts": [
         {
           "logical": "config/thresholds/APAC_MAS_BASELINE.json",

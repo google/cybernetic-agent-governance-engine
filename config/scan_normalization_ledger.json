@@ -198,6 +198,10 @@
       "class": "structural",
       "reason": "Validates region key, distribution name, semver, and 64-hex digest identifier formats in config/jurisdictions.json."
     },
+    "src/gateway/governance/jurisdiction/catalog.py::_parse_runtime_metadata_doc": {
+      "class": "structural",
+      "reason": "Validates evidence.cold_store.env_var environment-variable identifier format in per-region runtime metadata JSON."
+    },
     "src/gateway/governance/jurisdiction/catalog.py::load_catalog": {
       "class": "structural",
       "reason": "Validates 64-hex manifest_sha256 identifier format in config/jurisdictions.json."

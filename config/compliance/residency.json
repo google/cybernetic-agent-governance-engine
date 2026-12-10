@@ -33,17 +33,6 @@
         "eu-west-2",
         "eu-west-3"
       ]
-    },
-    "APAC_MAS": {
-      "jurisdiction": "Asia-Pacific (Monetary Authority of Singapore / MAS TRM §4.2)",
-      "env_var": "EVIDENCE_COLD_STORE_BUCKET_APAC",
-      "allowed_locations": [
-        "asia-southeast1",
-        "asia-southeast2",
-        "asia-east1",
-        "ap-southeast-1",
-        "ap-southeast-2"
-      ]
     }
   }
 }

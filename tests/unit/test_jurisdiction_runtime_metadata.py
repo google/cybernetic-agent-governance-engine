@@ -255,3 +255,100 @@ def test_refactored_runtime_readers_preserve_exact_regional_behavior(
     reg._check_region_guard("https://hook.europe-west1.run.app/events")
     with pytest.raises(ValueError, match="violates region guard"):
         reg._check_region_guard("https://hook.us-central1.run.app/events")
+
+
+def test_runtime_cold_store_and_webhook_strict_subset_mutations(
+    tmp_path: Path,
+) -> None:
+    """Packaged APAC_MAS cold_store vs webhook_residency enforces strict subset and fails closed on mutations."""
+    from src.gateway.governance.evidence.residency import get_regional_rule
+
+    apac_meta = load_runtime_metadata("APAC_MAS")
+    assert apac_meta.cold_store is not None
+    assert apac_meta.cold_store.env_var == "EVIDENCE_COLD_STORE_BUCKET_APAC"
+    assert set(apac_meta.webhook_allowed_region_suffixes) == {
+        "asia-southeast1",
+        "asia-southeast2",
+    }
+    assert set(apac_meta.cold_store.allowed_locations) == {
+        "asia-southeast1",
+        "asia-southeast2",
+        "asia-east1",
+        "ap-southeast-1",
+        "ap-southeast-2",
+    }
+    for region in ("US_FED", "EU_ECB"):
+        meta = load_runtime_metadata(region)
+        assert meta.cold_store is None
+        rule = get_regional_rule(region)
+        assert set(meta.webhook_allowed_region_suffixes) < set(rule.allowed_locations)
+    assert set(apac_meta.webhook_allowed_region_suffixes) < set(
+        apac_meta.cold_store.allowed_locations
+    )
+
+    # Plant mutations on a staged package runtime metadata file
+    base_rt_path = (
+        REPO_ROOT
+        / "packages"
+        / "cage-jurisdiction-apac-mas"
+        / "src"
+        / "cage_jurisdiction_apac_mas"
+        / "data"
+        / "jurisdictions"
+        / "APAC_MAS_RUNTIME.json"
+    )
+    base_rt = json.loads(base_rt_path.read_text(encoding="utf-8"))
+    base_cat = json.loads(
+        (REPO_ROOT / "config" / "jurisdictions.json").read_text(encoding="utf-8")
+    )
+
+    def _stage_and_load(mutated_rt: dict) -> None:
+        sub = tmp_path / "case"
+        if sub.exists():
+            import shutil
+
+            shutil.rmtree(sub)
+        rt_dst = sub / "config" / "jurisdictions" / "APAC_MAS_RUNTIME.json"
+        _write_json(rt_dst, mutated_rt)
+        in_tree_entry = copy.deepcopy(base_cat["jurisdictions"]["US_FED"])
+        in_tree_entry["framework_key"] = "MAS_FEAT"
+        in_tree_entry["runtime_metadata_path"] = (
+            "config/jurisdictions/APAC_MAS_RUNTIME.json"
+        )
+        cat_file = _write_json(
+            sub / "config" / "jurisdictions.json",
+            {
+                "schema_version": "cage-jurisdictions/1",
+                "manifest_sha256": compute_manifest_sha256({"APAC_MAS": in_tree_entry}),
+                "jurisdictions": {"APAC_MAS": in_tree_entry},
+            },
+        )
+        cat_mod._RUNTIME_METADATA_CACHE.clear()
+        load_runtime_metadata("APAC_MAS", catalog_path=cat_file, repo_root=sub)
+
+    # 1. Widen webhook to match cold_store (all 5 locations)
+    widened = copy.deepcopy(base_rt)
+    widened["webhook_residency"]["allowed_region_suffixes"] = list(
+        widened["evidence"]["cold_store"]["allowed_locations"]
+    )
+    with pytest.raises(JurisdictionCatalogError, match="strictly narrower"):
+        _stage_and_load(widened)
+
+    # 2. Inverse mutation: narrow cold_store to match webhook
+    narrowed_cold = copy.deepcopy(base_rt)
+    narrowed_cold["evidence"]["cold_store"]["allowed_locations"] = list(
+        narrowed_cold["webhook_residency"]["allowed_region_suffixes"]
+    )
+    with pytest.raises(JurisdictionCatalogError, match="strictly narrower"):
+        _stage_and_load(narrowed_cold)
+
+    # 3. Disjoint suffix of smaller cardinality (len 2 < 5)
+    disjoint = copy.deepcopy(base_rt)
+    disjoint["webhook_residency"]["allowed_region_suffixes"] = [
+        "asia-southeast1",
+        "us-central1",
+    ]
+    with pytest.raises(
+        JurisdictionCatalogError, match="outside evidence.cold_store.allowed_locations"
+    ):
+        _stage_and_load(disjoint)

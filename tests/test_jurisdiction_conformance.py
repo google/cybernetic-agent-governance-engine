@@ -173,11 +173,14 @@ def _build_real_region_bundle(
     def _read_bytes(logical: str) -> bytes:
         return _resolve_path(logical).read_bytes()
 
+    in_tree_residency = json.loads(_read_text("config/compliance/residency.json"))
+    include_in_tree_residency = region in in_tree_residency.get("regions", {})
+
     rel_paths = [
         f"config/compliance/{region}_BASELINE.json",
         f"config/thresholds/{region}_BASELINE.json",
         f"config/oscal/framework_mappings/{fw_map}.json",
-        "config/compliance/residency.json",
+        *(("config/compliance/residency.json",) if include_in_tree_residency else ()),
         entry["runtime_metadata_path"],
         ssp_rel,
         profile_rel,
@@ -201,7 +204,7 @@ def _build_real_region_bundle(
         "framework_mapping": json.loads(
             _read_text(f"config/oscal/framework_mappings/{fw_map}.json")
         ),
-        "residency": json.loads(_read_text("config/compliance/residency.json")),
+        **({"residency": in_tree_residency} if include_in_tree_residency else {}),
         "runtime_metadata": json.loads(_read_text(entry["runtime_metadata_path"])),
         "oscal": {
             "ssp": yaml.safe_load(_read_text(ssp_rel)),
@@ -813,6 +816,13 @@ def _mutate_bundle_case(case: str) -> tuple[dict[str, Any], set[str]]:
         b["catalog_entry"]["runtime_metadata_path"] = "unmapped/runtime.json"
         b["catalog_manifest"]["jurisdictions"]["bad-region"] = {}
         return b, {"bundle_structure", "manifest_integrity"}
+    if case == "malformed_runtime_cold_store":
+        b["runtime_metadata"]["evidence"]["cold_store"] = {
+            "jurisdiction": "",
+            "env_var": "",
+            "allowed_locations": [],
+        }
+        return b, {"bundle_structure", "digest_integrity"}
     if case == "lula_kubernetes_valid_shape_bad_component":
         b["lula_validations"][0]["document"]["component-definition"]["components"] = []
         res = b["lula_validations"][0]["document"]["component-definition"][
@@ -901,6 +911,7 @@ def _mutate_bundle_case(case: str) -> tuple[dict[str, Any], set[str]]:
         "ast_spi_syntax_error",
         "empty_bundle_object",
         "malformed_runtime_metadata_and_d2_fields",
+        "malformed_runtime_cold_store",
         "lula_kubernetes_valid_shape_bad_component",
         "ast_data_init_with_runtime_call",
         "lula_file_domain_and_validate_true",

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/google/cybernetic-agent-governance-engine/schemas/jurisdiction_runtime.schema.json",
   "title": "CAGE Per-Region Jurisdiction Runtime Metadata Schema",
-  "description": "Schema for config/jurisdictions/<REGION>_RUNTIME.json carrying jurisdiction-scoped control tables, SLA overrides, citations, and webhook endpoint residency suffixes. Note: webhook_residency.allowed_region_suffixes is deliberately narrower than config/compliance/residency.json cold-storage bucket locations and must never be auto-reconciled or widened from residency.json.",
+  "description": "Schema for <REGION>_RUNTIME.json carrying jurisdiction-scoped control tables, SLA overrides, citations, optional packaged evidence.cold_store residency, and webhook endpoint residency suffixes. Note: webhook_residency.allowed_region_suffixes is deliberately strictly narrower than cold-storage locations (config/compliance/residency.json or evidence.cold_store.allowed_locations) and must never be auto-reconciled or widened to match cold-storage locations.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -109,6 +109,34 @@
         "worm_bucket_env_var": {
           "type": "string",
           "pattern": "^[A-Z][A-Z0-9_]+$"
+        },
+        "cold_store": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "jurisdiction",
+            "env_var",
+            "allowed_locations"
+          ],
+          "properties": {
+            "jurisdiction": {
+              "type": "string",
+              "minLength": 1
+            },
+            "env_var": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]+$"
+            },
+            "allowed_locations": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
         }
       }
     },
