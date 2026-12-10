@@ -228,7 +228,7 @@ run_gate() {
 
 run_gate "ruff_check" "${repo_ruff}" check .
 run_gate "ruff_format" "${repo_ruff}" format --check .
-run_gate "mypy" "${repo_mypy}" src/ scripts/ proof/ packages/cage-client/src/ packages/cage-conformance/src/ deployment/
+run_gate "mypy" "${repo_mypy}" src/ scripts/ proof/ packages/*/src/ deployment/
 
 for gate_script in "${gate_scripts[@]}"; do
   if [[ -f "${gate_script}" ]]; then
@@ -385,18 +385,15 @@ if configmap_path.is_file() and rails_dir.is_dir():
             )
             sys.exit(1)
 
-# 4. Lula manifest README count parity (matches ci.yml lula-ai600-validation)
+# 4. Lula manifest README count parity (matches ci.yml lula-ai600-validation via shared D3 helper)
 _set_progress(3, "lula_readme_parity")
-lula_dir = pathlib.Path("compliance/lula")
-lula_readme = lula_dir / "README.md"
-if lula_dir.is_dir() and lula_readme.is_file():
-    disk_count = len(list(lula_dir.glob("lula-validation-*.yaml")))
-    readme_names = set(
-        re.findall(r"lula-validation-[a-z0-9_-]*\.yaml", lula_readme.read_text(encoding="utf-8"))
-    )
-    if disk_count != len(readme_names):
+if pathlib.Path("compliance/lula/README.md").is_file():
+    from scripts.check_lula_stub_count import verify_readme_manifest_count
+
+    ok_lula_cnt, disk_count, readme_count, _msg = verify_readme_manifest_count(pathlib.Path(".").resolve())
+    if not ok_lula_cnt:
         sys.stderr.write(
-            f"pre-commit: compliance/lula manifest count ({disk_count}) != README unique references ({len(readme_names)}).\n"
+            f"pre-commit: lula-validation-*.yaml manifest count ({disk_count}) != README unique references ({readme_count}).\n"
         )
         sys.exit(1)
 

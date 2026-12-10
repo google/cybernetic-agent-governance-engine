@@ -38,6 +38,14 @@ import pytest
 
 from src.gateway.governance import constants as const_mod
 from src.gateway.governance.env_posture import SUPPORTED_REGIONS
+from src.gateway.governance.jurisdiction.catalog import (
+    compute_manifest_sha256,
+    resolve_artifact,
+)
+
+
+def _compliance_baseline_path(region: str) -> Path:
+    return resolve_artifact(region, f"config/compliance/{region}_BASELINE.json")
 
 
 @pytest.mark.local
@@ -45,15 +53,10 @@ from src.gateway.governance.env_posture import SUPPORTED_REGIONS
 class TestHitlConstantsInBaselines:
     """Verify that HITL constants are present in all regional compliance baselines."""
 
-    @pytest.fixture
-    def baselines_dir(self) -> Path:
-        """Return the path to config/compliance (what the loader actually reads)."""
-        return Path(__file__).parent.parent / "config" / "compliance"
-
     @pytest.mark.parametrize("region", ["US_FED", "EU_ECB", "APAC_MAS"])
-    def test_baseline_contains_hitl_section(self, region: str, baselines_dir: Path):
+    def test_baseline_contains_hitl_section(self, region: str):
         """Verify that each regional baseline contains a _hitl section."""
-        baseline_path = baselines_dir / f"{region}_BASELINE.json"
+        baseline_path = _compliance_baseline_path(region)
         assert baseline_path.exists(), f"Baseline not found: {baseline_path}"
 
         with open(baseline_path, encoding="utf-8") as f:
@@ -62,9 +65,9 @@ class TestHitlConstantsInBaselines:
         assert "_hitl" in baseline, f"{region} baseline missing _hitl section"
 
     @pytest.mark.parametrize("region", ["US_FED", "EU_ECB", "APAC_MAS"])
-    def test_hitl_section_has_required_keys(self, region: str, baselines_dir: Path):
+    def test_hitl_section_has_required_keys(self, region: str):
         """Verify that _hitl section contains citation, sla_hours, etc."""
-        baseline_path = baselines_dir / f"{region}_BASELINE.json"
+        baseline_path = _compliance_baseline_path(region)
 
         with open(baseline_path, encoding="utf-8") as f:
             baseline = json.load(f)
@@ -91,10 +94,10 @@ class TestHitlConstantsInBaselines:
         ],
     )
     def test_hitl_citations_are_region_specific(
-        self, region: str, expected_substring: str, baselines_dir: Path
+        self, region: str, expected_substring: str
     ):
         """Verify that HITL citations are region-specific."""
-        baseline_path = baselines_dir / f"{region}_BASELINE.json"
+        baseline_path = _compliance_baseline_path(region)
 
         with open(baseline_path, encoding="utf-8") as f:
             baseline = json.load(f)
@@ -107,9 +110,9 @@ class TestHitlConstantsInBaselines:
         )
 
     @pytest.mark.parametrize("region", ["US_FED", "EU_ECB", "APAC_MAS"])
-    def test_hitl_sla_hours_is_numeric(self, region: str, baselines_dir: Path):
+    def test_hitl_sla_hours_is_numeric(self, region: str):
         """Verify that sla_hours is a numeric value."""
-        baseline_path = baselines_dir / f"{region}_BASELINE.json"
+        baseline_path = _compliance_baseline_path(region)
 
         with open(baseline_path, encoding="utf-8") as f:
             baseline = json.load(f)
@@ -129,14 +132,13 @@ class TestHitlConstantsLoading:
     """Verify that HITL constants are correctly loaded from baselines."""
 
     def test_load_hitl_constants_from_baselines(self):
-        """Invoke the real loader against config/compliance and verify all regions populate."""
-        compliance_dir = Path(__file__).parent.parent / "config" / "compliance"
+        """Invoke the real loader via catalog resolution and verify all regions populate."""
         const_mod.HITL_CITATIONS.clear()
         const_mod.HITL_SLA_HOURS.clear()
         const_mod.PII_RETENTION_AUTHORITY.clear()
         const_mod.INJECTION_CITATION.clear()
 
-        const_mod._load_hitl_constants_from_baselines(compliance_dir)
+        const_mod._load_hitl_constants_from_baselines()
 
         expected_regions = set(SUPPORTED_REGIONS)
         assert set(const_mod.HITL_CITATIONS) == expected_regions
@@ -213,11 +215,10 @@ class TestRegionalBehaviorParity:
 
     def test_us_fed_baseline_has_expected_hitl_values(self):
         """Verify that US_FED compliance baseline JSON has expected HITL values."""
-        baseline_path = (
-            Path(__file__).parent.parent
-            / "config"
-            / "compliance"
-            / "US_FED_BASELINE.json"
+        from src.gateway.governance.jurisdiction.catalog import resolve_artifact
+
+        baseline_path = resolve_artifact(
+            "US_FED", "config/compliance/US_FED_BASELINE.json"
         )
         with open(baseline_path, encoding="utf-8") as fh:
             baseline = json.load(fh)
@@ -233,11 +234,10 @@ class TestRegionalBehaviorParity:
 
     def test_eu_ecb_baseline_has_expected_hitl_values(self):
         """Verify that EU_ECB compliance baseline JSON has expected HITL values."""
-        baseline_path = (
-            Path(__file__).parent.parent
-            / "config"
-            / "compliance"
-            / "EU_ECB_BASELINE.json"
+        from src.gateway.governance.jurisdiction.catalog import resolve_artifact
+
+        baseline_path = resolve_artifact(
+            "EU_ECB", "config/compliance/EU_ECB_BASELINE.json"
         )
         with open(baseline_path, encoding="utf-8") as fh:
             baseline = json.load(fh)
@@ -253,11 +253,10 @@ class TestRegionalBehaviorParity:
 
     def test_apac_mas_baseline_has_expected_hitl_values(self):
         """Verify that APAC_MAS compliance baseline JSON has expected HITL values."""
-        baseline_path = (
-            Path(__file__).parent.parent
-            / "config"
-            / "compliance"
-            / "APAC_MAS_BASELINE.json"
+        from src.gateway.governance.jurisdiction.catalog import resolve_artifact
+
+        baseline_path = resolve_artifact(
+            "APAC_MAS", "config/compliance/APAC_MAS_BASELINE.json"
         )
         with open(baseline_path, encoding="utf-8") as fh:
             baseline = json.load(fh)
@@ -287,8 +286,10 @@ class TestRegionalBehaviorParity:
         assert not (repo_root / "src" / "cage_finance" / "constants.py").exists()
         for region in SUPPORTED_REGIONS:
             thresh = json.loads(
-                (
-                    repo_root / "config" / "thresholds" / f"{region}_BASELINE.json"
+                resolve_artifact(
+                    region,
+                    f"config/thresholds/{region}_BASELINE.json",
+                    repo_root=repo_root,
                 ).read_text(encoding="utf-8")
             )
             assert "_hitl" not in thresh, (
@@ -297,12 +298,12 @@ class TestRegionalBehaviorParity:
 
 
 def _copy_compliance_baselines(tmp_path: Path) -> Path:
-    src_dir = Path(__file__).parent.parent / "config" / "compliance"
     dst_dir = tmp_path / "compliance"
     dst_dir.mkdir(parents=True, exist_ok=True)
     for region in SUPPORTED_REGIONS:
         shutil.copy2(
-            src_dir / f"{region}_BASELINE.json", dst_dir / f"{region}_BASELINE.json"
+            resolve_artifact(region, f"config/compliance/{region}_BASELINE.json"),
+            dst_dir / f"{region}_BASELINE.json",
         )
     return dst_dir
 
@@ -461,5 +462,33 @@ class TestHitlLoaderFailClosed:
         fake_const.write_text("", encoding="utf-8")
 
         monkeypatch.setattr(const_mod, "__file__", str(fake_const))
+        # Missing catalog fails closed immediately before baseline lookup
+        with pytest.raises(RuntimeError, match="Jurisdiction catalog file not found"):
+            const_mod._load_hitl_constants_from_baselines()
+
+        # With catalog present as in-tree entries but APAC_MAS_BASELINE.json missing,
+        # fails closed naming the baseline regardless of whether repo APAC_MAS is relocated.
+        repo_root = Path(__file__).resolve().parents[1]
+        cat_doc = json.loads(
+            (repo_root / "config" / "jurisdictions.json").read_text(encoding="utf-8")
+        )
+        for entry in cat_doc.get("jurisdictions", {}).values():
+            if isinstance(entry, dict) and entry.get("origin") == "package":
+                for pkg_only_key in (
+                    "kind",
+                    "distribution",
+                    "version",
+                    "content_tree_sha256",
+                    "artifacts",
+                ):
+                    entry.pop(pkg_only_key, None)
+                entry["origin"] = "in_tree"
+                entry["trust_tier"] = "core"
+                if isinstance(entry.get("attestation"), dict):
+                    entry["attestation"]["mode"] = "in_tree_git"
+        cat_doc["manifest_sha256"] = compute_manifest_sha256(cat_doc["jurisdictions"])
+        (tmp_path / "config" / "jurisdictions.json").write_text(
+            json.dumps(cat_doc, indent=2) + "\n", encoding="utf-8"
+        )
         with pytest.raises(RuntimeError, match="APAC_MAS_BASELINE.json"):
             const_mod._load_hitl_constants_from_baselines()

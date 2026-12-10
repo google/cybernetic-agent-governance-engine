@@ -787,6 +787,7 @@ CI_GATES: tuple[GateSpec, ...] = (
 )
 
 TRACE_CONFORMANCE_SCRIPT = "check_trace_conformance"
+RELOCATION_DRY_RUN_SCRIPT = "check_relocation_dry_run"
 
 #: The SSP exporter checks AGENTS.md requires before POAM closure, and the APAC
 #: workflow's literal ``--ssp`` drift step.
@@ -827,12 +828,15 @@ _CI_SCRIPT_RE = re.compile(r"scripts/([A-Za-z0-9_]+)\.py")
 def ci_gate_inventory(ci_yml_text: str) -> dict[str, list[str]]:
     """Python scripts ci.yml names vs the gates this harness runs."""
     in_ci = sorted(set(_CI_SCRIPT_RE.findall(ci_yml_text)))
-    covered = {g.name for g in CI_GATES} | {TRACE_CONFORMANCE_SCRIPT}
+    covered = {g.name for g in CI_GATES} | {
+        TRACE_CONFORMANCE_SCRIPT,
+        RELOCATION_DRY_RUN_SCRIPT,
+    }
     return {
         "in_ci_yml": in_ci,
         "covered": sorted(set(in_ci) & covered),
         "not_covered": sorted(set(in_ci) - covered),
-        "not_in_ci_yml": sorted(covered - set(in_ci)),
+        "not_in_ci_yml": sorted((covered - {RELOCATION_DRY_RUN_SCRIPT}) - set(in_ci)),
     }
 
 

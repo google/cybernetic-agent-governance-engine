@@ -28,7 +28,12 @@ from scripts.check_jurisdiction_registry import (
     EXPECTED_CORE_REGIONS,
     check_jurisdiction_registry,
 )
-from src.gateway.governance.jurisdiction.catalog import compute_manifest_sha256
+from src.gateway.governance.jurisdiction.catalog import (
+    compute_manifest_sha256,
+    framework_keys_by_region,
+    load_catalog,
+    resolve_artifact,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
@@ -63,6 +68,41 @@ def _clone_config_tree(tmp_path: Path) -> Path:
         REPO_ROOT / "config" / "thresholds",
         tmp_path / "config" / "thresholds",
     )
+    cat_doc = json.loads(
+        (tmp_path / "config" / "jurisdictions.json").read_text(encoding="utf-8")
+    )
+    changed_cat = False
+    for region, entry in cat_doc.get("jurisdictions", {}).items():
+        for logical in (
+            f"config/jurisdictions/{region}_RUNTIME.json",
+            f"config/compliance/{region}_BASELINE.json",
+            f"config/thresholds/{region}_BASELINE.json",
+        ):
+            dst = tmp_path / logical
+            if not dst.is_file():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(
+                    resolve_artifact(region, logical, repo_root=REPO_ROOT), dst
+                )
+        if isinstance(entry, dict) and entry.get("origin") == "package":
+            for pkg_only_key in (
+                "kind",
+                "distribution",
+                "version",
+                "content_tree_sha256",
+                "artifacts",
+            ):
+                entry.pop(pkg_only_key, None)
+            entry["origin"] = "in_tree"
+            entry["trust_tier"] = "core"
+            if isinstance(entry.get("attestation"), dict):
+                entry["attestation"]["mode"] = "in_tree_git"
+            changed_cat = True
+    if changed_cat:
+        cat_doc["manifest_sha256"] = compute_manifest_sha256(cat_doc["jurisdictions"])
+        (tmp_path / "config" / "jurisdictions.json").write_text(
+            json.dumps(cat_doc, indent=2) + "\n", encoding="utf-8"
+        )
     return tmp_path
 
 
@@ -156,7 +196,11 @@ def test_planted_partial_correspondence_when_baselines_exist_but_runtime_table_o
 ) -> None:
     """Adding a region with baselines in place still fails if JURISDICTIONS or REGIONAL_PROFILES omits it."""
     root = _clone_config_tree(tmp_path)
-    all_four = EXPECTED_CORE_REGIONS | {"JP_FSA"}
+    base_fw = framework_keys_by_region(
+        catalog=load_catalog(root / "config" / "jurisdictions.json")
+    )
+    base_regions = set(base_fw.keys())
+    with_jp = base_regions | {"JP_FSA"}
     _rewrite_catalog(
         root,
         lambda j: j.__setitem__(
@@ -188,14 +232,16 @@ def test_planted_partial_correspondence_when_baselines_exist_but_runtime_table_o
     res_doc["regions"]["JP_FSA"] = copy.deepcopy(res_doc["regions"]["APAC_MAS"])
     res_path.write_text(json.dumps(res_doc, indent=2), encoding="utf-8")
 
-    # Even with all baselines present, JURISDICTIONS / REGIONAL_PROFILES / expected 3-region set fail loudly
+    # When exact_expected_regions=True, missing/extra region vs EXPECTED_CORE_REGIONS fails too;
+    # default exact_expected_regions=False still fails when JURISDICTIONS/REGIONAL_PROFILES diverge.
     rc, errors = check_jurisdiction_registry(
         repo_root=root,
         expected_regions=EXPECTED_CORE_REGIONS,
-        runtime_jurisdictions=EXPECTED_CORE_REGIONS,  # missing JP_FSA
-        runtime_regional_profiles=EXPECTED_CORE_REGIONS,  # missing JP_FSA
-        runtime_framework_keys={**FW_MAP, "JP_FSA": "JP_FSA_FRAMEWORK"},
-        runtime_supported_regions=all_four,
+        runtime_jurisdictions=base_regions,  # missing JP_FSA
+        runtime_regional_profiles=base_regions,  # missing JP_FSA
+        runtime_framework_keys={**base_fw, "JP_FSA": "JP_FSA_FRAMEWORK"},
+        runtime_supported_regions=with_jp,
+        exact_expected_regions=True,
     )
     assert rc == 1
     assert any("expected core regions" in err and "JP_FSA" in err for err in errors)
@@ -206,3 +252,15 @@ def test_planted_partial_correspondence_when_baselines_exist_but_runtime_table_o
         "REGIONAL_PROFILES (oscal_ssp_exporter.py)" in err and "JP_FSA" in err
         for err in errors
     )
+
+    # Extra complete region in lockstep across all surfaces PASSES extension mode (exact_expected_regions=False).
+    rc_ext, errors_ext = check_jurisdiction_registry(
+        repo_root=root,
+        expected_regions=EXPECTED_CORE_REGIONS,
+        runtime_jurisdictions=with_jp,
+        runtime_regional_profiles=with_jp,
+        runtime_framework_keys={**base_fw, "JP_FSA": "JP_FSA_FRAMEWORK"},
+        runtime_supported_regions=with_jp,
+        exact_expected_regions=False,
+    )
+    assert rc_ext == 0, errors_ext

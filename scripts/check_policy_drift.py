@@ -201,6 +201,7 @@ def check_policy_drift(
         from src.gateway.governance.constants import _OVERLAY_DIRS, ControlRegistry
         from src.gateway.governance.env_posture import SUPPORTED_REGIONS
         from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
+        from src.gateway.governance.jurisdiction.catalog import resolve_artifact
 
         initial_region = ControlRegistry().active_region
         try:
@@ -215,11 +216,8 @@ def check_policy_drift(
                         registry_hash,
                     )
                     return 1
-                baseline_file = (
-                    _REPO_ROOT
-                    / "config"
-                    / "compliance"
-                    / f"{region_name}_BASELINE.json"
+                baseline_file = resolve_artifact(
+                    region_name, f"config/compliance/{region_name}_BASELINE.json"
                 )
                 if not baseline_file.exists():
                     logger.error(

@@ -296,20 +296,53 @@ def scan_yaml_file(path: Path) -> list[YamlViolation]:
     return violations
 
 
-def collect_yaml_files(targets: Sequence[Path]) -> tuple[list[Path], list[Path]]:
+def collect_yaml_files(
+    targets: Sequence[Path],
+    *,
+    repo_root: Path | None = None,
+) -> tuple[list[Path], list[Path]]:
     """Expand file/directory targets into sorted YAML files and missing paths."""
+    resolved_root = (REPO_ROOT if repo_root is None else repo_root).resolve()
     files: set[Path] = set()
     missing: list[Path] = []
+    catalog_prefixes = {"compliance", "config"}
+    catalog_helper = None
+
     for target in targets:
         if not target.exists():
             missing.append(target)
             continue
         if target.is_file():
-            files.add(target)
+            files.add(target.resolve())
             continue
-        for candidate in target.rglob("*"):
+        resolved_target = target.resolve()
+        rel_target: str | None = None
+        if resolved_target.is_relative_to(resolved_root):
+            rel_target = resolved_target.relative_to(resolved_root).as_posix()
+        if rel_target in catalog_prefixes:
+            if catalog_helper is None:
+                if str(REPO_ROOT) not in sys.path:
+                    sys.path.insert(0, str(REPO_ROOT))
+                from src.gateway.governance.jurisdiction.catalog import (
+                    iter_resolved_artifacts,
+                )
+
+                catalog_helper = iter_resolved_artifacts
+            pairs = catalog_helper(
+                rel_target,
+                filename_glob="*",
+                recursive=True,
+                repo_root=resolved_root,
+                allow_source_package_fallback=True,
+                allow_absent_catalog_for_explicit_root=True,
+            )
+            for _, phys in pairs:
+                if phys.is_file() and phys.suffix.lower() in YAML_SUFFIXES:
+                    files.add(phys.resolve())
+            continue
+        for candidate in resolved_target.rglob("*"):
             if candidate.is_file() and candidate.suffix.lower() in YAML_SUFFIXES:
-                files.add(candidate)
+                files.add(candidate.resolve())
     return sorted(files), missing
 
 
@@ -401,17 +434,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
 
     files, violations, total_mappings = scan_paths_with_stats(targets)
-    if args.verbose:
-        roots_label = ", ".join(
-            str(t.relative_to(display_root))
-            if display_root is not None and t.is_relative_to(display_root)
-            else str(t)
-            for t in targets
-        )
-        print(
-            f"Scanning {len(files)} YAML file(s) ({total_mappings} mappings) "
-            f"across [{roots_label}]..."
-        )
+    roots_label = ", ".join(
+        str(t.relative_to(display_root))
+        if display_root is not None and t.is_relative_to(display_root)
+        else str(t)
+        for t in targets
+    )
+    print(
+        f"Scanning {len(files)} YAML file(s) ({total_mappings} mappings) "
+        f"across [{roots_label}]..."
+    )
 
     if violations:
         print(

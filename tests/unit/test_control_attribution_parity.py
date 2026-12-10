@@ -40,15 +40,16 @@ import yaml
 
 from src.compliance_bridge import metrics as metrics_mod
 from src.gateway.governance.constants import GovernanceControl
+from src.gateway.governance.jurisdiction.catalog import resolve_artifact
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _BASELINE_PATHS = (
     _REPO_ROOT / "config" / "control_mappings.json",
-    _REPO_ROOT / "config" / "compliance" / "US_FED_BASELINE.json",
-    _REPO_ROOT / "config" / "compliance" / "EU_ECB_BASELINE.json",
-    _REPO_ROOT / "config" / "compliance" / "APAC_MAS_BASELINE.json",
+    resolve_artifact("US_FED", "config/compliance/US_FED_BASELINE.json"),
+    resolve_artifact("EU_ECB", "config/compliance/EU_ECB_BASELINE.json"),
+    resolve_artifact("APAC_MAS", "config/compliance/APAC_MAS_BASELINE.json"),
 )
 _ISO_42001_CLAUSE_RE = re.compile(r"ISO 42001\s*§?\s*(A\.\d+(?:\.\d+)?)")
 

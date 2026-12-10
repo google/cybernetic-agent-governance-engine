@@ -108,10 +108,11 @@ def clear_framework_router_cache():
 @pytest.mark.parametrize("framework_id", _SUPPORTED_FRAMEWORKS)
 def test_framework_json_has_required_keys(framework_id):
     """Every framework JSON file must exist and contain all required top-level keys."""
+    from src.gateway.governance.jurisdiction.catalog import resolve_framework_mapping
     from src.gateway.governance.oscal_ssp_exporter import _FRAMEWORK_FILE_MAP
 
     file_stem = _FRAMEWORK_FILE_MAP[framework_id]
-    json_path = _OSCAL_MAPPINGS_DIR / f"{file_stem}.json"
+    json_path = resolve_framework_mapping(framework_id, file_stem)
 
     assert json_path.exists(), (
         f"Framework routing file not found: {json_path}. "

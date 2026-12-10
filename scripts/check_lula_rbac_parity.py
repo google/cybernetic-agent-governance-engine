@@ -431,11 +431,23 @@ def _extract_executed_lula_queries(
     if not lula_dir.is_dir():
         raise RbacParityError(f"Missing Lula manifests directory: {lula_dir}")
 
+    if str(DEFAULT_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(DEFAULT_REPO_ROOT))
+    from src.gateway.governance.jurisdiction.catalog import iter_resolved_artifacts
+
     stub_mod = _sibling_script("check_lula_stub_count")
     manifests: list[str] = []
     queries: list[LulaResourceQuery] = []
 
-    for path in sorted(lula_dir.glob("lula-validation-*.yaml")):
+    lula_pairs = iter_resolved_artifacts(
+        "compliance/lula",
+        filename_glob="lula-validation-*.yaml",
+        recursive=False,
+        repo_root=repo_root,
+        allow_source_package_fallback=True,
+        allow_absent_catalog_for_explicit_root=True,
+    )
+    for _, path in sorted(lula_pairs, key=lambda item: Path(item[0]).name):
         raw_text = path.read_text(encoding="utf-8")
         if _PLANNED_STATUS_RE.search(raw_text):
             continue

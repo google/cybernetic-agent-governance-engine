@@ -29,6 +29,7 @@ from scripts.lib import jurisdiction_relocation as jr
 from src.gateway.governance.jurisdiction.catalog import (
     compute_content_tree_sha256,
     compute_manifest_sha256,
+    resolve_logical_artifact,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
@@ -55,13 +56,19 @@ def _build_relocated_apac_workspace(tmp_path: Path) -> tuple[Path, Path, Path]:
 
     artifact_mappings: list[dict[str, str]] = []
     for art in jr.ARTIFACTS:
-        src_file = work_repo / art.legacy
+        in_copied = work_repo / art.legacy
+        src_file = (
+            in_copied
+            if in_copied.is_file()
+            else resolve_logical_artifact(art.legacy, repo_root=REPO_ROOT)
+        )
         rel_in_data = art.relocated.split("/data/", 1)[1]
         dst_file = data_dir / rel_in_data
         dst_file.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src_file, dst_file)
         # Remove legacy in-tree copy so readers can succeed ONLY via catalog resolution.
-        src_file.unlink()
+        if in_copied.exists():
+            in_copied.unlink()
         artifact_mappings.append(
             {
                 "logical": art.legacy,
@@ -70,11 +77,17 @@ def _build_relocated_apac_workspace(tmp_path: Path) -> tuple[Path, Path, Path]:
         )
 
     runtime_logical = "config/jurisdictions/APAC_MAS_RUNTIME.json"
-    runtime_src = work_repo / runtime_logical
+    in_copied_rt = work_repo / runtime_logical
+    runtime_src = (
+        in_copied_rt
+        if in_copied_rt.is_file()
+        else resolve_logical_artifact(runtime_logical, repo_root=REPO_ROOT)
+    )
     runtime_dst = data_dir / "jurisdictions" / "APAC_MAS_RUNTIME.json"
     runtime_dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(runtime_src, runtime_dst)
-    runtime_src.unlink()
+    if in_copied_rt.exists():
+        in_copied_rt.unlink()
     artifact_mappings.append(
         {
             "logical": runtime_logical,

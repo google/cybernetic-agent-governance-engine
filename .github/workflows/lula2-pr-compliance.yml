@@ -31,6 +31,8 @@ on:
       - "config/compliance/**"
       - "config/thresholds/**"
       - "config/oscal/**"
+      - "config/jurisdictions*"
+      - "packages/**"
       - "infra/**"
       - ".github/workflows/**"
 

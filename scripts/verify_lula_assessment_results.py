@@ -173,6 +173,39 @@ _NON_ACTIVE_STATUS_RE = re.compile(
 _API_DOMAIN_TYPE_RE = re.compile(r"^\s*type:\s*api(?:\s|$)", re.MULTILINE)
 
 
+def _iter_manifest_files(manifests_dir: Path) -> list[Path]:
+    """Return ``lula-validation-*.yaml`` paths from *manifests_dir* and catalog packages."""
+    resolved = manifests_dir.resolve()
+    if resolved.name == "lula" and resolved.parent.name == "compliance":
+        repo_root = resolved.parent.parent
+        script_root = Path(__file__).resolve().parents[1]
+        if (repo_root / "src").is_dir() or (script_root / "src").is_dir():
+            import sys
+
+            for import_root in (repo_root, script_root):
+                if str(import_root) not in sys.path and (import_root / "src").is_dir():
+                    sys.path.insert(0, str(import_root))
+            from src.gateway.governance.jurisdiction.catalog import (
+                iter_resolved_artifacts,
+            )
+
+            pairs = iter_resolved_artifacts(
+                "compliance/lula",
+                filename_glob="lula-validation-*.yaml",
+                recursive=False,
+                repo_root=repo_root,
+                allow_source_package_fallback=True,
+                allow_absent_catalog_for_explicit_root=True,
+            )
+            return sorted(
+                (phys for _, phys in pairs if phys.is_file()),
+                key=lambda p: p.name,
+            )
+    return sorted(
+        p for p in manifests_dir.glob("lula-validation-*.yaml") if p.is_file()
+    )
+
+
 def discover_active_lula_manifests(
     manifests_dir: Path,
 ) -> tuple[list[str], list[str], list[str]]:
@@ -187,7 +220,7 @@ def discover_active_lula_manifests(
     active_stems: list[str] = []
     api_stems: list[str] = []
     skipped_stems: list[str] = []
-    for path in sorted(manifests_dir.glob("lula-validation-*.yaml")):
+    for path in _iter_manifest_files(manifests_dir):
         if not path.is_file():
             continue
         raw = path.read_text(encoding="utf-8")

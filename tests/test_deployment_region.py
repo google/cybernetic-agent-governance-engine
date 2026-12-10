@@ -56,7 +56,18 @@ def _item(*markers: str, parents: tuple[str, ...] = ()) -> SimpleNamespace:
 
 
 def test_region_markers_cover_every_jurisdiction() -> None:
-    assert set(dr.REGION_MARKERS.values()) == set(JURISDICTIONS)
+    from src.gateway.governance.jurisdiction.catalog import load_catalog
+
+    catalog = load_catalog()
+    marked = set(dr.REGION_MARKERS.values())
+    assert {"US_FED", "EU_ECB", "APAC_MAS"} <= marked
+    assert marked <= set(JURISDICTIONS)
+    for region, entry in catalog.jurisdictions.items():
+        if entry.obligation_factory != "none":
+            assert region in marked, (
+                f"Jurisdiction {region!r} with obligation_factory={entry.obligation_factory!r} "
+                "must declare a pytest region marker in tests/fixtures/deployment_region.py"
+            )
 
 
 def test_region_markers_are_declared_in_pytest_ini() -> None:

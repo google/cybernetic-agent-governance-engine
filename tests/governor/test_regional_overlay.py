@@ -154,7 +154,13 @@ def test_regional_file_without_domains_overlays_nothing(tmp_path: Path) -> None:
 @pytest.mark.parametrize("region", REGIONS)
 def test_regional_baselines_carry_no_flat_finance_sections(region: str) -> None:
     """Finance values live under domains.finance, the only overlaid namespace."""
-    raw = json.loads((REGIONAL_THRESHOLDS_DIR / f"{region}_BASELINE.json").read_text())
+    from src.gateway.governance.jurisdiction.catalog import resolve_artifact
+
+    raw = json.loads(
+        resolve_artifact(
+            region, f"config/thresholds/{region}_BASELINE.json"
+        ).read_text()
+    )
     flat = {"cbf", "drawdown", "stpa", "consensus", "confidence"} & raw.keys()
     assert not flat, (
         f"{region}: top-level finance sections {sorted(flat)} are never read"
@@ -430,7 +436,7 @@ def _assert_regional_cbf_gamma_does_not_relax_global(
 
 def test_regional_cbf_gamma_never_relaxes_global_baseline() -> None:
     """POAM-2026-304 gate: every supported region's effective cbf.gamma <= global."""
-    assert set(REGIONS) == set(SUPPORTED_REGIONS)
+    assert set(REGIONS) <= set(SUPPORTED_REGIONS)
     try:
         _assert_regional_cbf_gamma_does_not_relax_global(
             tuple(sorted(SUPPORTED_REGIONS))
@@ -443,7 +449,12 @@ def test_planted_cbf_gamma_relaxation_fails_direction_gate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Prove the direction gate fails when any region sets cbf.gamma above global."""
-    for path in REGIONAL_THRESHOLDS_DIR.glob("*_BASELINE.json"):
+    from src.gateway.governance.jurisdiction.catalog import resolve_artifact
+
+    for region in sorted(SUPPORTED_REGIONS):
+        path = resolve_artifact(
+            region, f"config/thresholds/{region}_BASELINE.json", repo_root=_repo_root()
+        )
         data = json.loads(path.read_text(encoding="utf-8"))
         if path.name == "EU_ECB_BASELINE.json":
             data["domains"]["finance"]["cbf"]["gamma"] = 0.6
@@ -475,8 +486,12 @@ def test_regional_ssp_cbf_gamma_matches_effective_threshold(
     region: str, ssp_target: tuple[str, str]
 ) -> None:
     """Keep regional SSP cbf-gamma component props in sync with runtime baselines."""
+    from src.gateway.governance.jurisdiction.catalog import resolve_artifact
+
     ssp_name, comp_uuid = ssp_target
-    ssp_path = _repo_root() / "compliance" / "oscal" / ssp_name
+    ssp_path = resolve_artifact(
+        region, f"compliance/oscal/{ssp_name}", repo_root=_repo_root()
+    )
     doc = yaml.safe_load(ssp_path.read_text(encoding="utf-8"))
     components = doc["system-security-plan"]["system-implementation"]["components"]
     comp = next(c for c in components if c.get("uuid") == comp_uuid)

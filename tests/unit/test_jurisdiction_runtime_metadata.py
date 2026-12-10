@@ -48,6 +48,8 @@ def _write_json(path: Path, data: object) -> Path:
 
 
 def test_live_runtime_metadata_validates_against_schema() -> None:
+    from src.gateway.governance.jurisdiction.catalog import resolve_artifact
+
     schema = json.loads(RUNTIME_SCHEMA_PATH.read_text(encoding="utf-8"))
     validator = Draft202012Validator(schema)
     cat = load_catalog()
@@ -56,7 +58,9 @@ def test_live_runtime_metadata_validates_against_schema() -> None:
             entry.runtime_metadata_path == f"config/jurisdictions/{region}_RUNTIME.json"
         )
         raw = json.loads(
-            (REPO_ROOT / entry.runtime_metadata_path).read_text(encoding="utf-8")
+            resolve_artifact(region, entry.runtime_metadata_path).read_text(
+                encoding="utf-8"
+            )
         )
         validator.validate(raw)
         loaded = load_runtime_metadata(region)
@@ -131,7 +135,7 @@ def test_registry_resolves_catalog_obligation_factory_without_code_edits(
 ) -> None:
     from src.gateway.governance.jurisdiction import registry
 
-    assert set(registry.JURISDICTIONS.keys()) == {"US_FED", "EU_ECB", "APAC_MAS"}
+    assert {"US_FED", "EU_ECB", "APAC_MAS"} <= set(registry.JURISDICTIONS.keys())
     with pytest.raises(ValueError, match="no jurisdiction entry"):
         registry.resolve_jurisdiction("LOCAL")
 

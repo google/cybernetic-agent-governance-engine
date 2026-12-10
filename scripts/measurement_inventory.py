@@ -895,7 +895,19 @@ def _collect_non_active_oscal_lula_hrefs(repo_root: Path) -> set[str]:
     oscal_dir = repo_root / "compliance" / "oscal"
     if not oscal_dir.is_dir():
         return non_active
-    for ssp_path in sorted(oscal_dir.glob("system-security-plan*.yaml")):
+    if str(DEFAULT_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(DEFAULT_REPO_ROOT))
+    from src.gateway.governance.jurisdiction.catalog import iter_resolved_artifacts
+
+    ssp_pairs = iter_resolved_artifacts(
+        "compliance/oscal",
+        filename_glob="system-security-plan*.yaml",
+        recursive=False,
+        repo_root=repo_root,
+        allow_source_package_fallback=True,
+        allow_absent_catalog_for_explicit_root=True,
+    )
+    for _, ssp_path in ssp_pairs:
         try:
             doc = yaml.safe_load(ssp_path.read_text(encoding="utf-8"))
         except (OSError, yaml.YAMLError):
@@ -1081,10 +1093,22 @@ def discover_lula_bridge_specs(
     if not lula_dir.is_dir():
         return ()
 
+    if str(DEFAULT_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(DEFAULT_REPO_ROOT))
+    from src.gateway.governance.jurisdiction.catalog import iter_resolved_artifacts
+
     ssp_non_active = _collect_non_active_oscal_lula_hrefs(root)
     specs: list[LulaBridgeSpec] = []
 
-    for yaml_path in sorted(lula_dir.glob("lula-validation-*.yaml")):
+    lula_pairs = iter_resolved_artifacts(
+        "compliance/lula",
+        filename_glob="lula-validation-*.yaml",
+        recursive=False,
+        repo_root=root,
+        allow_source_package_fallback=True,
+        allow_absent_catalog_for_explicit_root=True,
+    )
+    for logical_rel, yaml_path in lula_pairs:
         try:
             raw_text = yaml_path.read_text(encoding="utf-8")
             doc = yaml.safe_load(raw_text)
@@ -1095,7 +1119,7 @@ def discover_lula_bridge_specs(
 
         if _NON_ACTIVE_LULA_HEADER_RE.search(raw_text):
             continue
-        if yaml_path.name in ssp_non_active:
+        if Path(logical_rel).name in ssp_non_active:
             continue
 
         control_ids: set[str] = set()
@@ -1166,7 +1190,7 @@ def discover_lula_bridge_specs(
                 validation_ids.append(yaml_path.stem)
             specs.append(
                 LulaBridgeSpec(
-                    rel_path=yaml_path.relative_to(root).as_posix(),
+                    rel_path=logical_rel,
                     validation_ids=tuple(validation_ids),
                     endpoints=tuple(sorted(endpoints)),
                     referenced_fields=tuple(sorted(referenced_fields)),

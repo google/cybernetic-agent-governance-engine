@@ -534,5 +534,5 @@ jobs:
 
       - name: Run Bandit SAST (medium+ severity, fail on error)
         run: |
-          uv run --with bandit bandit -r src/ scripts/ -c pyproject.toml -ll -ii
+          uv run --with bandit bandit -r src/ scripts/ packages/*/src/ -c pyproject.toml -ll -ii
 

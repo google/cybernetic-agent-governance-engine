@@ -580,8 +580,20 @@ def _iter_in_scope_doc_and_oscal_files(repo_root: Path) -> list[Path]:
     files: set[Path] = set()
     oscal_dir = repo_root / "compliance" / "oscal"
     if oscal_dir.is_dir():
-        for ext in ("*.yaml", "*.yml"):
-            files.update(oscal_dir.rglob(ext))
+        if str(DEFAULT_REPO_ROOT) not in sys.path:
+            sys.path.insert(0, str(DEFAULT_REPO_ROOT))
+        from src.gateway.governance.jurisdiction.catalog import iter_resolved_artifacts
+
+        for logical_rel, phys in iter_resolved_artifacts(
+            "compliance/oscal",
+            filename_glob="*",
+            recursive=True,
+            repo_root=repo_root,
+            allow_source_package_fallback=True,
+            allow_absent_catalog_for_explicit_root=True,
+        ):
+            if logical_rel.endswith((".yaml", ".yml")) and phys.is_file():
+                files.add(phys)
 
     for scope_entry in DOC_SCOPE:
         target = repo_root / scope_entry
@@ -1420,16 +1432,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
+    doc_and_oscal_count = len(
+        _iter_in_scope_doc_and_oscal_files(args.repo_root.resolve())
+    )
+    summary = (
+        f"{len(snapshot.prometheus_metrics)} Prometheus metrics, "
+        f"{len(snapshot.alert_policies)} alert policies, "
+        f"{len(snapshot.lula_bridge_specs)} Lula bridge specs, "
+        f"{len(snapshot.bridge_scores)} compliance-bridge score surfaces, "
+        f"{doc_and_oscal_count} doc/OSCAL files"
+    )
     if args.verbose:
-        print(
-            "OK: Mechanism-reference check passed (zero waivers) — "
-            f"{len(snapshot.prometheus_metrics)} Prometheus metrics, "
-            f"{len(snapshot.alert_policies)} alert policies, "
-            f"{len(snapshot.lula_bridge_specs)} Lula bridge specs, "
-            f"{len(snapshot.bridge_scores)} compliance-bridge score surfaces."
-        )
+        print(f"OK: Mechanism-reference check passed (zero waivers) — {summary}.")
     else:
-        print("OK: Mechanism-reference check passed (zero waivers).")
+        print(
+            f"OK: Mechanism-reference check passed (zero waivers; scanned {summary})."
+        )
     return 0
 
 

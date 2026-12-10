@@ -43,10 +43,81 @@ from typing import Any
 
 import yaml
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+_SCRIPT_REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = _SCRIPT_REPO_ROOT
 DEFAULT_OSCAL_DIR = REPO_ROOT / "compliance/oscal"
 DEFAULT_CENSUS_PATH = DEFAULT_OSCAL_DIR / "evidence_claim_census.jsonl"
 DEFAULT_REGISTER_PATH = REPO_ROOT / "docs/compliance/OSCAL_EVIDENCE_CLAIM_REGISTER.md"
+
+
+def _resolve_repo_file(
+    repo_root: Path,
+    rel_path: str,
+    resolve_cache: dict[str, Path] | None = None,
+) -> Path:
+    """Resolve a repo-relative path via disk or D3 catalog package ownership."""
+    if resolve_cache is not None and rel_path in resolve_cache:
+        return resolve_cache[rel_path]
+    direct = repo_root / rel_path
+    if direct.exists():
+        resolved = direct
+    else:
+        if str(_SCRIPT_REPO_ROOT) not in sys.path:
+            sys.path.insert(0, str(_SCRIPT_REPO_ROOT))
+        from src.gateway.governance.jurisdiction.catalog import (
+            JurisdictionCatalogError,
+            resolve_logical_artifact,
+        )
+
+        try:
+            resolved = resolve_logical_artifact(
+                rel_path,
+                repo_root=repo_root,
+                allow_source_package_fallback=True,
+                allow_in_tree_fallback=True,
+                allow_absent_catalog_for_explicit_root=True,
+            )
+        except JurisdictionCatalogError:
+            resolved = direct
+    if resolve_cache is not None:
+        resolve_cache[rel_path] = resolved
+    return resolved
+
+
+def _iter_oscal_yaml_files(oscal_dir: Path) -> list[tuple[str, Path]]:
+    """Yield ``(rel_to_oscal_dir, physical_path)`` across in-tree and package OSCAL YAMLs."""
+    resolved = oscal_dir.resolve()
+    if resolved.name == "oscal" and resolved.parent.name == "compliance":
+        repo_root = resolved.parent.parent
+        if str(_SCRIPT_REPO_ROOT) not in sys.path:
+            sys.path.insert(0, str(_SCRIPT_REPO_ROOT))
+        from src.gateway.governance.jurisdiction.catalog import (
+            JurisdictionCatalogError,
+            iter_resolved_artifacts,
+        )
+
+        try:
+            discovered = iter_resolved_artifacts(
+                "compliance/oscal",
+                filename_glob="*.yaml",
+                recursive=True,
+                repo_root=repo_root,
+                allow_source_package_fallback=True,
+                allow_absent_catalog_for_explicit_root=True,
+            )
+            return [
+                (logical.removeprefix("compliance/oscal/"), phys)
+                for logical, phys in discovered
+            ]
+        except JurisdictionCatalogError:
+            raise
+    if not oscal_dir.is_dir():
+        return []
+    return [
+        (path.relative_to(oscal_dir).as_posix(), path)
+        for path in sorted(oscal_dir.rglob("*.yaml"))
+    ]
+
 
 RING1_FILES = {
     "system-security-plan.yaml",
@@ -399,9 +470,12 @@ def _ssp_components(doc: dict[str, Any]) -> dict[str, str]:
     }
 
 
-def extract_ssp(path: Path, doc: dict[str, Any]) -> list[dict[str, Any]]:
+def extract_ssp(
+    path: Path, doc: dict[str, Any], *, rel_file: str | None = None
+) -> list[dict[str, Any]]:
     """Extract requirement and by-component claims from a Ring-1 SSP YAML document."""
     out: list[dict[str, Any]] = []
+    file_name = Path(rel_file).name if rel_file else path.name
     titles = _ssp_components(doc)
     ci = doc["system-security-plan"].get("control-implementation", {}) or {}
     for req in ci.get("implemented-requirements", []) or []:
@@ -413,8 +487,8 @@ def extract_ssp(path: Path, doc: dict[str, Any]) -> list[dict[str, Any]]:
         out.append(
             {
                 "ring": 1,
-                "file": path.name,
-                "id": f"{path.name}#{ruuid}",
+                "file": file_name,
+                "id": f"{file_name}#{ruuid}",
                 "level": "requirement",
                 "control": cid,
                 "component": "",
@@ -436,8 +510,8 @@ def extract_ssp(path: Path, doc: dict[str, Any]) -> list[dict[str, Any]]:
                 out.append(
                     {
                         "ring": 1,
-                        "file": path.name,
-                        "id": f"{path.name}#{bcuuid}",
+                        "file": file_name,
+                        "id": f"{file_name}#{bcuuid}",
                         "level": "by-component",
                         "control": cid,
                         "component": titles.get(comp_uuid, comp_uuid),
@@ -497,8 +571,7 @@ def validate_oscal_structure(oscal_dir: Path = DEFAULT_OSCAL_DIR) -> list[str]:
     errors: list[str] = []
     if not oscal_dir.is_dir():
         return errors
-    for path in sorted(oscal_dir.rglob("*.yaml")):
-        rel_file = path.relative_to(oscal_dir).as_posix()
+    for rel_file, path in _iter_oscal_yaml_files(oscal_dir):
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
         if not isinstance(doc, dict):
             continue
@@ -529,13 +602,12 @@ def extract_all_oscal_claims(
 ) -> dict[str, dict[str, Any]]:
     """Extract all structured claims across ``oscal_dir/**/*.yaml`` keyed by ``<rel_file>#<uuid>``."""
     extracted: dict[str, dict[str, Any]] = {}
-    for path in sorted(oscal_dir.rglob("*.yaml")):
+    for rel_file, path in _iter_oscal_yaml_files(oscal_dir):
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
         if not isinstance(doc, dict):
             continue
-        rel_file = path.relative_to(oscal_dir).as_posix()
         rows = (
-            extract_ssp(path, doc)
+            extract_ssp(path, doc, rel_file=rel_file)
             if rel_file in RING1_FILES
             else extract_generic(path, doc, rel_file=rel_file)
         )
@@ -553,8 +625,36 @@ def load_census(census_path: Path = DEFAULT_CENSUS_PATH) -> list[dict[str, Any]]
     ]
 
 
-def _pinned_path_exists_in_git(rev: str, rel_path: str, repo_root: Path) -> bool:
+def _pinned_path_exists_in_git(
+    rev: str,
+    rel_path: str,
+    repo_root: Path,
+    *,
+    pin_cache: dict[tuple[str, str], bool] | None = None,
+    ancestor_cache: dict[str, bool] | None = None,
+) -> bool:
     """Verify a revision-pinned ``<sha>^:<path>`` citation resolves on an ancestor of HEAD."""
+    key = (rev, rel_path)
+    if pin_cache is not None and key in pin_cache:
+        return pin_cache[key]
+    base_rev = rev.rstrip("^")
+    if ancestor_cache is not None and base_rev in ancestor_cache:
+        is_anc = ancestor_cache[base_rev]
+    else:
+        anc = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", base_rev, "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        is_anc = anc.returncode == 0
+        if ancestor_cache is not None:
+            ancestor_cache[base_rev] = is_anc
+    if not is_anc:
+        if pin_cache is not None:
+            pin_cache[key] = False
+        return False
     proc = subprocess.run(
         ["git", "cat-file", "-e", f"{rev}:{rel_path}"],
         cwd=repo_root,
@@ -562,17 +662,10 @@ def _pinned_path_exists_in_git(rev: str, rel_path: str, repo_root: Path) -> bool
         text=True,
         check=False,
     )
-    if proc.returncode != 0:
-        return False
-    base_rev = rev.rstrip("^")
-    anc = subprocess.run(
-        ["git", "merge-base", "--is-ancestor", base_rev, "HEAD"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return anc.returncode == 0
+    ok = proc.returncode == 0
+    if pin_cache is not None:
+        pin_cache[key] = ok
+    return ok
 
 
 def _discover_test_functions(repo_root: Path) -> set[str]:
@@ -607,14 +700,28 @@ def _line_count(path: Path, cache: dict[Path, int]) -> int:
     return cache[path]
 
 
-def _ast_symbol_slice(path: Path, symbol: str) -> str | None:
+def _ast_symbol_slice(
+    path: Path,
+    symbol: str,
+    parsed_cache: dict[Path, tuple[ast.Module, list[str]] | None] | None = None,
+) -> str | None:
     """Return source slice of *symbol* (``name`` or ``Class::method`` / ``Class.method``) in *path*."""
-    try:
-        source = path.read_text(encoding="utf-8")
-        tree = ast.parse(source, filename=str(path))
-    except (OSError, SyntaxError):
-        return None
-    lines = source.splitlines()
+    if parsed_cache is not None and path in parsed_cache:
+        cached = parsed_cache[path]
+        if cached is None:
+            return None
+        tree, lines = cached
+    else:
+        try:
+            source = path.read_text(encoding="utf-8")
+            tree = ast.parse(source, filename=str(path))
+        except (OSError, SyntaxError):
+            if parsed_cache is not None:
+                parsed_cache[path] = None
+            return None
+        lines = source.splitlines()
+        if parsed_cache is not None:
+            parsed_cache[path] = (tree, lines)
     normalized = symbol.replace("::", ".")
     parts = normalized.split(".")
 
@@ -692,6 +799,8 @@ def _validate_code_anchors(
     row: dict[str, Any],
     repo_root: Path,
     errors: list[str],
+    resolve_cache: dict[str, Path] | None = None,
+    parsed_cache: dict[Path, tuple[ast.Module, list[str]] | None] | None = None,
 ) -> bool:
     """Validate structural ``code_anchors`` on *row*; return True if >=1 anchor was checked."""
     anchors = row.get("code_anchors")
@@ -714,7 +823,7 @@ def _validate_code_anchors(
                 f"Row {idx} ({rid}): code_anchors[{a_idx}] missing non-empty 'path'"
             )
             continue
-        full_path = repo_root / rel_path
+        full_path = _resolve_repo_file(repo_root, rel_path, resolve_cache)
         if not full_path.is_file():
             errors.append(
                 f"Row {idx} ({rid}): code_anchor path does not exist: {rel_path}"
@@ -728,7 +837,7 @@ def _validate_code_anchors(
                     f"Row {idx} ({rid}): code_anchors[{a_idx}] 'symbol' must be a non-empty string"
                 )
                 continue
-            target_text = _ast_symbol_slice(full_path, symbol)
+            target_text = _ast_symbol_slice(full_path, symbol, parsed_cache)
             if target_text is None:
                 errors.append(
                     f"Row {idx} ({rid}): code_anchor symbol does not exist: {rel_path}::{symbol}"
@@ -777,6 +886,10 @@ def validate_census(
     errors: list[str] = validate_oscal_structure(effective_oscal_dir)
     by_id: dict[str, dict[str, Any]] = {}
     line_cache: dict[Path, int] = {}
+    resolve_cache: dict[str, Path] = {}
+    pin_cache: dict[tuple[str, str], bool] = {}
+    ancestor_cache: dict[str, bool] = {}
+    parsed_cache: dict[Path, tuple[ast.Module, list[str]] | None] = {}
     test_fn_cache: set[str] | None = None
     anchored_row_count = 0
 
@@ -828,7 +941,13 @@ def validate_census(
                 if mp:
                     rev = mp.group("rev")
                     rel_path = mp.group("path").rstrip(".,;")
-                    if not _pinned_path_exists_in_git(rev, rel_path, repo_root):
+                    if not _pinned_path_exists_in_git(
+                        rev,
+                        rel_path,
+                        repo_root,
+                        pin_cache=pin_cache,
+                        ancestor_cache=ancestor_cache,
+                    ):
                         errors.append(
                             f"Row {idx} ({rid}): pinned repository path does not resolve in git: {rev}:{rel_path}"
                         )
@@ -836,7 +955,9 @@ def validate_census(
                 m = CITED_REPO_PATH_RE.match(segment)
                 if m:
                     rel_path = m.group(1).rstrip(".,;")
-                    if not (repo_root / rel_path).exists():
+                    if not _resolve_repo_file(
+                        repo_root, rel_path, resolve_cache
+                    ).exists():
                         errors.append(
                             f"Row {idx} ({rid}): cited repository path does not exist: {rel_path}"
                         )
@@ -867,7 +988,7 @@ def validate_census(
                 if hp_rel in seen_holds_paths:
                     continue
                 seen_holds_paths.add(hp_rel)
-                hp_full = repo_root / hp_rel
+                hp_full = _resolve_repo_file(repo_root, hp_rel, resolve_cache)
                 if hp_rel.endswith((".tf", ".tftest.hcl")) and hp_full.is_file():
                     has_non_test_kms_check = True
                 if (
@@ -959,7 +1080,13 @@ def validate_census(
                 pinned_spans.append((mp_rb.start(), mp_rb.end()))
                 rev = mp_rb.group("rev")
                 rel_path = mp_rb.group("path").rstrip(".,;")
-                if not _pinned_path_exists_in_git(rev, rel_path, repo_root):
+                if not _pinned_path_exists_in_git(
+                    rev,
+                    rel_path,
+                    repo_root,
+                    pin_cache=pin_cache,
+                    ancestor_cache=ancestor_cache,
+                ):
                     errors.append(
                         f"Row {idx} ({rid}): pinned {field_label} repository path does not resolve in git: {rev}:{rel_path}"
                     )
@@ -973,7 +1100,7 @@ def validate_census(
                     continue
                 if rel_path in paths_missing_blob:
                     continue
-                full_p = repo_root / rel_path
+                full_p = _resolve_repo_file(repo_root, rel_path, resolve_cache)
                 if not full_p.exists():
                     errors.append(
                         f"Row {idx} ({rid}): {field_label} repository path does not exist: {rel_path}"
@@ -1002,13 +1129,18 @@ def validate_census(
                 or sym_path in paths_missing_blob
             ):
                 continue
-            full_sym_p = repo_root / sym_path
-            if full_sym_p.is_file() and _ast_symbol_slice(full_sym_p, sym_name) is None:
+            full_sym_p = _resolve_repo_file(repo_root, sym_path, resolve_cache)
+            if (
+                full_sym_p.is_file()
+                and _ast_symbol_slice(full_sym_p, sym_name, parsed_cache) is None
+            ):
                 errors.append(
                     f"Row {idx} ({rid}): cited Python symbol does not exist: {sym_path}::{sym_name}"
                 )
 
-        has_anchor = _validate_code_anchors(idx, rid, row, repo_root, errors)
+        has_anchor = _validate_code_anchors(
+            idx, rid, row, repo_root, errors, resolve_cache, parsed_cache
+        )
         if has_anchor:
             anchored_row_count += 1
         elif len(census_rows) >= 100 and verdict in {"HOLDS", "WEAKER", "NOT_IN_FORCE"}:

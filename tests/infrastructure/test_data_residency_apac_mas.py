@@ -235,15 +235,15 @@ class TestAPACMASResidencyArtifacts:
     # ------------------------------------------------------------------
 
     def test_apac_mas_baseline_config_is_loadable(self) -> None:
-        """config/compliance/APAC_MAS_BASELINE.json must exist and be valid JSON."""
+        """APAC_MAS compliance baseline must resolve via catalog and be valid JSON."""
         import json
-        import pathlib
 
-        baseline_path = pathlib.Path("config/compliance/APAC_MAS_BASELINE.json")
-        if not baseline_path.exists():
-            pytest.skip(
-                f"{baseline_path} not found — skipping baseline loadability check"
-            )
+        from src.gateway.governance.jurisdiction.catalog import resolve_artifact
+
+        baseline_path = resolve_artifact(
+            "APAC_MAS", "config/compliance/APAC_MAS_BASELINE.json"
+        )
+        assert baseline_path.exists(), f"{baseline_path} not found"
         content = baseline_path.read_text()
         # Must be valid JSON
         data = json.loads(content)
@@ -252,14 +252,13 @@ class TestAPACMASResidencyArtifacts:
         )
 
     def test_apac_mas_baseline_config_references_asia_southeast1(self) -> None:
-        """config/compliance/APAC_MAS_BASELINE.json must reference asia-southeast1."""
-        import pathlib
+        """APAC_MAS compliance baseline must reference asia-southeast1."""
+        from src.gateway.governance.jurisdiction.catalog import resolve_artifact
 
-        baseline_path = pathlib.Path("config/compliance/APAC_MAS_BASELINE.json")
-        if not baseline_path.exists():
-            pytest.skip(
-                f"{baseline_path} not found — skipping baseline residency check"
-            )
+        baseline_path = resolve_artifact(
+            "APAC_MAS", "config/compliance/APAC_MAS_BASELINE.json"
+        )
+        assert baseline_path.exists(), f"{baseline_path} not found"
         content = baseline_path.read_text()
         assert _REQUIRED_APAC_REGION in content, (
             f"APAC_MAS_BASELINE.json must reference '{_REQUIRED_APAC_REGION}'"

@@ -20,11 +20,11 @@ variable "namespace" {
 # No default: a missing region must fail the plan rather than silently apply
 # the US_FED posture to an EU_ECB or APAC_MAS deployment (DEP-09).
 variable "cage_deployment_region" {
-  description = "Deployment jurisdiction: US_FED, EU_ECB, or APAC_MAS."
+  description = "Deployment jurisdiction registered in config/jurisdictions.json (e.g. US_FED, EU_ECB, APAC_MAS)."
   type        = string
 
   validation {
-    condition     = contains(["US_FED", "EU_ECB", "APAC_MAS"], var.cage_deployment_region)
-    error_message = "cage_deployment_region must be one of: US_FED, EU_ECB, APAC_MAS."
+    condition     = contains(keys(jsondecode(file("${path.module}/../../../config/jurisdictions.json")).jurisdictions), var.cage_deployment_region)
+    error_message = "cage_deployment_region must be registered in config/jurisdictions.json (e.g. US_FED, EU_ECB, APAC_MAS)."
   }
 }

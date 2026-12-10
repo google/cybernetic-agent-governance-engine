@@ -1285,11 +1285,17 @@ module "lula_cron" {
   count  = var.enable_lula_cron ? 1 : 0
   source = "../../modules/lula_cron"
 
-  namespace                    = module.namespace.name
-  image                        = var.lula_image != "" ? var.lula_image : var.image_digests["lula"]
-  service_account_name         = kubernetes_service_account.workload["lula"].metadata[0].name
-  schedule                     = var.lula_schedule
-  lula_manifests_dir           = "${path.module}/../../../compliance/lula"
+  namespace            = module.namespace.name
+  image                = var.lula_image != "" ? var.lula_image : var.image_digests["lula"]
+  service_account_name = kubernetes_service_account.workload["lula"].metadata[0].name
+  schedule             = var.lula_schedule
+  lula_manifests_dirs = concat(
+    ["${path.module}/../../../compliance/lula"],
+    distinct([
+      for rel in fileset("${path.module}/../../..", "packages/*/src/*/data/lula/lula-validation-*.yaml") :
+      "${path.module}/../../../${dirname(rel)}"
+    ])
+  )
   compliance_bridge_events_url = "http://compliance-bridge.${module.namespace.name}.svc.cluster.local:8085/v1/infra/events"
   network_policy_hash          = local.network_policy_spec_hash
 

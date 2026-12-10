@@ -474,6 +474,12 @@ def main() -> int:
         (scripts_dir, PARTNER_VENDOR_BRANDS, True),
         (tests_dir, PARTNER_VENDOR_BRANDS, True),
     ]
+    packages_dir = repo_root / "packages"
+    known_pkg_srcs = {client_sdk_dir.resolve(), conformance_dir.resolve()}
+    if packages_dir.is_dir():
+        for extra_pkg_src in sorted(packages_dir.glob("*/src")):
+            if extra_pkg_src.is_dir() and extra_pkg_src.resolve() not in known_pkg_srcs:
+                scan_targets.append((extra_pkg_src, FORBIDDEN_VENDOR_BRANDS, False))
 
     violations_found = False
     scanned_files = 0

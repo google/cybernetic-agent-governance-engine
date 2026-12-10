@@ -144,7 +144,13 @@ from src.gateway.governance.jurisdiction import (  # noqa: E402
 
 
 def test_proof_and_production_know_the_same_regions() -> None:
-    assert set(JURISDICTION_TIERS) == set(JURISDICTIONS)
+    assert set(JURISDICTION_TIERS) <= set(JURISDICTIONS)
+    for region in set(JURISDICTIONS) - set(JURISDICTION_TIERS):
+        contrib = resolve_jurisdiction(region)
+        assert contrib.tiers == (), (
+            f"Region {region!r} declares jurisdiction tiers {contrib.tiers!r} "
+            "not modelled in proof.model.JURISDICTION_TIERS"
+        )
 
 
 @pytest.mark.parametrize("region", sorted(JURISDICTION_TIERS))

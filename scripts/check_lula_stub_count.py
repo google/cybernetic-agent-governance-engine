@@ -121,6 +121,102 @@ _DEFAULT_RELATIVE_SSP_FILES: tuple[Path, ...] = (
     Path("compliance/oscal/system-security-plan-apac-mas.yaml"),
 )
 
+
+def _resolve_repo_path(repo_root: Path, rel_path: str) -> Path:
+    """Resolve a repo-relative path directly on disk or via D3 catalog package ownership."""
+    direct = repo_root / rel_path
+    if direct.exists():
+        return direct
+    if not (repo_root / "src").is_dir() and not (_REPO_ROOT / "src").is_dir():
+        return direct
+    if str(_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(_REPO_ROOT))
+    from src.gateway.governance.jurisdiction.catalog import (
+        JurisdictionCatalogError,
+        resolve_logical_artifact,
+    )
+
+    try:
+        return resolve_logical_artifact(
+            rel_path,
+            repo_root=repo_root,
+            allow_source_package_fallback=True,
+            allow_in_tree_fallback=True,
+            allow_absent_catalog_for_explicit_root=True,
+        )
+    except JurisdictionCatalogError:
+        return direct
+
+
+def discover_lula_manifests(
+    repo_root: Path = _REPO_ROOT,
+    *,
+    lula_dir: Path | None = None,
+) -> list[Path]:
+    """Discover ``lula-validation-*.yaml`` across ``compliance/lula/`` and catalog packages."""
+    resolved_root = repo_root.resolve()
+    target_dir = (
+        lula_dir.resolve()
+        if lula_dir is not None
+        else (resolved_root / "compliance" / "lula")
+    )
+    default_lula = (resolved_root / "compliance" / "lula").resolve()
+    if target_dir == default_lula and (
+        (resolved_root / "src").is_dir() or (_REPO_ROOT / "src").is_dir()
+    ):
+        if str(_REPO_ROOT) not in sys.path:
+            sys.path.insert(0, str(_REPO_ROOT))
+        from src.gateway.governance.jurisdiction.catalog import iter_resolved_artifacts
+
+        pairs = iter_resolved_artifacts(
+            "compliance/lula",
+            filename_glob=_MANIFEST_GLOB,
+            recursive=False,
+            repo_root=resolved_root,
+            allow_source_package_fallback=True,
+            allow_absent_catalog_for_explicit_root=True,
+        )
+        return sorted(
+            (phys for _, phys in pairs if phys.is_file()),
+            key=lambda p: p.name,
+        )
+    return sorted(target_dir.glob(_MANIFEST_GLOB)) if target_dir.is_dir() else []
+
+
+def verify_readme_manifest_count(
+    repo_root: Path = _REPO_ROOT,
+    *,
+    lula_dir: Path | None = None,
+) -> tuple[bool, int, int, str]:
+    """Verify discovered Lula manifest count equals unique README manifest references."""
+    resolved_root = repo_root.resolve()
+    target_dir = (
+        lula_dir.resolve()
+        if lula_dir is not None
+        else (resolved_root / "compliance" / "lula")
+    )
+    manifests = discover_lula_manifests(resolved_root, lula_dir=target_dir)
+    readme_path = target_dir / "README.md"
+    if not readme_path.is_file():
+        return False, len(manifests), 0, f"ERROR: Missing Lula README: {readme_path}"
+    readme_names = set(
+        _MANIFEST_NAME_RE.findall(readme_path.read_text(encoding="utf-8"))
+    )
+    ok = len(manifests) == len(readme_names)
+    msg = (
+        f"Manifests in corpus (in-tree + catalog packages): {len(manifests)}\n"
+        f"Unique manifests referenced in README: {len(readme_names)}"
+    )
+    if ok:
+        msg += f"\nOK: manifest count consistent ({len(manifests)})"
+    else:
+        msg += (
+            "\nERROR: Manifest count mismatch. Add new manifests to "
+            "compliance/lula/README.md or move drafts to compliance/lula/drafts/."
+        )
+    return ok, len(manifests), len(readme_names), msg
+
+
 _PLANNED_HEADER_RE = re.compile(r"(?m)^#[ \t]*cage-status:[ \t]*planned(?:[ \t]|$)")
 _NOT_APPLICABLE_HEADER_RE = re.compile(
     r"(?m)^#[ \t]*cage-status:[ \t]*not-applicable(?:[ \t]|$)"
@@ -1137,6 +1233,11 @@ def _build_parser() -> argparse.ArgumentParser:
             f"(default: {_LIVE_CORPUS_MIN_REGO_BODIES} on live repo scan, 1 on custom --lula-dir)."
         ),
     )
+    parser.add_argument(
+        "--check-readme-count",
+        action="store_true",
+        help="Verify discovered Lula manifest count equals unique README references and exit.",
+    )
     return parser
 
 
@@ -1151,6 +1252,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.lula_dir is not None
         else (repo_root / "compliance" / "lula")
     )
+    if args.check_readme_count:
+        ok, _, _, msg = verify_readme_manifest_count(repo_root, lula_dir=lula_dir)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
     baseline_file = (
         args.baseline_file.resolve()
         if args.baseline_file is not None
@@ -1161,7 +1267,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.poam_files is not None
         else [repo_root / rel for rel in _DEFAULT_RELATIVE_POAM_FILES]
     )
-    default_ssp_candidates = [repo_root / rel for rel in _DEFAULT_RELATIVE_SSP_FILES]
+    default_ssp_candidates = [
+        _resolve_repo_path(repo_root, rel.as_posix())
+        for rel in _DEFAULT_RELATIVE_SSP_FILES
+    ]
     enforce_ssp_parity = (
         args.ssp_files is not None
         or not is_custom_corpus
@@ -1189,7 +1298,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     # ------------------------------------------------------------------
     # 1. Discover lula-validation-*.yaml manifests
     # ------------------------------------------------------------------
-    yaml_files = sorted(lula_dir.glob(_MANIFEST_GLOB)) if lula_dir.is_dir() else []
+    yaml_files = discover_lula_manifests(repo_root, lula_dir=lula_dir)
     if not yaml_files:
         print(
             f"ERROR: no {_MANIFEST_GLOB} files found in {_display_path(lula_dir, repo_root)}",

@@ -1635,9 +1635,16 @@ if [[ "$READINESS_FAILED" == "false" ]]; then
     echo -e "${CYAN}╚══════════════════════════════════════════════════════════════════╝${RESET}"
     echo ""
 
-    info "Scanning compliance/lula/lula-validation-*.yaml..."
+    info "Scanning compliance/lula/ and catalog package data/lula/lula-validation-*.yaml..."
     shopt -s nullglob
+    extra_lula_dirs=()
     validation_files=("$REPO_ROOT"/compliance/lula/lula-validation-*.yaml)
+    for pkg_lula_dir in "$REPO_ROOT"/packages/*/src/*/data/lula; do
+      if [[ -d "$pkg_lula_dir" ]]; then
+        extra_lula_dirs+=("$pkg_lula_dir")
+        validation_files+=("$pkg_lula_dir"/lula-validation-*.yaml)
+      fi
+    done
     shopt -u nullglob
 
     verify_lula_assessment_file() {
@@ -1731,8 +1738,13 @@ if [[ "$READINESS_FAILED" == "false" ]]; then
 
       # "N of N satisfied" counts every evaluated spec. Record which of them the
       # Lula README rates Active, the only ones citable as POA&M closure evidence.
+      extra_lula_args=()
+      for d in ${extra_lula_dirs[@]+"${extra_lula_dirs[@]}"}; do
+        extra_lula_args+=(--extra-lula-dir "$d")
+      done
       if ! python3 "$REPO_ROOT/scripts/lula_rating_breakdown.py" \
         --lula-dir "$REPO_ROOT/compliance/lula" \
+        ${extra_lula_args[@]+"${extra_lula_args[@]}"} \
         --evaluated ${host_specs[@]+"${host_specs[@]}"} ${api_specs[@]+"${api_specs[@]}"} \
         --not-evaluated ${planned_specs[@]+"${planned_specs[@]}"} \
         > "$ARCHIVE_DIR/lula/rating-breakdown.json"; then

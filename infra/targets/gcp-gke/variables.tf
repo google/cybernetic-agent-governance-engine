@@ -1234,12 +1234,12 @@ variable "services_secondary_range_name" {
 # mismatches at plan time rather than at runtime.
 # R-7: deployment scripts must propagate CAGE_DEPLOYMENT_REGION explicitly.
 variable "cage_deployment_region" {
-  description = "CAGE deployment region compliance profile. Must be one of: US_FED, EU_ECB, APAC_MAS. No default — must be set explicitly in a jurisdiction-specific tfvars file (prod.tfvars, eu-prod.tfvars, apac-prod.tfvars)."
+  description = "CAGE deployment region compliance profile registered in config/jurisdictions.json (e.g. US_FED, EU_ECB, APAC_MAS). No default — must be set explicitly in a jurisdiction-specific tfvars file (prod.tfvars, eu-prod.tfvars, apac-prod.tfvars)."
   type        = string
 
   validation {
-    condition     = contains(["US_FED", "EU_ECB", "APAC_MAS"], var.cage_deployment_region)
-    error_message = "cage_deployment_region must be one of: US_FED, EU_ECB, APAC_MAS. Set this explicitly in your jurisdiction-specific tfvars file."
+    condition     = contains(keys(jsondecode(file("${path.module}/../../../config/jurisdictions.json")).jurisdictions), var.cage_deployment_region)
+    error_message = "cage_deployment_region must be registered in config/jurisdictions.json (e.g. US_FED, EU_ECB, APAC_MAS). Set this explicitly in your jurisdiction-specific tfvars file."
   }
 }
 

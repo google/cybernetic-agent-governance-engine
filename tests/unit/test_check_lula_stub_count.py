@@ -139,7 +139,7 @@ class TestLiveRepositoryStubGate:
         assert "Baseline: 5  Current: 5" in out
 
     def test_live_corpus_extracts_33_domains_and_33_rego_bodies(self) -> None:
-        files = sorted(LULA_DIR.glob("lula-validation-*.yaml"))
+        files = gate.discover_lula_manifests(REPO_ROOT)
         assert len(files) == 33
 
         results = [gate.classify_manifest(f) for f in files]
@@ -164,7 +164,7 @@ class TestLiveRepositoryStubGate:
         results = gate.check_poam_coverage(
             [
                 gate.classify_manifest(f)
-                for f in sorted(LULA_DIR.glob("lula-validation-*.yaml"))
+                for f in gate.discover_lula_manifests(REPO_ROOT)
             ],
             poam_refs,
         )
@@ -188,7 +188,7 @@ class TestLiveRepositoryStubGate:
     def test_lula_readme_manifest_count_and_us_fed_posture_counts(self) -> None:
         readme = (LULA_DIR / "README.md").read_text(encoding="utf-8")
         unique_names = set(re.findall(r"lula-validation-[a-z0-9_-]*\.yaml", readme))
-        disk_names = {p.name for p in LULA_DIR.glob("lula-validation-*.yaml")}
+        disk_names = {p.name for p in gate.discover_lula_manifests(REPO_ROOT)}
         assert unique_names == disk_names
         assert "**6 Active (US_FED scope):**" in readme
         assert "**7 Remaining Unverified / Planned (US_FED scope):**" in readme
@@ -947,7 +947,9 @@ class TestLulaSspStatusParity:
     def test_live_repository_has_2_planned_5_not_applicable_and_26_active_with_zero_parity_errors(
         self,
     ) -> None:
-        yaml_files = sorted(LULA_DIR.glob("lula-validation-*.yaml"))
+        from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
+
+        yaml_files = gate.discover_lula_manifests(REPO_ROOT)
         assert len(yaml_files) == 33
         actual_planned = {
             p.name
@@ -962,9 +964,16 @@ class TestLulaSspStatusParity:
         assert actual_planned == self.EXPECTED_PLANNED
         assert actual_not_applicable == self.EXPECTED_NOT_APPLICABLE
         ssp_files = [
-            REPO_ROOT / "compliance/oscal/system-security-plan.yaml",
-            REPO_ROOT / "compliance/oscal/system-security-plan-eu-ecb.yaml",
-            REPO_ROOT / "compliance/oscal/system-security-plan-apac-mas.yaml",
+            resolve_logical_artifact(
+                "compliance/oscal/system-security-plan.yaml", repo_root=REPO_ROOT
+            ),
+            resolve_logical_artifact(
+                "compliance/oscal/system-security-plan-eu-ecb.yaml", repo_root=REPO_ROOT
+            ),
+            resolve_logical_artifact(
+                "compliance/oscal/system-security-plan-apac-mas.yaml",
+                repo_root=REPO_ROOT,
+            ),
         ]
         errors, non_active_count, active_count = gate.check_lula_ssp_status_parity(
             yaml_files, ssp_files

@@ -55,7 +55,9 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from src.gateway.governance.jurisdiction.catalog import (
+    JurisdictionCatalog,
     JurisdictionCatalogError,
+    iter_resolved_artifacts,
     load_catalog,
     load_runtime_metadata,
     verify_package_entry,
@@ -90,16 +92,31 @@ def _diff_region_sets(
 
 
 def _discover_baseline_regions(
-    directory: Path, label: str
+    directory_prefix: str,
+    label: str,
+    *,
+    catalog: JurisdictionCatalog,
+    repo_root: Path,
 ) -> tuple[set[str], list[str]]:
+    directory = repo_root / directory_prefix
     if not directory.is_dir():
         return set(), [f"Missing directory for {label}: {directory}"]
     regions: set[str] = set()
     errors: list[str] = []
-    for path in sorted(directory.glob(f"*{_BASELINE_SUFFIX}")):
-        region = path.name[: -len(_BASELINE_SUFFIX)]
+    for logical_rel, path in iter_resolved_artifacts(
+        directory_prefix,
+        filename_glob=f"*{_BASELINE_SUFFIX}",
+        recursive=False,
+        catalog=catalog,
+        repo_root=repo_root,
+        allow_source_package_fallback=True,
+    ):
+        fname = Path(logical_rel).name
+        region = fname[: -len(_BASELINE_SUFFIX)]
         if not region:
-            errors.append(f"Empty region prefix in {label} baseline file: {path}")
+            errors.append(
+                f"Empty region prefix in {label} baseline file: {logical_rel}"
+            )
             continue
         regions.add(region)
         try:
@@ -119,18 +136,33 @@ def _discover_baseline_regions(
 
 
 def _discover_runtime_regions(
-    directory: Path, runtime_validator: Draft202012Validator
+    directory_prefix: str,
+    runtime_validator: Draft202012Validator,
+    *,
+    catalog: JurisdictionCatalog,
+    repo_root: Path,
 ) -> tuple[set[str], list[str]]:
+    directory = repo_root / directory_prefix
     if not directory.is_dir():
         return set(), [
             f"Missing directory for jurisdiction runtime metadata: {directory}"
         ]
     regions: set[str] = set()
     errors: list[str] = []
-    for path in sorted(directory.glob(f"*{_RUNTIME_SUFFIX}")):
-        region = path.name[: -len(_RUNTIME_SUFFIX)]
+    for logical_rel, path in iter_resolved_artifacts(
+        directory_prefix,
+        filename_glob=f"*{_RUNTIME_SUFFIX}",
+        recursive=False,
+        catalog=catalog,
+        repo_root=repo_root,
+        allow_source_package_fallback=True,
+    ):
+        fname = Path(logical_rel).name
+        region = fname[: -len(_RUNTIME_SUFFIX)]
         if not region:
-            errors.append(f"Empty region prefix in runtime metadata file: {path}")
+            errors.append(
+                f"Empty region prefix in runtime metadata file: {logical_rel}"
+            )
             continue
         regions.add(region)
         try:
@@ -156,6 +188,7 @@ def check_jurisdiction_registry(
     *,
     repo_root: Path = _REPO_ROOT,
     expected_regions: frozenset[str] | None = EXPECTED_CORE_REGIONS,
+    exact_expected_regions: bool = False,
     runtime_jurisdictions: Iterable[str] | None = None,
     runtime_regional_profiles: Iterable[str] | None = None,
     runtime_framework_keys: Mapping[str, str] | None = None,
@@ -213,10 +246,24 @@ def check_jurisdiction_registry(
 
     for region, entry in catalog.jurisdictions.items():
         if entry.origin == "package":
-            try:
-                verify_package_entry(entry)
-            except JurisdictionCatalogError as exc:
-                errors.append(str(exc))
+            if not (
+                repo_root
+                / "packages"
+                / (entry.distribution or "")
+                / "src"
+                / (entry.distribution or "").replace("-", "_")
+            ).is_dir():
+                try:
+                    verify_package_entry(entry)
+                except JurisdictionCatalogError as exc:
+                    errors.append(str(exc))
+            for mapping in entry.artifacts:
+                shadowed = repo_root / mapping.logical
+                if shadowed.exists():
+                    errors.append(
+                        f"Shadowed in-tree artifact still exists for package region "
+                        f"{region!r}: {mapping.logical}"
+                    )
         if not entry.runtime_metadata_path:
             errors.append(
                 f"Jurisdiction {region!r} in config/jurisdictions.json must declare 'runtime_metadata_path'"
@@ -232,9 +279,15 @@ def check_jurisdiction_registry(
             except JurisdictionCatalogError as exc:
                 errors.append(str(exc))
 
-    runtime_regions, runtime_errs = _discover_runtime_regions(
-        repo_root / "config" / "jurisdictions", runtime_validator
-    )
+    try:
+        runtime_regions, runtime_errs = _discover_runtime_regions(
+            "config/jurisdictions",
+            runtime_validator,
+            catalog=catalog,
+            repo_root=repo_root,
+        )
+    except JurisdictionCatalogError as exc:
+        return 1, [*errors, str(exc)]
     errors.extend(runtime_errs)
     errors.extend(
         _diff_region_sets(
@@ -248,18 +301,32 @@ def check_jurisdiction_registry(
     catalog_regions = set(catalog.jurisdictions.keys())
 
     if expected_regions is not None:
-        errors.extend(
-            _diff_region_sets(
-                source_name="expected core regions",
-                source_regions=set(expected_regions),
-                target_name="config/jurisdictions.json",
-                target_regions=catalog_regions,
+        if exact_expected_regions:
+            errors.extend(
+                _diff_region_sets(
+                    source_name="expected core regions",
+                    source_regions=set(expected_regions),
+                    target_name="config/jurisdictions.json",
+                    target_regions=catalog_regions,
+                )
             )
-        )
+        else:
+            missing_core = sorted(set(expected_regions) - catalog_regions)
+            if missing_core:
+                errors.append(
+                    f"Lockstep mismatch: expected core regions declares region(s) "
+                    f"{missing_core} missing from config/jurisdictions.json"
+                )
 
-    compliance_regions, compliance_errs = _discover_baseline_regions(
-        repo_root / "config" / "compliance", "compliance"
-    )
+    try:
+        compliance_regions, compliance_errs = _discover_baseline_regions(
+            "config/compliance",
+            "compliance",
+            catalog=catalog,
+            repo_root=repo_root,
+        )
+    except JurisdictionCatalogError as exc:
+        return 1, [*errors, str(exc)]
     errors.extend(compliance_errs)
     errors.extend(
         _diff_region_sets(
@@ -270,9 +337,15 @@ def check_jurisdiction_registry(
         )
     )
 
-    threshold_regions, threshold_errs = _discover_baseline_regions(
-        repo_root / "config" / "thresholds", "thresholds"
-    )
+    try:
+        threshold_regions, threshold_errs = _discover_baseline_regions(
+            "config/thresholds",
+            "thresholds",
+            catalog=catalog,
+            repo_root=repo_root,
+        )
+    except JurisdictionCatalogError as exc:
+        return 1, [*errors, str(exc)]
     errors.extend(threshold_errs)
     errors.extend(
         _diff_region_sets(

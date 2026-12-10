@@ -598,3 +598,70 @@ def test_scan_runtime_metadata_audits_annex_a_crosswalk_in_in_tree_and_package_r
     pkg_doc.parent.mkdir(parents=True)
     pkg_doc.write_text(BAD_A, encoding="utf-8")
     assert _run(root, TABLES_DIR) == 1
+
+
+def test_relocated_out_of_scope_config_compliance_artifact_stays_out_of_scope(
+    tmp_path: Path,
+) -> None:
+    """D3 scope invariant: config/compliance files relocated into a package stay outside SCAN_DIRS."""
+    from src.gateway.governance.jurisdiction.catalog import (
+        compute_content_tree_sha256,
+        compute_manifest_sha256,
+    )
+
+    root = _mini_repo(tmp_path, "intro\n")
+    assert _run(root, TABLES_DIR, "--init-baseline", "--reason", REASON) == 0
+
+    pkg_root = (
+        root
+        / "packages"
+        / "cage-jurisdiction-apac-mas"
+        / "src"
+        / "cage_jurisdiction_apac_mas"
+    )
+    baseline = pkg_root / "data" / "compliance" / "APAC_MAS_BASELINE.json"
+    baseline.parent.mkdir(parents=True)
+    baseline.write_text(f'{{"note": "{BAD_A.strip()}"}}\n', encoding="utf-8")
+
+    entries = {
+        "APAC_MAS": {
+            "origin": "package",
+            "kind": "data",
+            "trust_tier": "first_party_pinned",
+            "distribution": "cage-jurisdiction-apac-mas",
+            "version": "0.1.0",
+            "content_tree_sha256": compute_content_tree_sha256(pkg_root),
+            "artifacts": [
+                {
+                    "logical": "config/compliance/APAC_MAS_BASELINE.json",
+                    "resource": "data/compliance/APAC_MAS_BASELINE.json",
+                }
+            ],
+            "framework_key": "MAS_FEAT",
+            "target_governing_version": "cage-policy-2.1.0",
+            "provenance": {
+                "author": "cage-maintainers",
+                "publisher": "cage-maintainers",
+                "maintainer_standing": "first_party",
+            },
+            "attestation": {
+                "mode": "repo_sha256_pin",
+                "trust_anchor_ref": None,
+                "evidence_basis": "primary",
+            },
+            "endorsement": {"level": "reference_only", "legal_warranty": False},
+        }
+    }
+    cat_path = root / "config" / "jurisdictions.json"
+    cat_path.parent.mkdir(parents=True)
+    cat_path.write_text(
+        json.dumps(
+            {
+                "schema_version": "cage-jurisdictions/1",
+                "manifest_sha256": compute_manifest_sha256(entries),
+                "jurisdictions": entries,
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert _run(root, TABLES_DIR) == 0

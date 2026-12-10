@@ -13,14 +13,22 @@
 # limitations under the License.
 
 locals {
-  all_lula_files = fileset(var.lula_manifests_dir, "lula-validation-*.yaml")
+  all_lula_entries = merge([
+    for dir in var.lula_manifests_dirs : {
+      for f in fileset(dir, "lula-validation-*.yaml") :
+      f => "${dir}/${f}"
+    }
+  ]...)
+  total_lula_files_discovered = sum([
+    for dir in var.lula_manifests_dirs : length(fileset(dir, "lula-validation-*.yaml"))
+  ])
 
   # Exclude non-active specs explicitly marked `# cage-status: planned` or
   # `# cage-status: not-applicable` so CronJob/lula-audit evaluates only active controls.
   active_lula_specs = {
-    for f in local.all_lula_files :
-    f => file("${var.lula_manifests_dir}/${f}")
-    if !can(regex("(?m)^#[[:space:]]*cage-status:[[:space:]]*(planned|not-applicable)([[:space:]]|$)", file("${var.lula_manifests_dir}/${f}")))
+    for f, full_path in local.all_lula_entries :
+    f => file(full_path)
+    if !can(regex("(?m)^#[[:space:]]*cage-status:[[:space:]]*(planned|not-applicable)([[:space:]]|$)", file(full_path)))
   }
 
   events_url = (
@@ -34,7 +42,11 @@ resource "kubernetes_config_map_v1" "lula_specs" {
   lifecycle {
     precondition {
       condition     = length(local.active_lula_specs) >= 20
-      error_message = "CAGE Invariant (CA-7): lula-active-validations ConfigMap must contain at least 20 active Lula manifests; check lula_manifests_dir and `# cage-status: planned` headers."
+      error_message = "CAGE Invariant (CA-7): lula-active-validations ConfigMap must contain at least 20 active Lula manifests; check lula_manifests_dirs and `# cage-status: planned` headers."
+    }
+    precondition {
+      condition     = local.total_lula_files_discovered == length(local.all_lula_entries)
+      error_message = "Duplicate lula-validation-*.yaml manifest filename found across lula_manifests_dirs."
     }
   }
 
