@@ -1572,18 +1572,18 @@ def main() -> None:
         "PROOF FAILED: a HARD barrier preview reaches a human, or REQUIRE_APPROVAL "
         "misreports the barrier preview!"
     )
-    for region, (_count, holds, sealed_ok) in region_results.items():
+    for region, extra in JURISDICTION_TIERS.items():
+        count, holds, sealed_ok = region_results[region]
         assert holds, (
             f"PROOF FAILED: {region} jurisdiction model violates No-Direct-Bind!"
         )
         assert sealed_ok, (
             f"PROOF FAILED: {region} issues a seal without its jurisdiction tiers!"
         )
-    assert (
-        region_results["US_FED"][0]
-        == region_results["APAC_MAS"][0]
-        == len(gated_states)
-    ), "PROOF FAILED: a region without obligations changed the state space!"
+        if not extra:
+            assert count == len(gated_states), (
+                f"PROOF FAILED: region {region} without obligations changed the state space!"
+            )
     assert read_only, "PROOF FAILED: a jurisdiction tier is not phase 1!"
     assert post_hitl_rechecks_obligations, (
         "PROOF FAILED: a region's POST_HITL skips one of its jurisdiction tiers!"
@@ -1617,9 +1617,12 @@ def main() -> None:
     print("     is issued unless the region's obligations passed (fria under EU_ECB),")
     print("     and POST_HITL re-runs every jurisdiction tier, so an assessment")
     print("     revoked while a human decides is observed before any seal")
-    print(
-        f"     (post_hitl_rechecks_jurisdiction; EU_ECB: {region_results['EU_ECB'][0]} states)."
+    tiered_summary = ", ".join(
+        f"{region}: {region_results[region][0]} states"
+        for region, extra in JURISDICTION_TIERS.items()
+        if extra
     )
+    print(f"     (post_hitl_rechecks_jurisdiction; {tiered_summary}).")
     print(" 11. Verdict lattice (verdict_of, parity with ClassificationEngine): HARD")
     print("     always denies, RELIANCE_INELIGIBLE defers, DEFER otherwise needs")
     print("     low confidence, and only ALLOW/NARROW reach SEAL_ISSUED")

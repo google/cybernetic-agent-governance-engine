@@ -12,10 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""``cage-conformance``: verify exported traces, evidence streams, and live endpoints.
+"""``cage-conformance``: verify exported traces, evidence streams, jurisdiction bundles, and live endpoints.
 
     cage-conformance verify --trace events.jsonl [provenance options]
     cage-conformance verify --stream evidence.jsonl [stream options] [provenance options]
+    cage-conformance verify --jurisdiction bundle.json [provenance options]
     cage-conformance verify --endpoint https://partner.example --profile substrate-v1 [provenance options]
     cage-conformance audience report.json
     cage-conformance attest report.json --output attested.json [--token-file FILE]
@@ -94,7 +95,9 @@ from .report import (
 from .runner import (
     iter_stream_records,
     iter_trace_events,
+    parse_jurisdiction_bundle,
     verify_endpoint,
+    verify_jurisdiction,
     verify_stream,
     verify_trace,
 )
@@ -141,10 +144,22 @@ def _read_optional_secret(
     return None
 
 
+def _read_single_bytes(path: Path) -> tuple[bytes, InputDigest]:
+    """Read raw bytes from ``path`` (or ``-`` stdin) and digest under filename only."""
+    if str(path) == "-":
+        name, data = "<stdin>", sys.stdin.buffer.read()
+    else:
+        name, data = path.name, path.read_bytes()
+    return data, InputDigest.of_bytes(name, data)
+
+
 def _add_verify_parser(subparsers: argparse._SubParsersAction) -> None:
     verify = subparsers.add_parser(
         "verify",
-        help="Check a GOVERNANCE_TRACE export, an evidence stream, or a live endpoint",
+        help=(
+            "Check a GOVERNANCE_TRACE export, an evidence stream, a "
+            "jurisdiction bundle, or a live endpoint"
+        ),
         allow_abbrev=False,
     )
     target = verify.add_mutually_exclusive_group(required=True)
@@ -161,6 +176,13 @@ def _add_verify_parser(subparsers: argparse._SubParsersAction) -> None:
         type=Path,
         metavar="JSONL",
         help="cage-audit/3.0 evidence stream records in order ('-' reads stdin)",
+    )
+    target.add_argument(
+        "--jurisdiction",
+        type=Path,
+        default=None,
+        metavar="JSON",
+        help="cage-jurisdiction-bundle/1 JSON bundle ('-' reads stdin)",
     )
     target.add_argument(
         "--endpoint",
@@ -258,7 +280,12 @@ def _verify(args: argparse.Namespace) -> int:
     else:
         if args.profile is not None:
             raise ValueError("--profile is only valid with --endpoint")
-        mode = "trace" if args.trace else "stream"
+        if args.trace:
+            mode = "trace"
+        elif args.stream:
+            mode = "stream"
+        else:
+            mode = "jurisdiction"
         contract_profile = MODE_PROFILES[mode]
     adapter = AdapterUnderTest(
         provider_id=args.provider_id,
@@ -294,7 +321,7 @@ def _verify(args: argparse.Namespace) -> int:
     elif args.trace:
         events, inputs = _read(args.trace, iter_trace_events)
         report = verify_trace(events, provenance=provenance, inputs=inputs)
-    else:
+    elif args.stream:
         records, inputs = _read(args.stream, iter_stream_records)
         report = verify_stream(
             records,
@@ -307,6 +334,14 @@ def _verify(args: argparse.Namespace) -> int:
             require_thresholds_loaded=args.require_thresholds_loaded,
             require_settled=args.require_settled,
         )
+    else:
+        assert args.jurisdiction is not None
+        raw_bytes, digest = _read_single_bytes(args.jurisdiction)
+        source_label = (
+            "<stdin>" if str(args.jurisdiction) == "-" else str(args.jurisdiction)
+        )
+        bundle = parse_jurisdiction_bundle(raw_bytes, source_label)
+        report = verify_jurisdiction(bundle, provenance=provenance, inputs=(digest,))
     if args.output is not None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(

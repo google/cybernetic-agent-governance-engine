@@ -47,7 +47,11 @@ PROVENANCE_SCHEMA_VERSION = "cage-conformance-provenance/1"
 
 #: The contract profile each verification mode checks against.
 MODE_PROFILES: Mapping[str, str] = MappingProxyType(
-    {"trace": "trace-v1", "stream": "stream-v1"}
+    {
+        "trace": "trace-v1",
+        "stream": "stream-v1",
+        "jurisdiction": "jurisdiction-v1",
+    }
 )
 #: Live endpoint contract profiles.
 ENDPOINT_PROFILES: tuple[str, ...] = ("substrate-v1", "provider-01-v0.2")

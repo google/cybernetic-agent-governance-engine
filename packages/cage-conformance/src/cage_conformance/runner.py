@@ -39,6 +39,12 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, TextIO
 
+from .jurisdiction import (
+    JURISDICTION_BUNDLE_SCHEMA_VERSION,
+    JURISDICTION_RULES,
+    parse_jurisdiction_bundle,
+    verify_jurisdiction,
+)
 from .report import (
     ENDPOINT_PROFILES,
     AssertionResult,
