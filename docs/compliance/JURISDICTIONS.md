@@ -202,7 +202,7 @@ lula validate -f compliance/lula/assessment-results.yaml
 
 | Artifact | Path | Format |
 |----------|------|--------|
-| **System Security Plan** | `compliance/oscal/system-security-plan-apac-mas.yaml` | OSCAL SSP |
+| **System Security Plan** | `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/system-security-plan-apac-mas.yaml` (logical `--ssp compliance/oscal/system-security-plan-apac-mas.yaml`) | OSCAL SSP |
 | **Component Definition** | `compliance/oscal/component-definition.yaml` | OSCAL Component |
 | **Lula Validations** | `compliance/lula/lula-validation-*.yaml` | Lula OSCAL |
 | **MAS FEAT Report** | `docs/compliance/apac_mas/MAS_FEAT_T1_TRANSPARENCY_REPORT.md` | Markdown |

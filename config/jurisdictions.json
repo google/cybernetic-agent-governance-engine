@@ -1,6 +1,6 @@
 {
   "schema_version": "cage-jurisdictions/1",
-  "manifest_sha256": "ac3910ffe7bdad297eb7bfe4d5d08c8f9223e122fbda11d58de10f6fb191b61a",
+  "manifest_sha256": "34a4e4bed944613497ba710ba2b5b4b760cf0926083ef72d6d767c819d87fd3d",
   "jurisdictions": {
     "US_FED": {
       "origin": "in_tree",
@@ -48,8 +48,8 @@
       }
     },
     "APAC_MAS": {
-      "origin": "in_tree",
-      "trust_tier": "core",
+      "origin": "package",
+      "trust_tier": "first_party_pinned",
       "framework_key": "MAS_FEAT",
       "target_governing_version": "cage-policy-2.1.0",
       "warrant_policy": "per_norm_declaration",
@@ -61,14 +61,56 @@
         "maintainer_standing": "first_party"
       },
       "attestation": {
-        "mode": "in_tree_git",
+        "mode": "repo_sha256_pin",
         "trust_anchor_ref": null,
-        "evidence_basis": "mixed"
+        "evidence_basis": "primary"
       },
       "endorsement": {
         "level": "reference_only",
         "legal_warranty": false
-      }
+      },
+      "kind": "data",
+      "distribution": "cage-jurisdiction-apac-mas",
+      "version": "0.1.0",
+      "content_tree_sha256": "d8922920d2c8f73eae016cece0dd64905752c2216fc6a6859a5dc1b15640f903",
+      "artifacts": [
+        {
+          "logical": "config/thresholds/APAC_MAS_BASELINE.json",
+          "resource": "data/thresholds/APAC_MAS_BASELINE.json"
+        },
+        {
+          "logical": "config/compliance/APAC_MAS_BASELINE.json",
+          "resource": "data/compliance/APAC_MAS_BASELINE.json"
+        },
+        {
+          "logical": "config/oscal/framework_mappings/MAS_FEAT.json",
+          "resource": "data/framework_mappings/MAS_FEAT.json"
+        },
+        {
+          "logical": "compliance/oscal/mas-feat-profile.yaml",
+          "resource": "data/oscal/mas-feat-profile.yaml"
+        },
+        {
+          "logical": "compliance/oscal/system-security-plan-apac-mas.yaml",
+          "resource": "data/oscal/system-security-plan-apac-mas.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-mas-feat.yaml",
+          "resource": "data/lula/lula-validation-mas-feat.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-mas-notice655.yaml",
+          "resource": "data/lula/lula-validation-mas-notice655.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-mas-trm-s6.yaml",
+          "resource": "data/lula/lula-validation-mas-trm-s6.yaml"
+        },
+        {
+          "logical": "config/jurisdictions/APAC_MAS_RUNTIME.json",
+          "resource": "data/jurisdictions/APAC_MAS_RUNTIME.json"
+        }
+      ]
     }
   }
 }

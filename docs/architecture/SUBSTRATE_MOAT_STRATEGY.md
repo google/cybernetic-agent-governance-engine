@@ -307,7 +307,7 @@ When implementing the Phase 1 ingress adapters:
 | Control Registry | [`src/gateway/governance/constants.py`](../../src/gateway/governance/constants.py) |
 | US FED Baseline | [`config/compliance/US_FED_BASELINE.json`](../../config/compliance/US_FED_BASELINE.json) |
 | EU ECB Baseline | [`config/compliance/EU_ECB_BASELINE.json`](../../config/compliance/EU_ECB_BASELINE.json) |
-| APAC MAS Baseline | [`config/compliance/APAC_MAS_BASELINE.json`](../../config/compliance/APAC_MAS_BASELINE.json) |
+| APAC MAS Baseline | [`packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/compliance/APAC_MAS_BASELINE.json`](../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/compliance/APAC_MAS_BASELINE.json) |
 | STPA Control Structure | [`config/stpa/core_system.yaml`](../../config/stpa/core_system.yaml) |
 
 ---

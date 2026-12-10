@@ -1109,7 +1109,7 @@ Each file must carry `cage.region: EU_ECB` or `cage.region: APAC_MAS` in `metada
 
 | Attribute | Value |
 |-----------|-------|
-| **Files** | [`config/thresholds/US_FED_BASELINE.json`](../../../config/thresholds/US_FED_BASELINE.json), [`EU_ECB_BASELINE.json`](../../../config/thresholds/EU_ECB_BASELINE.json), [`APAC_MAS_BASELINE.json`](../../../config/thresholds/APAC_MAS_BASELINE.json) |
+| **Files** | [`config/thresholds/US_FED_BASELINE.json`](../../../config/thresholds/US_FED_BASELINE.json), [`EU_ECB_BASELINE.json`](../../../config/thresholds/EU_ECB_BASELINE.json), [`APAC_MAS_BASELINE.json`](../../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/thresholds/APAC_MAS_BASELINE.json) |
 | **Violation** | Type K — Threshold Configuration Inconsistency |
 | **Severity** | LOW |
 | **Rule Violated** | R-6 |

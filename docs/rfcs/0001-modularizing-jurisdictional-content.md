@@ -33,7 +33,7 @@ A jurisdiction is not one artifact. Adding or changing one touches:
   `compliance/oscal/system-security-plan-{region}.yaml` (`EU_ECB`, `APAC_MAS`), and regional
   OSCAL profiles ([`sp800053-profile.yaml`](../../compliance/oscal/sp800053-profile.yaml),
   [`eu-ai-act-profile.yaml`](../../compliance/oscal/eu-ai-act-profile.yaml),
-  [`mas-feat-profile.yaml`](../../compliance/oscal/mas-feat-profile.yaml))
+  [`mas-feat-profile.yaml`](../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/mas-feat-profile.yaml))
 - `compliance/lula/lula-validation-*.yaml` — regional validation manifests
 - Regional posture checks and workflows ([`scripts/check_eu_ecb_posture.py`](../../scripts/check_eu_ecb_posture.py),
   [`scripts/check_apac_mas_posture.py`](../../scripts/check_apac_mas_posture.py),

@@ -294,3 +294,102 @@ def test_evaluate_extension_results_enforces_fixture_only_passing_additions() ->
         },
     ).all_errors()
     assert any("Extension gate" in e for e in gate_errs)
+
+
+def test_is_apac_mas_relocated_detects_in_tree_package_and_mixed_states(
+    tmp_path: Path,
+) -> None:
+    import json
+
+    (tmp_path / "config").mkdir(parents=True)
+    cat = tmp_path / "config" / "jurisdictions.json"
+    cat.write_text(
+        json.dumps({"jurisdictions": {"APAC_MAS": {"origin": "in_tree"}}}),
+        encoding="utf-8",
+    )
+    assert dry_run.is_apac_mas_relocated(tmp_path) is False
+
+    cat.write_text(
+        json.dumps({"jurisdictions": {"APAC_MAS": {"origin": "package"}}}),
+        encoding="utf-8",
+    )
+    for art in jr.ARTIFACTS:
+        p = tmp_path / art.relocated
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("{}", encoding="utf-8")
+    rt = (
+        tmp_path
+        / dry_run.APAC_PKG_DIR_REL
+        / "src"
+        / dry_run.APAC_IMPORT_PKG
+        / dry_run.APAC_RUNTIME_RESOURCE
+    )
+    rt.parent.mkdir(parents=True, exist_ok=True)
+    rt.write_text("{}", encoding="utf-8")
+
+    assert dry_run.is_apac_mas_relocated(tmp_path) is True
+    # Idempotent on an already relocated post-6b tree without touching files.
+    dry_run.relocate_apac_mas_tree(tmp_path)
+
+    # Plant mixed state: stale legacy file alongside origin='package' fails closed.
+    shadow = tmp_path / jr.ARTIFACTS[0].legacy
+    shadow.parent.mkdir(parents=True, exist_ok=True)
+    shadow.write_text("{}", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="Mixed APAC_MAS state"):
+        dry_run.is_apac_mas_relocated(tmp_path)
+    shadow.unlink()
+
+    # Plant incomplete state: missing relocated payload fails closed.
+    rt.unlink()
+    with pytest.raises(RuntimeError, match="Incomplete APAC_MAS package relocation"):
+        dry_run.is_apac_mas_relocated(tmp_path)
+
+
+def test_evaluate_post_relocation_results_fails_closed_on_every_defect() -> None:
+    ids = ["tests/a.py::test_1", "tests/b.py::test_2"]
+    res = {i: _case("passed") for i in ids}
+    ok_gate = dry_run.GateResult("check_jurisdiction_registry", 0, 0, "ok")
+
+    assert (
+        dry_run.evaluate_post_relocation_results(
+            collected=ids,
+            results=res,
+            gates={"check_jurisdiction_registry": ok_gate},
+        ).all_errors()
+        == []
+    )
+
+    assert dry_run.evaluate_post_relocation_results(
+        collected=ids,
+        results={
+            "tests/a.py::test_1": _case("passed"),
+            "tests/b.py::test_2": _case("failure", "boom"),
+        },
+        gates={"check_jurisdiction_registry": ok_gate},
+    ).all_errors()
+
+    assert dry_run.evaluate_post_relocation_results(
+        collected=ids,
+        results={"tests/a.py::test_1": _case("passed")},
+        gates={"check_jurisdiction_registry": ok_gate},
+    ).all_errors()
+
+    assert dry_run.evaluate_post_relocation_results(
+        collected=ids,
+        results=res,
+        gates={
+            "check_jurisdiction_registry": dry_run.GateResult(
+                "check_jurisdiction_registry", 1, 0, "fail"
+            )
+        },
+    ).all_errors()
+
+    assert dry_run.evaluate_post_relocation_results(
+        collected=ids,
+        results=res,
+        gates={"check_jurisdiction_registry": ok_gate},
+        missing_artifacts=("missing artifact",),
+        shadowed_legacy_files=("shadowed legacy file",),
+        probe_error="probe failed",
+        unguarded_mutations=("unguarded",),
+    ).all_errors()

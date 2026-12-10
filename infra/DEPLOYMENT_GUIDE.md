@@ -155,7 +155,7 @@ CAGE implements a **boot contract** requiring `CAGE_DEPLOYMENT_REGION` to be exp
 |-------|-------------|----------------------|
 | `US_FED` | `config/compliance/US_FED_BASELINE.json` | SR 26-2 / NIST AI RMF / ISO 42001 |
 | `EU_ECB` | `config/compliance/EU_ECB_BASELINE.json` | EU AI Act / DORA / GDPR / EBA/GL/2023/02 |
-| `APAC_MAS` | `config/compliance/APAC_MAS_BASELINE.json` | MAS FEAT / MAS TRM Guidelines / ISO 42001 |
+| `APAC_MAS` | `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/compliance/APAC_MAS_BASELINE.json` | MAS FEAT / MAS TRM Guidelines / ISO 42001 |
 
 **Already declared in all authoritative manifests:**
 - `infra/modules/gateway/main.tf` (via `var.cage_deployment_region` / `CAGE_DEPLOYMENT_REGION`)
