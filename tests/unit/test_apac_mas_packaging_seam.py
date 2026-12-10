@@ -16,15 +16,18 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.metadata
 import json
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 import tomllib
+import yaml
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
@@ -37,12 +40,6 @@ SIX_DOCKERFILES: tuple[Path, ...] = (
     REPO_ROOT / "deployment" / "docker" / "Dockerfile.local-dev",
     REPO_ROOT / "src" / "gateway" / "Dockerfile",
     REPO_ROOT / "src" / "integrations" / "inference_stub" / "Dockerfile",
-    REPO_ROOT / "src" / "compliance_bridge" / "Dockerfile",
-)
-
-D7_PARAMETERIZED_DOCKERFILES: tuple[Path, ...] = (
-    REPO_ROOT / "Dockerfile",
-    REPO_ROOT / "src" / "gateway" / "Dockerfile",
     REPO_ROOT / "src" / "compliance_bridge" / "Dockerfile",
 )
 
@@ -196,14 +193,48 @@ def test_all_six_dockerfiles_wire_apac_mas_package_and_strip_builder_sources() -
     ), "compliance_bridge/Dockerfile missing C2 wheel build/install/cleanup step"
 
 
-def test_d7_single_posture_build_args_preserve_multi_posture_defaults() -> None:
-    """D7 CAGE_BUILD_REGION / CAGE_BUILD_DOMAIN args default cleanly to multi-posture."""
-    for dockerfile in D7_PARAMETERIZED_DOCKERFILES:
+def test_sbom_workflow_verifies_built_images_omit_packages_and_expose_d1_metadata() -> (
+    None
+):
+    """CI image builds must prove /app/packages is absent and D1 metadata works at runtime."""
+    sbom_path = REPO_ROOT / ".github" / "workflows" / "sbom.yml"
+    data = yaml.safe_load(sbom_path.read_text(encoding="utf-8"))
+    steps = data["jobs"]["sbom-scan"]["steps"]
+    names = [s.get("name") for s in steps if isinstance(s, dict)]
+
+    build_idx = names.index("Build container image")
+    verify_idx = names.index(
+        "Verify built image omits /app/packages and exposes D1 metadata"
+    )
+    sbom_idx = names.index("Generate CycloneDX SBOM")
+    assert build_idx < verify_idx < sbom_idx
+
+    verify_step = steps[verify_idx]
+    run_block = verify_step["run"]
+    assert "${{" not in run_block
+    assert "test ! -d /app/packages" in run_block
+    assert 'importlib.metadata.distribution("cage-jurisdiction-apac-mas")' in run_block
+    assert "cage_jurisdiction_apac_mas" in run_block
+
+    # Parse and execute the extracted Python -c payload so indentation/syntax errors fail locally.
+    tokens = shlex.split(run_block)
+    c_idx = tokens.index("/app/.venv/bin/python")
+    assert tokens[c_idx + 2] == "-c"
+    py_payload = tokens[c_idx + 3]
+    ast.parse(py_payload)
+    proc = subprocess.run(
+        [sys.executable, "-c", py_payload],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_dockerfiles_omit_untested_d7_build_arg_conditionals() -> None:
+    """Deferred D7 CAGE_BUILD_* pruning must not linger in Dockerfiles without CI coverage."""
+    for dockerfile in SIX_DOCKERFILES:
         text = dockerfile.read_text(encoding="utf-8")
         rel = dockerfile.relative_to(REPO_ROOT).as_posix()
-        assert "ARG CAGE_BUILD_REGION=all" in text, rel
-        assert "ARG CAGE_BUILD_DOMAIN=all" in text, rel
-        assert "ENV CAGE_BUILD_REGION=${CAGE_BUILD_REGION}" in text, rel
-        assert "ENV CAGE_BUILD_DOMAIN=${CAGE_BUILD_DOMAIN}" in text, rel
-        assert "all|US_FED|EU_ECB|APAC_MAS" in text, rel
-        assert "all|finance|healthcare|physical_ai" in text, rel
+        assert "CAGE_BUILD_REGION" not in text, rel
+        assert "CAGE_BUILD_DOMAIN" not in text, rel

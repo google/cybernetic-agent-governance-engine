@@ -148,6 +148,16 @@ jobs:
             -t "${STEPS_TAG_OUTPUTS_IMAGE_REF}" \
             .
 
+      - name: Verify built image omits /app/packages and exposes D1 metadata
+        env:
+          SERVICE_NAME: ${{ matrix.service.name }}
+          STEPS_TAG_OUTPUTS_IMAGE_REF: ${{ steps.tag.outputs.IMAGE_REF }}
+        run: |
+          docker run --rm --entrypoint /bin/sh "${STEPS_TAG_OUTPUTS_IMAGE_REF}" -c 'test ! -d /app/packages'
+          if [ "${SERVICE_NAME}" != "lula" ]; then
+            docker run --rm --entrypoint /app/.venv/bin/python "${STEPS_TAG_OUTPUTS_IMAGE_REF}" -c 'import importlib.metadata, json, pathlib, sys; dist = importlib.metadata.distribution("cage-jurisdiction-apac-mas"); assert dist.version == "0.1.0", dist.version; raw = dist.read_text("direct_url.json"); assert raw is None or not json.loads(raw).get("dir_info", {}).get("editable", False), raw; root = pathlib.Path(str(dist.locate_file("cage_jurisdiction_apac_mas"))); assert (root / "data").is_dir(), list(root.iterdir()); assert "cage_jurisdiction_apac_mas" not in sys.modules'
+          fi
+
       # POAM-006: Generate CycloneDX SBOM for this container image
       - name: Generate CycloneDX SBOM
         env:
