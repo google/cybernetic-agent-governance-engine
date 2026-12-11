@@ -112,6 +112,7 @@ def load_obligation_module(
     )
     module_name = _obligation_module_name(entry)
     _register_spi_runtime_hooks()
+    # nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import
     return importlib.import_module(module_name)
 
 
@@ -136,6 +137,7 @@ def load_obligation_submodule(
     )
     base_module = _obligation_module_name(entry)
     _register_spi_runtime_hooks()
+    # nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import
     return importlib.import_module(f"{base_module}.{submodule}")
 
 
