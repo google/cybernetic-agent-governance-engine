@@ -1,52 +1,39 @@
-# Externalizing CAGE Jurisdiction Modules — Synthesized Implementation Plan
+# Externalizing CAGE Jurisdiction Modules — Synthesized & Extended Implementation Plan
 
-> [!IMPORTANT]
-> **Verification Status — Sub-Threshold Draft (`48/100` vs `96/100` acceptance gate; un-rescored after edits)**
+> [!NOTE]
+> **Baseline Status — Updated to `main` @ `666e7b15` (PRs `#1061`–`#1097` landed)**
 >
-> - **Score history:** Synthesized from inputs scoring `54/53/52` (`[A]`) and `54/62/46` (`[B]`). Across four deep-review rounds, this plan scored `52 → 34 → 46 → 48` against a `96/100` threshold. Planning halted intentionally after Round 4: no fifth scoring round was executed because several items below cannot be verified cleanly inside this environment.
-> - **The three open problems at `48/100` and their current disposition:**
->   1. **PR 2 smoke-check arithmetic (`151` vs `149 passed + 2 skipped` in `test_data_residency_apac_mas.py`):** updated in place (§1, §4.3, §7 PR 2, §8); **unscored after edit**.
->   2. **Silent loss via vacuous passing tests (`test_governance_control_enum_covers_all_registry_keys`, `test_retired_compliance_matrix_folded_into_staging_lifecycle_gate_w`, etc.):** planted-defect measurement landed in [`scripts/measure_jurisdiction_relocation.py`](../scripts/measure_jurisdiction_relocation.py) (`#1062` `f9444ef6`, recorded in [`JURISDICTION_RELOCATION_BASELINE.md`](../docs/operations/JURISDICTION_RELOCATION_BASELINE.md): `64` detections before move → `0` after, including `6` lost while tests still pass); **PR 4 test/parity remediation remains unimplemented**.
->   3. **PR 2 sizing metric (59 region-literal lines vs four path-construction sites):** updated in place (§3 C1, §7 PR 2); **unscored after edit**.
-> - **Unverified surfaces (§10):** Docker builds (`podman` cannot start inside the agent sandbox), Dockerfile-pinned `uv 0.12.2` / `0.13.8`, workflows outside `.github/workflows/ci.yml` (`regional-posture`, `lula-validate`, `lula2-pr-compliance`, `poam-drift`, `sbom`, `test-hermetic`), Gate W, Terraform, and `check_trace_conformance.py` Docker Compose invocation.
-> - **Tracked state against `main` (`8cd2fc39`):**
->   - **Landed:** Live safety/hygiene defects opened in [`docs/POAM.md`](../docs/POAM.md) (`#1061` `738865f7`: `POAM-2026-304`, `POAM-2026-305`, `POAM-2026-306`); relocation & planted-defect harness and baseline landed in [`JURISDICTION_RELOCATION_BASELINE.md`](../docs/operations/JURISDICTION_RELOCATION_BASELINE.md) (`#1062` `f9444ef6`); **`POAM-2026-304` closed** with `EU_ECB` and `APAC_MAS` `cbf.gamma` aligned to `0.50 / 0.50` plus an executable direction gate and SSP parity test (`#1063` `8cd2fc39`).
->   - **Open / not started:** `POAM-2026-305` (`physical_ai` velocity/torque limits acting as floors) and `POAM-2026-306` (import-time HITL loader fail-open to `ISO 42001 A.9.2`) remain **Open** in [`docs/POAM.md`](../docs/POAM.md); PR 0 items 4–8 and architectural PRs 1–8 have not started.
+> - **Synthesis provenance:** Synthesized from inputs scoring `54/53/52` (`[A]`) and `54/62/46` (`[B]`). Across four deep-review rounds prior to implementation, the original pre-code draft scored `52 → 34 → 46 → 48` against a `96/100` simulation benchmark at `6047cd37`. §§ 2–5 below retain those historical pre-cutover measurements verbatim for provenance.
+> - **Resolved & landed through `main` @ `666e7b15` (`2026-12-10`):**
+>   1. **PR 0 (`#1061`–`#1070`, `d5042a73`):** Closed `POAM-2026-304` (`cbf.gamma` aligned at `0.50 / 0.50`), `POAM-2026-305` (`physical_ai` upper-bound guard), `POAM-2026-306` (fail-closed HITL loader), and `POAM-2026-129` (unified `4.0` h SLA + verified legal citations); quarantined unread threshold keys under `_documentation`; deduped regional posture workflows; and hardened `app_secrets` Terraform indexing.
+>   2. **Operational & baseline unblockers (`#1071`–`#1082`, `7980d673`, plus `#1084`, `#1086`, `#1088`):** Landed Connect Gateway non-prod access (`POAM-2026-307`/`308`), live SC-4 / AC-3 staging verification (`POAM-2026-265`/`266`), dynamic-assembly bijection (`POAM-2026-257`), post-PR-0 golden verification baseline ([`docs/operations/POST_PR0_GOLDEN_BASELINE.md`](../docs/operations/POST_PR0_GOLDEN_BASELINE.md)), `POAM-2026-309` (`cgr.dev`/`apk.cgr.dev`), [RFC 0001](../docs/rfcs/0001-modularizing-jurisdictional-content.md), and Gate G3 Layer-2 retirement anchors (`POAM-2026-310`).
+>   3. **Phase 1 — `APAC_MAS` Canary Extraction (`PR 1`–`PR 6c`, `#1083`–`#1096`, `195099a7`):** Catalog (`D2` separated `provenance` / `attestation` / `endorsement`), de-hardcoded runtime path readers, threshold monotonicity + `overridden_paths` `NormBinding` enforcement (`PR 3`), per-region runtime metadata + single citation recompute (`PR 4a`), D3 logical resolver + CI `relocation-dry-run` (`PR 4b`), `cage-conformance` `jurisdiction-v1` (`PR 5`), pipeline/hook speedup (`#1092`), packaging seam + Docker image strip verification (`PR 6a` + `#1094`), `APAC_MAS` data relocation (`PR 6b`), and `APAC_MAS` cold-store residency + strict-subset webhook narrowing (`PR 6c`).
+>   4. **DEP-22 Option A (`#1097`, `666e7b15`):** Reclassified `DEP-22` as `🟡 RECLASSIFIED` in [`JURISDICTIONAL_SEPARATION_ANALYSIS.md`](../docs/compliance/cross-region/JURISDICTIONAL_SEPARATION_ANALYSIS.md), landing Option A truthfulness fixes while scoping **Option C** (chosen to implement) as a focused follow-up (`PR 9a`) ahead of `US_FED` relocation (`PR 9c`).
+> - **Remaining plan extension (`§7`):**
+>   - **Phase 2 (`PR 7`):** Open `trust_tier: "external"` + v0.2 Ed25519 warrants over `overridden_paths` (gated on RFC 0001 Part 2 OSPO/stewardship sign-off).
+>   - **Extension Milestone 1 (`PR 8a`–`PR 8c`):** `cage-jurisdiction-spi` (`D4`) + `EU_ECB` (`eu_ai_act/` code + 9 data artifacts + `EU_ECB_RUNTIME.json` / cold-store residency). Can proceed as `first_party_pinned` independently of `PR 7`'s `"external"` gate or follow `PR 7`.
+>   - **Extension Milestone 2 (`PR 9a`–`PR 9d`):** Option C CBRN classification reconciliation (`PR 9a`), `US_FED` gate/exporter decoupling & `cage-jurisdiction-us-fed` packaging seam (`PR 9b`), `US_FED` data relocation (`PR 9c`), and `US_FED_RUNTIME.json` + cold-store residency / `residency.json` finalization (`PR 9d`).
 
 | | |
 |---|---|
 | **Inputs** | **[A]** `implementation_plan_(1).md`: Phases 0–6; its deepagent rounds scored 54/53/52. **[B]** `ip_3.rtf`: PR 0–7; rounds scored 54/62/46. **[C]** `cage_jurisdiction_externalization_synthesis_copy.md`: an earlier A+B synthesis with conflict register C1–C6. |
-| **Repository** | `main` (initially measured at `6047cd3776f90482a9e7e1d8f50b740c24bad8d6`; PR 0 prerequisites and baseline updated through `#1063` `8cd2fc39`). |
-| **Method** | Numbers in this plan were derived from `HEAD` (`6047cd37`). The cutover was **simulated** in throwaway `git clone --shared` trees, leaving the source checkout untouched. Two layouts were simulated: B's renamed layout and this plan's D2 layout with legacy basenames. Each relocated tree got the 8 `git mv`s that A, B and C plan for the canary, and nothing else. Both trees and the untouched baseline ran:<ul><li>all 37 Python gate scripts that `ci.yml` invokes;</li><li>the inline Lula count and the exporter checks;</li><li>a runtime citation probe;</li><li>the **whole** pytest suite (`14,081` tests in the initial Round-3 sweep; subsequently codified in [`scripts/measure_jurisdiction_relocation.py`](../scripts/measure_jurisdiction_relocation.py)).</li></ul>Runs require `~/.local/bin` on `PATH` (supplying `jq`, `opa`, and `uv`; Round 2's runs lacked it, §5.3, #1). Reproduce the relocation measurement and planted-defect checks with [`scripts/measure_jurisdiction_relocation.py`](../scripts/measure_jurisdiction_relocation.py) against [`JURISDICTION_RELOCATION_BASELINE.md`](../docs/operations/JURISDICTION_RELOCATION_BASELINE.md) and [`docs/operations/jurisdiction-relocation-baseline/`](../docs/operations/jurisdiction-relocation-baseline/summary.json). |
-| **Tracked Artifacts** | The three live defects (`POAM-2026-304` closed in `#1063` `8cd2fc39`, plus open `POAM-2026-305` and `POAM-2026-306`) are tracked in [`docs/POAM.md`](../docs/POAM.md) (`#1061` `738865f7`). The blast-radius measurement, repo harness ([`scripts/measure_jurisdiction_relocation.py`](../scripts/measure_jurisdiction_relocation.py), [`scripts/lib/jurisdiction_relocation.py`](../scripts/lib/jurisdiction_relocation.py), [`scripts/lib/run_exporter_check.sh`](../scripts/lib/run_exporter_check.sh), [`tests/unit/test_jurisdiction_relocation_harness.py`](../tests/unit/test_jurisdiction_relocation_harness.py)), and baseline with planted-defect results ([`JURISDICTION_RELOCATION_BASELINE.md`](../docs/operations/JURISDICTION_RELOCATION_BASELINE.md), [`failures.tsv`](../docs/operations/jurisdiction-relocation-baseline/failures.tsv), [`gates.tsv`](../docs/operations/jurisdiction-relocation-baseline/gates.tsv), [`mutations.tsv`](../docs/operations/jurisdiction-relocation-baseline/mutations.tsv), [`summary.json`](../docs/operations/jurisdiction-relocation-baseline/summary.json)) landed on `main` in `#1062` (`f9444ef6`). One-off scratch probes (`uv_recipe_probe.txt`, `citation_recompute_probe.txt`, `dist_overlay_demo.txt`, `importlib_side_effects_demo.sh`, `compare_suites_synth.txt`, `path_effect_probe.txt`, `runtime_citations_movedD2.log`, `environment.txt`, `compare_suites_gamma.txt`, `compare_gates_gamma.txt`) remain noted inline only as non-committed provenance from the synthesis session. |
-| **Status** | **Tracked Sub-Threshold Plan (`48/100`, un-rescored locally after final edits).** Held as a planning reference rather than an approved implementation spec; only PR 0 defects (`#1061`, `#1063`) and the baseline harness (`#1062`) have executed. |
-| **Tags** | `[A]` `[B]` `[C]`: the idea comes from that input. `[V]`: re-verified in this session. `[New]`: in none of the inputs. |
+| **Repository** | `main` @ `666e7b15` (originally measured at `6047cd3776f90482a9e7e1d8f50b740c24bad8d6`; `PR 0` landed at `d5042a73`; Phase 1 `APAC_MAS` landed at `195099a7`; `DEP-22` Option A landed at `666e7b15`). |
+| **Method** | Original blast-radius numbers were measured on `HEAD` (`6047cd37`) by simulating the `APAC_MAS` cutover in throwaway `git clone --shared` trees across both layouts against 37 CI gates, inline counts, exporter checks, runtime citation probes, and all 14,081 tests (`PATH` including `~/.local/bin` for `jq`, `opa`, `uv`), subsequently codified in [`scripts/measure_jurisdiction_relocation.py`](../scripts/measure_jurisdiction_relocation.py) (`#1062` `f9444ef6`), captured post-PR-0 in [`POST_PR0_GOLDEN_BASELINE.md`](../docs/operations/POST_PR0_GOLDEN_BASELINE.md) (`#1082` `7980d673`), and promoted to CI regression gates in [`scripts/check_relocation_dry_run.py`](../scripts/check_relocation_dry_run.py) (`#1090` `2c88cb91`, extended to live relocated verification in `#1095` `b88b9d0a`). |
+| **Tracked Artifacts** | Live pre-flight defects (`POAM-2026-304`, `305`, `306`) and operational/architecture rows (`POAM-2026-115`, `129`, `307`, `308`, `309`, `310`) are tracked in [`docs/POAM.md`](../docs/POAM.md); relocation baseline in [`JURISDICTION_RELOCATION_BASELINE.md`](../docs/operations/JURISDICTION_RELOCATION_BASELINE.md) and [`POST_PR0_GOLDEN_BASELINE.md`](../docs/operations/POST_PR0_GOLDEN_BASELINE.md); stewardship RFC in [`0001-modularizing-jurisdictional-content.md`](../docs/rfcs/0001-modularizing-jurisdictional-content.md); and CBRN/DEP-22 status in [`JURISDICTIONAL_SEPARATION_ANALYSIS.md`](../docs/compliance/cross-region/JURISDICTIONAL_SEPARATION_ANALYSIS.md). |
+| **Status** | **PR 0, Phase 1 (`PR 1`–`PR 6c`), and `#1097` (Option A) LANDED on `main` (`666e7b15`); Plan Extended (`PR 7`, `PR 8a–8c`, `PR 9a–9d` / Option C chosen).** |
+| **Tags** | `[A]` `[B]` `[C]`: synthesis input provenance. `[V]`: verified against repo at measurement time or `666e7b15`. `[New]`: added during synthesis or post-`#1063` extension. |
 
 ---
 
 ## 1. Bottom line
 
-1. **The direction is right, and all three inputs agree on it** [A+B+C]. Externalization is a refactor of artifacts, gates, packaging and trust boundaries; very little of it is writing tiers. `APAC_MAS` is the right canary. An explicit, digest-pinned registry with no entry-point discovery is the right trust model.
-2. **Ship the canary as a data-only package and defer the SPI wheel** [A]. B and C put an SPI wheel in PR 1 instead, but `APAC_MAS` registers zero runtime tiers: [`registry.py#L57-L63`](../src/gateway/governance/jurisdiction/registry.py#L57-L63) maps it to `_no_obligations` [V]. The wheel has three hard problems: nominal-`isinstance` identity, the Gate G3 `LAYER_2_CAGE_PATTERN` exemption, and the transitive-closure split (B's R3-DEFECT-2/3). Solving them buys the canary nothing, so they become entry criteria for `EU_ECB` (PR 8).
-3. **For every digest-pinned artifact, the cutover must be a pure rename** [A, generalized]. A already proposes keeping two digests stable across the `git mv` (A §6):
-   - resolved-href normalization for the census `description_sha256`;
-   - canonical artifact IDs for citation keys.
-
-   PR 4 generalizes this into one logical-path artifact resolver that every gate uses [New]. The census, the rendered register, all three SSPs and the citation baseline then stay byte-identical when the files move. That removes the contradiction in the Round-1 draft (§5.1, #1).
-
-   For the move, one baseline does change, once, in PR 4, before anything moves. The citation ratchet fingerprints its own detector code, so PR 4's scope edit needs a single `--recompute-baseline`, which is A's timing (A L247). Measured, that recompute rewrites only the fingerprint and history, and the later move passes without touching the baseline (§6, D3).
-4. **The naive move breaks a lot, measured rather than estimated** [V] (§4). Results are identical in both layouts:
-   - 6 of the 37 gate scripts fail outright: G9 (52 issues), census (74 errors), POA&M↔Lula divergence (75 violations), policy drift, APAC posture, and the standards-citation ratchet.
-   - The inline Lula count in `ci.yml`, the matching pre-commit hook, the APAC workflow's SSP drift step and the `APAC_MAS` exporter check also fail.
-   - **181 tests in 34 files** fail, out of 14,081. Only 7 of the 34 files name a moved file; the other 27 reach it through region parametrization, kernel loaders and directory globs. Of the 181, 151 fail in kernel readers and 30 in tests and gates that read legacy paths themselves. PR 2's reader fix turns 149 of the 151 into passes. The other 2 turn into skips, because their tests also read the legacy path, and PR 4 fixes them along with the 30: **149 + 2 + 30 = 181**.
-   - **Silent losses (exit 0):** 3 gates still pass but scan less. 3 schema-conformance test cases stop being collected. `APAC_MAS`'s PII-retention and prompt-injection citations quietly fall back to `ISO 42001 A.9.2`. Tests also keep passing while no longer checking the moved files, and only a planted defect reveals it (§4.2).
-5. **B's two CRITICAL safety findings reproduce, and both exist regardless of externalization** [B][V]:
-   - `cbf.gamma` polarity was inverted (`APAC_MAS` `0.55` and `EU_ECB` `0.60` *relaxed* the `0.50` base rather than tightening it); **remediated on `main` (`#1063` `8cd2fc39`, `POAM-2026-304` closed)** by setting both to `0.50` with an executable direction gate and SSP parity test in [`tests/governor/test_regional_overlay.py`](../tests/governor/test_regional_overlay.py).
-   - The `physical_ai` velocity and torque "max" thresholds behave as floors (**open** in `POAM-2026-305`).
-6. **Which fallbacks are live** [V]:
-   - **Dormant:** the "silent 4.0 h HITL fallback". That claim came from the Round-1 draft, not from the inputs. `HITL_SLA_HOURS_DEFAULT` has had no reader since #673.
-   - **Latent:** the Terraform `"us-east-1"` fallback. C lists it as a live data-residency violation, following B. It can't be reached while `app_secrets/variables.tf#L128-L131` validates the closed region list. B's own catalog-driven region validation would make it reachable, so PR 0 still fixes it.
-   - **Live:** the citation fallback above. The import-time HITL loader silently skips a missing baseline. A's fail-closed loader fixes it, now in PR 0 (item 9, POAM-2026-306).
+1. **The direction held cleanly through `APAC_MAS` extraction** [A+B+C][V]. An explicit, digest-pinned registry ([`config/jurisdictions.json`](../config/jurisdictions.json)) with zero entry-point discovery and D3 logical-path resolution enabled full relocation of `APAC_MAS` (`#1095`, `#1096`) with zero census or citation-baseline churn.
+2. **Data-only canary succeeded; SPI wheel begins with `EU_ECB` (`PR 8a`)** [A][V]. Keeping `APAC_MAS` data-only (`origin: "package"`, `kind: "data"`, `obligation_factory: "none"`) avoided delaying Phase 1 behind nominal-`isinstance`, Gate G3 `cage_jurisdiction_spi`, and transitive-closure problems. Those now enter explicitly at `PR 8a` for [`eu_ai_act/`](../src/gateway/governance/jurisdiction/eu_ai_act/__init__.py) (`FriaTier`), which also pre-builds the runtime extension point for `PR 7`.
+3. **Pure-rename logical resolution works across `git mv` (`D3`, `#1089`–`#1090`)** [A, generalized][V]. Recomputing `check_standard_citations.py` once in PR 4a (`#1089` `6b49214a`, holding the `139`-entry baseline unchanged and placing `_resolve_scan_relpath()` outside the fingerprinted block) plus wiring `resolve_logical_artifact` / `iter_resolved_artifacts` across gates in PR 4b (`#1090` `2c88cb91`) allowed `PR 6b` and `PR 6c` to relocate `APAC_MAS` without touching census keys, the rendered register, or the citation baseline. Remaining `EU_ECB` and `US_FED` direct-disk readers (`eu_ai_act/__init__.py:49`, `test_data_residency.py:240`, `check_stpa_freshness.py:75`, `ci.yml:586-596`, etc.) follow the exact same pattern in `PR 8a` and `PR 9b`.
+4. **Historical baseline of naive cutover remains preserved in §4 (`6047cd37`)** [V]: `181` failing tests in `34` files, `6` hard-failing gates + `6` silent-coverage drops (`64` $\to$ `0` planted-defect hits), now turned into a permanent CI regression gate in `scripts/check_relocation_dry_run.py`.
+5. **Both CRITICAL safety defects and fallback defects closed in PR 0 (`d5042a73`)** [B][V]: `POAM-2026-304` (`#1063`), `POAM-2026-305` (`#1068`–`#1069`), `POAM-2026-129` (`#1070`), strict `AWS_REGION` indexing (`#1070`), and `POAM-2026-306` (`#1066`).
+6. **Three-way control stratification & Phase 1 / Phase 2 boundary (`2026-12-08`, RFC 0001 `#1086`)** [V]: Controls divide into: (a) explicit bound scalar overrides (`overridden_paths` $\to$ `NormBinding`) via institutional warrants (`#1087`); (b) structural validity via `cage-conformance` `jurisdiction-v1` (`#1091`); and (c) substantive legal/regulatory accuracy via `D2` disclosure (`provenance`, `attestation`, `endorsement.legal_warranty: false`, `#1083`). Crucially, continuing first-party extraction (`trust_tier: "first_party_pinned"`) for `EU_ECB` (`PR 8a–8c`) and `US_FED` (`PR 9a–9d`) does **not** require waiting on `PR 7` (`trust_tier: "external"` OSPO/stewardship decision).
+7. **`DEP-22` / CBRN scoping split (`#1097` Option A landed; Option C chosen for `PR 9a`)** [New][V]: `#1097` (`666e7b15`) landed Option A truthfulness fixes (`text_filter.py` Tier-1 CBRN keyword screening active in all regions; `cbrn_rails.co` unwired pending Cat-M AO approval) and deferred Option C because naively tagging `lula-validation-ai600-cbrn.yaml` as universal splits the 5-manifest `ai600-*` bundle right before `PR 9c` (`US_FED` relocation) and drags Cat-M onto `EU_ECB`/`APAC_MAS`. Option C is the chosen design for `PR 9a`: classify `ac_cbrn_keyword_scan()` universally under ISO 42001 `A.5.2` while keeping `lula-validation-ai600-cbrn.yaml` + `system-security-plan.yaml#g7000021` intact in `US_FED` for `PR 9c`.
 
 ---
 
@@ -68,7 +55,7 @@
 | | Why "69" looks plausible | **It's a coincidence.** The closest literal-only query is `["'](US_FED\|EU_ECB\|APAC_MAS)["']`. Over `src/*.py` it gives **74 lines in 20 files**; over all of `src/` it gives 76 lines in 21 files, because `provider_08/README.md` adds 2. Of the 74, **20** are docstrings (18) or comments (2), leaving 54 code lines in 13 files. No query I tried produces 69. | Tokenizing the 175 Python lines gives **59** executable string lines (15 files), **64** docstring lines (22 files), **52** comment lines (11 files), and 0 identifiers. |
 | | What actually sizes PR 2 | **Not a literal count.** The literal lines (59 executable, 64 docstring, 52 comment) show where region *names* appear. PR 2's work is where artifact *paths* are built from a region variable, and those sites contain no region literal: [`regional_overlay.py`](../src/gateway/governance/schemas/regional_overlay.py#L63) L63, behind 132 of the 151 cause-K failures; [`constants.py`](../src/gateway/governance/constants.py#L515) L515 and L739; and [`oscal_ssp_exporter.py`](../src/gateway/governance/oscal_ssp_exporter.py#L786) L786 (`FrameworkRouter`). | Final review, problem 3 (§5.5); the four sites re-read at `6047cd37`. |
 | **C2** | Remedy for `src/compliance_bridge/Dockerfile` | **Use B's recipe shape; A's `--find-links` doesn't touch the actual problem.**<ul><li>Under `--frozen`, uv installs a path dependency from its locked `directory` source, and that source has to be built.</li><li>`--no-build` (L73) forbids the build, and `--find-links` only feeds registry resolution, so it can't help.</li></ul>**Fix:**<ul><li>Exclude the package from the `--no-build` sync with `--no-install-package`.</li><li>Build it separately, one `[SRC]` per `uv build` call.</li><li>Install it with `--python /app/.venv`. Otherwise `ENV UV_PYTHON=/usr/bin/python3.12` (L52) points `uv pip install` at the system interpreter.</li></ul>A data-only canary needs only **one** `uv build`, not B's two. | L48 `uv:0.12.2`, L52 `UV_PYTHON`, L73 `uv sync --frozen --no-dev --no-install-project --no-build …`, and L91 copies only `/app/.venv` [V]. **The uv half now runs** with your uv 0.13.13, offline, on a project whose `[project].dependencies` hold the real canary as a non-editable path package (`uv_recipe_probe.txt` *(uncommitted synthesis probe)*):<ul><li>`--no-build` refuses it ("marked as `--no-build` but has no binary distribution"), with or without `--find-links`;</li><li>the three steps work, and the wheel's content-tree digest equals the source tree's;</li><li>without `--python`, `UV_PYTHON` sends `uv pip install` to the other interpreter.</li></ul>**Not run:** uv 0.12.2 and the Docker builds. `podman`, which `docker` wraps here, can't start inside the agent sandbox. PR 6a's CI image builds prove those (§10). |
-| **C3** | CODEOWNERS: B's `#L26` vs A's `#L33` | **Not a conflict; each is right about a different rule.** L26 `/config/` already covers `config/jurisdictions.json` (B's point). L33 `/packages/cage-client/` is where a `/packages/cage-jurisdiction-*/` rule belongs (A's point). | [`.github/CODEOWNERS`](../.github/CODEOWNERS#L20-L33) L20 `*`, L26, L33 [V]. **[New]** Every rule maps to the single owner `@lahlfors`, so CODEOWNERS gives no separation of duties. Branch protection should require a second approver for `config/jurisdictions.json`. |
+| **C3** | CODEOWNERS: B's `#L26` vs A's `#L33` | **Not a conflict; each is right about a different rule.** L26 `/config/` already covers `config/jurisdictions.json` (B's point). L33 `/packages/cage-client/` is where `/packages/cage-jurisdiction-*/` rules belong (now wired at L34 in [`.github/CODEOWNERS`](../.github/CODEOWNERS#L20-L35) `#1093`). **Single-maintainer caveat (`POAM-2026-115`):** `@lahlfors` is the sole maintainer in `CODEOWNERS` and ruleset `19769096` sets `require_code_owner_review: false`, so enforcing a second-approver gate would block every change or route every `config/jurisdictions.json` edit through `--admin` onto `review-bypass-ledger.yml`; second-approver enforcement stays contingent on a second maintainer, while ruleset `25966171`, Sigstore `review-bypass-attestation.yml`/`review-bypass-ledger.yml`, and `CAGE_EXPECTED_JURISDICTIONS_SHA256` remain the interim controls. | [`.github/CODEOWNERS`](../.github/CODEOWNERS#L20-L35) L20 `*`, L26, L33; [`docs/POAM.md`](../docs/POAM.md) (`POAM-2026-115`) [V]. |
 | **C4** | Phase structure | B's PR granularity with A's data-only canary, plus a 6a/6b split that separates the packaging seam from the move [New]. | §7 |
 | **C5/C6** | Round scores and finding counts | Not evidence, so ignored (as C also concluded). | — |
 
@@ -257,432 +244,260 @@ Every number below is identical in both layouts unless a row says otherwise.
 - **Keep legacy basenames** inside the package, rejecting B's `ssp.yaml` / `profile.yaml` renames. Census claim IDs embed `system-security-plan-apac-mas.yaml`.
 - **All three inputs miss 11 failing test files** (117 failures, §4.3). They include the 3 tests that expose the citation fallback.
 
-### 5.5 Final review → this version
+### 5.5 Final review & post-`#1063` amendments (`main` @ `666e7b15`)
 
-The final review scored the previous version 48/100. Its three open items are resolved here; there are no further planning rounds.
+The Round-4 pre-implementation review scored the static draft `48/100`. Its three open items were resolved directly (table below), and all subsequent architectural amendments from `2026-12-08` through `2026-12-10` — `D2` separated `provenance` / `attestation` / `endorsement` (`legal_warranty: false`) schema, three-way control stratification, `D5` `overridden_paths` $\to$ `NormBinding` enforcement, `POAM-2026-115` single-maintainer correction, `D6` Option B `UpperBoundEnvelopeGuard`, `Option B` residency branching (`#1096`), and `DEP-22` Option A + chosen Option C split (`#1097`) — are now grounded in landed code at `666e7b15`.
 
 | # | The final review found | Resolution |
 |---|---|---|
-| 1 | PR 2's smoke check and §8 required all 151 cause-K tests to pass, but 2 of them skip. | **Fixed in place.** PR 2 now requires 149 passes plus exactly those 2 skips, and the split reads 149 + 2 + 30 = 181 (§1, §4.3, PR 2, §8). |
-| 2 | The parity leg can't see tests that keep passing but stop checking the moved files. | **Kept and implemented.** The class is added to §1 and §4.2, PR 4 covers the vacuous tests, and the planted-defect step is implemented in `scripts/measure_jurisdiction_relocation.py` and landed on `main` in `#1062` (`f9444ef6`; 64 detections before vs 0 after, including 6 lost while still passing). |
-| 3 | PR 2 was sized by region-literal lines, but `regional_overlay.py`, behind 132 of its 151 failures, has none. | **Fixed in place.** PR 2 is now sized by its four path-construction sites (§3 C1, PR 2). |
+| 1 | PR 2's smoke check and §8 required all 151 cause-K tests to pass, but 2 of them skip. | **Fixed & landed (`#1085` / `#1090`).** The two `test_data_residency_apac_mas.py` legacy-path tests were migrated to `resolve_artifact` alongside PR 4b's resolver, eliminating the silent-skip gap permanently. |
+| 2 | The parity leg can't see tests that keep passing but stop checking the moved files. | **Implemented & landed (`#1062`, `#1090`, `#1095`).** Planted-defect parity (`8/8` moved `APAC_MAS` artifacts + `ZZ_SYNTH` extension leg) runs continuously in CI `relocation-dry-run`. |
+| 3 | PR 2 was sized by region-literal lines, but `regional_overlay.py`, behind 132 of its 151 failures, has none. | **Resolved (`#1085` / `#1089`).** Path construction moved in `PR 2` and behaviour/runtime dispatch moved in `PR 4a`. |
 
 ---
 
-## 6. Target design decisions
+## 6. Target design decisions (Verified at `666e7b15`)
 
-**D1 — The canary is a data-only package that executes no package code.** [A] + [B's load order] + [New]
-- Layout: `packages/cage-jurisdiction-apac-mas/`, containing `pyproject.toml` (`build-backend = "uv_build"`), `LICENSE`, an empty `src/cage_jurisdiction_apac_mas/__init__.py`, and `data/`.
-- `data/` holds the artifacts under their **legacy basenames**.
-- Wired the way `cage-client` is: a non-editable path source ([`pyproject.toml#L349-L350`](../pyproject.toml#L349-L350)), listed in `[project].dependencies` [B]. `poam-drift.yml` and the `--no-dev` images both need it there.
-- **No factory, and the package is never imported.** For `kind: "data"` entries the kernel:
-  1. locates the files with `importlib.metadata.distribution(<dist>).locate_file(...)` (`importlib.util.find_spec()` on the top-level package also works);
-  2. verifies `content_tree_sha256`;
-  3. only then reads bytes.
+**D1 — Data-only jurisdiction packages execute no package code (`APAC_MAS` landed `#1093`/`#1095`; applies to `US_FED` `PR 9b`/`9c`).** [A] + [B's load order] + [New]
+- Layout: `packages/cage-jurisdiction-<slug>/`, containing `pyproject.toml` (`build-backend = "uv_build"`), `LICENSE`, an empty `src/<pkg>/__init__.py`, and `data/`.
+- `data/` holds artifacts under **legacy basenames**, wired in root [`pyproject.toml`](../pyproject.toml) as non-editable workspace path sources (`[tool.uv.sources]` `editable = false`).
+- **No factory, never imported:** for `kind: "data"` entries, [`catalog.py`](../src/gateway/governance/jurisdiction/catalog.py) locates files via `importlib.metadata.distribution(<dist>).locate_file(...)` (never `importlib.resources.files()`, which executes `__init__.py`), verifies `content_tree_sha256` before reading bytes, refuses editable installs (`direct_url.json`), and refuses symlinks or path escapes.
 
-  This is B's digest-before-import order (B §3.3, step 4).
-- **Don't use `importlib.resources.files(<pkg>)`.** B proposes it for the exporter (B §4 item 1), but it imports the package and runs its `__init__.py` (verified on the repo's Python 3.12.16).
-- **Belt and braces:** the empty `__init__.py` is inside the content tree, so the digest pins it empty.
-- **[New]** This no-factory rule tightens A's and B's factory model: installing a data package grants no authority, and loading it runs no package code.
+**D2 — The registry, [`config/jurisdictions.json`](../config/jurisdictions.json), & separated disclosure fields (`#1083`, `#1089`, `#1095`, `#1096`).** [A+B] + [New]
+- JCS `manifest_sha256` computed via `jcs_canonicalizer.py`, pinned by `CAGE_EXPECTED_JURISDICTIONS_SHA256`; `SUPPORTED_REGIONS` derives strictly from the catalog keys in [`env_posture.py`](../src/gateway/governance/env_posture.py).
+- **Four separated fields replace overloaded `trust_tier`:**
+  - `trust_tier`: `"core" | "first_party_pinned"` in Phase 1 (and first-party `EU_ECB` / `US_FED` extraction); `"external"` stays forbidden until `PR 7`.
+  - `provenance`: `author`, `publisher`, `maintainer_standing` (`"first_party" | "partner" | "community"`).
+  - `attestation`: `mode` (`"in_tree_git" | "repo_sha256_pin" | "signed_manifest" | "institutional_warrant" | "self_attested" | "none"`), `trust_anchor_ref`, and `evidence_basis` (`"primary" | "mixed" | "knowledge_unverified" | "secondary_only"`).
+  - `endorsement`: `level` (`"reference_only" | "maintainer_curated" | "unendorsed_third_party"`) and `legal_warranty: false` — load-bearing disclosure covering non-warrantable OSCAL/Lula/citation prose.
+- **Per-region runtime metadata & Option B residency (`#1089`, `#1096`):** `runtime_metadata_path` points to `<REGION>_RUNTIME.json` (`schemas/jurisdiction_runtime.schema.json`), moving per-region crosswalks (`iso_control.py`), `compliance_bridge` metadata/SLAs/CMEK citations, erasure citations, WORM bucket env vars, `webhook_residency.allowed_region_suffixes`, and (for packaged regions) `evidence.cold_store` out of kernel dicts and `config/compliance/residency.json`. [`residency.py`](../src/gateway/governance/evidence/residency.py) keeps `load_residency_config()` strictly reading `residency.json` (`allow_in_tree_fallback=False`) and branches `get_regional_rule()` by `origin` (failing closed if both or neither exist), while [`check_jurisdiction_registry.py`](../scripts/check_jurisdiction_registry.py) and `catalog.py` enforce `set(webhook_allowed_region_suffixes) < set(cold_store.allowed_locations)`.
 
-**D2 — The registry, `config/jurisdictions.json`.** [A+B] + [New]
-- A JCS `manifest_sha256` over all entries, computed with `jcs_canonicalize_plan` (`jcs_canonicalizer.py:43`) and pinned by `CAGE_EXPECTED_JURISDICTIONS_SHA256` [A].
-- `content_tree_sha256`: a digest over payload files only (POSIX relpath plus file SHA-256). It excludes `*.dist-info/`, `__pycache__/`, `*.pyc` and `.pth` [B].
-- Trust tiers `core`, `first_party_pinned` and `external`, plus a `warrant_policy` [A/B].
-- An **`artifacts` map from `logical` (the legacy repo path) to `resource` (the package-relative path)** [New].
-- `SUPPORTED_REGIONS` comes from the registry keys. `resolve_deployment_region()` stays the only reader of `CAGE_DEPLOYMENT_REGION` [A/B].
+**D3 — Logical-path artifact resolution (`#1089`, `#1090`).** [New, generalizing A §6]
+- [`catalog.py`](../src/gateway/governance/jurisdiction/catalog.py) exposes `resolve_logical_artifact()`, `iter_resolved_artifacts()`, and `logical_path_for_physical()` supporting `source_tree` (CI/gates under `--only-group dev` without installing `.venv`) and `installed` (runtime site-packages with digest + non-editable checks).
+- **Read physical, report logical:** gates/tests read physical bytes while keying census IDs, `description_sha256`, the rendered register, and `Violation.key` by the legacy logical path. [`_resolve_scan_relpath()`](../scripts/check_standard_citations.py#L1292-L1320) sits outside `# BEGIN/END STANDARD_CITATION_DETECTOR`, so the single PR 4a `--recompute-baseline` (`detector_sha256 = e8940518...`, `baseline = 139`) holds across `APAC_MAS` (`#1095`/`#1096`) and requires **no further baseline recomputation** for `EU_ECB` (`PR 8`) or `US_FED` (`PR 9`).
+- **Pre-move residual gaps for `EU_ECB` & `US_FED` at `666e7b15`:**
+  - `EU_ECB`: [`eu_ai_act/__init__.py:49`](../src/gateway/governance/jurisdiction/eu_ai_act/__init__.py#L49) reads `_REPO_ROOT / "config" / "thresholds" / f"{REGION}_BASELINE.json"` directly instead of `resolve_artifact("EU_ECB", ...)`, and [`tests/infrastructure/test_data_residency.py:240`](../tests/infrastructure/test_data_residency.py#L240) reads `Path("config/compliance/EU_ECB_BASELINE.json")` directly on disk.
+  - `US_FED`: [`scripts/check_stpa_freshness.py:75`](../scripts/check_stpa_freshness.py#L75) hardcodes `_OSCAL_SSP = _REPO_ROOT / "compliance" / "oscal" / "system-security-plan.yaml"`, [`.github/workflows/ci.yml:586-596`](../.github/workflows/ci.yml#L586-L596) mutates/restores `Path("compliance/oscal/system-security-plan.yaml")` directly on disk, and [`tests/unit/test_check_standard_citations.py:174,277,318`](../tests/unit/test_check_standard_citations.py#L174) / [`tests/test_jurisdiction_conformance.py:320-321`](../tests/test_jurisdiction_conformance.py#L320-L321) reference `compliance/oscal/system-security-plan.yaml`, `sp800053-profile.yaml`, and `sp800-53-component-definition.yaml`.
 
-```json
-{
-  "schema_version": "cage-jurisdictions/1",
-  "manifest_sha256": "<64-hex JCS digest of 'jurisdictions'; must equal CAGE_EXPECTED_JURISDICTIONS_SHA256 when set>",
-  "jurisdictions": {
-    "US_FED": { "origin": "in_tree", "trust_tier": "core", "framework_key": "NIST", "target_governing_version": "cage-policy-2.1.0" },
-    "EU_ECB": { "origin": "in_tree", "trust_tier": "core", "framework_key": "EU_AI_ACT", "target_governing_version": "cage-policy-2.1.0" },
-    "APAC_MAS": {
-      "origin": "package", "kind": "data", "trust_tier": "first_party_pinned",
-      "distribution": "cage-jurisdiction-apac-mas", "version": "0.1.0",
-      "content_tree_sha256": "<64-hex>", "framework_key": "MAS_FEAT",
-      "target_governing_version": "cage-policy-2.1.0", "warrant_policy": "per_norm_declaration",
-      "artifacts": [
-        { "logical": "config/thresholds/APAC_MAS_BASELINE.json",            "resource": "data/thresholds/APAC_MAS_BASELINE.json" },
-        { "logical": "config/compliance/APAC_MAS_BASELINE.json",            "resource": "data/compliance/APAC_MAS_BASELINE.json" },
-        { "logical": "config/oscal/framework_mappings/MAS_FEAT.json",       "resource": "data/framework_mappings/MAS_FEAT.json" },
-        { "logical": "compliance/oscal/mas-feat-profile.yaml",              "resource": "data/oscal/mas-feat-profile.yaml" },
-        { "logical": "compliance/oscal/system-security-plan-apac-mas.yaml", "resource": "data/oscal/system-security-plan-apac-mas.yaml" },
-        { "logical": "compliance/lula/lula-validation-mas-feat.yaml",       "resource": "data/lula/lula-validation-mas-feat.yaml" },
-        { "logical": "compliance/lula/lula-validation-mas-notice655.yaml",  "resource": "data/lula/lula-validation-mas-notice655.yaml" },
-        { "logical": "compliance/lula/lula-validation-mas-trm-s6.yaml",     "resource": "data/lula/lula-validation-mas-trm-s6.yaml" }
-      ]
-    }
-  }
-}
-```
+**D4 — The SPI wheel starts at `EU_ECB` (`PR 8a`).** [A][B][V]
+Unlike data-only `APAC_MAS` and `US_FED`, `EU_ECB` executes [`eu_ai_act/`](../src/gateway/governance/jurisdiction/eu_ai_act/__init__.py) (`FriaTier`, `CTRL_FRIA_006`, `require_real_provider`), which is imported via [`registry.py#L47-L58`](../src/gateway/governance/jurisdiction/registry.py#L47-L58) and tested by `tests/governor/test_jurisdiction_wiring.py`, `tests/integrations/provider_01/`, `tests/test_consequence_magnitude_enforcement.py`, and `scripts/verify_provider_01_wire_and_hostile.py`. Moving `eu_ai_act` out of `src/gateway/governance/jurisdiction/` requires:
+1. `packages/cage-jurisdiction-spi/` exporting a single-source transitive closure of [`ReadOnlyTier`](../src/gateway/governance/contracts.py), `Violation`, `ViolationKind`, `JurisdictionContribution`, `PostureRequirement`, `ConsequenceMagnitudes`, `GovernanceControl`, `NormativeProvider`, `get_normative_provider`, `is_stub_provider`, and `current_client_identity` (`B R3-DEFECT-3`);
+2. nominal `isinstance(tier, ReadOnlyTier)` identity tests across the SPI boundary (avoiding split-class `TypeError` inside `JurisdictionContribution.__post_init__`);
+3. updating [`scripts/check_import_boundaries.py`](../scripts/check_import_boundaries.py) (`G3`) to allow importing `cage_jurisdiction_spi` strictly — never `cage_jurisdiction_*` or Layer 2 — while [`scripts/check_violation_quarantine_ledger.py`](../scripts/check_violation_quarantine_ledger.py) already scans `packages/*/src/**/*.py` (`FRIA_*` codes);
+4. replacing `registry.py`'s hardcoded `_eu_ai_act` import with a catalog-driven `obligation_factory` entrypoint verified under `DYNAMIC_IMPORT_ALLOWLIST` + `content_tree_sha256`;
+5. keeping `MutatingTier` in-tree (kernel/domain only — never exported in SPI).
 
-**D3 — Logical-path artifact resolution.** [New, generalizing A §6] This is the fix for the Round-1 contradiction.
-- **Prior art.** A §6 already proposes two parity mechanisms:
-  - normalizing resolved hrefs inside `compute_description_sha256`;
-  - canonical artifact IDs in `Violation.key`, with one `--recompute-baseline` in A's Phase 2 so the later `git mv` never deadlocks the ratchet (A L247).
+**D5 — Thresholds, `overridden_paths` warrant coverage, & external-authority boundaries (`#1087`, PR 7).** [B] + [New]
+- Strict models (`extra="forbid"`, `frozen=True`, `allow_inf_nan=False`, `StrictBool` rejection), `superset_required` on `enabled_contracts` (`min_length=1`), default-hydrated `overridden_paths` diffing, and canonical dotted `threshold_path` on `NormBinding` landed in `#1087`.
+- `APAC_MAS` (`#1095`), `EU_ECB` (`#1083`), and `US_FED` operate under `per_norm_declaration` until institutional warrant issuers exist; `mandatory_all_overrides` (`trust_tier: "external"` failing closed in `assemble_governor()` on any un-bound overridden scalar, `healthcare`/`physical_ai` override without `NormBinding`, self-waiver, or format drift) is proven when `PR 7` enables `"external"`.
 
-  B asks only that the `SA11` rollup stay deterministically hashed across core and package rows (B §4 item 2). With B's `pkg:` anchors and renames, the rollup's value still changes. D3 applies one rule to every gate and uses the legacy repo path as the canonical ID, so nothing is re-keyed or re-hashed at the move.
-- **One recompute, in PR 4, never at the move** [A L247 for the timing; B L192 and C L153 also require a recompute] [V]. `check_standard_citations` fingerprints its detector code (`# BEGIN/END STANDARD_CITATION_DETECTOR`, L248-L1226). `SCAN_DIRS` (L266), `Violation.key` (L465), `iter_scan_files` (L1170) and `scan_repo` (L1193) all sit inside it. Any PR 4 scope edit therefore flips `detector_sha256`: the gate fails, and `--update-baseline` is refused. Measured in scratch clones (`citation_recompute_probe.txt` *(uncommitted synthesis probe)*):
-  - one `--recompute-baseline --reason` keeps all 140 entries (138 keys) and changes only `detector_sha256` and the append-only history;
-  - moving the 8 files afterwards leaves the gate green, with no baseline edit;
-  - with a naive physical scan root instead (`SCAN_DIRS` plus the data directory), the move surfaces 6 "new" violations. 5 are in the two `APAC_MAS_BASELINE.json` files, which the gate never scanned before, and 1 is the Notice 655 manifest's violation, re-keyed. The APAC SSP's standing violation silently disappears, because the OSCAL slot checks key off the `compliance/oscal/` prefix (L1217). The move PR then deadlocks: `--update-baseline` can't raise counts, and `--recompute-baseline` is refused because the fingerprint is unchanged.
+**D6 — Polarity (`#1063`, `#1068`–`#1069`).** [B][V]
+- `cbf.gamma` is `lower_is_stricter`, aligned at `0.50` across all regions (`#1063`).
+- `physical_ai.max_velocity_mm_s` and `max_joint_torque_nm` are `lower_is_stricter` upper bounds enforced by [`UpperBoundEnvelopeGuard`](../src/cage_physical_ai/upper_bound_guard.py#L15-L28) (`#1069`), with strict model validation landed in `#1087`.
 
-  No other ratchet needs a recompute. `check_fail_closed_coverage`'s `SHADOW_EXCEPT_DETECTOR` (L1201-L1738) already scans `packages/*/src/` (L1338), and PR 4's edits to that script (L113, L187-L192) fall outside it [static reading].
-- **One resolver.** A single stdlib-only module (`json`, `hashlib`, `pathlib`, `importlib.metadata`) that the kernel and every gate import. It must not pull in gateway dependencies.
-- **Two modes:**
-  - `source_tree`, for gates and CI: the physical path is `packages/<dist>/src/<pkg>/<resource>`. Nothing has to be installed, so the three `uv sync --locked --only-group dev` jobs (`ci.yml:793`, `lula-validate.yml:60`, `lula2-pr-compliance.yml:67`) keep working unchanged.
-  - `installed`, for runtime: `importlib.metadata` file location, plus the digest and non-editable checks (D1).
-- **Read physical, report logical.** Gates *read* bytes from the physical path but *report, key and hash* by the logical path. Relative hrefs inside a relocated artifact resolve against its logical directory. Scope follows the logical path too: a relocated artifact is in a gate's scope exactly when its logical path is, so scope neither shrinks nor grows at the move (the physical-root counterexample above shows why). The following therefore don't change when a file moves:
-  - census claim IDs and paths;
-  - `description_sha256`, which is `sha256(text + links)`;
-  - the rendered register;
-  - narrative paths in the sibling SSPs;
-  - `Violation.key`, which is `sha256(path\0norm)[:16]`.
-- **Discovery.** Any gate **or test** that globs `compliance/lula`, `compliance/oscal`, `config/thresholds`, `config/compliance` or `config/oscal/framework_mappings` also takes the union with the registry's artifacts. That removes:
-  - the census orphans;
-  - the count drift;
-  - the 3 vanished `test_lula_v0160_schema` cases (their IDs are basenames, which D2 keeps);
-  - the silent losses in §4.2.
-- **No loophole.** G9 accepts a logical path only inside machine artifacts: the census JSONL, the generated register, and OSCAL/Lula YAML. Hand-written markdown must link the physical path or a `<sha>^:<path>` pin, which G9 already supports. That keeps docs clickable.
-- **Why not rewrite in place?** A's fallback (re-hash the 14 rows, A §6), B's `pkg:` anchors and C's in-PR census rewrite all share these problems:
-  - Rewriting the SSP's hrefs changes `description_sha256` for 14 of 20 claims.
-  - Renaming files changes 20 claim IDs and the rollup.
-  - Re-rendering the register would make the cutover PR the place where evidence changes, which is the opposite of a parity proof.
-
-**D4 — The SPI wheel waits for `EU_ECB`.** [A] Entry criteria come from [B]:
-- single-source re-export of the full transitive closure (B's R3-DEFECT-3 list);
-- tests for nominal `isinstance` identity;
-- a G3 exemption for `cage_jurisdiction_spi` only, never `cage_jurisdiction_*`;
-- `MutatingTier` stays in-tree.
-
-**D5 — Thresholds and warrants.** [B]
-- Strict models for all 3 threshold schemas.
-- Typed leaf gating driven by B's polarity matrix.
-- `enabled_contracts` is `superset_required` with `min_length=1`. Today `overlay_domains` replaces lists wholesale ([`regional_overlay.py#L107`](../src/gateway/governance/schemas/regional_overlay.py#L100-L108)).
-- Anti-self-waiver [A §3D.1 + B L401], and `NormBinding`s owned by the domain plugins [B].
-- **`APAC_MAS` stays `first_party_pinned` with `requires_warrant: false`** [B] until a MAS warrant authority exists. A's Step 5b would make `assemble_governor()` refuse to start without a `warrant_source` (A §3D.3).
-- Warrant enforcement is proven on the synthetic external package instead (PR 7) [B].
-
-**D6 — Polarity.** [B][V]
-- `cbf.gamma` is `lower_is_stricter`. The engine admits only if `h(balance − cost) ≥ (1 − γ)·h(balance)`, i.e. `cost ≤ γ·h` ([`cbf_engine.py#L1662-L1666`](../src/gateway/governance/safety/cbf_engine.py#L1662-L1666), Lua L485-L487).
-  - Counterexample, reproduced: h = $100,000, cost $54,000. γ 0.50 blocks; γ 0.55 and 0.60 admit.
-- `physical_ai.max_velocity_mm_s` and `max_joint_torque_nm` are **frozen** (`immutable_or_warrant`) until the engine gets upper-bound barrier semantics. This is B's freeze option.
-  - The engine computes `state_scalar − threshold` ([`cbf_engine.py#L693-L695`](../src/gateway/governance/safety/cbf_engine.py#L693-L695)), but the docstrings say `max − current`.
-  - Reproduced: lowering velocity from 250 to 100 loosens admission by 33.3% (55.6% at 0.01). Lowering torque from 50 to 20 loosens it by 30.0% (50.0% at 0.01).
-  - Freezing changes no behaviour today: no regional baseline overrides either field; only `config/governance_thresholds.json:105-108` sets them [V].
+**D7 — Single-posture Docker build conditionals (`1 domain + 1 jurisdiction`) deferred from `#1094`.** [New]
+Untested `CAGE_BUILD_DOMAIN` Dockerfile conditionals were removed in `#1094` (`1eba935f`, pinned by `test_apac_mas_packaging_seam.py`) because CI builds multi-posture `all` images only. Instead, `#1094` enforces live built-image verification in `sbom.yml`: `/app/packages` absent in runtime layers and `cage-jurisdiction-*` present as non-editable site-packages data (`direct_url.json`). Single-posture pruning (`Dockerfile` + `lula_cron`) can only be re-introduced in a dedicated post-extraction PR that tests each pruned target end-to-end in CI.
 
 ---
 
-## 7. Implementation plan
+## 7. Implementation plan & Extension (`main` @ `666e7b15`)
 
-**Order:** PR 0 → PR 1 → PR 2 → {PR 3 ∥ PR 4 ∥ PR 5} → PR 6a → PR 6b → PR 6c → PR 7 → PR 8.
+**Landed sequence through `666e7b15`:**
+`PR 0` (`#1061`–`#1070`) $\to$ Ops/Probe Unblockers (`#1071`–`#1082`) $\to$ Phase 1 `PR 1`–`PR 6c` (`#1083`–`#1096`) $\to$ `DEP-22` Option A (`#1097`)
 
-Every PR follows `AGENTS.md`: branch off `main` and squash-merge, Apache 2.0 headers, selection markers on every test, and zero Bandit HIGH/MEDIUM findings.
+**Extended sequence from `666e7b15` onward:**
+- *Gated Phase 2 external trust:* `PR 7` (`external` tier + `v0.2` warrants — gated on RFC 0001 Part 2 OSPO/stewardship sign-off).
+- *Remaining first-party jurisdiction extractions (`trust_tier: "first_party_pinned"`):* `PR 8a` $\to$ `PR 8b` $\to$ `PR 8c` (`cage-jurisdiction-spi` + `EU_ECB`), followed by `PR 9a` (Option C CBRN classification split) $\to$ `PR 9b` $\to$ `PR 9c` (`US_FED` relocation) $\to$ `PR 9d` (`US_FED_RUNTIME.json` + `residency.json` finalization).
+  - *Ordering note:* Because `EU_ECB` (`first_party_pinned` + `D4` SPI) and `US_FED` (`first_party_pinned`, `kind: "data"`) do not enable `"external"`, `PR 8a–8c` and `PR 9a–9d` can execute **either after `PR 7`** (original numbering) **or ahead of `PR 7`** if RFC 0001 Part 2 stewardship stays undecided (implementing `PR 8a`'s `cage-jurisdiction-spi` contract before `PR 7` also gives `PR 7` the real SPI wheel for its synthetic external package test). Option C (`PR 9a`) **must** land before `PR 9c` (`US_FED` relocation).
 
-### PR 0 — Pre-flight safety and hygiene (`fix(compliance)`)
+Every PR follows [`AGENTS.md`](../AGENTS.md): branch off `main` and squash-merge, Apache 2.0 headers, selection markers on every test, and zero Bandit HIGH/MEDIUM findings.
 
-No structural change.
+---
 
-1. **Golden snapshots** [A/B]. Capture the output of:
-   - every gate in §4;
-   - `oscal_ssp_exporter export --check` for all 3 regions;
-   - `check_oscal_claim_census.py --verify-rendered docs/compliance/OSCAL_EVIDENCE_CLAIM_REGISTER.md` [A R3-D6];
-   - `pytest -m apac_mas`;
-   - the whole-suite `--junitxml` and `--collect-only` baseline, plus the runtime citation probe (§4.3) [New]. Take it with `jq`, `opa` and `uv` on `PATH`, or 57 tests fail for environmental reasons and hide regressions (§10).
-2. **`cbf.gamma`** [B][V] — **CLOSED on `main` (`2026-12-07`, `#1063` `8cd2fc39`, `POAM-2026-304`):** owner chose **`0.50 / 0.50`** (`APAC_MAS` `0.55 -> 0.5`, `EU_ECB` `0.60 -> 0.5`) rather than inventing an uncalibrated differential, synchronized all config/OSCAL/doc/test pins below, and added the direction gate + SSP parity test in `test_regional_overlay.py`. Historical options from synthesis:
-   - *Recalibrate* `APAC_MAS` 0.55 → 0.45 (thresholds L19) and `EU_ECB` 0.60 → 0.40 (L20). Also fix both rationale comments: APAC L20, and EU L21, whose "Higher gamma = more aggressive" is inverted. B's file list (B §5 PR 0; R3-DEFECT-5) checks out, with one addition:
-     - **Tests that pin the old values** (otherwise they fail): [`tests/governor/test_regional_overlay.py`](../tests/governor/test_regional_overlay.py#L177-L203) L181 (EU) and L193 (APAC), and [`tests/cage_finance/test_trade_confidence_tier.py`](../tests/cage_finance/test_trade_confidence_tier.py#L226-L229) L228. A clone with only the two value edits fails exactly 4 whole-suite tests, all in these files: `test_effective_finance_values_per_region[EU_ECB|APAC_MAS]` and `test_plugin_wires_the_effective_floor_and_gamma[EU_ECB|APAC_MAS]`.
-     - **Documentation pins that no gate checks.** With only the value edits, all 37 gates still pass with unchanged output, so these go stale silently unless edited in the same PR:
-       - the SSP `cbf-gamma` props (APAC SSP L288-L289, EU SSP L329-L330) and narratives (APAC L435, EU L694);
-       - `docs/POAM.md:3588`;
-       - `docs/operations/JURISDICTION_INVENTORY.md:44`;
-       - `infra/targets/gcp-gke/{apac,eu}-dev.tfvars:27` (comments);
-       - `README.md:195`, which B's list misses [V].
-     - **Evidence that changes with the SSP narratives:** census rows L68/L70 are re-hashed, and the register is re-rendered at L113/L115.
-     - **[New]** Add a parity test asserting that each regional SSP's `cbf-gamma` prop equals the effective overlay value, so the documentation can't drift silently again.
-   - *Or grandfather* both regions under an expiring POA&M pin, so PR 3's guard can switch on for everyone else.
-3. **Freeze `physical_ai`** [B's freeze option]. Tracked as POAM-2026-305:
-   - Make `max_velocity_mm_s` and `max_joint_torque_nm` non-overridable by regional overlays. Nothing changes today, because nothing overrides them.
-   - Correct the `invariants.py` docstrings to the engine's actual semantics.
-   - The upper-bound engine fix is a separate safety change that owners approve.
-4. **Dedupe `_hitl`**. The canonical copy is A's (A Phase 0). B's drift finding is reclassified [V].
-   - **Canonical copy:** the `_hitl` block in `config/compliance/*_BASELINE.json`. It is the only copy with live readers:
-     - `pii_retention_authority` → `pii_sanitizer.py:949-954` and `schemas/thresholds.py:89-94`;
-     - `injection_citation` → `prompt_injection_detector.py:126-131`.
-   - **Delete the dead copies:**
-     - `_hitl` in `config/thresholds/*_BASELINE.json` (APAC L100, EU L103, US L46). `regional_overlay` only reads `domains` (L84).
-     - The dictionaries in `src/cage_finance/constants.py:19-41`, which nothing imports.
-   - **`sla_hours` values** (APAC 12.0 vs 1.0; EU 8.0 vs 2.0) are an owner decision. Nothing reads them, so the choice has no runtime effect.
-   - Optionally delete `HITL_SLA_HOURS_DEFAULT`, dead since #673.
-   - **Don't touch** `compliance_bridge`'s seconds tables.
-   - Update both blocks of `tests/test_regional_hitl_constants.py` [A].
-   - Census anchors `…/APAC_MAS_BASELINE.json:19-44` and `:38-39` sit inside `domains` (L15-L48), so these deletions don't shift them [V].
-5. **Quarantine the unread keys** [B's quarantine option]. Move `feat` (L49), `tier1_keywords` (L65) and `governance_controls` (L83) under a `_documentation` key.
-   - `check_apac_mas_posture.py:107-124` substring-checks the SR 26-2 sentinel (L93-L95), as B notes. The whole-file substring check still passes after the move, but stripping the keys would fail it.
-   - All three keys sit below `domains`, so no line anchors shift.
-6. **Dedupe the posture checks.** The dedupe is A's and B's; B/C's flag has to be added first:
-   - Add `--skip-universal` to both posture scripts; the flag doesn't exist yet.
-   - Point the heredocs in `apac-mas-compliance.yml` (L74-L175) and `eu-ecb-compliance.yml` at the scripts.
-   - Keep the intentional ISO 42001 omission (L176-L182) and the separate `--ssp` step (L68-L72) [A].
-7. **Terraform** [B, reclassified as latent]. Replace `lookup(…, "us-east-1")` at `app_secrets/main.tf:39` with a strict index that fails on an unknown key. This must land before PR 4 opens up region validation.
-8. *(Optional; required only before PR 6c)* **Citation hygiene** [A].
-   - Fix the 7 standing MAS violations and ratchet 140 → 133 with `--update-baseline`. That's a legitimate tightening because they're fixed, not moved.
-   - If the SSP fix lands inside a claim's text, re-hash that row and re-render the register in the same PR.
-9. **Fail-closed HITL loader** [A]. Tracked as POAM-2026-306, and moved here from PR 2 because the defect is live today and independent of the move.
-   - `_load_hitl_constants_from_baselines()` raises, at `ERROR` level, on a missing or malformed baseline or a missing `_hitl` key for any supported region. This replaces the `DEBUG` skip (L740-L742), the silent key skip (L751-L758) and the `WARNING` skip (L761-L766).
-   - `pii_audit_log()`, `get_injection_citation()` and `_resolve_pii_retention()` drop their `.get(region, DEFAULT)` fallbacks for supported regions.
-   - Add planted-defect tests, one per failure mode. `test_regional_hitl_constants.py` reads `config/compliance/` (item 4) and asserts an entry for every region; today it checks `config/thresholds/` and never calls the loader.
+### Part A — Landed Baseline (`#1061`–`#1097`, `main` @ `666e7b15`)
 
-**Exit:** every gate is green, no test regresses against the PR 0 baseline, and the snapshot diffs contain only the intended value changes.
+| PR / Step | Merge Commit | Scope Landed |
+|---|---|---|
+| **PR 0** (`#1061`, `#1062`, `#1063`, `#1066`, `#1068`–`#1070`) | `738865f7`–`d5042a73` | Opened `POAM-2026-304`/`305`/`306`, landed relocation harness & baseline (`6047cd37`), aligned `cbf.gamma = 0.50` (`304`), enforced `physical_ai` upper bounds (`305`), made HITL baseline loader fail closed (`306`), closed `POAM-2026-129`, quarantined `_documentation` keys, deduped posture scripts with `--skip-universal`, and replaced Terraform `app_secrets` `"us-east-1"` lookup fallback. *(PR 0 Item 8 standing citation cleanup carried forward independently as non-blocking debt burn-down.)* |
+| **Ops, Probes & Golden Baseline** (`#1071`–`#1082`, `#1084`, `#1086`, `#1088`) | `651ad18e`–`2c28da11` | Landed `POAM-2026-307`/`308` Connect Gateway + `fmt -check -recursive`, `POAM-2026-265`/`266` staging SC-4/AC-3 probes, `POAM-2026-257` dynamic assembly bijection, post-PR-0 golden verification baseline (`#1082` `7980d673`), `POAM-2026-309` (`#1084`), [RFC 0001](../docs/rfcs/0001-modularizing-jurisdictional-content.md) (`#1086`), and Gate G3 Layer-2 retirement anchors (`#1088`). |
+| **PR 1 — Catalog & Loader** (`#1083`) | `701e2117` | Added [`config/jurisdictions.json`](../config/jurisdictions.json), [`schemas/jurisdictions.schema.json`](../schemas/jurisdictions.schema.json) (`D2` separated schema), fail-closed [`catalog.py`](../src/gateway/governance/jurisdiction/catalog.py), lockstep [`check_jurisdiction_registry.py`](../scripts/check_jurisdiction_registry.py), dynamic-import rule in G3, and catalog-derived `SUPPORTED_REGIONS`. |
+| **PR 2 — De-hardcode Runtime Path Readers** (`#1085`) | `e25da407` | Routed `constants.py`, `regional_overlay.py`, `residency.py`, `normative_provider.py` (cache split), and `oscal_ssp_exporter.py` (`FrameworkRouter` / `REGIONAL_PROFILES`) through `catalog.py` with golden-baseline parity. |
+| **PR 3 — Thresholds & Warrant Gating** (`#1087`) | `cbe0ba41` | Added strict schema hardening across all 3 domain schemas, `overridden_paths` default-hydrated diffing, polarity + `superset_required` gating, `threshold_path` on `NormBinding`, and three-vector warrant-binding tests in `assembly.py`. |
+| **PR 4a — Runtime Metadata & Recompute** (`#1089`) | `6b49214a` | Added `config/jurisdictions/*_RUNTIME.json` (`schemas/jurisdiction_runtime.schema.json`), catalog-driven `registry.py` `JURISDICTIONS`, `_comment` narrowing note for webhook suffixes, and single `--recompute-baseline` (`baseline = 139`, `detector_sha256 = e8940518...`) with `_resolve_scan_relpath()` outside the fingerprinted block. |
+| **PR 4b — D3 Resolver, Gates, & CI Dry-Run** (`#1090`) | `2c88cb91` | Implemented `resolve_logical_artifact` / `iter_resolved_artifacts` / `logical_path_for_physical`, updated gates/tests/Terraform `lula_cron`, and added [`check_relocation_dry_run.py`](../scripts/check_relocation_dry_run.py) (`parity` + `extension` legs). |
+| **PR 5 — `cage-conformance` `jurisdiction-v1`** (`#1091`) | `edec0fdc` | Bumped `cage-conformance` to `0.5.0`, added stdlib `--jurisdiction` verifier (`D2`/OSCAL/Lula/AST/digest checks while deferring kernel threshold/warrant rules to `assembly.py`), and synced `proof/model.py`. |
+| **Pipeline & Test Hygiene** (`#1092`) | `a2820602` | Expanded `relocation-dry-run` path filters (`tests/`, `packages/cage-conformance/`, `proof/`, `scripts/lib/`), memoized `check_doc_references.py` with failure-parity test, deduped git hooks, fixed `otel_tracer_provider` teardown, added `physical_ai` marker. |
+| **PR 6a — `APAC_MAS` Packaging Seam** (`#1093`, `#1094`) | `04a17bbf`, `1eba935f` | Added `packages/cage-jurisdiction-apac-mas/` (`uv_build`, `editable = false`), 6-Dockerfile support (`compliance_bridge` three-step build + `/app/packages` strip), live image strip + `direct_url.json` verification in `sbom.yml`, and dropped untested D7 conditionals (`#1094`). |
+| **PR 6b — `APAC_MAS` Relocation** (`#1095`) | `b88b9d0a` | `git mv` of all 8 `APAC_MAS` artifacts into `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/`, catalog flipped to `origin: "package"` (`kind: "data"`, `first_party_pinned`), `46` doc links updated, census/register/citation baseline byte-identical, `relocation-dry-run` green. |
+| **PR 6c — `APAC_MAS` Cold-Store Residency** (`#1096`) | `195099a7` | Moved `APAC_MAS_RUNTIME.json` + `regions.APAC_MAS` cold-store rule (`EVIDENCE_COLD_STORE_BUCKET_APAC`) into package (`content_tree_sha256` `fe0549b0...`, `manifest_sha256` `56e5c831...`), kept `load_residency_config()` strictly reading `residency.json` (`allow_in_tree_fallback=False`) with Option B branching + fail-closed shadow checks in `get_regional_rule()`, and gated strict-subset webhook narrowing (`set(webhook) < set(cold_store)`) with inverse-narrowing & disjoint mutations. |
+| **PR #1097 — `DEP-22` CBRN Option A** (`#1097`) | `666e7b15` | Aligned comments, docstrings, `.github/workflows/ci.yml:913-935` (`L932-L933`), Colang/README notes, docs, and tests to actual runtime behavior (`text_filter.py` Tier-1 CBRN keyword screening active across all regions; `cbrn_rails.co` unwired pending Cat-M AO approval); marked `DEP-22` `🟡 RECLASSIFIED` with Option C open follow-up. |
 
-### PR 1 — Registry and loader, every region `in_tree` (`feat(governance)`)
+---
 
-No behaviour change.
-- Add `config/jurisdictions.json` and `schemas/jurisdictions.schema.json`, with the fields in D2 [A/B].
-- Add `src/gateway/governance/jurisdiction/catalog.py`, a loader that fails closed on [A+B]:
-  - schema violations or unknown keys;
-  - `manifest_sha256` mismatches, including against the env pin;
-  - duplicate regions or `framework_key`s;
-  - a version mismatch;
-  - editable installs (detected through PEP 610 `direct_url.json`);
-  - a `content_tree_sha256` mismatch, checked before any read;
-  - symlinks or path escapes;
-  - a `target_governing_version` mismatch.
-- Derive `SUPPORTED_REGIONS` from the registry ([`env_posture.py#L167`](../src/gateway/governance/env_posture.py#L167)), keeping the `test_deployment_region_reader.py` contract [A/B].
-- Add `scripts/check_jurisdiction_registry.py`, modelled on `check_client_sdk_sync.py` [A/B].
-- Add a dynamic-import rule to G3 [B]. Today it only visits `ast.Import` and `ast.ImportFrom` (L217, L224), so dynamic imports go unchecked. The rule keeps any future factory loading confined to `catalog.py`.
+### Part B — PR #1097 Decision Record: Option A Landed, Option C Chosen for Dedicated Follow-Up (`PR 9a`)
 
-**Exit:** `make test-fast` behaves identically, and every fail-closed path has a negative test.
+**Status:** **Option A landed** in `#1097` (`666e7b15`, branch `fix/dep-22-cbrn-scoping-claims` @ `fec2b424`, 13 files); **Option C is the chosen option to implement** in its own dedicated compliance PR (`PR 9a`) before `US_FED` relocation (`PR 9c`).
 
-### PR 2 — De-hardcode the runtime readers (`refactor(governance)`)
+- **Verification recorded on `fec2b424` / pre-amend `953372db` (`#1097` Option A):**
+  - Pre-commit audit log: `2026-12-10T23:16:03Z	branch=fix/dep-22-cbrn-scoping-claims	tree=2c4ee26d3805a3614a18adfec61274df3e5324eb	status=pass	exit_code=0	gates=44/44	leak_guard=pass`
+  - Post-edit `check_standard_citations.py`: `OK: 139 standing standards-citation violations (baseline 139); no new violations.`
+  - Post-edit `check_doc_references.py`: `190` files valid (`structural_anchors=527`)
+  - `pytest tests/test_nemo_cbrn_rails.py tests/test_text_filter_cbrn.py tests/test_ci_gate_effectiveness.py`: `175` passed (`ruff`, `mypy` `604` files, `bandit` `0` M/H across `186,231` lines)
+  - `DEP-22` in [`docs/compliance/cross-region/JURISDICTIONAL_SEPARATION_ANALYSIS.md`](../docs/compliance/cross-region/JURISDICTIONAL_SEPARATION_ANALYSIS.md): marked `🟡 RECLASSIFIED` (`.github/workflows/ci.yml:913-935`, `L932-L933`), recording Option A complete and Option C (`lula-validation-ai600-cbrn.yaml`, `g7000021`, `evidence_claim_census.jsonl`, universal tables) as open follow-up.
 
-Scope: the kernel sites that build an artifact path from a region value, plus the table readers below. Those sites are `regional_overlay.py` L63, `constants.py` L515 and L739, and `oscal_ssp_exporter.py` L786 (`FrameworkRouter`). The 59 executable region-literal lines (§3, C1) don't measure this work: `regional_overlay.py`, behind 132 of the 151 cause-K failures, contains none.
-- **`constants.py`:** route `ControlRegistry` and the import-time HITL loader (`_load_hitl_constants_from_baselines()`, [L716-L773](../src/gateway/governance/constants.py#L716-L773), called at L773) through the catalog **in the same PR**.
-  - The loader already fails closed (PR 0 item 9, POAM-2026-306). Keep that behaviour when it reads through the catalog [A].
-  - Converting only one of the two reproduces the silent citation fallback in §4.2.
-- **Other kernel readers:**
-  - `regional_overlay.py`, `residency.py`, `iso_control.py`, `uca_logger.py` and `privacy.py`.
-  - `normative_provider.py`: split the read-only baselines from the writable cache [A].
-  - The profile tables in `oscal_ssp_exporter.py`, and `FrameworkRouter`'s framework-mapping lookup.
-  - `cage_finance/ontology.py`.
-  - `jurisdiction/registry.py`'s `JURISDICTIONS` table, where data-only regions map to `_no_obligations`. With the exporter's `REGIONAL_PROFILES` and the residency table, it must derive from the registry; PR 4's extension leg checks this (§7, PR 4).
-- **`compliance_bridge/{types,cmek_guard,governance_webhook}.py`:** back `_JURISDICTIONAL_CONTROLS` and `_JURISDICTIONAL_SLA` with registry metadata, **keeping their seconds semantics**.
-- In-tree providers wrap the existing tables. No data moves in this PR, so no citation keys change.
+- **Why Option C was kept out of `#1097` (four verified coupling points at `666e7b15`):**
+  1. **It would split the 5-manifest `ai600-*` bundle right before `PR 9c` (`US_FED` relocation):** [`tests/unit/test_check_lula_stub_count.py`](../tests/unit/test_check_lula_stub_count.py#L33-L41) groups all five `lula-validation-ai600-*.yaml` manifests under `EXPECTED_AI600_STUBS`, and [`scripts/check_ai600_lula_manifests.py`](../scripts/check_ai600_lula_manifests.py#L50-L57) scans `lula-validation-ai600-*.yaml` via `iter_resolved_artifacts`. Retagging [`compliance/lula/lula-validation-ai600-cbrn.yaml`](../compliance/lula/lula-validation-ai600-cbrn.yaml) as `Universal` leaves one `ai600-*` manifest stranded in-tree when `PR 9c` moves the other four into `cage-jurisdiction-us-fed`.
+  2. **It conflates the active keyword scan with the unapproved Cat-M NeMo rail stub:** [`lula-validation-ai600-cbrn.yaml`](../compliance/lula/lula-validation-ai600-cbrn.yaml) (`AI600-007`, [`POAM-2026-025`](../docs/POAM.md#L74), evaluated Stub in [`compliance/gate_w_certification.json`](../compliance/gate_w_certification.json)) is a Phase-0 Stub bundling both the keyword list (`text_filter.py`) and the undeployed Cat-M NeMo rail (`cbrn_rails.co`). Making that manifest universal drags the Cat-M AO-approval requirement onto `EU_ECB` and `APAC_MAS`.
+  3. **OSCAL SSP & census reach (`g7000021` / `ring1_usfed`):** [`system-security-plan.yaml`](../compliance/oscal/system-security-plan.yaml#L1683-L1697) (`g7000021-0000-4000-8000-000000000021`, `ai600-cbrn`) is a `US_FED` SSP entry (`slice: "ring1_usfed"` in [`evidence_claim_census.jsonl`](../compliance/oscal/evidence_claim_census.jsonl), pinned by `description_sha256: "364c7711..."`). Neither [`system-security-plan-eu-ecb.yaml`](../compliance/oscal/system-security-plan-eu-ecb.yaml) nor [`system-security-plan-apac-mas.yaml`](../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/system-security-plan-apac-mas.yaml) declares `ai600-cbrn` or `ac_cbrn_keyword_scan` today, and [`oscal_ssp_exporter.py`](../src/gateway/governance/oscal_ssp_exporter.py#L188-L194) only mentions `ac_keyword_scan` in its FTRA/gateway seed text (overridden by [`config/oscal/narratives/component-definition.json`](../config/oscal/narratives/component-definition.json)).
+  4. **Chosen Option C architecture (`PR 9a`):** Rather than making `lula-validation-ai600-cbrn.yaml` universal, split the two concerns cleanly: classify the active `ac_cbrn_keyword_scan()` ([`text_filter.py`](../src/gateway/governance/text_filter.py)) control as **universal** under ISO 42001 ([`component-definition.yaml`](../compliance/oscal/component-definition.yaml#L48-L67) `A.5.2` + narrative JSON / `oscal_ssp_exporter.py` + universal table in [`COMPLIANCE.md`](../COMPLIANCE.md)), while leaving `lula-validation-ai600-cbrn.yaml` + `system-security-plan.yaml#g7000021` as the `US_FED` AI 600-1 mapping/stub (covering the unapproved Cat-M NeMo rail) so all 5 `ai600-*` manifests relocate cleanly together in `PR 9c`. That touches `oscal_ssp_exporter.py`, OSCAL YAMLs, and `evidence_claim_census.jsonl`, so it executes in its own focused PR (`PR 9a`).
 
-**Exit:** the 151 kernel-path failures in §4.3 (cause K) no longer depend on where files live. 149 of them pass; the 2 masked residency tests skip until PR 4 (§4.3):
-- the 132 `ThresholdsConfigurationError`s;
-- the 8 `ControlRegistry` errors;
-- the 8 `FrameworkRouter` and exporter reads;
-- the 3 citation tests.
+---
 
-That includes all three warrant test files. **[New] A `kernel-relocation-smoke` CI job checks it.** §4's simulation alone can't: it never flips the registry, and the package can't be installed before PR 6a.
-1. In a scratch clone, move the 8 files to their D2 locations. In the scratch copy of `config/jurisdictions.json`, replace the `APAC_MAS` entry with D2's `origin: package` entry, artifact map included, and recompute `content_tree_sha256` and `manifest_sha256`. The committed registry stays `in_tree` until PR 6b.
-2. Make the distribution resolvable without building or installing it. Add a throwaway `cage_jurisdiction_apac_mas-0.1.0.dist-info/` (`METADATA` and `RECORD`, no `direct_url.json`) in `packages/cage-jurisdiction-apac-mas/src/`, and put that directory first on `PYTHONPATH`. Verified: `importlib.metadata` finds it, the bytes match the legacy files, the package isn't imported, and its content-tree digest equals the built wheel's (`dist_overlay_demo.txt` *(uncommitted synthesis probe)*, `uv_recipe_probe.txt` *(uncommitted synthesis probe)*).
-3. Run the 151 cause-K tests listed in [`failures.tsv`](../docs/operations/jurisdiction-relocation-baseline/failures.tsv) (`fixed_in = PR 2`). Pass rule: exactly 149 pass and exactly two skip. The two are `test_apac_mas_baseline_config_is_loadable` and `test_apac_mas_baseline_config_references_asia_southeast1` in `infrastructure/test_data_residency_apac_mas.py`, which read the legacy path themselves and `pytest.skip` when it is missing. Any other skip, failure or error fails the job. Measured in a PR-2 stand-in tree: 149 passed and 2 skipped, the same on two runs.
+### Part C — Phase 2 External Point (`PR 7`) & Jurisdiction Package Extensions (`PR 8a–8c`, `PR 9a–9d`)
 
-Expected remainder in that tree: the 30 PR 4 failures (causes T, L and G). With the 2 expected skips that makes 149 + 2 + 30 = 181. PR 4's dry-run reuses this machinery.
+#### PR 7 — Phase 2: Enable `external` tier, synthetic external package and v0.2 warrants (`feat(jurisdiction)`) [B] *(Gated on RFC 0001 Part 2)*
 
-### PR 3 — Threshold schemas, monotonicity and warrant gating (`feat(warrant)`) [B]
-
-- Strict models for all 3 schemas: `extra="forbid"`, `frozen=True`, `allow_inf_nan=False`, and `bool` rejected.
-- Seed `healthcare.gamma = 0.4` and `healthcare.toxic_ceiling_concentration = 20.0` into `config/governance_thresholds.json`.
-- Diff overrides against a default-hydrated base, and gate each typed leaf according to B's polarity matrix with D6 applied.
-- `enabled_contracts` must be a superset of the base, with `min_length=1`.
-- Domain plugins own the `NormBinding`s [B]. Self-waivers are rejected for `external` packages: the anti-self-waiver rule that A raised first (A §3D.1, L122) and B specifies (B L401). `external` requires Warrant Contract v0.2 [B].
-
-**Must merge before PR 6b**, the first overlay that comes from a package.
-
-### PR 4 — Resolver, gates and tests learn the registry (`feat(compliance)`)
-
-This is the PR that fixes the cutover contradiction.
-- **The D3 resolver.**
-- **Gate changes**, covering every row of §4.1 and §4.2 plus the six hardcoded-root gates:
-  - **Census:** validation, extraction, the `SA11` rollup, and the register heading.
-  - **G9:** census HOLDS paths, OSCAL file paths, the register, the YAML audit roots, and the `L3044`/`L3050` regexes [A].
-  - **`check_poam_lula_divergence`:** the POA&M stays in-tree.
-  - **`check_policy_drift` and both posture scripts.**
-  - **`check_standard_citations`:** scope and keys by logical path (D3), plus the move's **only** `--recompute-baseline --reason`, committed in this PR [A L247] [V]. Review rule: the recompute may change only `detector_sha256` and append one history entry, and the 140 violation entries must stay identical, as measured. The move (PR 6b) then needs no baseline edit.
-  - **Lula counting:** `check_lula_stub_count`, `ci.yml:801-812` and the pre-commit hook share one counting helper. The floors count registry manifests too, which also keeps `EU_ECB` from dropping to 26.
-  - **Scan-root gates:** `check_yaml_unique_keys`, `check_mechanism_references`, `check_lula_rbac_parity`, `check_k8s_terraform_parity`, `check_fail_closed_coverage`, `check_stpa_freshness`, `check_ai600_lula_manifests` and `check_eu_ecb_posture`. Each one prints its scanned-file count, so a scope change becomes visible even when nothing else in the output changes [New].
-  - **Exporter:** `oscal_ssp_exporter --ssp` accepts the logical path.
-  - **Gate W:** `verify_lula_assessment_results.py`, `lula_rating_breakdown.py` and `staging_lifecycle.sh`.
-  - **`lula_cron` Terraform:** the manifests directory becomes a `list(string)` [A/B].
-- **Plumbing** [A/B]:
-  - workflow `paths:` filters;
-  - Bandit, mypy, pytest, Makefile and hook roots;
-  - scan roots for `check_vendor_brands`, `check_domain_literals` and `check_violation_quarantine_ledger`;
-  - Terraform region validation from the registry, only after PR 0 item 7.
-- **Leave `--only-group dev` alone** [New]. In `source_tree` mode the gates don't need the wheel installed. A's dual placement and B's dropping of `--only-group` stay available as fallbacks.
-- **Point the tests that read legacy paths themselves at the resolver.** The list comes from the classified failures ([`failures.tsv`](../docs/operations/jurisdiction-relocation-baseline/failures.tsv), causes T and L in §4.3), not from text search:
-  - opens or lists a moved file (T): `test_regional_hitl_constants.py`, `governor/test_regional_overlay.py` (the `REGIONAL_THRESHOLDS_DIR` read at L155), `test_oscal_ssp_exporter.py`, `test_kernel_control_profile_contract.py`, `unit/test_control_attribution_parity.py`, `test_framework_router.py` and `infrastructure/test_data_residency_us_fed.py`;
-  - globs `compliance/lula` (L): `test_lula_v0160_schema.py`, whose parametrization must discover through the resolver so the 3 MAS cases keep their IDs; `unit/test_check_lula_stub_count.py`; `test_ci_gate_effectiveness.py`; `unit/test_lula_rating_breakdown.py`; and `unit/test_oscal_idle_trace_remarks.py` (`discover_active_lula_manifests(LULA_DIR)` at L911-L913, which also needs Gate W's multi-directory discovery);
-  - masked today: `infrastructure/test_data_residency_apac_mas.py` L237-L265 (§4.3);
-  - passes but no longer checks the moved files. Found with planted defects, then confirmed by a text search for globs over the relocated data roots: `test_governance_architecture.py` (`_COMPLIANCE_DIR.glob("*_BASELINE.json")`, L230), `test_ci_gate_effectiveness.py::test_retired_compliance_matrix_folded_into_staging_lifecycle_gate_w` (the `compliance/lula` glob, L1435), `unit/test_yaml_unique_keys.py`, and `unit/test_check_lula_stub_count.py::TestLiveRepositoryStubGate::test_live_baseline_file_is_five_and_all_stubs_resolve_poam_ids` (§4.2).
-
-  The 4 files whose only failures are gate self-tests (G) need no edit. They pass once their gates change.
-
-**Exit [New]: a `relocation-dry-run` CI job with two legs.** It turns §4 into a regression test and reuses PR 2's scratch registry flip and `.dist-info` overlay. B tests PR 4 only against a synthetic wheel fixture.
-
-*Parity leg.* This is the gate on every PR from here through PR 6b.
-1. Clone `HEAD` twice into scratch directories and leave one untouched. In the other, apply exactly the planned `APAC_MAS` relocation (D2's artifact map, the registry flip and the overlay), **and nothing else**.
-2. In both trees, run:
-   - every gate in §8, the inline count and hook, and the SSP step;
-   - the runtime citation probe;
-   - the **whole** pytest suite with `--junitxml`, plus a whole-suite `--collect-only`;
-   - the **mutation step**: for each relocated artifact, plant the same defect in both trees (at the legacy path in one, at the relocated path in the other) and re-run the detectors above.
-3. The job fails unless **all** of the following hold:
-   - No test does worse in the relocated tree, i.e. fails or errors where the untouched tree passed or skipped. Today: 181. No test newly skips, which also catches the 2 masked residency tests.
-   - The collected node IDs are identical. Today: 3 vanish.
-   - Every gate's exit code, normalized output and scanned-file count match. Today: 6 hard failures and 3 scope losses.
-   - The census, the register, the SSPs and the citation baseline are byte-identical.
-   - The per-region runtime citations match. Today: `APAC_MAS` falls back to `ISO 42001 A.9.2`.
-   - Every planted defect is detected by the same tests and gates in both trees. A detector that fires only in the untouched tree is a test that stopped checking the file. An artifact that nothing detects, even in the untouched tree, is reported as unguarded. Today (measured in `#1062`): 64 of 64 detections are lost (6 while still passing, 3 uncollected, 55 masked by already-failing checks; §4.2).
-   - The untouched tree is green apart from an explicit allowlist (today only `test_gke_load_test_script.py::test_hangup_restores_the_original_count`). A test that already fails there can hide a regression, as the idle-trace test did in Round 2.
-   - Before failing, any outcome difference is re-run serially, because 2 slow live-repo tests time out under heavy parallelism. If the junit report has fewer tests than were collected (an xdist worker crash, seen in 1 of 5 runs here), the unreported files are re-run first.
-
-*Extension leg.* This proves that registering a region needs no code edits. PR 7 extends it to the `external` tier.
-1. Build a third tree: the relocated tree plus a minimal data-only fixture region, `ZZ_SYNTH`, added to its scratch registry only. The fixture ships a compliance baseline, a thresholds baseline, a residency slice and a profile.
-2. Pass rule: every node ID that differs from the parity tree is an **addition** whose ID names the fixture region. Every addition passes, no pre-existing test does worse, and every gate exits 0.
-3. Measured by registering one bare region today (`compare_suites_synth.txt` *(uncommitted synthesis probe)*): +9 IDs in 2 files, of which 7 pass and 2 fail for lack of a compliance baseline. 4 pre-existing tests break:
-   - `test_evidence_residency.py`: `residency.json` must cover exactly the supported regions;
-   - `unit/test_deployment_region_reader.py`: so must `JURISDICTIONS` and `REGIONAL_PROFILES`;
-   - `test_rego_policy_drift.py` ×2: `check_policy_drift` exits 2 without a baseline.
-
-   These stay as invariants. PR 2 derives those tables from the registry, PR 4 routes `check_policy_drift` through it, and a complete fixture then passes them.
-
-**Why the whole suite:** 27 of the 34 failing files never name a moved file (§4.3).
-
-**Cost:** about 5.5–6.5 minutes per tree at 22 workers on the machine used here, plus a minute of collection. The three trees can run as parallel jobs.
-
-### PR 5 — `cage-conformance` `jurisdiction-v1` (`feat(conformance)`) [A/B]
-
-Can run in parallel with PRs 3 and 4.
-- **Bump the version to 0.5.0 in both places:** `pyproject.toml:7` and `__init__.py:27` both say 0.4.2 today [V]. Set `status="unreleased"`, update `parties.json`, and add `MODE_PROFILES["jurisdiction"]`.
-- **Add a `--jurisdiction` mode.** `--profile` is endpoint-only today (`cli.py:172-176`, `259-260`) [B][V].
-- **Stay stdlib-only** by validating a JSON bundle [B]. A's optional `PyYAML` extra is the fallback.
-- **In `proof/model.py`,** remove the hardcoded `region_results["APAC_MAS"][0]` and keep the `SYNC_PAIRS` files byte-identical [B].
-
-### PR 6a — Packaging seam only (`build(packaging)`) [New split]
-
-- Add the package skeleton with an empty `data/`. Register it in `[project].dependencies`, with `[tool.uv.sources]` `editable = false`, and run `uv lock`.
-- In all 6 Dockerfiles, copy the package before `uv sync`, using separate `COPY` lines because Dockerfile `COPY` doesn't expand braces [B]. The six `uv sync` lines are `Dockerfile:75`, `Dockerfile.nemo:62`, `Dockerfile.local-dev:55`, `src/gateway/Dockerfile:78`, `inference_stub/Dockerfile:38` and `compliance_bridge/Dockerfile:73`.
-- In the 3 images that `COPY --from=builder /app /app`, add `rm -rf /app/packages` (`Dockerfile.nemo:103`, `src/gateway/Dockerfile:118`, `inference_stub/Dockerfile:52`) [B][V].
-- Apply the C2 recipe to `compliance_bridge`. Set `requires = ["uv_build>=0.12.2,<0.14"]`, because the Dockerfiles run both uv 0.12.2 and uv 0.13.8. At uv 0.13.13 the package builds offline from an empty cache, so no isolated build environment has to be downloaded [V]:
-
-```dockerfile
-COPY packages/cage-jurisdiction-apac-mas ./packages/cage-jurisdiction-apac-mas
-RUN uv sync --frozen --no-dev --no-install-project --no-build \
-      --no-install-package cage-jurisdiction-apac-mas \
-      --extra compliance --extra langfuse --extra inference
-RUN uv build --wheel --out-dir /wheels packages/cage-jurisdiction-apac-mas \
- && uv pip install --no-deps --python /app/.venv /wheels/*.whl \
- && rm -rf /wheels /app/packages
-```
-
-**Exit:**
-- The CI image builds pass. Per B, `security-scan.yml` builds the root, `compliance_bridge` and gateway images.
-- `docker run … test ! -d /app/packages` succeeds.
-- The package's files can be located from `/app/.venv` through `importlib.metadata` (D1).
-
-### PR 6b — The move (`refactor(apac-mas)`)
-
-- **Move the files:** `git mv` the 8 artifacts into `data/`, keeping their legacy basenames.
-- **Flip the registry entry:** `origin: package`, `kind: data`, `first_party_pinned`, plus `content_tree_sha256` and the artifact map.
-- **Unchanged by design (D3):**
-  - the census, the register and all SSPs;
-  - the citation baseline, whose only recompute happened in PR 4;
-  - the Lula README count (still 33);
-  - the literal `--ssp` path in `apac-mas-compliance.yml`.
-- **Changed:**
-  - 46 refs in the 14 hand-written docs. Each becomes a physical path, or a `<sha>^:` pin for historical records.
-  - The links at `compliance/lula/README.md` L64-L66.
-- **Stays in-tree** [A+B]: `POAM_APAC_MAS.md`, `compliance/standards/mas_*.json`, the `*.tfvars` files, and `src/cage_healthcare/config/compliance/APAC_MAS_OVERLAY.json`.
-
-**Exit:**
-- `git diff -M --name-status` shows `R100` for all 8 files.
-- The golden snapshots are identical, apart from the documented doc-link edits.
-- The `relocation-dry-run` comparison against the PR's own parent is empty: same collected test IDs, no worse outcomes, same gate output and runtime citations.
-- `cage-conformance verify --jurisdiction …` is green.
-
-### PR 6c — Runtime metadata (`refactor(apac-mas)`) [New split]
-
-- Move `APAC_MAS`'s runtime tables into `data/runtime_metadata.json`, along with B's residency slice of `config/compliance/residency.json`. The runtime tables are `MAS_MAP`, the span map, the CMEK/erasure citations, the webhook suffixes, the SLA seconds and the ontology map.
-- Do this only after PR 0 item 8, so no standing citation violation gets re-keyed.
-- `MAS_MAP` is one of the `*_MAP` literals that the citation detector reads through `ISO_CONTROL_MAPS` (L287-L291), inside the fingerprinted section. If moving it changes what the detector reads, PR 6c needs its own `--recompute-baseline`, under PR 4's review rule: only the fingerprint and history may change.
-
-### PR 7 — Synthetic `external` package and v0.2 warrants (`test(jurisdiction)`) [B]
-
-A fixture wheel that proves the `external` tier. It covers:
-- `trust_tier: external`;
-- one dynamic `ReadOnlyTier`;
-- the `healthcare` and `physical_ai` domains;
+Requires Phase 2 Entry Gate sign-off (OSPO/stewardship decision on third-party `"external"` authorship per [RFC 0001](../docs/rfcs/0001-modularizing-jurisdictional-content.md), institutional `WarrantTrustAnchor` issuers, and runtime `endorsement` / `provenance` disclosure in `GovernanceEnvelope` and compliance outputs). Extends [`schemas/jurisdictions.schema.json`](../schemas/jurisdictions.schema.json) and [`catalog.py`](../src/gateway/governance/jurisdiction/catalog.py) to permit `trust_tier: "external"` and `warrant_policy: "mandatory_all_overrides"`, backed by a fixture wheel proving:
+- `trust_tier: "external"` with explicit `provenance`, `attestation`, and `endorsement.level: "unendorsed_third_party"` (`legal_warranty: false`) surfaced in evidence outputs;
+- one dynamic `ReadOnlyTier` over the D4 SPI contract (`PR 8a`, or fixture SPI prior if run before `PR 8`);
+- `healthcare` and `physical_ai` domains (adding domain-owned `NormBinding`s + `threshold_path` mappings for overridden scalars, or proving un-bound overrides in zero-binding domains fail closed);
 - rejection of `enabled_contracts: []`;
-- rejection of `"requires_warrant": false`;
-- Ed25519 v0.2 warrants: missing, stale, revoked or wrong-version warrants give `RELIANCE_INELIGIBLE` and then `DEFER`, and never mask a `HARD` deny.
+- three-vector `overridden_paths` warrant coverage: (1) un-bound scalar override omission & unmounted/zero-binding domain override fail closed (`GovernorAssemblyError`), (2) `"requires_warrant": false` self-waiver fails closed, and (3) positive join over canonical dotted `threshold_path` (`domains.<section>...`) passes while deliberate format drift fails loudly;
+- Ed25519 v0.2 warrants: missing, stale, revoked, or wrong-version warrants yield `RELIANCE_INELIGIBLE_*` and then `DEFER`, never masking a `HARD` deny.
 
-It runs as the extension leg of PR 4's `relocation-dry-run`, with the same pass rule: only additions that name the fixture, all passing, nothing pre-existing worse.
+Runs as the `extension` leg of [`check_relocation_dry_run.py`](../scripts/check_relocation_dry_run.py): only additions naming the fixture region, all passing, zero regressions on pre-existing tests or gates.
 
-PR 8 is gated on this PR.
+---
 
-### PR 8 — Milestone: SPI wheel and `EU_ECB` [A Phase 6 + B's design]
+#### PR 8 — Extension Milestone 1: `cage-jurisdiction-spi` (`D4`) & `EU_ECB` Package Extraction (`PR 8a` $\to$ `PR 8b` $\to$ `PR 8c`)
 
-- Satisfy the D4 entry criteria.
-- `EU_ECB`'s 4 Lula manifests are safe because PR 4's floors count registry manifests.
-- `check_eu_ecb_posture.py`'s hardcoded roots (§4.2) move to the resolver before its files do.
-- Extend `check_violation_quarantine_ledger.py`'s scan to the package roots before moving `fria_tier.py`. The ledger hardcodes the `FRIA_*` codes.
+Unlike data-only `APAC_MAS`, `EU_ECB` owns Python runtime obligation code ([`src/gateway/governance/jurisdiction/eu_ai_act/`](../src/gateway/governance/jurisdiction/eu_ai_act/__init__.py): `FriaTier`, `CTRL_FRIA_006`, `require_real_provider`) plus `9` regional data artifacts, `EU_ECB_RUNTIME.json`, and `residency.json`'s `EU_ECB` cold-store slice. Keeping `trust_tier: "first_party_pinned"` and `warrant_policy: "per_norm_declaration"`, `EU_ECB` decomposes cleanly into three reviewable PRs matching `APAC_MAS` (`6a`/`6b`/`6c`):
+
+##### PR 8a — `cage-jurisdiction-spi`, `eu_ai_act` decoupling, & `EU_ECB` packaging seam (`feat(jurisdiction)` / `build(packaging)`)
+- **SPI package (`packages/cage-jurisdiction-spi/`, `uv_build`, `editable = false`):**
+  - Re-exports the single-source D4 transitive closure (`ReadOnlyTier`, `Violation`, `ViolationKind`, `GovernanceControl`, `ConsequenceMagnitudes`, `describe`, `magnitude_violations`, `JurisdictionContribution`, `PostureRequirement`, `NormativeProvider`, `get_normative_provider`, `is_stub_provider`, `current_client_identity`, etc.) and typed plugin contribution contract; `src/gateway/` consumes or re-exports from `cage-jurisdiction-spi` so there is never a split class definition breaking `isinstance(tier, ReadOnlyTier)`. Keep `MutatingTier` in-tree (`D4`).
+  - Add cross-package `isinstance` identity + transitive-closure completeness tests (verifying every class identity holds across `cage-jurisdiction-spi` and `JurisdictionContribution.__post_init__`).
+- **Gate G3 & catalog factory seam:**
+  - Update [`scripts/check_import_boundaries.py`](../scripts/check_import_boundaries.py): permit `cage_jurisdiction_spi` strictly as an explicit shared contract allowlist — never `cage_jurisdiction_*` or Layer 2 (`src/cage_*/`).
+  - Replace hardcoded `from src.gateway.governance.jurisdiction.eu_ai_act import contribution` in [`registry.py#L47-L58`](../src/gateway/governance/jurisdiction/registry.py#L47-L58) with catalog-backed `obligation_factory` resolution confined to `catalog.py` / `registry.py` under `DYNAMIC_IMPORT_ALLOWLIST` and verified by `content_tree_sha256` before loading. (`scripts/check_violation_quarantine_ledger.py` already scans `packages/*/src/**/*.py` for `FRIA_*` codes.)
+- **Pre-move `EU_ECB` direct-disk reader fixes (observed at `666e7b15`):**
+  - [`src/gateway/governance/jurisdiction/eu_ai_act/__init__.py#L49`](../src/gateway/governance/jurisdiction/eu_ai_act/__init__.py#L49): replace hardcoded `_REPO_ROOT / "config" / "thresholds" / f"{REGION}_BASELINE.json"` in `THRESHOLDS_PATH` / `load_reassessment_interval_days()` with `resolve_artifact("EU_ECB", "config/thresholds/EU_ECB_BASELINE.json")`.
+  - [`tests/infrastructure/test_data_residency.py#L240`](../tests/infrastructure/test_data_residency.py#L240): replace direct `pathlib.Path("config/compliance/EU_ECB_BASELINE.json")` with `resolve_artifact("EU_ECB", "config/compliance/EU_ECB_BASELINE.json")`.
+  - Audit all `jurisdiction.eu_ai_act` test/script imports (`tests/governor/test_jurisdiction_wiring.py`, `tests/integrations/provider_01/*.py`, `tests/test_consequence_magnitude_enforcement.py`, `scripts/verify_provider_01_wire_and_hostile.py`) so compatibility imports resolve identically when `eu_ai_act/` relocates in `PR 8b`.
+- **Packaging seam (`packages/cage-jurisdiction-eu-ecb/`) & Dockerfiles:**
+  - Add `packages/cage-jurisdiction-eu-ecb/` skeleton (`uv_build`, `LICENSE`, `data/.gitkeep`), register both `cage-jurisdiction-spi` and `cage-jurisdiction-eu-ecb` (`editable = false`) in root `pyproject.toml`, `uv.lock`, `.github/CODEOWNERS`, and all 6 Dockerfiles (using the `compliance_bridge/Dockerfile` C2 three-step build recipe and `/app/packages` strip); generalize packaging-seam tests & `sbom.yml` container verification (`/app/packages` absent, non-editable `direct_url.json`, `cage-jurisdiction-spi` + `eu-ecb` inspectable); extend `scripts/check_relocation_dry_run.py` to support `--region EU_ECB`.
+
+##### PR 8b — Move `EU_ECB` code & 9 data artifacts (`refactor(eu-ecb)`)
+- **Move via `git mv` (`R100`) into `packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/`:**
+  - *Code module:* `src/gateway/governance/jurisdiction/eu_ai_act/` (`__init__.py`, `fria_tier.py`, rewritten onto `cage_jurisdiction_spi`).
+  - *Nine data artifacts (keeping legacy basenames under `data/`):*
+    1. `config/thresholds/EU_ECB_BASELINE.json` $\to$ `data/thresholds/EU_ECB_BASELINE.json`
+    2. `config/compliance/EU_ECB_BASELINE.json` $\to$ `data/compliance/EU_ECB_BASELINE.json`
+    3. `config/oscal/framework_mappings/EU_AI_ACT.json` $\to$ `data/framework_mappings/EU_AI_ACT.json`
+    4. `compliance/oscal/eu-ai-act-profile.yaml` $\to$ `data/oscal/eu-ai-act-profile.yaml`
+    5. `compliance/oscal/system-security-plan-eu-ecb.yaml` $\to$ `data/oscal/system-security-plan-eu-ecb.yaml`
+    6. `compliance/lula/lula-validation-eu-fria.yaml` $\to$ `data/lula/lula-validation-eu-fria.yaml`
+    7. `compliance/lula/lula-validation-eu-ai-act-art9.yaml` $\to$ `data/lula/lula-validation-eu-ai-act-art9.yaml`
+    8. `compliance/lula/lula-validation-gdpr-art22.yaml` $\to$ `data/lula/lula-validation-gdpr-art22.yaml`
+    9. `compliance/lula/lula-validation-dora-art10.yaml` $\to$ `data/lula/lula-validation-dora-art10.yaml`
+- **Stays in-tree:** `docs/compliance/eu_ecb/*` (`POAM_EU_ECB.md`, `FRIA_ATTESTATION.md`, `GDPR_DPIA.md`, `DORA_RESILIENCE_TESTING_PROGRAMME.md`, `EU_AI_OFFICE_REGISTRATION.md`), `compliance/standards/{eu_ai_act_2024_1689,gdpr_2016_679,dora_2022_2554}.json`, `compliance/postures/eu_ecb/`, `infra/targets/gcp-gke/eu-{dev,prod}.tfvars`, and domain compliance overlays (`src/cage_*/config/compliance/EU_ECB_OVERLAY.json`).
+- **Flip registry & update doc links:** set `EU_ECB` to `origin: "package"`, `kind: "code"`, `trust_tier: "first_party_pinned"`, `distribution: "cage-jurisdiction-eu-ecb"`, `content_tree_sha256`, updated `manifest_sha256`; update hand-written Markdown references across `docs/`, `COMPLIANCE.md`, `compliance/lula/README.md`, `docs/compliance/eu_ecb/`, and historical `<sha>^:` pins so G9 (`check_doc_references.py`) passes cleanly.
+- **Exit:** Zero changes to census, rendered register, or citation baseline (`139`, zero `--recompute-baseline` needed per `D3`), `check_eu_ecb_posture.py --skip-universal` and `oscal_ssp_exporter export --check --ssp compliance/oscal/system-security-plan-eu-ecb.yaml` pass, `check_violation_quarantine_ledger.py` discovers all `FRIA_*` codes across `packages/`, `pytest -m eu_ecb` and `relocation-dry-run` (`EU_ECB` + `APAC_MAS`) pass with all planted mutations caught.
+
+##### PR 8c — Externalize `EU_ECB` cold-store residency & `EU_ECB_RUNTIME.json` (`feat(jurisdiction)`)
+- Move `config/jurisdictions/EU_ECB_RUNTIME.json` and `regions.EU_ECB` (`EVIDENCE_COLD_STORE_BUCKET_EU`, 8 European locations) from [`config/compliance/residency.json`](../config/compliance/residency.json#L23-L36) into `packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/data/jurisdictions/EU_ECB_RUNTIME.json` (`evidence.cold_store`), mirroring `#1096`.
+- Preserve `webhook_residency.allowed_region_suffixes` (`["europe-west1", "europe-west3", "europe-west4"]`) strictly narrower than the 8 `cold_store.allowed_locations`, update `EU_ECB` `content_tree_sha256` & `manifest_sha256`, and add Option B shadow/fallback + negative cold-store-only webhook + inverse cold-store narrowing mutation tests (`EU_ECB`). After `PR 8c`, `residency.json` holds `US_FED` only.
+
+---
+
+#### PR 9 — Extension Milestone 2: Option C & `US_FED` Package Extraction (`PR 9a` $\to$ `PR 9b` $\to$ `PR 9c` $\to$ `PR 9d`)
+
+##### PR 9a — Chosen Option C: Reconcile `DEP-22` CBRN universal keyword classification (`fix(compliance)`)
+*(Prerequisite before `PR 9c` so the 5-manifest `ai600-*` bundle stays intact.)*
+- Classify active `ac_cbrn_keyword_scan()` ([`src/gateway/governance/text_filter.py`](../src/gateway/governance/text_filter.py)) as **universal** under ISO 42001 `A.5.2`:
+  - Update [`config/oscal/narratives/component-definition.json`](../config/oscal/narratives/component-definition.json) + `A.5.2` narrative/seed text in [`src/gateway/governance/oscal_ssp_exporter.py`](../src/gateway/governance/oscal_ssp_exporter.py) $\to$ regenerate [`compliance/oscal/component-definition.yaml`](../compliance/oscal/component-definition.yaml);
+  - Update the universal control tables in [`COMPLIANCE.md`](../COMPLIANCE.md) and corresponding [`compliance/oscal/evidence_claim_census.jsonl`](../compliance/oscal/evidence_claim_census.jsonl) + [`OSCAL_EVIDENCE_CLAIM_REGISTER.md`](../docs/compliance/OSCAL_EVIDENCE_CLAIM_REGISTER.md) entries;
+  - Leave [`compliance/lula/lula-validation-ai600-cbrn.yaml`](../compliance/lula/lula-validation-ai600-cbrn.yaml) (`AI600-007`, [`POAM-2026-025`](../docs/POAM.md#L74), Cat-M NeMo rail `cbrn_rails.co`) and `system-security-plan.yaml#g7000021` (`ring1_usfed`) strictly `US_FED`-scoped so `EXPECTED_AI600_STUBS` (all 5 `ai600-*` manifests) and [`compliance/gate_w_certification.json`](../compliance/gate_w_certification.json) stay intact without imposing Cat-M AO pre-approval on `EU_ECB` or `APAC_MAS`.
+  - Close `DEP-22` (`🟡 RECLASSIFIED` $\to$ `✅ REMEDIATED`) in [`JURISDICTIONAL_SEPARATION_ANALYSIS.md`](../docs/compliance/cross-region/JURISDICTIONAL_SEPARATION_ANALYSIS.md), preserving safety enforcement unchanged across all regions.
+
+##### PR 9b — `US_FED` gate/exporter decoupling & `cage-jurisdiction-us-fed` packaging seam (`chore(packaging)` / `feat(compliance)`)
+- **Pre-move `US_FED` direct-disk reader fixes (observed at `666e7b15`):**
+  - [`scripts/check_stpa_freshness.py#L75`](../scripts/check_stpa_freshness.py#L75): replace direct `_REPO_ROOT / "compliance" / "oscal" / "system-security-plan.yaml"` with `resolve_logical_artifact("compliance/oscal/system-security-plan.yaml", ...)` (`_OSCAL_COMP_DEF` and `_OSCAL_PATCH` stay in `compliance/oscal/`).
+  - [`.github/workflows/ci.yml#L584-L596`](../.github/workflows/ci.yml#L584-L596) (`stpa-freshness-check` red-before-green canary): resolve the physical path of `compliance/oscal/system-security-plan.yaml` via `resolve_logical_artifact` when planting/reverting the `sa-11` $\to$ `sa-999` canary instead of assuming an in-tree `Path("compliance/oscal/system-security-plan.yaml")` and `git checkout -- compliance/oscal/system-security-plan.yaml`.
+  - Audit [`oscal_ssp_exporter.py`](../src/gateway/governance/oscal_ssp_exporter.py) (`_DEFAULT_SSP`, `REGIONAL_PROFILES`, `--ssp` default fallback) so `US_FED` resolves strictly without in-tree fallback once `origin: "package"`.
+  - Audit direct-path references to `system-security-plan.yaml`, `sp800053-profile.yaml`, and `sp800-53-component-definition.yaml` in [`tests/unit/test_check_standard_citations.py#L174,L277,L318`](../tests/unit/test_check_standard_citations.py#L174) and [`tests/test_jurisdiction_conformance.py#L320-L321`](../tests/test_jurisdiction_conformance.py#L320-L321) plus `scripts/run_staging_validation_once.sh:411`.
+  - Verify `scripts/check_lula_stub_count.py` + `tests/unit/test_check_lula_stub_count.py` (`EXPECTED_AI600_STUBS` + `.stub-baseline` remaining in `compliance/lula/`) and `scripts/check_ai600_lula_manifests.py` (`--only-group dev`) resolve all `18` `US_FED` Lula manifests (including all `5` `ai600-*` stubs) cleanly in `source_tree` mode once relocated.
+- **Packaging seam (`packages/cage-jurisdiction-us-fed/`, `kind: "data"`, `uv_build`, `editable = false`):**
+  - Add package skeleton (`data/.gitkeep`), wire into root `pyproject.toml`, `uv.lock`, `.github/CODEOWNERS`, all 6 Dockerfiles (`compliance_bridge` C2 three-step recipe + `/app/packages` strip), `sbom.yml` built-image checks, and extend `scripts/check_relocation_dry_run.py` to support `--region US_FED`.
+
+##### PR 9c — `US_FED` Data Relocation (`refactor(us-fed)`)
+- **Move via `git mv` (`R100`) into `packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/` (legacy basenames):**
+  - *Thresholds, compliance baseline, framework mapping (`3`):* `config/thresholds/US_FED_BASELINE.json`, `config/compliance/US_FED_BASELINE.json`, `config/oscal/framework_mappings/NIST_SP800_53.json`.
+  - *`US_FED` OSCAL artifacts (`3`):* `compliance/oscal/system-security-plan.yaml`, `compliance/oscal/sp800053-profile.yaml`, `compliance/oscal/sp800-53-component-definition.yaml`.
+  - *All `18` `US_FED` Lula manifests intact (`6` Active: `ia3`, `cilium-dpv2`, `sc8`, `si2`, `au12`, `metrics`; `7` SP 800-53 Stubs/Planned: `sc4`, `ac2`, `ac3`, `cm6`, `ia5`, `ir6`, `ra5`; and all `5` AI 600-1 Stubs kept together per Option C: `ai600-confabulation`, `ai600-data-privacy`, `ai600-prompt-injection`, `ai600-human-ai-config`, `ai600-cbrn`).*
+- **Explicitly stays in-tree (universal / cross-region shared):**
+  - *Lula directory core:* all `8` `ALL`-scoped universal manifests (`a52`, `a53`, `a92`, `aarm-vectors`, `tqp007`, `iso001-token-quota`, `ftra`, `flowsignal`), plus [`compliance/lula/README.md`](../compliance/lula/README.md), `.stub-baseline`, `drafts/`, `schemas/`.
+  - *Shared OSCAL core:* `component-definition.yaml`, `common-controls-catalog.yaml`, `components/cage_client_sdk.yaml`, `information-type-registry.yaml`, `evidence_claim_census.jsonl`, and `stpa_compiler_ssp_patch.yaml`.
+  - *Regional standards, postures, docs, Terraform, and domain overlays:* `docs/compliance/us_fed/*`, `compliance/standards/nist_*.json`, `compliance/postures/us_fed/`, `infra/targets/gcp-gke/*.tfvars`, and `src/cage_*/config/compliance/US_FED_OVERLAY.json`.
+- **Flip registry & update doc links:** set `US_FED` to `origin: "package"`, `kind: "data"`, `trust_tier: "first_party_pinned"`, `distribution: "cage-jurisdiction-us-fed"`, `content_tree_sha256`, updated `manifest_sha256`; update Markdown links (and `<sha>^:` historical pins where applicable) so G9 passes cleanly.
+- **Exit:** Census (`214` rows, including `55` `ring1_usfed` + `34` `sp800-53-component-definition.yaml` entries), rendered register, generated STPA patch parity, and citation baseline (`139`, zero recompute) hold unchanged; `check_ai600_lula_manifests.py`, `check_lula_stub_count.py`, `check_stpa_freshness.py`, `oscal_ssp_exporter export --check`, `pytest -m us_fed`, and `US_FED` `relocation-dry-run` (all planted mutations across moved `US_FED` artifacts) pass.
+
+##### PR 9d — `US_FED` Cold-Store Residency, `US_FED_RUNTIME.json`, & `residency.json` Finalization (`feat(jurisdiction)`)
+- Move `config/jurisdictions/US_FED_RUNTIME.json` and `regions.US_FED` (`EVIDENCE_COLD_STORE_BUCKET_US`, 11 US locations) from [`config/compliance/residency.json`](../config/compliance/residency.json#L6-L22) into `packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/jurisdictions/US_FED_RUNTIME.json` (`evidence.cold_store`).
+- Preserve `webhook_residency.allowed_region_suffixes` (`["us-central1", "us-east1", "us-east4", "us-west1"]`) strictly narrower than the 11 `cold_store.allowed_locations` and update digests.
+- Finalize `config/compliance/residency.json` once `in_tree` regions reach `0` (either retaining an empty `"regions": {}` schema-valid in-tree anchor verified by `check_jurisdiction_registry.py`, or retiring `load_residency_config()` in-tree reads gracefully with zero silent fallbacks), and add Option B shadow + negative cold-store-only webhook + inverse cold-store narrowing mutation tests for `US_FED`.
 
 ---
 
 ## 8. Verification matrix (run on each PR before merge)
 
 ```bash
-uv run python scripts/check_jurisdiction_registry.py --verbose            # PR 1+
+export PATH="$HOME/.local/bin:$PATH"
+uv run python scripts/check_jurisdiction_registry.py --verbose
 uv run python scripts/check_import_boundaries.py --verbose
+uv run python scripts/check_violation_quarantine_ledger.py
 uv run python scripts/check_doc_references.py                             # G9
 uv run python scripts/check_oscal_claim_census.py --verify-rendered docs/compliance/OSCAL_EVIDENCE_CLAIM_REGISTER.md
 uv run python scripts/check_poam_lula_divergence.py
 uv run python scripts/check_policy_drift.py
-uv run python scripts/check_standard_citations.py                         # never --update-baseline to absorb a move; for the move, only PR 4 recomputes (D3)
+uv run python scripts/check_standard_citations.py                         # PR 4a recomputed once for D3; zero further recomputes for PR 6b/6c/8b/8c/9c/9d
 uv run python scripts/check_lula_stub_count.py
-uv run python scripts/check_yaml_unique_keys.py --verbose                 # file count must not drop
+uv run python scripts/check_lula_stub_count.py --check-readme-count
+uv run python scripts/check_ai600_lula_manifests.py
+uv run python scripts/check_yaml_unique_keys.py --verbose                 # file count must match resolved corpus
 uv run python scripts/check_mechanism_references.py --verbose
+uv run python scripts/check_stpa_freshness.py --verbose                   # PR 9b+: resolves moved US_FED SSP via D3
 uv run python scripts/check_apac_mas_posture.py && uv run python scripts/check_eu_ecb_posture.py
 uv run python scripts/check_conformance_sync.py && uv run python scripts/check_model_free_install.py
 for r in US_FED EU_ECB APAC_MAS; do CAGE_DEPLOYMENT_REGION=$r uv run python -m src.gateway.governance.oscal_ssp_exporter export --check; done
-CAGE_DEPLOYMENT_REGION=APAC_MAS uv run python -m src.gateway.governance.oscal_ssp_exporter export --check --ssp compliance/oscal/system-security-plan-apac-mas.yaml
-make test-fast && uv run pytest tests/ -m apac_mas --no-cov -q
-# PR 2:  kernel-relocation-smoke (§7, PR 2 exit): of the 151 cause-K tests, 149 pass and the 2 masked residency tests skip
-# PR 4+: relocation-dry-run (§7, PR 4 exit): parity leg (whole suite, collected IDs, gate output, digests,
-#        runtime citations and planted-defect detections match the untouched tree) and extension leg
-#        (fixture region adds only passing IDs)
+make test-fast && uv run pytest tests/ -m "apac_mas or eu_ecb or us_fed" --no-cov -p no:langsmith -q
+# PR 4b+: scripts/check_relocation_dry_run.py (parity + extension legs; extended per region in PR 8a / PR 9b)
 ```
 
 ---
 
-## 9. Decisions owners must make
+## 9. Decisions — settled through `666e7b15` vs. open
 
-| # | Decision | Recommendation |
+| # | Decision | Status & Resolution |
 |---|---|---|
-| 1 | `cbf.gamma`: recalibrate `APAC_MAS` 0.55 / `EU_ECB` 0.60 to `0.50 / 0.50` vs `0.45 / 0.40`, or grandfather under POA&M | **Decided & landed (`#1063` `8cd2fc39`, `POAM-2026-304` closed):** set both to **`0.50 / 0.50`** with direction gate + SSP parity test; never tag gamma `higher_is_stricter`. |
-| 2 | When to fix the `physical_ai` barrier in the engine | Freeze now in PR 0 (no behaviour change) [B]. Do the engine fix as a separate safety PR. |
-| 3 | Canonical `sla_hours`: `config/compliance` (12 / 8 / 4) or the thresholds copies (1 / 2 / 4) | Keep the `config/compliance` block and delete the others. Choose the *values* on regulatory grounds; nothing reads them at runtime. |
-| 4 | Activate warrants on `APAC_MAS`? [A Step 5b vs B] | Defer until a MAS warrant authority can issue a `warrant_source`, and prove enforcement in PR 7. |
-| 5 | Second approver for `config/jurisdictions.json` | Yes, through branch protection; CODEOWNERS can't express it with a single owner. |
-| 6 | `uv_build` as the backend for jurisdiction packages | Yes. It keeps `compliance_bridge` at zero C toolchain and `--no-build`. |
+| 1 | `cbf.gamma`: align `APAC_MAS` / `EU_ECB` to `0.50` vs recalibrate | **CLOSED (`POAM-2026-304`, `#1063` `8cd2fc39`):** set both to **`0.50 / 0.50`** behind executable direction gate + SSP parity test. |
+| 2 | When and how to fix the `physical_ai` velocity/torque barrier | **CLOSED (`POAM-2026-305`, `#1068`–`#1069` `a855e4eb`/`a98ecbc0`):** enforced genuine upper-bound ceilings via [`UpperBoundEnvelopeGuard`](../src/cage_physical_ai/upper_bound_guard.py#L15-L28) + strict threshold validation (`#1087`). |
+| 3 | Canonical `sla_hours` and regional HITL citations | **CLOSED (`POAM-2026-129`, `#1070` `d5042a73`):** unified `HITL_SLA_HOURS = 4.0` matching `DeferQueue`, corrected regional legal citations, deleted dead copies; fail-closed loader closed in `#1066` (`POAM-2026-306`). |
+| 4 | Activate warrants on `APAC_MAS` / Phase 1 regions? | **Settled:** keep `first_party_pinned` with `per_norm_declaration` until institutional issuers exist; enforce `mandatory_all_overrides` when Phase 2 opens in `PR 7`. |
+| 5 | Second approver for `config/jurisdictions.json` | **Settled with `POAM-2026-115` constraint:** cannot enforce via `CODEOWNERS` / ruleset with a single maintainer (`@lahlfors`); contingent on a second maintainer, backed interim by zero-bypass ruleset `25966171`, `review-bypass-attestation.yml`/`ledger`, and `CAGE_EXPECTED_JURISDICTIONS_SHA256`. |
+| 6 | `uv_build` as the backend for jurisdiction packages | **Accepted & proven (`#1093`–`#1096`):** three-step `uv build` recipe keeps `compliance_bridge` at zero C toolchain and `--no-build`. |
+| 7 | Decoupling `EU_ECB` / `US_FED` first-party extraction from Phase 2 `"external"` | **Extension settled:** continuing `first_party_pinned` extraction (`PR 8a–8c`, `PR 9a–9d`) does **not** open `trust_tier: "external"` and can proceed either after `PR 7` or independently while `RFC 0001` Part 2 stewardship stays open. |
+| 8 | `DEP-22` CBRN classification split (`Option A` vs **`Option C`**) | **`Option A` LANDED (`#1097` `666e7b15`); `Option C` CHOSEN (`PR 9a`):** classify active `ac_cbrn_keyword_scan()` universally under ISO 42001 `A.5.2` while keeping `lula-validation-ai600-cbrn.yaml` + `g7000021` (Cat-M NeMo rail stub) intact inside `US_FED`'s 5-manifest `ai600-*` bundle ahead of `PR 9c`. |
+| 9 | Single-posture container builds (`D7`) | **Deferred (`#1094` `1eba935f`):** untested Dockerfile domain conditionals removed; runtime images verify `/app/packages` absent + non-editable site-packages install in `sbom.yml`. Any future single-posture pruning requires dedicated CI build/boot coverage per pruned target. |
 
 ---
 
 ## 10. Residual risks and what wasn't verified here
 
-- **Docker and uv 0.12.2 are unproven here.** The uv half of C2 now runs offline with your uv 0.13.13, including `uv_build`'s direct build (C2). Still not run: the Docker image builds (`podman` can't start inside the agent sandbox, and the builds pull base images), and uv 0.12.2 and 0.13.8 themselves. PR 6a exists to prove them before anything moves.
-- **Gamma pins were found by search.** All of B's locations were confirmed, plus `README.md:195`. The search covered lines that pair gamma/γ with 0.55 or 0.6, and the SSP props. A table that names the column only in its header could still be missed, which is why PR 0 item 2 adds a parity test.
-- **Only `ci.yml` was executed.** Other workflows (`regional-posture`, `lula-validate`, `lula2-pr-compliance`, `poam-drift`, `sbom`, `test-hermetic`) were inventoried from A and B but not run. Gate W and Terraform were not exercised either. `check_trace_conformance.py`'s compose-job invocation needs `docker compose`; it was run on its CLI test streams and analysed statically.
-- **Timing sensitivity.** The whole-suite numbers come from one 24-core machine at 22 workers. Two slow tests needed serial re-runs, and slower CI runners may time out others. In 1 of 5 runs an xdist worker crashed on a timeout (INTERNALERROR) and 49 tests went unreported; re-run, they passed in both trees. The dry-run therefore compares against the untouched tree in the same job, re-runs any difference serially, and re-runs unreported files.
-- **Environment sensitivity.** The suite needs `jq`, `opa` and `uv` on `PATH`. Without them, 57 tests fail in the untouched tree and one regression hides (§5.3, #1). CI images must provide these tools, and the dry-run's allowlist rule for the untouched tree turns a missing tool into a visible failure instead of hidden coverage.
-- **Synthesis-run side effects (at `6047cd37`, prior to `#1061`/`#1062`/`#1063`):**
-  - Initial simulation runs wrote under `/tmp/cage_r3` and the synthesis session's scratch folder (`MPLCONFIGDIR`, uv cache, throwaway venvs); nothing was installed into the CAGE `.venv`.
-  - Round 1's run of `check_policy_drift.py` regenerated matplotlib's user font cache once.
-- **uv rebuild caching (advisory).** With uv 0.13.13 a non-editable path package is not rebuilt after a data-only change while `pyproject.toml`'s modification time is unchanged. On a long-lived local checkout, PR 6a then 6b can leave the installed `data/` stale or empty until `uv sync --reinstall-package <package>` runs, or until `[tool.uv] cache-keys` covers the data files. Fresh CI checkouts rebuild and are unaffected.
+- **Docker and uv packaging are CI-proven through `APAC_MAS` (`PR 6a–6c`, `#1096`), while upstream `cgr.dev` availability remains tracked separately.** Runtime container strip enforcement (`test ! -d /app/packages`), non-editable `direct_url` wheel installation, and bit-for-bit `content_tree_sha256` matching are covered by `Pytest Logic Tests` contract tests and `sbom.yml` image verification. Local agent-sandbox environments still cannot run `podman`/Docker daemon builds directly and require `$HOME/.local/bin` on `PATH` plus `BypassSandbox: true` for network/registry operations. Upstream two-stage supply-chain availability risk on `cgr.dev` and `apk.cgr.dev` R2 redirects (observed during `#1083`) is tracked under `POAM-2026-309`; `WOLFI_BASE` pins remain intact.
+- **US_FED Option C (`PR 9a`) ordering risk.** Because `system-security-plan.yaml` (`g7000021`, `description_sha256: "364c7711..."` in `evidence_claim_census.jsonl`) and the five-manifest `lula-validation-ai600-*.yaml` bundle (`EXPECTED_AI600_STUBS`) are currently `US_FED`-scoped while active `ac_cbrn_keyword_scan()` (`text_filter.py`) is universal, `PR 9a` must land before `PR 9c` (`US_FED` relocation). Moving `US_FED` first would either split the `ai600-*` bundle prematurely or drag the unapproved Cat-M NeMo rail stub (`cbrn_rails.co`) onto `EU_ECB` and `APAC_MAS`.
+- **Non-default workflows and runtime gates require explicit exercise on `PR 7–9`.** `ci.yml`, `lula-validate.yml`, `lula2-pr-compliance.yml`, `poam-drift.yml`, and `sbom.yml` run on PR/`main` triggers (note `sbom.yml` is intentionally not in the 11 required branch-protection checks because container builds are matrix-gated). `eu-ecb-compliance.yml`, `regional-posture.yml`, Terraform apply, Gate W AO certification, and live `docker compose` / cluster checks are not exercised by every docs or packaging PR and must be explicitly scoped when `PR 8a–8c` (`EU_ECB`) and `PR 9a–9d` (`US_FED`) modify SPI, runtime, or posture surfaces.
+- **Timing sensitivity in `relocation-dry-run`.** Whole-suite numbers remain sensitive to worker contention and test timeouts under parallel xdist execution; the dry-run harness continues to compare against an untouched baseline tree in the same job and re-run mismatches and unreported files serially.
+- **Environment and OPA posture coupling sensitivity.** Suites continue to require `jq`, `opa`, and `uv` on `PATH` (including `export PATH="$HOME/.local/bin:$PATH"` in non-interactive shells). In addition, `us_fed/opa/` posture tests still depend on including `src/cage_finance/opa/` and `src/cage_healthcare/opa/`, which `PR 9c` must preserve cleanly when externalizing `US_FED`.
+- **Historical synthesis-run side effects (at `6047cd37`, prior to `#1061`–`#1063`).** Initial dry-run simulations wrote to `/tmp/cage_r3` and scratch storage and regenerated matplotlib's user font cache once during `check_policy_drift.py`; nothing polluted the CAGE `.venv` or repo tree.
+- **uv rebuild caching on local checkouts (advisory).** On a long-lived local checkout, a non-editable path dependency is not automatically rebuilt after a data-only edit while `pyproject.toml`'s mtime is unchanged. During `PR 8b–8c` and `PR 9b–9c`, local testing after data moves may require `uv sync --reinstall-package <package>` (or `[tool.uv] cache-keys` covering data files); fresh CI checkouts rebuild cleanly.
