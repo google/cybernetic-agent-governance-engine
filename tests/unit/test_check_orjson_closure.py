@@ -146,6 +146,35 @@ def test_expired_suppression_fails_closed(copy: Path) -> None:
     assert gate.main(["--root", str(copy), "--as-of", _AFTER_EXPIRY.isoformat()]) == 1
 
 
+@pytest.mark.parametrize(
+    ("as_of", "expected_days"),
+    [
+        (date(2026, 12, 31), None),
+        (date(2027, 1, 1), 14),
+        (date(2027, 1, 15), 0),
+    ],
+)
+def test_pre_expiry_warning_window(
+    copy: Path,
+    capsys: pytest.CaptureFixture[str],
+    as_of: date,
+    expected_days: int | None,
+) -> None:
+    violations, warnings = gate.evaluate(copy, as_of=as_of)
+    assert violations == []
+    rc = gate.main(["--root", str(copy), "--as-of", as_of.isoformat()])
+    out = capsys.readouterr().out
+    assert rc == 0
+    if expected_days is None:
+        assert warnings == []
+        assert "::warning" not in out
+    else:
+        assert len(warnings) == 1
+        assert f"expires in {expected_days} day(s) on 2027-01-15" in warnings[0]
+        assert "::warning title=POAM-2026-311 orjson suppression expiring::" in out
+        assert "will fail closed on 2027-01-16" in out
+
+
 def test_stale_suppression_after_orjson_upgrade_fails_closed(copy: Path) -> None:
     _edit(
         copy / "uv.lock",

@@ -44,7 +44,7 @@ import shlex
 import sys
 from collections.abc import Iterable, Iterator
 from collections.abc import Set as AbstractSet
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +65,7 @@ from scripts.check_model_free_install import (  # noqa: E402
 
 GATE_FINDING = "POAM-2026-311"
 DEFAULT_SUPPRESSION_EXPIRY = date(2027, 1, 15)
+DEFAULT_WARNING_WINDOW_DAYS = 14
 UNPATCHED_ORJSON_VERSION = "3.11.9"
 SUPPRESSED_ORJSON_VULNS = frozenset(
     {
@@ -176,15 +177,17 @@ def _orjson_direct_parents(by_name: dict[str, list[dict[str, Any]]]) -> set[str]
     return parents
 
 
-def check(
+def evaluate(
     root: Path,
     *,
     as_of: date | None = None,
     expiry: date = DEFAULT_SUPPRESSION_EXPIRY,
-) -> list[str]:
-    """Return every violation of the ``POAM-2026-311`` invariants."""
+    warning_window_days: int = DEFAULT_WARNING_WINDOW_DAYS,
+) -> tuple[list[str], list[str]]:
+    """Return ``(violations, warnings)`` for the ``POAM-2026-311`` invariants."""
     check_date = as_of or date.today()
     violations: list[str] = []
+    warnings: list[str] = []
 
     pyproject_path = root / "pyproject.toml"
     lock_path = root / "uv.lock"
@@ -192,7 +195,10 @@ def check(
     project_name = normalize(project["name"])
     by_name = _load_lock(lock_path)
     if project_name not in by_name:
-        return [f"uv.lock has no entry for the project ({project_name}); run `uv lock`"]
+        return (
+            [f"uv.lock has no entry for the project ({project_name}); run `uv lock`"],
+            warnings,
+        )
 
     declared_extras = {
         normalize(extra)
@@ -244,7 +250,7 @@ def check(
     )
     if not workflow_files:
         violations.append(f"no workflow files found under {workflows_dir}")
-        return violations
+        return violations, warnings
 
     suppressed_by_workflow: dict[str, set[str]] = {}
     for wf_path in workflow_files:
@@ -273,11 +279,19 @@ def check(
             suppressed_by_workflow[rel_wf] = wf_suppressions
 
     if suppressed_by_workflow:
+        days_remaining = (expiry - check_date).days
         if check_date > expiry:
             violations.append(
                 f"orjson pip-audit suppression expired on {expiry.isoformat()} "
                 f"(checked as-of {check_date.isoformat()}); upgrade/remove orjson "
                 f"or re-authorize {GATE_FINDING}"
+            )
+        elif days_remaining <= warning_window_days:
+            hard_stop = (expiry + timedelta(days=1)).isoformat()
+            warnings.append(
+                f"orjson pip-audit suppression ({GATE_FINDING}) expires in "
+                f"{days_remaining} day(s) on {expiry.isoformat()} and will fail "
+                f"closed on {hard_stop}; upgrade/remove orjson or renew {GATE_FINDING}"
             )
         if locked_orjson != [UNPATCHED_ORJSON_VERSION]:
             violations.append(
@@ -298,6 +312,23 @@ def check(
                     f"{sorted(SUPPRESSED_ORJSON_VULNS)}, got {sorted(actual)}"
                 )
 
+    return violations, warnings
+
+
+def check(
+    root: Path,
+    *,
+    as_of: date | None = None,
+    expiry: date = DEFAULT_SUPPRESSION_EXPIRY,
+    warning_window_days: int = DEFAULT_WARNING_WINDOW_DAYS,
+) -> list[str]:
+    """Return every violation of the ``POAM-2026-311`` invariants."""
+    violations, _ = evaluate(
+        root,
+        as_of=as_of,
+        expiry=expiry,
+        warning_window_days=warning_window_days,
+    )
     return violations
 
 
@@ -311,7 +342,10 @@ def main(argv: list[str] | None = None) -> int:
         help="Override current date (YYYY-MM-DD) for deterministic expiry checks.",
     )
     args = parser.parse_args(argv)
-    violations = check(args.root, as_of=args.as_of)
+    violations, warnings = evaluate(args.root, as_of=args.as_of)
+    for warning in warnings:
+        print(f"::warning title={GATE_FINDING} orjson suppression expiring::{warning}")
+        print(f"⚠️  {warning}")
     if violations:
         print(f"❌ orjson closure & expiry gate failed ({GATE_FINDING}):")
         for violation in violations:
