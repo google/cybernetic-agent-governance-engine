@@ -1,0 +1,21 @@
+[build-system]
+requires = ["uv_build>=0.12.2,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "cage-jurisdiction-spi"
+version = "0.1.0"
+description = "Shared Service Provider Interface (D4) contracts for CAGE jurisdiction modules"
+license = "Apache-2.0"
+authors = [{ name = "Google LLC" }]
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "src/**/*" },
+]
+
+[tool.ruff]
+extend = "../../pyproject.toml"

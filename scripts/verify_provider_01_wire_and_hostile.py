@@ -130,12 +130,13 @@ from src.gateway.governance.governor.assembly import (
 from src.gateway.governance.governor.errors import GovernanceError
 from src.gateway.governance.governor.governor import SymbolicGovernor
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
-from src.gateway.governance.jurisdiction.eu_ai_act.fria_tier import (
-    CODE_HOLD,
-    CODE_REJECTED,
-    CODE_STALE,
-    FriaTier,
-)
+from src.gateway.governance.jurisdiction import load_obligation_submodule
+
+_fria_tier_mod = load_obligation_submodule("EU_ECB", "fria_tier")
+CODE_HOLD = _fria_tier_mod.CODE_HOLD
+CODE_REJECTED = _fria_tier_mod.CODE_REJECTED
+CODE_STALE = _fria_tier_mod.CODE_STALE
+FriaTier = _fria_tier_mod.FriaTier
 from src.gateway.governance.kms_signer import GCPKMSProvider, KMSGovernanceSigner
 from src.gateway.governance.routing_seal import (
     SymbolicGovernorViolation,

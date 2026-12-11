@@ -62,6 +62,8 @@ ENV PATH="/app/.venv/bin:$PATH"
 COPY pyproject.toml uv.lock ./
 COPY packages/cage-client /app/packages/cage-client
 COPY packages/cage-jurisdiction-apac-mas /app/packages/cage-jurisdiction-apac-mas
+COPY packages/cage-jurisdiction-spi /app/packages/cage-jurisdiction-spi
+COPY packages/cage-jurisdiction-eu-ecb /app/packages/cage-jurisdiction-eu-ecb
 
 # Install locked dependencies exactly as resolved by uv lock.
 # --frozen enforces the lockfile; --no-dev skips test/lint extras.

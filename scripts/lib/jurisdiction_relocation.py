@@ -305,6 +305,153 @@ MUTATIONS: tuple[Mutation, ...] = (
 MUTATIONS_BY_KEY: dict[str, Mutation] = {m.artifact_key: m for m in MUTATIONS}
 
 # ---------------------------------------------------------------------------
+# EU_ECB relocated artifacts & planted defects (Phase 1 PR 8a/8b)
+# ---------------------------------------------------------------------------
+
+EU_ECB_PACKAGE_DATA_DIR = (
+    "packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/data"
+)
+EU_ECB_CODE_MOVES: tuple[tuple[str, str], ...] = (
+    (
+        "src/gateway/governance/jurisdiction/eu_ai_act/__init__.py",
+        "packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/__init__.py",
+    ),
+    (
+        "src/gateway/governance/jurisdiction/eu_ai_act/fria_tier.py",
+        "packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py",
+    ),
+)
+
+EU_ECB_ARTIFACTS: tuple[Artifact, ...] = (
+    Artifact(
+        "eu_thresholds_baseline",
+        "config/thresholds/EU_ECB_BASELINE.json",
+        f"{EU_ECB_PACKAGE_DATA_DIR}/thresholds/EU_ECB_BASELINE.json",
+    ),
+    Artifact(
+        "eu_compliance_baseline",
+        "config/compliance/EU_ECB_BASELINE.json",
+        f"{EU_ECB_PACKAGE_DATA_DIR}/compliance/EU_ECB_BASELINE.json",
+    ),
+    Artifact(
+        "eu_framework_mapping",
+        "config/oscal/framework_mappings/EU_AI_ACT.json",
+        f"{EU_ECB_PACKAGE_DATA_DIR}/framework_mappings/EU_AI_ACT.json",
+    ),
+    Artifact(
+        "eu_oscal_profile",
+        "compliance/oscal/eu-ai-act-profile.yaml",
+        f"{EU_ECB_PACKAGE_DATA_DIR}/oscal/eu-ai-act-profile.yaml",
+    ),
+    Artifact(
+        "eu_oscal_ssp",
+        "compliance/oscal/system-security-plan-eu-ecb.yaml",
+        f"{EU_ECB_PACKAGE_DATA_DIR}/oscal/system-security-plan-eu-ecb.yaml",
+    ),
+    Artifact(
+        "lula_eu_fria",
+        "compliance/lula/lula-validation-eu-fria.yaml",
+        f"{EU_ECB_PACKAGE_DATA_DIR}/lula/lula-validation-eu-fria.yaml",
+    ),
+    Artifact(
+        "lula_eu_ai_act_art9",
+        "compliance/lula/lula-validation-eu-ai-act-art9.yaml",
+        f"{EU_ECB_PACKAGE_DATA_DIR}/lula/lula-validation-eu-ai-act-art9.yaml",
+    ),
+    Artifact(
+        "lula_gdpr_art22",
+        "compliance/lula/lula-validation-gdpr-art22.yaml",
+        f"{EU_ECB_PACKAGE_DATA_DIR}/lula/lula-validation-gdpr-art22.yaml",
+    ),
+    Artifact(
+        "lula_dora_art10",
+        "compliance/lula/lula-validation-dora-art10.yaml",
+        f"{EU_ECB_PACKAGE_DATA_DIR}/lula/lula-validation-dora-art10.yaml",
+    ),
+)
+
+EU_ECB_ARTIFACTS_BY_KEY: dict[str, Artifact] = {a.key: a for a in EU_ECB_ARTIFACTS}
+
+EU_ECB_MUTATIONS: tuple[Mutation, ...] = (
+    Mutation(
+        artifact_key="eu_thresholds_baseline",
+        title="Misspelt EU drawdown limit key (`limit` -> `limt`)",
+        pattern=r'"drawdown": \{\n\s*"limit": 0\.04,',
+        replacement='"drawdown": {\n      "limt": 0.04,',
+        intended_check="finance threshold schema extra='forbid'",
+        rationale="Misspelt regional drawdown key must fail closed rather than inherit US default.",
+    ),
+    Mutation(
+        artifact_key="eu_compliance_baseline",
+        title="Orphan EU control key `CTRL_BOGUS_999`",
+        pattern=r'^  "_hitl": \{',
+        replacement=_ORPHAN_CONTROL,
+        intended_check="control-registry/enum parity tests",
+        rationale="Orphaned EU regional control key must fail registry parity.",
+    ),
+    Mutation(
+        artifact_key="eu_framework_mapping",
+        title="Corrupted UCA-1 article mapping in EU_AI_ACT.json",
+        pattern=r'"UCA-1": \[\n\s+"Art\. 9\(5\)",\n\s+"Art\. 14"\n',
+        replacement='"UCA-1": [\n      "Art. 9(5)",\n      "Art. 999"\n',
+        intended_check="FrameworkRouter and exporter checks",
+        rationale="Corrupted UCA mapping in EU_AI_ACT.json must remain visible to exporter tests.",
+    ),
+    Mutation(
+        artifact_key="eu_oscal_profile",
+        title="Duplicate YAML version key in eu-ai-act-profile.yaml",
+        pattern=r'^    version: "0\.1\.0-stub"\n',
+        replacement='    version: "0.1.0-stub"\n    version: "0.2.0-stub"\n',
+        intended_check="scripts/check_yaml_unique_keys.py",
+        rationale="Duplicate mapping key in EU profile must be rejected after relocation.",
+    ),
+    Mutation(
+        artifact_key="eu_oscal_ssp",
+        title="Control-id typo in EU_ECB SSP (`sa-11` -> `sa-999`)",
+        pattern=r"control-id: sa-11\n",
+        replacement="control-id: sa-999\n",
+        intended_check="OSCAL SSP exporter and census checks",
+        rationale="Invalid control-id in relocated EU_ECB SSP must remain caught.",
+    ),
+    Mutation(
+        artifact_key="lula_eu_fria",
+        title="Bare `validate := true` stub in lula-validation-eu-fria.yaml",
+        pattern=r"^              validate if \{\n.*?^              \}\n",
+        replacement="              validate := true\n",
+        intended_check="Lula Rego invariant tests",
+        rationale="Replacing EU FRIA Rego rule with trivial stub must fail closed.",
+    ),
+    Mutation(
+        artifact_key="lula_eu_ai_act_art9",
+        title="Unsupported domain type (`type: api` -> `type: file`) in EU Art. 9 manifest",
+        pattern=r"^        domain:\n          type: api\n",
+        replacement="        domain:\n          type: file\n",
+        intended_check="EU posture and Lula schema tests",
+        rationale="Invalid domain type in EU Art. 9 manifest must fail closed.",
+    ),
+    Mutation(
+        artifact_key="lula_gdpr_art22",
+        title="Bare `validate := true` stub in lula-validation-gdpr-art22.yaml",
+        pattern=r"^              validate if \{\n.*?^              \}\n",
+        replacement="              validate := true\n",
+        intended_check="Lula Rego invariant and stub ratchet checks",
+        rationale="Replacing GDPR Art. 22 Rego rule with trivial stub must fail closed.",
+    ),
+    Mutation(
+        artifact_key="lula_dora_art10",
+        title="Missing empty-input guard in lula-validation-dora-art10.yaml",
+        pattern=r"^                count\(input\.dora_art10_status\) > 0\n",
+        replacement="",
+        intended_check="Lula Rego empty-input guard tests",
+        rationale="Dropping empty-evidence guard in DORA Art. 10 manifest must fail closed.",
+    ),
+)
+
+EU_ECB_MUTATIONS_BY_KEY: dict[str, Mutation] = {
+    m.artifact_key: m for m in EU_ECB_MUTATIONS
+}
+
+# ---------------------------------------------------------------------------
 # pytest junit results
 # ---------------------------------------------------------------------------
 

@@ -53,6 +53,9 @@ EVIDENCE_DIR = Path("src/gateway/governance/evidence")
 
 # Forbidden import patterns for Layer 1
 LAYER_2_CAGE_PATTERN = re.compile(r"^(src\.)?cage_\w+")
+# Shared D4 jurisdiction SPI contract package is explicitly allowlisted for Layer 1
+# (never cage_jurisdiction_* packs or Layer 2 domain plugins).
+SPI_CONTRACT_ALLOWLIST_PATTERN = re.compile(r"^cage_jurisdiction_spi(?:\.|$)")
 LAYER_3_BRIDGE_PATTERN = re.compile(r"^(src\.)?compliance_bridge")
 LAYER_3_INTEGRATIONS_PATTERN = re.compile(r"^(src\.)?integrations\b")
 LAYER_4_GFA_PATTERN = re.compile(r"^(src\.)?governed_financial_advisor")
@@ -179,6 +182,7 @@ COMPLIANCE_BRIDGE_FACTORY_ALLOWLIST = frozenset(
 DYNAMIC_IMPORT_ALLOWLIST = frozenset(
     [
         "src/gateway/governance/governor/posture.py",  # verifies tier.runtime_requirements modules
+        "src/gateway/governance/jurisdiction/registry.py",  # loads content_tree_sha256-verified SPI obligation packs
     ]
 )
 
@@ -492,8 +496,10 @@ def check_file_boundaries(
                 )
 
     for imp, lineno, is_module_scope in all_import_targets:
-        # Check Layer 1 -> Layer 2
-        if LAYER_2_CAGE_PATTERN.match(imp):
+        # Check Layer 1 -> Layer 2 (allowlisting only the shared D4 SPI contract package)
+        if LAYER_2_CAGE_PATTERN.match(imp) and not SPI_CONTRACT_ALLOWLIST_PATTERN.match(
+            imp
+        ):
             v = BoundaryViolation(
                 file_path=filepath_str,
                 line_number=lineno,

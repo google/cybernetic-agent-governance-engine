@@ -235,9 +235,12 @@ class TestEUECBResidencyArtifacts:
     def test_eu_ecb_baseline_config_references_europe_west1(self) -> None:
         """config/compliance/EU_ECB_BASELINE.json must reference europe-west1."""
         import json
-        import pathlib
 
-        baseline_path = pathlib.Path("config/compliance/EU_ECB_BASELINE.json")
+        from src.gateway.governance.jurisdiction.catalog import resolve_artifact
+
+        baseline_path = resolve_artifact(
+            "EU_ECB", "config/compliance/EU_ECB_BASELINE.json"
+        )
         if not baseline_path.exists():
             pytest.skip(
                 f"{baseline_path} not found — skipping baseline residency check"

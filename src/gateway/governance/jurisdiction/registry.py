@@ -16,22 +16,51 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import importlib
+from collections.abc import Mapping
 from dataclasses import replace
 from types import MappingProxyType
-from typing import Protocol
+from typing import Any
 
-from src.gateway.governance.consequence_magnitude import ConsequenceMagnitudes
-from src.gateway.governance.jurisdiction.catalog import load_catalog
-from src.gateway.governance.jurisdiction.contribution import JurisdictionContribution
+from cage_jurisdiction_spi.consequence_magnitude import ConsequenceMagnitudes
+from cage_jurisdiction_spi.contribution import (
+    JurisdictionContribution,
+    JurisdictionFactory,
+)
+from cage_jurisdiction_spi.normative import register_runtime_initializer
+
+from src.gateway.governance.jurisdiction.catalog import (
+    JurisdictionEntry,
+    load_catalog,
+    verify_package_entry,
+)
+
+#: Closed map of built-in ``origin == "in_tree"`` obligation_factory modules.
+_IN_TREE_OBLIGATION_MODULES: Mapping[str, str] = MappingProxyType(
+    {
+        "eu_ai_act": "src.gateway.governance.jurisdiction.eu_ai_act",
+    }
+)
+_SUPPORTED_OBLIGATION_FACTORIES: frozenset[str] = frozenset(
+    {"none", *_IN_TREE_OBLIGATION_MODULES.keys()}
+)
+_RUNTIME_HOOKS_INITIALIZED = False
 
 
-class JurisdictionFactory(Protocol):
-    """Builds a region's contribution over the domain's declared magnitudes."""
+def _register_spi_runtime_hooks() -> None:
+    """Ensure kernel SPI hooks (constants, normative provider, JCS) are registered."""
+    global _RUNTIME_HOOKS_INITIALIZED
+    if _RUNTIME_HOOKS_INITIALIZED:
+        return
+    # Lazy imports avoid circular module init between constants, catalog, and registry.
+    from src.gateway.governance import constants as _constants  # noqa: F401
+    from src.gateway.governance import normative_provider as _normative  # noqa: F401
+    from src.gateway.governance.seams import normative as _seams_normative  # noqa: F401
 
-    def __call__(
-        self, *, consequence_magnitudes: ConsequenceMagnitudes | None
-    ) -> JurisdictionContribution: ...
+    _RUNTIME_HOOKS_INITIALIZED = True
+
+
+register_runtime_initializer(_register_spi_runtime_hooks)
 
 
 def _no_obligations(region: str) -> JurisdictionFactory:
@@ -44,31 +73,108 @@ def _no_obligations(region: str) -> JurisdictionFactory:
     return build
 
 
-def _eu_ai_act(
-    *, consequence_magnitudes: ConsequenceMagnitudes | None
-) -> JurisdictionContribution:
-    # Lazy: only an EU deployment resolves (and constructs) a normative provider.
-    from src.gateway.governance.jurisdiction.eu_ai_act import contribution
+def _obligation_module_name(entry: JurisdictionEntry) -> str:
+    """Resolve the verified Python module path for an obligation-bearing entry."""
+    if entry.obligation_factory == "none":
+        raise ValueError(
+            f"region {entry.region!r} has obligation_factory 'none' and no obligation module"
+        )
+    if entry.obligation_factory not in _SUPPORTED_OBLIGATION_FACTORIES:
+        raise ValueError(
+            f"unknown obligation_factory {entry.obligation_factory!r} for region {entry.region!r}"
+        )
+    if entry.origin == "in_tree":
+        return _IN_TREE_OBLIGATION_MODULES[entry.obligation_factory]
+    if entry.kind != "spi" or entry.distribution is None:
+        raise ValueError(
+            f"package jurisdiction {entry.region!r} with obligation_factory "
+            f"{entry.obligation_factory!r} requires kind='spi' and a distribution"
+        )
+    # Fail closed on digest/non-editable/containment verification BEFORE any import.
+    verify_package_entry(
+        entry,
+        expected_governing_version=entry.target_governing_version,
+        require_non_editable=True,
+    )
+    return entry.distribution.replace("-", "_")
 
-    return contribution(consequence_magnitudes=consequence_magnitudes)
+
+def load_obligation_module(
+    region: str,
+    *,
+    catalog_entry: JurisdictionEntry | None = None,
+) -> Any:
+    """Load the verified jurisdiction obligation module for ``region``."""
+    entry = (
+        catalog_entry
+        if catalog_entry is not None
+        else load_catalog().entry_for(region.strip().upper())
+    )
+    module_name = _obligation_module_name(entry)
+    _register_spi_runtime_hooks()
+    return importlib.import_module(module_name)
 
 
-_OBLIGATION_FACTORIES: dict[str, Callable[[str], JurisdictionFactory]] = {
-    "none": _no_obligations,
-    "eu_ai_act": lambda _region: _eu_ai_act,
-}
+def load_obligation_submodule(
+    region: str,
+    submodule: str,
+    *,
+    catalog_entry: JurisdictionEntry | None = None,
+) -> Any:
+    """Load a verified submodule (e.g. ``fria_tier``) inside ``region``'s obligation pack."""
+    if (
+        not submodule
+        or "." in submodule
+        or "/" in submodule
+        or submodule.startswith("_")
+    ):
+        raise ValueError(f"invalid obligation submodule name: {submodule!r}")
+    entry = (
+        catalog_entry
+        if catalog_entry is not None
+        else load_catalog().entry_for(region.strip().upper())
+    )
+    base_module = _obligation_module_name(entry)
+    _register_spi_runtime_hooks()
+    return importlib.import_module(f"{base_module}.{submodule}")
+
+
+def _catalog_obligation_factory(entry: JurisdictionEntry) -> JurisdictionFactory:
+    if entry.obligation_factory == "none":
+        if entry.origin == "package" and entry.kind == "spi":
+            # Verify SPI package integrity even if no obligation factory is declared.
+            verify_package_entry(
+                entry,
+                expected_governing_version=entry.target_governing_version,
+                require_non_editable=True,
+            )
+        return _no_obligations(entry.region)
+
+    def build(
+        *, consequence_magnitudes: ConsequenceMagnitudes | None
+    ) -> JurisdictionContribution:
+        mod = load_obligation_module(entry.region, catalog_entry=entry)
+        factory = getattr(mod, "contribution", None)
+        if not callable(factory):
+            raise RuntimeError(
+                f"jurisdiction {entry.region!r} obligation module lacks callable 'contribution'"
+            )
+        built = factory(consequence_magnitudes=consequence_magnitudes)
+        if not isinstance(built, JurisdictionContribution):
+            raise TypeError(
+                f"jurisdiction {entry.region!r} contribution() returned {type(built).__name__}, "
+                "expected cage_jurisdiction_spi.JurisdictionContribution"
+            )
+        return built
+
+    return build
 
 
 def _build_jurisdictions_map() -> dict[str, JurisdictionFactory]:
     catalog = load_catalog()
     built: dict[str, JurisdictionFactory] = {}
     for region, entry in catalog.jurisdictions.items():
-        factory_builder = _OBLIGATION_FACTORIES.get(entry.obligation_factory)
-        if factory_builder is None:
-            raise ValueError(
-                f"unknown obligation_factory {entry.obligation_factory!r} for region {region!r}"
-            )
-        built[region] = factory_builder(region)
+        built[region] = _catalog_obligation_factory(entry)
     return built
 
 
@@ -114,12 +220,7 @@ def resolve_jurisdiction(
         raise ValueError(
             f"no jurisdiction entry for region {resolved!r}; known: {sorted(catalog.jurisdictions)}"
         )
-    factory_builder = _OBLIGATION_FACTORIES.get(catalog_entry.obligation_factory)
-    if factory_builder is None:
-        raise ValueError(
-            f"unknown obligation_factory {catalog_entry.obligation_factory!r} for region {resolved!r}"
-        )
-    factory = factory_builder(resolved)
+    factory = _catalog_obligation_factory(catalog_entry)
     result = factory(consequence_magnitudes=consequence_magnitudes)
     return replace(
         result,

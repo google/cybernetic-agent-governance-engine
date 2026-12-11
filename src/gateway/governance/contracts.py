@@ -29,6 +29,16 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, runtime_checkable
 
+from cage_jurisdiction_spi.contracts import (
+    MAX_MINOR_UNIT_DIGITS,
+    ConsequenceMagnitude,
+    GovernanceTier,
+    MagnitudePath,
+    ReadOnlyTier,
+    Violation,
+    ViolationKind,
+    coerce_bound,
+)
 from pydantic import BeforeValidator, Field
 
 from src.gateway.governance.refusal_projection import (
@@ -379,105 +389,7 @@ class RefusalReceipt:
 # ---------------------------------------------------------------------------
 
 
-class ViolationKind(StrEnum):
-    """Classification of violation severity and disposition.
-
-    Precedence: HARD > INFRASTRUCTURE > RELIANCE_INELIGIBLE > HITL > NARROWABLE > DEFERRABLE
-
-    ``INFRASTRUCTURE`` means a required governance dependency (e.g. OPA policy
-    engine or backing state store) could not evaluate the request. It skips
-    phase 2, stops the pipeline, rolls back any prior phase-2 reservations, and
-    blocks fail-closed without minting a seal or fabricating a signed policy
-    refusal receipt (POAM-2026-233).
-
-    ``RELIANCE_INELIGIBLE`` means CAGE may not rely on a norm because the
-    warrant grounding it failed standing verification. It is not a verdict
-    on the request: it defers (no human can repair a warrant), and it never
-    masks an independent HARD or INFRASTRUCTURE finding.
-    """
-
-    HARD = "hard"
-    INFRASTRUCTURE = "infrastructure"
-    RELIANCE_INELIGIBLE = "reliance_ineligible"
-    HITL = "hitl"
-    DEFERRABLE = "deferrable"
-    NARROWABLE = "narrowable"
-
-
-def coerce_bound(value: object) -> float | None:
-    """``value`` as a valid :attr:`Violation.bound`, else ``None`` (never a guess).
-
-    Tiers read bounds from live state; an unreadable or malformed reading
-    means "unknown", not a refusal of its own, so it must not raise.
-    """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    if not math.isfinite(value) or value < 0:
-        return None
-    return float(value)
-
-
-@dataclass(frozen=True)
-class Violation:
-    """Structured violation emitted by a governance tier or kernel stage.
-
-    Every ``evaluate()`` or ``commit()`` call on a domain tier returns a
-    (possibly empty) list of ``Violation`` objects.  A non-empty list causes
-    the action to be denied; classification by ``kind`` determines the verdict
-    (DENY, REQUIRE_APPROVAL, DEFER, or NARROW).
-
-    This replaces ad-hoc violation strings with a structured record that
-    preserves the tier name, machine-readable code, human-readable message,
-    and kind-based classification — removing dual sources of truth
-    (recoverable + needs_human_review) and enabling fail-closed classification
-    by construction.
-
-    ``bound`` is the largest magnitude, in the units of the tier's cost
-    resolver, that the emitting tier would admit at the moment it refused
-    (e.g. the fiscal tier's remaining daily headroom, a barrier's admissible
-    cost). ``None`` means the tier does not know. It is a hint for
-    narrowers, never an authorization: narrowed params are always re-run
-    through the pipeline before anything is sealed.
-    """
-
-    tier: str  # e.g. "cbf", "fiscal", "consensus", "causal"
-    code: str  # machine-readable, e.g. "CBF_BARRIER_VIOLATED", "ROLLBACK_FAILED"
-    message: str  # human-readable description (never parsed)
-    kind: ViolationKind  # REQUIRED — no default (fail-closed by construction)
-    bound: float | None = None
-    quarantine_trigger: QuarantineTriggerReason | None = None
-    infra_dependency: str | None = None
-    infra_error_code: str | None = None
-
-    def __post_init__(self) -> None:
-        if self.bound is None:
-            return
-        if (
-            isinstance(self.bound, bool)
-            or not isinstance(self.bound, (int, float))
-            or not math.isfinite(self.bound)
-            or self.bound < 0
-        ):
-            raise ValueError(
-                f"Violation.bound must be a finite, non-negative number or None; got {self.bound!r}"
-            )
-
-    @property
-    def narrowable(self) -> bool:
-        """Return True when this violation is classified as NARROWABLE."""
-        return self.kind == ViolationKind.NARROWABLE
-
-    def to_dict(self) -> dict[str, Any]:
-        """JSON-safe form for API / MCP / agent-tool boundaries."""
-        out: dict[str, Any] = {
-            "tier": self.tier,
-            "code": self.code,
-            "message": self.message,
-            "kind": self.kind.value,
-        }
-        if self.bound is not None:
-            out["bound"] = self.bound
-        return out
+# ViolationKind, coerce_bound, and Violation are defined once in cage_jurisdiction_spi.
 
 
 @dataclass(frozen=True)
@@ -550,99 +462,9 @@ class CommitReceipt:
 # ---------------------------------------------------------------------------
 
 
-class GovernanceTier(ABC):
-    """A domain- or jurisdiction-contributed governance tier.
-
-    Never subclassed directly: a tier is either a :class:`ReadOnlyTier`
-    (phase 1, validation only) or a :class:`MutatingTier` (phase 2, reserves
-    and releases state). The kind is nominal, so ``phase`` is derived from
-    the class and never declared by the tier (ADR-009). A mutating tier that
-    forgets a hook cannot be instantiated; it is never silently run as a
-    read-only one.
-
-    Tiers are handed over in ``PluginContribution.tiers`` (or a
-    ``JurisdictionContribution``) and fixed when ``assemble_governor()``
-    builds the immutable governor. They run in ``(phase, order, tier_name)``
-    order. ``order`` (D5 fix) is the explicit integer matching the paper's
-    tier numbering; ``tier_name`` only breaks ties.
-    """
-
-    @property
-    @abstractmethod
-    def tier_name(self) -> str:
-        """Stable identifier for this tier (e.g. 'cbf', 'fiscal')."""
-
-    @property
-    @abstractmethod
-    def order(self) -> int:
-        """Explicit integer tier order matching the formal model.
-
-        Lower values run first within the same phase.  The ``tier_name`` is
-        used only as a deterministic tie-break when two tiers share the same
-        ``(phase, order)`` pair.
-        """
-
-    @property
-    @abstractmethod
-    def phase(self) -> int:
-        """1 for a :class:`ReadOnlyTier`, 2 for a :class:`MutatingTier`. Derived, never declared."""
-
-    @property
-    def runtime_requirements(self) -> tuple[str, ...]:
-        """Importable modules this tier needs to govern (e.g. ``("dowhy",)``).
-
-        ``assert_production_posture()`` refuses to start an enforcing posture
-        when one is missing, so a check is driven by the tier that needs it
-        rather than hard-coded in the kernel.  Default: none.
-        """
-        return ()
-
-    @property
-    def revalidated_after_approval(self) -> bool:
-        """Whether the tier re-runs when an approved request is revalidated.
-
-        ``SymbolicGovernor.revalidate_post_hitl()`` (the ``POST_HITL``
-        profile) re-runs every :class:`MutatingTier`: it reserves state, so
-        the committing run must re-commit it. A :class:`ReadOnlyTier`
-        re-runs only when it returns ``True`` here, because its verdict rests
-        on something that can change while a human decides (for example an
-        external authority's determination that can be revoked, or an
-        assessment that can expire). Under ``POST_HITL`` such a tier's HITL
-        finding is answered only if the approval being redeemed was given
-        against it (``PostHitlApproval.approved_holds``); every other finding
-        stands.
-
-        Derived from the kind by default (``True`` for a mutating tier,
-        ``False`` for a read-only one); a read-only tier opts in by
-        overriding it. Selection stays structural, never by tier name.
-        """
-        return self.phase == 2
-
-    @abstractmethod
-    def claims_action(self, action: str, params: dict[str, Any]) -> bool:
-        """Return True if this tier has governance authority over the action."""
-
-    @abstractmethod
-    async def evaluate(self, action: str, params: dict[str, Any]) -> list[Violation]:
-        """Read-only evaluation.  Return violations (may be empty).
-
-        Read-only tier: the tier's validation.  Mutating tier: a
-        side-effect-free preview of ``commit()`` (DRY_RUN, or approval
-        pending).  Must never mutate state.
-        """
-
-
-class ReadOnlyTier(GovernanceTier):
-    """Phase-1 tier: ``evaluate()`` only. It holds and changes no state.
-
-    Defining ``commit`` / ``rollback`` / ``confirm`` on a read-only tier is
-    refused when the governor wraps it (``DomainTierStage``): such a tier
-    meant to mutate and must be a :class:`MutatingTier`.
-    """
-
-    @property
-    def phase(self) -> int:
-        return 1
+# GovernanceTier and ReadOnlyTier are defined once in cage_jurisdiction_spi so
+# isinstance(tier, ReadOnlyTier) identity holds across the SPI boundary.
+# MutatingTier remains strictly kernel/domain-local (never exported in SPI).
 
 
 class MutatingTier(GovernanceTier):
@@ -933,97 +755,8 @@ class NormBinding:
         return action in self.actions
 
 
-#: Upper bound on :attr:`MagnitudePath.minor_unit_digits`. ISO 4217 minor
-#: units are 0 to 4; 18 also admits units such as 10**-18 of a token.
-MAX_MINOR_UNIT_DIGITS = 18
-
-
-@dataclass(frozen=True)
-class MagnitudePath:
-    """Where one consequence magnitude sits in an action's ``params``.
-
-    ``keys`` is the key path inside the action's ``params`` mapping, for
-    example ``("amount",)`` or ``("payment", "amount")``. The value there is
-    a number of major units; ``minor_unit_digits`` is how many decimal
-    places its minor unit has (ISO 4217: 2 for USD, 0 for JPY), so the
-    kernel can require a whole, positive number of minor units.
-    """
-
-    keys: tuple[str, ...]
-    minor_unit_digits: int
-
-    def __post_init__(self) -> None:
-        if (
-            not isinstance(self.keys, tuple)
-            or not self.keys
-            or not all(isinstance(k, str) and k for k in self.keys)
-        ):
-            raise ValueError(
-                "MagnitudePath.keys must be a non-empty tuple of non-empty "
-                f"strings, got {self.keys!r}"
-            )
-        digits = self.minor_unit_digits
-        if (
-            isinstance(digits, bool)
-            or not isinstance(digits, int)
-            or not 0 <= digits <= MAX_MINOR_UNIT_DIGITS
-        ):
-            raise ValueError(
-                f"MagnitudePath {self.dotted}: minor_unit_digits must be an int "
-                f"in 0..{MAX_MINOR_UNIT_DIGITS}, got {digits!r}"
-            )
-
-    @property
-    def dotted(self) -> str:
-        """The path as written in refusals, e.g. ``params.amount``."""
-        return ".".join(("params", *self.keys))
-
-
-@dataclass(frozen=True)
-class ConsequenceMagnitude:
-    """The magnitudes one action's consequence carries, declared as data.
-
-    A plugin declares one per action. ``paths`` lists every magnitude in the
-    action's ``params``; ``paths=()`` is the explicit declaration that the
-    action carries none (a read, for example). The kernel refuses, at every
-    point it checks a consequence, an action with no declaration, a declared
-    path that is absent, and a magnitude that is not a whole, positive number
-    of minor units within 2**53-1
-    (:class:`~src.gateway.governance.consequence_magnitude.ConsequenceMagnitudes`).
-    """
-
-    action: str
-    paths: tuple[MagnitudePath, ...]
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.action, str) or not self.action:
-            raise ValueError(
-                "ConsequenceMagnitude.action must be a non-empty string, "
-                f"got {self.action!r}"
-            )
-        if not isinstance(self.paths, tuple) or not all(
-            isinstance(p, MagnitudePath) for p in self.paths
-        ):
-            raise ValueError(
-                f"ConsequenceMagnitude {self.action!r}: paths must be a tuple "
-                f"of MagnitudePath, got {self.paths!r}"
-            )
-        keys = [p.keys for p in self.paths]
-        for i, path in enumerate(keys):
-            for other in keys[i + 1 :]:
-                if path == other:
-                    raise ValueError(
-                        f"ConsequenceMagnitude {self.action!r}: path "
-                        f"{'.'.join(path)!r} is declared twice"
-                    )
-                shorter, longer = sorted((path, other), key=len)
-                if longer[: len(shorter)] == shorter:
-                    # No payload satisfies both: the shorter path's value
-                    # would have to be a number and a mapping at once.
-                    raise ValueError(
-                        f"ConsequenceMagnitude {self.action!r}: path "
-                        f"{'.'.join(shorter)!r} contains path {'.'.join(longer)!r}"
-                    )
+# MAX_MINOR_UNIT_DIGITS, MagnitudePath, and ConsequenceMagnitude are defined once in
+# cage_jurisdiction_spi so identity holds across kernel and jurisdiction packages.
 
 
 @runtime_checkable

@@ -69,6 +69,8 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from cage_jurisdiction_spi.normative import register_normative_provider_hooks
+
 from src.gateway.governance.env_posture import resolve_deployment_region
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
 from src.gateway.governance.jurisdiction.catalog import (
@@ -640,3 +642,9 @@ def get_normative_provider(
         f"Unknown normative provider: {provider_name!r}. Available providers: {valid}. "
         f"Note: provider_02 implements AttestationProvider — use AttestationAggregator instead."
     )
+
+
+register_normative_provider_hooks(
+    get_provider=get_normative_provider,
+    is_stub=is_stub_provider,
+)

@@ -112,6 +112,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
+from cage_jurisdiction_spi.identity import (
+    _VERIFIED_CLIENT_IDENTITY,
+    current_client_identity,
+)
+
 from src.gateway.governance.env_posture import (
     DeploymentPosture,
     is_enforcing,
@@ -182,11 +187,8 @@ Receive = Callable[[], Awaitable[dict[str, Any]]]
 Send = Callable[[dict[str, Any]], Awaitable[None]]
 ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 
-#: The caller identity :class:`WorkloadIdentityMiddleware` verified for the
-#: request being served. Only the middleware sets it (:func:`_serving`).
-_VERIFIED_CLIENT_IDENTITY: contextvars.ContextVar[str | None] = contextvars.ContextVar(
-    "cage_verified_client_identity", default=None
-)
+#: Verified workload identity lives in cage_jurisdiction_spi so SPI and kernel
+#: share the exact ContextVar across module boundaries.
 #: True only while serving an authenticated synthetic canary workload identity
 #: (``IdentityPolicy.canary``). Used by ``EvidenceStreamSink`` to stamp
 #: ``"canary": True`` inside hash-chained payloads so compliance-bridge never
@@ -194,18 +196,6 @@ _VERIFIED_CLIENT_IDENTITY: contextvars.ContextVar[str | None] = contextvars.Cont
 _VERIFIED_CANARY_REQUEST: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "cage_verified_canary_request", default=False
 )
-
-
-def current_client_identity() -> str | None:
-    """Return the verified workload identity of the request being served.
-
-    :class:`WorkloadIdentityMiddleware` sets it, for the duration of the
-    downstream call, once the request's single ``l5d-client-id`` is trusted.
-    It is ``None`` on open paths and outside a request (a background task,
-    an in-process call): an identity is never inferred, so a caller that
-    needs one must treat ``None`` as unauthenticated.
-    """
-    return _VERIFIED_CLIENT_IDENTITY.get()
 
 
 def is_canary_request() -> bool:

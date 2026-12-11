@@ -1,0 +1,21 @@
+[build-system]
+requires = ["uv_build>=0.12.2,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "cage-jurisdiction-eu-ecb"
+version = "0.1.0"
+description = "EU_ECB jurisdiction obligations and compliance data package for CAGE"
+license = "Apache-2.0"
+authors = [{ name = "Google LLC" }]
+requires-python = ">=3.11"
+dependencies = ["cage-jurisdiction-spi==0.1.0"]
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "src/**/*" },
+]
+
+[tool.ruff]
+extend = "../../pyproject.toml"

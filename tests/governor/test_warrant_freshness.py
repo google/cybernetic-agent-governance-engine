@@ -65,7 +65,9 @@ from src.gateway.governance.governor.errors import (
 )
 from src.gateway.governance.governor.pipeline import Profile, StageContext
 from src.gateway.governance.governor.stages.warrant import WarrantStage
-from src.gateway.governance.jurisdiction import eu_ai_act
+from src.gateway.governance.jurisdiction import load_obligation_module
+
+eu_ai_act = load_obligation_module("EU_ECB")
 from src.gateway.governance.schemas import thresholds as thresholds_module
 from src.gateway.governance.schemas.thresholds import (
     WARRANT_CONTRACT_MAX_AGE_SECONDS,

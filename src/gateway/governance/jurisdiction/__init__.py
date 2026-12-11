@@ -34,6 +34,8 @@ from src.gateway.governance.jurisdiction.contribution import (
 from src.gateway.governance.jurisdiction.registry import (
     JURISDICTIONS,
     active_region,
+    load_obligation_module,
+    load_obligation_submodule,
     resolve_jurisdiction,
 )
 
@@ -42,5 +44,7 @@ __all__ = [
     "JurisdictionContribution",
     "PostureRequirement",
     "active_region",
+    "load_obligation_module",
+    "load_obligation_submodule",
     "resolve_jurisdiction",
 ]

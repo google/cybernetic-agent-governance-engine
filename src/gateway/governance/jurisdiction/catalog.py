@@ -35,6 +35,9 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any
 
+from cage_jurisdiction_spi.contribution import VALID_WARRANT_POLICIES
+from cage_jurisdiction_spi.normative import register_artifact_resolver
+
 from src.gateway.governance.vendor.jcs import canonicalize
 
 SCHEMA_VERSION = "cage-jurisdictions/1"
@@ -52,10 +55,8 @@ PACKAGE_DIST_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 
 VALID_ORIGINS: frozenset[str] = frozenset({"in_tree", "package"})
+VALID_PACKAGE_KINDS: frozenset[str] = frozenset({"data", "spi"})
 PHASE_1_TRUST_TIERS: frozenset[str] = frozenset({"core", "first_party_pinned"})
-VALID_WARRANT_POLICIES: frozenset[str] = frozenset(
-    {"per_norm_declaration", "mandatory_all_overrides"}
-)
 VALID_OBLIGATION_FACTORIES: frozenset[str] = frozenset({"none", "eu_ai_act"})
 VALID_MAINTAINER_STANDINGS: frozenset[str] = frozenset(
     {"first_party", "partner", "community"}
@@ -507,10 +508,15 @@ def _parse_entry(region: Any, raw_entry: Any, path_label: str) -> JurisdictionEn
             f"origin 'package' missing required fields {missing_pkg}"
         )
     kind = _require_nonempty_str(obj["kind"], field="kind", ctx=ctx)
-    if kind != "data":
+    if kind not in VALID_PACKAGE_KINDS:
         raise JurisdictionCatalogError(
             f"Jurisdiction catalog schema invalid ({ctx}): "
-            f"Phase-1 package entries require kind 'data', got {kind!r}"
+            f"invalid package kind {kind!r}; expected one of {sorted(VALID_PACKAGE_KINDS)}"
+        )
+    if kind == "data" and obligation_factory != "none":
+        raise JurisdictionCatalogError(
+            f"Jurisdiction catalog schema invalid ({ctx}): "
+            f"kind 'data' packages must declare obligation_factory 'none', got {obligation_factory!r}"
         )
     distribution = _require_nonempty_str(
         obj["distribution"], field="distribution", ctx=ctx
@@ -1672,3 +1678,6 @@ def verify_single_posture_startup(
             f"Single-posture region mismatch: installed jurisdiction is {installed[0]!r}, "
             f"active deployment region is {active_region!r}"
         )
+
+
+register_artifact_resolver(resolve_artifact)

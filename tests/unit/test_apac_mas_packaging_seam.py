@@ -33,6 +33,14 @@ pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PKG_ROOT = REPO_ROOT / "packages" / "cage-jurisdiction-apac-mas"
+SPI_PKG_ROOT = REPO_ROOT / "packages" / "cage-jurisdiction-spi"
+EU_PKG_ROOT = REPO_ROOT / "packages" / "cage-jurisdiction-eu-ecb"
+
+WORKSPACE_JURISDICTION_PACKAGES: tuple[tuple[Path, str, str, bool], ...] = (
+    (PKG_ROOT, "cage-jurisdiction-apac-mas", "cage_jurisdiction_apac_mas", True),
+    (SPI_PKG_ROOT, "cage-jurisdiction-spi", "cage_jurisdiction_spi", False),
+    (EU_PKG_ROOT, "cage-jurisdiction-eu-ecb", "cage_jurisdiction_eu_ecb", True),
+)
 
 SIX_DOCKERFILES: tuple[Path, ...] = (
     REPO_ROOT / "Dockerfile",
@@ -90,6 +98,50 @@ def test_apac_mas_package_skeleton_and_lockfile_contract() -> None:
     assert matches[0]["source"] == {"directory": "packages/cage-jurisdiction-apac-mas"}
 
 
+def test_spi_and_eu_ecb_package_skeletons_and_lockfile_contract() -> None:
+    """PR 8a: SPI and EU_ECB workspace packages follow the same non-editable contract."""
+    root_pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text("utf-8"))
+    deps: list[str] = root_pyproject["project"]["dependencies"]
+    sources = root_pyproject["tool"]["uv"]["sources"]
+    lock_data = tomllib.loads((REPO_ROOT / "uv.lock").read_text("utf-8"))
+
+    for pkg_dir, dist_name, import_pkg, has_data in WORKSPACE_JURISDICTION_PACKAGES:
+        pkg_pyproject = tomllib.loads((pkg_dir / "pyproject.toml").read_text("utf-8"))
+        assert pkg_pyproject["build-system"]["build-backend"] == "uv_build"
+        assert pkg_pyproject["build-system"]["requires"] == ["uv_build>=0.12.2,<0.14"]
+        assert pkg_pyproject["project"]["name"] == dist_name
+        assert pkg_pyproject["project"]["version"] == "0.1.0"
+        assert (pkg_dir / "LICENSE").is_file()
+        assert (pkg_dir / "src" / import_pkg / "__init__.py").is_file()
+        if has_data:
+            assert (pkg_dir / "src" / import_pkg / "data").is_dir()
+
+        assert any(d.startswith(f"{dist_name}==") for d in deps), (dist_name, deps)
+        assert sources[dist_name] == {
+            "path": f"packages/{dist_name}",
+            "editable": False,
+        }
+        matches = [
+            pkg for pkg in lock_data.get("package", []) if pkg.get("name") == dist_name
+        ]
+        assert len(matches) == 1, dist_name
+        assert matches[0]["version"] == "0.1.0"
+        assert matches[0]["source"] == {"directory": f"packages/{dist_name}"}
+
+        dist = importlib.metadata.distribution(dist_name)
+        assert dist.version == "0.1.0"
+        direct_url_raw = dist.read_text("direct_url.json")
+        if direct_url_raw is not None:
+            direct_url = json.loads(direct_url_raw)
+            assert direct_url.get("dir_info", {}).get("editable") is not True, (
+                direct_url
+            )
+        located = Path(str(dist.locate_file(import_pkg)))
+        assert located.is_dir(), located
+        if has_data:
+            assert (located / "data").is_dir()
+
+
 def test_installed_apac_mas_dist_exposes_data_without_importing_module() -> None:
     """D1: installed dist exposes data/ via importlib.metadata with no module import."""
     dist = importlib.metadata.distribution("cage-jurisdiction-apac-mas")
@@ -142,11 +194,18 @@ def test_all_six_dockerfiles_wire_apac_mas_package_and_strip_builder_sources() -
             None,
         )
         rel = dockerfile.relative_to(REPO_ROOT).as_posix()
-        assert copy_idx is not None, (
-            f"{rel} missing COPY for cage-jurisdiction-apac-mas"
-        )
-        assert sync_idx is not None, f"{rel} missing uv sync"
-        assert copy_idx < sync_idx, f"{rel} must COPY package before uv sync"
+        for _, dist_name, _, _ in WORKSPACE_JURISDICTION_PACKAGES:
+            pkg_rel = f"packages/{dist_name}"
+            copy_idx = next(
+                (
+                    i
+                    for i, line in enumerate(instructions)
+                    if line.startswith("COPY ") and pkg_rel in line
+                ),
+                None,
+            )
+            assert copy_idx is not None, f"{rel} missing COPY for {dist_name}"
+            assert copy_idx < sync_idx, f"{rel} must COPY {dist_name} before uv sync"
 
         for line in instructions:
             if line.startswith("COPY "):
@@ -179,6 +238,8 @@ def test_all_six_dockerfiles_wire_apac_mas_package_and_strip_builder_sources() -
         "--no-install-project",
         "--no-build",
         "--no-install-package cage-jurisdiction-apac-mas",
+        "--no-install-package cage-jurisdiction-spi",
+        "--no-install-package cage-jurisdiction-eu-ecb",
         "--extra compliance",
         "--extra langfuse",
         "--extra inference",
@@ -187,6 +248,9 @@ def test_all_six_dockerfiles_wire_apac_mas_package_and_strip_builder_sources() -
 
     assert any(
         "uv build --wheel --out-dir /wheels packages/cage-jurisdiction-apac-mas" in line
+        and "uv build --wheel --out-dir /wheels packages/cage-jurisdiction-spi" in line
+        and "uv build --wheel --out-dir /wheels packages/cage-jurisdiction-eu-ecb"
+        in line
         and "uv pip install --no-deps --python /app/.venv /wheels/*.whl" in line
         and "rm -rf /wheels /app/packages" in line
         for line in cb_instructions
@@ -213,8 +277,10 @@ def test_sbom_workflow_verifies_built_images_omit_packages_and_expose_d1_metadat
     run_block = verify_step["run"]
     assert "${{" not in run_block
     assert "test ! -d /app/packages" in run_block
-    assert 'importlib.metadata.distribution("cage-jurisdiction-apac-mas")' in run_block
+    assert "distribution(pkg)" in run_block or "cage-jurisdiction-apac-mas" in run_block
     assert "cage_jurisdiction_apac_mas" in run_block
+    assert "cage-jurisdiction-spi" in run_block
+    assert "cage-jurisdiction-eu-ecb" in run_block
 
     # Parse and execute the extracted Python -c payload so indentation/syntax errors fail locally.
     tokens = shlex.split(run_block)

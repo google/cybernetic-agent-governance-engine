@@ -488,6 +488,22 @@ version = "0.1.0"
 source = { directory = "packages/cage-jurisdiction-apac-mas" }
 
 [[package]]
+name = "cage-jurisdiction-eu-ecb"
+version = "0.1.0"
+source = { directory = "packages/cage-jurisdiction-eu-ecb" }
+dependencies = [
+    { name = "cage-jurisdiction-spi" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "cage-jurisdiction-spi", specifier = "==0.1.0" }]
+
+[[package]]
+name = "cage-jurisdiction-spi"
+version = "0.1.0"
+source = { directory = "packages/cage-jurisdiction-spi" }
+
+[[package]]
 name = "catalogue"
 version = "2.0.10"
 source = { registry = "https://pypi.org/simple" }
@@ -909,6 +925,8 @@ dependencies = [
     { name = "aiohttp" },
     { name = "cachetools" },
     { name = "cage-jurisdiction-apac-mas" },
+    { name = "cage-jurisdiction-eu-ecb" },
+    { name = "cage-jurisdiction-spi" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "httptools" },
@@ -1048,6 +1066,8 @@ requires-dist = [
     { name = "cachetools", specifier = ">=5.5.0" },
     { name = "cage-client", marker = "extra == 'advisor'", directory = "packages/cage-client" },
     { name = "cage-jurisdiction-apac-mas", directory = "packages/cage-jurisdiction-apac-mas" },
+    { name = "cage-jurisdiction-eu-ecb", directory = "packages/cage-jurisdiction-eu-ecb" },
+    { name = "cage-jurisdiction-spi", directory = "packages/cage-jurisdiction-spi" },
     { name = "clickhouse-connect", marker = "extra == 'clickhouse'", specifier = ">=0.7.0" },
     { name = "cryptography", specifier = ">=50.0.0" },
     { name = "cybernetic-governance-engine", extras = ["finance"], marker = "extra == 'advisor'" },
