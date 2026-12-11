@@ -280,6 +280,14 @@ jobs:
         # kernel import check cannot be narrowed without failing here.
         run: |
           uv run python scripts/check_model_free_install.py
+      - name: Orjson resolved-closure & suppression expiry gate (POAM-2026-311)
+        # Self-enforcing gate backing the POAM-2026-311 risk acceptance: orjson
+        # must stay absent from the base install and production image closures
+        # (gateway, compliance_bridge, inference_stub), stay confined to
+        # schema-bound LangGraph/LangSmith parents, and remain bounded before
+        # its 2027-01-15 suppression expiry.
+        run: |
+          uv run python scripts/check_orjson_closure.py
       - name: Conformance package sync check (W4)
         # packages/cage-conformance must apply exactly proof/'s checks: its
         # copies of model.py, trace_conformance.py and stream_invariants.py are
