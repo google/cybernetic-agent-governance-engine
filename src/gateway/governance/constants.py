@@ -16,8 +16,9 @@
 Governance Control Constants & Registry
 ========================================
 
-Defines stable Internal Control IDs (CTRL_*) and the thread-safe singleton
-``ControlRegistry`` that translates them to external regulatory citations.
+Defines stable Internal Control IDs (CTRL_*, including ``CTRL_FTRA_*`` for the
+FTRA — Forward-Looking Trajectory Reachability Analyzer) and the thread-safe
+singleton ``ControlRegistry`` that translates them to external regulatory citations.
 
 Plugin Overlay Registry (PR B, T-B4)
 -------------------------------------

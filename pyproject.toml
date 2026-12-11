@@ -70,6 +70,7 @@ test = [
     # dependency (it was in the base install until POAM-2026-168).
     "pytest-cov>=7.1.0",
     "cage-client==0.6.0",
+    "cage-jurisdiction-spi==0.1.0",
 ]
 dev = [
     { include-group = "test" },

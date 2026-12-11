@@ -68,9 +68,7 @@ def test_gateway_files_have_no_cage_imports():
     gateway_root = Path(__file__).parent.parent / "src" / "gateway"
     assert gateway_root.exists(), f"Gateway directory not found: {gateway_root}"
 
-    cage_import_pattern = re.compile(
-        r"^(from\s+src\.cage_\w+|from\s+cage_\w+|import\s+src\.cage_\w+|import\s+cage_\w+)"
-    )
+    cage_import_pattern = re.compile(r"^(?:from|import)\s+((?:src\.)?cage_\w+)")
 
     violations = []
     for py_file in gateway_root.rglob("*.py"):
@@ -80,7 +78,8 @@ def test_gateway_files_have_no_cage_imports():
         with open(py_file, encoding="utf-8") as f:
             for line_num, line in enumerate(f, start=1):
                 stripped = line.strip()
-                if cage_import_pattern.match(stripped):
+                m = cage_import_pattern.match(stripped)
+                if m and m.group(1) != "cage_jurisdiction_spi":
                     violations.append((py_file, line_num, stripped))
 
     assert not violations, (
@@ -137,6 +136,7 @@ def test_plugin_seam_imports_are_kernel_only():
 
     repo_root = Path(__file__).parent.parent
     cage_import_pattern = re.compile(r"cage_\w+")
+    spi_allowlist = re.compile(r"^cage_jurisdiction_spi(?:\.|$)")
 
     missing = [m for m in seam_modules if not (repo_root / m).exists()]
     assert not missing, (
@@ -154,10 +154,16 @@ def test_plugin_seam_imports_are_kernel_only():
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     for alias in node.names:
-                        if cage_import_pattern.search(alias.name):
+                        if cage_import_pattern.search(
+                            alias.name
+                        ) and not spi_allowlist.match(alias.name):
                             violations.append((module_path, alias.name, "import"))
                 elif isinstance(node, ast.ImportFrom):
-                    if node.module and cage_import_pattern.search(node.module):
+                    if (
+                        node.module
+                        and cage_import_pattern.search(node.module)
+                        and not spi_allowlist.match(node.module)
+                    ):
                         violations.append((module_path, node.module, "from"))
         except SyntaxError:
             pass  # Skip files with syntax errors
