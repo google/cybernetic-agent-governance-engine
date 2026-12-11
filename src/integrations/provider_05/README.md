@@ -144,7 +144,7 @@ carries two further enums, distinct from `AttestationStatus`:
 
 ## Configuration
 
-- `PROVIDER_05_ATTESTATION_ENDPOINT`: Base URL for VEIP v0.2 warrant and key-manifest HTTP endpoints (sandbox: `https://veip-cage-sandbox.am-43b.workers.dev`).
+- `PROVIDER_05_ATTESTATION_ENDPOINT`: Base URL for VEIP v0.2 warrant and key-manifest HTTP endpoints (sandbox: `https://veip-cage-sandbox.am-43b.workers.dev`). It also serves the v0.3 key manifest, so an enforcing posture requires `https://` and refuses a plaintext `http://` origin.
 - `PROVIDER_05_WARRANT_SCENARIO`: Optional scenario query parameter (`ACTIVE`, `REVOKED`, `SUSPENDED`, `EXPIRED`, `STALE_STATE`, `TAMPERED_SIGNATURE`, `UNKNOWN_KID`, `MISSING`).
 - `PROVIDER_05_MANIFEST_ROOT_PUBLIC_KEY`, `PROVIDER_05_MANIFEST_ROOT_FINGERPRINT`, `PROVIDER_05_MANIFEST_ROOT_KID`: Out-of-band root trust anchor overrides (defaults to the pinned VEIP v0.2 sandbox root key `sha256:61ab867fc9ce773f2974081effbf0c9a4173caa23a4e18fa2c3bf65b249b8d85`).
 - `PROVIDER_05_TIMEOUT_SECONDS`: HTTP request timeout (default `5.0`, bounded by kernel `warrant.fetch_timeout_seconds`).
