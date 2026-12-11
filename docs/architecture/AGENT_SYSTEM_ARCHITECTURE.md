@@ -209,7 +209,7 @@ $$\text{record\_hash}_n = \text{SHA256}(\text{prev\_hash}_{n-1} \| \text{content
 Each execution is sealed with a `CHAIN_SEALED` sentinel, satisfying ISO 42001 Annex A.5.3.
 
 ### 6.3 External Normative Provider and the `fria` tier (EU_ECB only)
-The External Normative Provider (`src/gateway/governance/normative_provider.py`) backs the EU AI Act Art. 27 `fria` tier (`src/gateway/governance/jurisdiction/eu_ai_act/fria_tier.py`), a phase-1 tier that `assemble_governor()` adds only under `CAGE_DEPLOYMENT_REGION=EU_ECB`, right after `causal`. It does not read model confidence:
+The External Normative Provider (`src/gateway/governance/normative_provider.py`) backs the EU AI Act Art. 27 `fria` tier (`packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py`), a phase-1 tier that `assemble_governor()` adds only under `CAGE_DEPLOYMENT_REGION=EU_ECB`, right after `causal`. It does not read model confidence:
 - Missing / stale FRIA artefact, or provider timeout / error: HARD deny (`FRIA_ASSESSMENT_STALE`, `FRIA_PROVIDER_UNAVAILABLE`).
 - Provider refusal with `needs_human_review`: HITL (`FRIA_EXTERNAL_HOLD`) → `REQUIRE_APPROVAL`.
 - Any other refusal: HARD deny (`FRIA_REJECTED`).

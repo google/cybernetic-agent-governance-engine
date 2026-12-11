@@ -64,7 +64,7 @@ import asyncio
 import logging
 import math
 from collections.abc import Callable, Mapping
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 from cage_jurisdiction_spi.consequence_magnitude import (
@@ -101,7 +101,7 @@ CallerIdentity = Callable[[], str | None]
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _no_caller() -> str | None:
@@ -227,7 +227,7 @@ class FriaTier(ReadOnlyTier):
                 self._provider.validate_fria(payload),
                 timeout=self._timeout,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return [
                 self._unavailable(f"validate_fria timed out after {self._timeout:.1f}s")
             ]

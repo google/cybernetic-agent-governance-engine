@@ -1,6 +1,6 @@
 {
   "schema_version": "cage-jurisdictions/1",
-  "manifest_sha256": "56e5c83138e3d2efafdada0173a113c85f8993efa78456850a95f76eb6306f5f",
+  "manifest_sha256": "b85abe3bb169767cc0ca9558a55719b6671ce75c6ca77f352f62c8bc04af6c3d",
   "jurisdictions": {
     "US_FED": {
       "origin": "in_tree",
@@ -25,8 +25,8 @@
       }
     },
     "EU_ECB": {
-      "origin": "in_tree",
-      "trust_tier": "core",
+      "origin": "package",
+      "trust_tier": "first_party_pinned",
       "framework_key": "EU_AI_ACT",
       "target_governing_version": "cage-policy-2.1.0",
       "warrant_policy": "per_norm_declaration",
@@ -38,14 +38,60 @@
         "maintainer_standing": "first_party"
       },
       "attestation": {
-        "mode": "institutional_warrant",
-        "trust_anchor_ref": "CAGE_WARRANT_SOURCE",
+        "mode": "repo_sha256_pin",
+        "trust_anchor_ref": null,
         "evidence_basis": "mixed"
       },
       "endorsement": {
         "level": "reference_only",
         "legal_warranty": false
-      }
+      },
+      "kind": "spi",
+      "distribution": "cage-jurisdiction-eu-ecb",
+      "version": "0.1.0",
+      "content_tree_sha256": "eef738ae610f60ed4d495872eee22ffb60539d4e27760513e9c261c110a2ce6d",
+      "artifacts": [
+        {
+          "logical": "config/thresholds/EU_ECB_BASELINE.json",
+          "resource": "data/thresholds/EU_ECB_BASELINE.json"
+        },
+        {
+          "logical": "config/compliance/EU_ECB_BASELINE.json",
+          "resource": "data/compliance/EU_ECB_BASELINE.json"
+        },
+        {
+          "logical": "config/oscal/framework_mappings/EU_AI_ACT.json",
+          "resource": "data/framework_mappings/EU_AI_ACT.json"
+        },
+        {
+          "logical": "compliance/oscal/eu-ai-act-profile.yaml",
+          "resource": "data/oscal/eu-ai-act-profile.yaml"
+        },
+        {
+          "logical": "compliance/oscal/system-security-plan-eu-ecb.yaml",
+          "resource": "data/oscal/system-security-plan-eu-ecb.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-eu-fria.yaml",
+          "resource": "data/lula/lula-validation-eu-fria.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-eu-ai-act-art9.yaml",
+          "resource": "data/lula/lula-validation-eu-ai-act-art9.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-gdpr-art22.yaml",
+          "resource": "data/lula/lula-validation-gdpr-art22.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-dora-art10.yaml",
+          "resource": "data/lula/lula-validation-dora-art10.yaml"
+        },
+        {
+          "logical": "config/jurisdictions/EU_ECB_RUNTIME.json",
+          "resource": "data/jurisdictions/EU_ECB_RUNTIME.json"
+        }
+      ]
     },
     "APAC_MAS": {
       "origin": "package",

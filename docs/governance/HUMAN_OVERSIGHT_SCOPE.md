@@ -109,7 +109,7 @@ admitted, otherwise it remains parked.
 
 The EU AI Act Art. 27 Fundamental Rights Impact Assessment is **not** part of the
 confidence band. It is the phase-1 `fria` tier
-([`FriaTier`](../../src/gateway/governance/jurisdiction/eu_ai_act/fria_tier.py)),
+([`FriaTier`](../../packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py)),
 contributed only when `CAGE_DEPLOYMENT_REGION=EU_ECB` and run right after
 `causal`. A stale or missing FRIA artefact, or an unreachable / erroring
 `NormativeProvider`, is a HARD refusal. If the provider refuses with a

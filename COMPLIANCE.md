@@ -54,7 +54,7 @@ The Cybernetic Agent Governance Engine (CAGE) splits its internal control framew
 
 | System Layer | Component / Routine | Governing Framework | CAGE Control ID | Census Claim ID | Technical Artifact |
 | --- | --- | --- | --- | --- | --- |
-| **Autonomous Engine** | `fria` tier — Fundamental Rights Impact Assessment (FRIA) currency + provider validation (phase 1, after `causal`) | **EU AI Act Art. 27** | `CTRL_FRIA_006` | `system-security-plan-eu-ecb.yaml#eu-ecb-req-0004-4000-8000-000000000004` | `src/gateway/governance/jurisdiction/eu_ai_act/fria_tier.py` |
+| **Autonomous Engine** | `fria` tier — Fundamental Rights Impact Assessment (FRIA) currency + provider validation (phase 1, after `causal`) | **EU AI Act Art. 27** | `CTRL_FRIA_006` | `system-security-plan-eu-ecb.yaml#eu-ecb-req-0004-4000-8000-000000000004` | `packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py` |
 | **Autonomous Engine** | LangGraph SAGA WAL Router (DORA operational resilience) | **DORA Article 12** | `CTRL_WAL_002` | `component-definition.yaml#d4000099-stpa-4000-8000-0000000` (partially-implemented) | `src/cage_finance/stpa/saga_nodes.py` |
 | **Autonomous Engine** | DoWhy Live Telemetry (DORA ICT continuity; compliance-bridge endpoint open under `EU-DORA-001`) | **DORA Article 10** | `CTRL_TEL_003` | `system-security-plan-eu-ecb.yaml#eu-ecb-req-0003-4000-8000-000000000003` | `src/gateway/governance/causal/gatekeeper.py` |
 
@@ -76,7 +76,7 @@ The Cybernetic Agent Governance Engine (CAGE) splits its internal control framew
 | **Autonomous Engine** | LLM Routers & Execution Trust Thresholds | **ISO/IEC 42001 §A.5.2** <br> (AI Management System) | `CTRL_AGT_001` | `src/gateway/governance/governor/governor.py` | *All Regions* |
 | **Autonomous Engine** | LangGraph SAGA WAL Router + Atomic Rollback Patterns | **ISO/IEC 42001 §A.8.4** <br> **DORA Article 12** | `CTRL_WAL_002` | `src/cage_finance/stpa/saga_nodes.py` | *All Regions* |
 | **Autonomous Engine** | DoWhy Live Telemetry Placebo Simulation (50-run loop) | **ISO/IEC 42001 §A.9.4** <br> **DORA Article 10** | `CTRL_TEL_003` | `src/gateway/governance/causal/gatekeeper.py` | *All Regions* |
-| **Autonomous Engine** | `fria` tier — Fundamental Rights Impact Assessment (FRIA) currency + provider validation | **EU AI Act Art. 27** | `CTRL_FRIA_006` | `src/gateway/governance/jurisdiction/eu_ai_act/fria_tier.py` | `EU_ECB` only |
+| **Autonomous Engine** | `fria` tier — Fundamental Rights Impact Assessment (FRIA) currency + provider validation | **EU AI Act Art. 27** | `CTRL_FRIA_006` | `packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py` | `EU_ECB` only |
 | **AARM Primitives** | Cryptographic Hash-Chained Context Accumulator | **CSA AARM-V1** <br> **ISO/IEC 42001 §A.5.3** | `CTRL_CTX_007` | `src/compliance_bridge/context_accumulator.py` | *All Regions* |
 | **AARM Primitives** | DEFER State Machine (Confidence-Starvation Boundary) | **CSA AARM-V7** <br> **ISO/IEC 42001 §A.8.4** | `CTRL_DFR_008` | `src/gateway/governance/defer_queue.py` | *All Regions* |
 | **AARM Primitives** | 11-Vector AARM Threat Conformance Report | **CSA AARM v1.0** | `CTRL_AARM_009` | `src/compliance_bridge/aarm_mapper.py` | *All Regions* |
@@ -144,7 +144,7 @@ estimated_risk = min(1.0, max(0.0, 0.5 + estimate.value × treatment_value / nor
 
 ### 2.4 FRIA Tier (EU_ECB only)
 
-**Source:** [`src/gateway/governance/jurisdiction/eu_ai_act/fria_tier.py`](src/gateway/governance/jurisdiction/eu_ai_act/fria_tier.py) · **Control:** `CTRL_FRIA_006`
+**Source:** [`packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py`](packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py) · **Control:** `CTRL_FRIA_006`
 
 The `fria` tier (`FriaTier`) is contributed by the jurisdiction registry ([`jurisdiction/registry.py`](src/gateway/governance/jurisdiction/registry.py)) only when `CAGE_DEPLOYMENT_REGION=EU_ECB`; it runs in phase 1 right after `causal` and never in POST_HITL. Model confidence plays no part in it (the universal band in §2.2 is a separate, jurisdiction-neutral check).
 
@@ -242,7 +242,7 @@ Full STPA hazard analysis (UCAs 1–9, Saga pattern, FiscalLimitGuard): [`docs/s
 ### C. European Union AI Act, GDPR, and EBA Hard Law Baseline (EU_ECB Profile)
 *   **Status:** Technical Controls Mapped & Telemetry Attested.
 *   **Mechanism:**
-    *   **Fundamental Rights Impact Assessment (EU AI Act Art. 27):** In `EU_ECB` region, `assemble_governor()` adds the phase-1 `fria` tier (`FriaTier`, `CTRL_FRIA_006`, [`fria_tier.py`](src/gateway/governance/jurisdiction/eu_ai_act/fria_tier.py)) right after `causal`. Every claimed action is refused unless the deployer's FRIA artefact is current (Art. 27(2), `fria.fria_reassessment_interval_days`) and the `NormativeProvider` admits it via `validate_fria()`; an unreachable provider fails closed. See §2.4.
+    *   **Fundamental Rights Impact Assessment (EU AI Act Art. 27):** In `EU_ECB` region, `assemble_governor()` adds the phase-1 `fria` tier (`FriaTier`, `CTRL_FRIA_006`, [`fria_tier.py`](packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py)) right after `causal`. Every claimed action is refused unless the deployer's FRIA artefact is current (Art. 27(2), `fria.fria_reassessment_interval_days`) and the `NormativeProvider` admits it via `validate_fria()`; an unreachable provider fails closed. See §2.4.
     *   **Prohibition on Fully Automated Decisions (GDPR Art. 22):** The `EU_ECB` profile automatically scales down maximum trade and confidence thresholds and forces human-in-the-loop validation for any decision carrying legal or significant effect, preventing illegal automated processing.
     *   **SR 26-2 Telemetry Suppression:** CAGE dynamically suppresses US Fed SR 26-2 telemetry when executing under the `EU_ECB` profile using a data-driven sentinel mechanism. The `EU_ECB_BASELINE.json` encodes `CTRL_MRM_004`'s `legacy_citation` as `"SR 26-2 §IV (US Federal Reserve — no legal force in EU jurisdiction)"`. The `causal_gatekeeper` reads this marker at runtime and emits `primary_framework` (the EBA citation) on OTel spans instead. Adding a new region requires only a JSON profile update — no Python changes.
     *   **EBA Guidelines Mapping:** Integrates governance metrics directly with internal audit processes per EBA/GL/2023/02 guidelines.

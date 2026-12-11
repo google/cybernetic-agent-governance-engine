@@ -106,10 +106,29 @@ def test_residency_config_matches_supported_regions_without_prefixes_or_local() 
         assert resolved.env_var, region
 
 
-def test_load_residency_config_refuses_in_tree_fallback_for_packaged_region() -> None:
-    """Option B + no fallback: load_residency_config(region='APAC_MAS') must fail closed."""
+@pytest.mark.parametrize("region", ["APAC_MAS", "EU_ECB"])
+def test_load_residency_config_refuses_in_tree_fallback_for_packaged_region(
+    region: str,
+) -> None:
+    """Option B + no fallback: load_residency_config refuses in-tree fallback for packaged regions."""
     with pytest.raises(JurisdictionCatalogError, match="declares no artifact"):
-        load_residency_config(region="APAC_MAS")
+        load_residency_config(region=region)
+
+
+def test_eu_ecb_get_regional_rule_resolves_packaged_cold_store() -> None:
+    """Live EU_ECB resolves cold-store residency directly from packaged EU_ECB_RUNTIME.json."""
+    rule = get_regional_rule("EU_ECB")
+    assert rule.env_var == "EVIDENCE_COLD_STORE_BUCKET_EU"
+    assert set(rule.allowed_locations) == {
+        "europe-west1",
+        "europe-west3",
+        "europe-west4",
+        "europe-central2",
+        "eu-central-1",
+        "eu-west-1",
+        "eu-west-2",
+        "eu-west-3",
+    }
 
 
 def _stage_residency_workspace(

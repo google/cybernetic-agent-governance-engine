@@ -40,10 +40,24 @@
     "erasure_citation": "GDPR Art. 17 (right to erasure / right to be forgotten)"
   },
   "evidence": {
-    "worm_bucket_env_var": "OSCAL_S3_BUCKET_EU_ECB"
+    "worm_bucket_env_var": "OSCAL_S3_BUCKET_EU_ECB",
+    "cold_store": {
+      "jurisdiction": "European Union (European Central Bank / GDPR Art. 44)",
+      "env_var": "EVIDENCE_COLD_STORE_BUCKET_EU",
+      "allowed_locations": [
+        "europe-west1",
+        "europe-west3",
+        "europe-west4",
+        "europe-central2",
+        "eu-central-1",
+        "eu-west-1",
+        "eu-west-2",
+        "eu-west-3"
+      ]
+    }
   },
   "webhook_residency": {
-    "_comment": "Authored runtime allowlist for governance_webhook.py; deliberately narrower than config/compliance/residency.json cold-storage locations and must not be widened to match residency.json.",
+    "_comment": "Authored runtime allowlist for governance_webhook.py; deliberately strictly narrower than evidence.cold_store.allowed_locations and must not be widened to match cold-storage locations.",
     "allowed_region_suffixes": [
       "europe-west1",
       "europe-west3",

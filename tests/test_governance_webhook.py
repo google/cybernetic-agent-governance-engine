@@ -429,6 +429,38 @@ class TestRegionGuard:
                 )
             )
 
+    @pytest.mark.parametrize("posture", ["production", "staging"])
+    @pytest.mark.parametrize(
+        "cold_store_only_loc",
+        [
+            "europe-central2",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-2",
+            "eu-west-3",
+        ],
+    )
+    def test_eu_ecb_rejects_cold_store_only_locations_for_webhook(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        posture: str,
+        cold_store_only_loc: str,
+    ) -> None:
+        """Webhook allowlist stays strictly narrower than EU_ECB cold-store locations."""
+        from src.gateway.governance.evidence.residency import get_regional_rule
+
+        assert cold_store_only_loc in get_regional_rule("EU_ECB").allowed_locations
+        monkeypatch.setenv("CAGE_ENV", posture)
+        registry = _make_registry(region="EU_ECB")
+        with pytest.raises(ValueError, match="region guard"):
+            asyncio.run(
+                registry.register(
+                    endpoint_url=f"https://svc.{cold_store_only_loc}.run.app/events",
+                    event_types=["CBF_VIOLATION"],
+                    secret="test-secret",
+                )
+            )
+
     def test_eu_ecb_allows_region_as_subdomain_label_under_allowed_domain(
         self, monkeypatch: pytest.MonkeyPatch
     ):

@@ -197,7 +197,7 @@ What the region changes at runtime, for the finance domain:
 | Order share of daily volume (UCA-6) | 1% | 0.5% | 0.8% |
 | Extra tier | none | `fria` (EU AI Act Art. 27) | none |
 
-`EU_ECB` adds the [`fria` tier](src/gateway/governance/jurisdiction/eu_ai_act/fria_tier.py), and an enforcing `EU_ECB` posture refuses to start on the static stub provider. The `EU_ECB` trade-confidence floor is a warranted norm, so relying on it requires a verified warrant, checked per request by the kernel warrant stage.
+`EU_ECB` adds the [`fria` tier](packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py), and an enforcing `EU_ECB` posture refuses to start on the static stub provider. The `EU_ECB` trade-confidence floor is a warranted norm, so relying on it requires a verified warrant, checked per request by the kernel warrant stage.
 
 ### What is and is not a software control
 

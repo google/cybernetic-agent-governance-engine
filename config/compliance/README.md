@@ -9,12 +9,12 @@ authoritative regulatory framework citations for a specific jurisdiction.
 ```
 config/
 ├── compliance/                      ← This directory
-│   ├── US_FED_BASELINE.json         # US Federal Reserve / OCC / FDIC (SR 26-2 / NIST)
-│   └── EU_ECB_BASELINE.json         # European Central Bank / EBA / EU AI Office
+│   └── US_FED_BASELINE.json         # US Federal Reserve / OCC / FDIC (SR 26-2 / NIST)
+│       (EU_ECB_BASELINE.json moved to packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/data/compliance/)
 │       (APAC_MAS_BASELINE.json moved to packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/compliance/)
 └── thresholds/
-    ├── US_FED_BASELINE.json         # Quantitative thresholds for US deployment
-    └── EU_ECB_BASELINE.json         # Quantitative thresholds for EU deployment
+    └── US_FED_BASELINE.json         # Quantitative thresholds for US deployment
+        (EU_ECB_BASELINE.json moved to packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/data/thresholds/)
         (APAC_MAS_BASELINE.json moved to packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/thresholds/)
 ```
 
@@ -140,7 +140,7 @@ Geographic- and jurisdiction-specific compliance postures are implemented as **s
 | File | Region | Activation | Frameworks |
 |------|--------|------------|------------|
 | `US_FED_BASELINE.json` | US Federal | `CAGE_DEPLOYMENT_REGION=US_FED` | NIST SP 800-53, FedRAMP |
-| `EU_ECB_BASELINE.json` | EU/ECB | `CAGE_DEPLOYMENT_REGION=EU_ECB` | EU AI Act, GDPR, DORA, SR 26-2 |
+| `packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/data/compliance/EU_ECB_BASELINE.json` | EU/ECB | `CAGE_DEPLOYMENT_REGION=EU_ECB` | EU AI Act, GDPR, DORA, SR 26-2 |
 | `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/compliance/APAC_MAS_BASELINE.json` | APAC/MAS | `CAGE_DEPLOYMENT_REGION=APAC_MAS` | MAS FEAT, MAS TRM, MAS Notice 655, SR 26-2 |
 
 ### Non-Negotiable Rules

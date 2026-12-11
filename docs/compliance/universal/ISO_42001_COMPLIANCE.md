@@ -111,7 +111,7 @@ The 8-tier pipeline (FTRA + 7 in-pipeline tiers via [`src/gateway/governance/gov
 | 6 — Consensus | ≥$10k trades, 30s timeout, multi-model quorum | A.8.4 (operation controls) |
 | 7 — Confidence band | `confidence.agent_threshold=0.95`, `confidence.defer_floor=0.70` (`ConfidenceStage`, every region) | A.6.1 (risk assessment) |
 
-> Under `CAGE_DEPLOYMENT_REGION=EU_ECB` only, an additional phase-1 `fria` tier ([`FriaTier`](../../../src/gateway/governance/jurisdiction/eu_ai_act/fria_tier.py), EU AI Act Art. 27, `CTRL_FRIA_006`) runs right after the causal gatekeeper. It is a jurisdiction obligation, not part of the ISO 42001 core, and does not read model confidence.
+> Under `CAGE_DEPLOYMENT_REGION=EU_ECB` only, an additional phase-1 `fria` tier ([`FriaTier`](../../../packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py), EU AI Act Art. 27, `CTRL_FRIA_006`) runs right after the causal gatekeeper. It is a jurisdiction obligation, not part of the ISO 42001 core, and does not read model confidence.
 
 ### Confidence Band Thresholds (A.6.1)
 

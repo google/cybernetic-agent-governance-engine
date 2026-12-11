@@ -70,7 +70,7 @@ Source: [`src/gateway/governance/governor/governor.py`](../../src/gateway/govern
 | 0.70 – 0.95 | `HITL` | REQUIRE_APPROVAL (human approval) |
 | < 0.70 | `DEFERRABLE` | DEFER (parked for data hydration) |
 
-The EU AI Act Art. 27 Fundamental Rights Impact Assessment is a separate phase-1 `fria` tier ([`src/gateway/governance/jurisdiction/eu_ai_act/fria_tier.py`](../../src/gateway/governance/jurisdiction/eu_ai_act/fria_tier.py)), added only under `CAGE_DEPLOYMENT_REGION=EU_ECB` and run right after `causal`. It does not read model confidence.
+The EU AI Act Art. 27 Fundamental Rights Impact Assessment is a separate phase-1 `fria` tier ([`packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py`](../../packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py)), added only under `CAGE_DEPLOYMENT_REGION=EU_ECB` and run right after `causal`. It does not read model confidence.
 
 ### Key Invariants
 

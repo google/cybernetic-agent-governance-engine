@@ -58,5 +58,5 @@ flowchart TD
 
 - **Jurisdictional Overlay**: 
   - *US_FED / APAC_MAS*: Causal Gatekeeper is active to satisfy Model Risk Management (MRM) causal validation obligations.
-  - *EU_ECB*: Causal Gatekeeper is suppressed per GDPR telemetry restrictions; the phase-1 `fria` tier (EU AI Act Art. 27, `src/gateway/governance/jurisdiction/eu_ai_act/fria_tier.py`) is added after `causal`.
+  - *EU_ECB*: Causal Gatekeeper is suppressed per GDPR telemetry restrictions; the phase-1 `fria` tier (EU AI Act Art. 27, `packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py`) is added after `causal`.
 - **KMS Trust Anchor & Dev Fallback**: In enforcing postures (`production`, `staging`, `local`), startup requires asymmetric Cloud KMS signing (`CAGE_KMS_PROVIDER=gcp` with `KMS_GOVERNANCE_KEY`, verified out-of-band by `kid`); there is no HMAC-SHA256 fallback in production (`assert_production_posture()`). Dev and CI unit harnesses use in-memory `SoftwareEd25519Provider` (`src/gateway/governance/kms_signer.py`).
