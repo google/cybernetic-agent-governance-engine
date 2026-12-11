@@ -94,15 +94,17 @@ from src.gateway.governance.governor.assembly import (
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
 from src.gateway.governance.jurisdiction import (
     JurisdictionContribution,
-    eu_ai_act,
+    load_obligation_module,
+    load_obligation_submodule,
     resolve_jurisdiction,
 )
-from src.gateway.governance.jurisdiction.eu_ai_act.fria_tier import (
-    CODE_MAGNITUDE,
-    CODE_STALE,
-    SYSTEM_WIDE_ASSESSMENT,
-    FriaTier,
-)
+
+eu_ai_act = load_obligation_module("EU_ECB")
+_fria_tier_mod = load_obligation_submodule("EU_ECB", "fria_tier")
+CODE_MAGNITUDE = _fria_tier_mod.CODE_MAGNITUDE
+CODE_STALE = _fria_tier_mod.CODE_STALE
+SYSTEM_WIDE_ASSESSMENT = _fria_tier_mod.SYSTEM_WIDE_ASSESSMENT
+FriaTier = _fria_tier_mod.FriaTier
 from src.gateway.governance.normative_provider import get_normative_provider
 from src.gateway.governance.plugin_loader import domain_config_of
 from src.gateway.governance.seams.normative import ValidationResult

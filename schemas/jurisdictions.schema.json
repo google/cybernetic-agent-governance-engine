@@ -193,7 +193,10 @@
         },
         "kind": {
           "type": "string",
-          "const": "data"
+          "enum": [
+            "data",
+            "spi"
+          ]
         },
         "distribution": {
           "type": "string",

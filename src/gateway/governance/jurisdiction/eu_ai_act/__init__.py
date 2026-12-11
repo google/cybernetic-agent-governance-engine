@@ -28,30 +28,37 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from src.gateway.governance.consequence_magnitude import ConsequenceMagnitudes
-from src.gateway.governance.jurisdiction.contribution import (
+from cage_jurisdiction_spi.consequence_magnitude import ConsequenceMagnitudes
+from cage_jurisdiction_spi.contribution import (
     JurisdictionContribution,
     PostureRequirement,
 )
-from src.gateway.governance.jurisdiction.eu_ai_act.fria_tier import (
+from cage_jurisdiction_spi.controls import GovernanceControl
+from cage_jurisdiction_spi.identity import current_client_identity
+from cage_jurisdiction_spi.normative import (
+    NormativeProvider,
+    get_control_mapping_safe,
+    get_normative_provider,
+    is_stub_provider,
+    resolve_artifact,
+)
+
+from .fria_tier import (
     ActionClaim,
     AssessmentLookup,
     CallerIdentity,
     FriaTier,
 )
-from src.gateway.governance.seams.normative import NormativeProvider
-from src.gateway.server.workload_identity import current_client_identity
 
 REGION = "EU_ECB"
 
-_REPO_ROOT = Path(__file__).resolve().parents[5]
-#: Regional thresholds carrying ``fria.fria_reassessment_interval_days``.
-THRESHOLDS_PATH = _REPO_ROOT / "config" / "thresholds" / f"{REGION}_BASELINE.json"
+#: Logical path resolving to regional thresholds carrying ``fria.fria_reassessment_interval_days``.
+THRESHOLDS_LOGICAL_PATH = f"config/thresholds/{REGION}_BASELINE.json"
 GATE_TIMEOUT_ENV = "CAGE_NORMATIVE_GATE_TIMEOUT_SECONDS"
 _DEFAULT_GATE_TIMEOUT_SECONDS = 5.0
 
 
-def load_reassessment_interval_days(path: Path = THRESHOLDS_PATH) -> float:
+def load_reassessment_interval_days(path: Path | None = None) -> float:
     """``fria.fria_reassessment_interval_days`` from the EU thresholds baseline.
 
     Raises:
@@ -59,16 +66,19 @@ def load_reassessment_interval_days(path: Path = THRESHOLDS_PATH) -> float:
             tier cannot judge currency without it, so the EU posture does
             not start.
     """
+    resolved_path = (
+        resolve_artifact(REGION, THRESHOLDS_LOGICAL_PATH) if path is None else path
+    )
     try:
-        raw = json.loads(path.read_text())
+        raw = json.loads(resolved_path.read_text())
         value = raw["fria"]["fria_reassessment_interval_days"]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise RuntimeError(
-            f"cannot read fria.fria_reassessment_interval_days from {path}: {exc}"
+            f"cannot read fria.fria_reassessment_interval_days from {resolved_path}: {exc}"
         ) from exc
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise RuntimeError(
-            f"fria.fria_reassessment_interval_days in {path} is not a number: {value!r}"
+            f"fria.fria_reassessment_interval_days in {resolved_path} is not a number: {value!r}"
         )
     return float(value)
 
@@ -82,11 +92,7 @@ def registry_assessment_lookup(action: str) -> Mapping[str, Any] | None:
     registry for another region has no ``CTRL_FRIA_006``: every lookup is
     then None (stale, fail closed).
     """
-    from src.gateway.governance.constants import ControlRegistry, GovernanceControl
-
-    mapping = (
-        ControlRegistry().get_mapping_safe(GovernanceControl.FRIA_ASSESSMENT) or {}
-    )
+    mapping = get_control_mapping_safe(GovernanceControl.FRIA_ASSESSMENT) or {}
     assessments = mapping.get("assessments") or {}
     artefact = assessments.get(action) if isinstance(assessments, Mapping) else None
     return artefact if isinstance(artefact, Mapping) else None
@@ -108,8 +114,6 @@ def require_real_provider(provider: NormativeProvider) -> None:
     The stub admits every ``validate_fria()`` call, which would make
     ``CTRL_FRIA_006`` pass unconditionally.
     """
-    from src.gateway.governance.normative_provider import is_stub_provider
-
     if is_stub_provider(provider):
         raise RuntimeError(
             "the fria tier (CTRL_FRIA_006, EU AI Act Art. 27) is backed by the stub "
@@ -139,8 +143,6 @@ def contribution(
     provider call and refuses every action without one.
     """
     if provider is None:
-        from src.gateway.governance.normative_provider import get_normative_provider
-
         provider = get_normative_provider(consequence_magnitudes=consequence_magnitudes)
     tier = FriaTier(
         provider,

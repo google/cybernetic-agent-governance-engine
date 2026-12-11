@@ -33,7 +33,9 @@ import pytest
 from opentelemetry.sdk.trace import TracerProvider
 
 import src.integrations.provider_01.provider as provider_module
-from src.gateway.governance.jurisdiction.eu_ai_act.fria_tier import FriaTier
+from src.gateway.governance.jurisdiction import load_obligation_submodule
+
+FriaTier = load_obligation_submodule("EU_ECB", "fria_tier").FriaTier
 
 pytestmark = [pytest.mark.unit, pytest.mark.local, pytest.mark.partner]
 

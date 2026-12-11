@@ -141,6 +141,29 @@ class TestImportBoundaryDetection:
         violations = check_file_boundaries(test_file)
         assert violations == []
 
+    def test_spi_contract_allowed_in_gateway_while_jurisdiction_packs_blocked(
+        self, tmp_path: Path
+    ) -> None:
+        """PR 8a: Layer 1 may import cage_jurisdiction_spi strictly, never cage_jurisdiction_* packs."""
+        fake_gateway = tmp_path / "src" / "gateway" / "governance"
+        fake_gateway.mkdir(parents=True)
+
+        allowed = fake_gateway / "spi_consumer.py"
+        allowed.write_text(
+            "import cage_jurisdiction_spi\n"
+            "from cage_jurisdiction_spi.contracts import ReadOnlyTier\n",
+            encoding="utf-8",
+        )
+        assert check_file_boundaries(allowed) == []
+
+        for bad_mod in ("cage_jurisdiction_eu_ecb", "cage_jurisdiction_apac_mas"):
+            blocked = fake_gateway / f"bad_{bad_mod}.py"
+            blocked.write_text(f"import {bad_mod}\n", encoding="utf-8")
+            violations = check_file_boundaries(blocked)
+            assert len(violations) == 1
+            assert violations[0].imported_module == bad_mod
+            assert "Layer 1 → Layer 2" in violations[0].rule_violated
+
 
 @pytest.mark.unit
 class TestLayer1IntegrationsRule:

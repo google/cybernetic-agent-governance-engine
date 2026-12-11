@@ -57,6 +57,8 @@ ENV UV_PYTHON=/usr/bin/python3.12 \
 # Build context must be the monorepo root so pyproject.toml and uv.lock are reachable.
 COPY pyproject.toml uv.lock ./
 COPY packages/cage-jurisdiction-apac-mas ./packages/cage-jurisdiction-apac-mas
+COPY packages/cage-jurisdiction-spi ./packages/cage-jurisdiction-spi
+COPY packages/cage-jurisdiction-eu-ecb ./packages/cage-jurisdiction-eu-ecb
 
 # Install locked dependencies exactly as resolved by uv lock.
 # --frozen enforces the lockfile; --no-dev skips test/lint extras.
@@ -74,8 +76,12 @@ COPY packages/cage-jurisdiction-apac-mas ./packages/cage-jurisdiction-apac-mas
 # C2 offline wheel build for non-editable path dependency (zero C compiler needed).
 RUN uv sync --frozen --no-dev --no-install-project --no-build \
       --no-install-package cage-jurisdiction-apac-mas \
+      --no-install-package cage-jurisdiction-spi \
+      --no-install-package cage-jurisdiction-eu-ecb \
       --extra compliance --extra langfuse --extra inference
 RUN uv build --wheel --out-dir /wheels packages/cage-jurisdiction-apac-mas \
+ && uv build --wheel --out-dir /wheels packages/cage-jurisdiction-spi \
+ && uv build --wheel --out-dir /wheels packages/cage-jurisdiction-eu-ecb \
  && uv pip install --no-deps --python /app/.venv /wheels/*.whl \
  && rm -rf /wheels /app/packages
 

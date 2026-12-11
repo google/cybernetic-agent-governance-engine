@@ -350,9 +350,12 @@ def test_ensure_all_enum_controls_are_referenced_in_source():
     """
     from src.gateway.governance.constants import GovernanceControl
 
-    # Build combined source of all governance .py files except constants.py
+    # Build combined source of all governance .py files (and packaged jurisdiction code) except constants.py
     combined_source = ""
-    for python_file in sorted(_SRC_GOVERNANCE.glob("**/*.py")):
+    source_files = sorted(_SRC_GOVERNANCE.glob("**/*.py"))
+    for pkg_src in sorted((_REPO_ROOT / "packages").glob("cage-jurisdiction-*/src")):
+        source_files.extend(sorted(pkg_src.glob("**/*.py")))
+    for python_file in source_files:
         if python_file.name == "constants.py":
             continue
         with open(python_file, encoding="utf-8") as fh:

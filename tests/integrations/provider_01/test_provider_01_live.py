@@ -63,7 +63,9 @@ from src.gateway.governance.consequence_magnitude import ConsequenceMagnitudes
 from src.gateway.governance.consequence_token import ConsequenceToken
 from src.gateway.governance.contracts import ConsequenceMagnitude, MagnitudePath
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
-from src.gateway.governance.jurisdiction.eu_ai_act.fria_tier import FriaTier
+from src.gateway.governance.jurisdiction import load_obligation_submodule
+
+FriaTier = load_obligation_submodule("EU_ECB", "fria_tier").FriaTier
 from src.gateway.governance.kms_signer import (
     KMSGovernanceSigner,
     SoftwareEd25519Provider,

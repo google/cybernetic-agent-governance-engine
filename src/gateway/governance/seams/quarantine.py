@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal, Protocol, runtime_checkable
 
+from cage_jurisdiction_spi.contracts import QuarantineTriggerReason
+
 from src.gateway.governance.seams.actuation import (
     ActuationOutcome,
     ReceiptVerification,
@@ -44,15 +46,6 @@ EnforcementPlane = Literal[
     "CAGE_INFERENCE_PROXY_SVID",
     "SIMULATED",
 ]
-
-
-class QuarantineTriggerReason(StrEnum):
-    """Root causes triggering immediate out-of-band workload quarantine."""
-
-    CRITICAL_CBF_BREACH = "CRITICAL_CBF_BREACH"
-    FTRA_UNCONTAINABLE_TERMINAL = "FTRA_UNCONTAINABLE_TERMINAL"
-    RECONCILIATION_STATE_DRIFT = "RECONCILIATION_STATE_DRIFT"
-    SANDBOX_ESCAPE_ATTEMPT = "SANDBOX_ESCAPE_ATTEMPT"
 
 
 @dataclass(frozen=True, kw_only=True)

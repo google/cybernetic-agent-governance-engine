@@ -56,6 +56,8 @@ ENV UV_PYTHON=/usr/bin/python3.12 \
 # Copy dependency definitions and standalone jurisdiction data package — both files required for uv sync --frozen
 COPY pyproject.toml uv.lock ./
 COPY packages/cage-jurisdiction-apac-mas /app/packages/cage-jurisdiction-apac-mas
+COPY packages/cage-jurisdiction-spi /app/packages/cage-jurisdiction-spi
+COPY packages/cage-jurisdiction-eu-ecb /app/packages/cage-jurisdiction-eu-ecb
 
 # Create virtual env for the gateway using the system interpreter
 RUN uv venv --python /usr/bin/python3.12 /app/.venv

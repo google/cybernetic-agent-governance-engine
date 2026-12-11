@@ -67,16 +67,15 @@ from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from opentelemetry import trace
-
-from src.gateway.governance.consequence_magnitude import (
+from cage_jurisdiction_spi.consequence_magnitude import (
     ConsequenceMagnitudes,
     describe,
     magnitude_violations,
 )
-from src.gateway.governance.constants import GovernanceControl
-from src.gateway.governance.contracts import ReadOnlyTier, Violation, ViolationKind
-from src.gateway.governance.seams.normative import NormativeProvider
+from cage_jurisdiction_spi.contracts import ReadOnlyTier, Violation, ViolationKind
+from cage_jurisdiction_spi.controls import GovernanceControl
+from cage_jurisdiction_spi.normative import NormativeProvider
+from opentelemetry import trace
 
 logger = logging.getLogger(__name__)
 

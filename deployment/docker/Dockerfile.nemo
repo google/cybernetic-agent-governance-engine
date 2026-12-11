@@ -48,6 +48,8 @@ ENV UV_PYTHON=/usr/bin/python3.12 \
 COPY pyproject.toml uv.lock ./
 COPY packages/cage-client /app/packages/cage-client
 COPY packages/cage-jurisdiction-apac-mas /app/packages/cage-jurisdiction-apac-mas
+COPY packages/cage-jurisdiction-spi /app/packages/cage-jurisdiction-spi
+COPY packages/cage-jurisdiction-eu-ecb /app/packages/cage-jurisdiction-eu-ecb
 
 # Create virtual env
 RUN uv venv

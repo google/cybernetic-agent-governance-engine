@@ -68,7 +68,12 @@ from src.gateway.governance.governor.assembly import (
 from src.gateway.governance.governor.errors import GovernanceDeferred, GovernanceError
 from src.gateway.governance.governor.pipeline import Profile, StageContext
 from src.gateway.governance.governor.stages.warrant import WarrantStage
-from src.gateway.governance.jurisdiction import eu_ai_act, resolve_jurisdiction
+from src.gateway.governance.jurisdiction import (
+    load_obligation_module,
+    resolve_jurisdiction,
+)
+
+eu_ai_act = load_obligation_module("EU_ECB")
 from src.gateway.governance.schemas.thresholds import load_and_validate_thresholds
 from src.gateway.governance.warrant import RelianceStatus, WarrantCache
 from tests.fixtures.approval import SpendCounter, granted_approval

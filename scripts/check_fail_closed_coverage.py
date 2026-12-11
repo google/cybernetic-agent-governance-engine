@@ -189,6 +189,8 @@ _PACKAGE_ROOTS: Final[tuple[tuple[str, Path], ...]] = (
     ("scripts.", Path("")),
     ("cage_client.", Path("packages/cage-client/src")),
     ("cage_conformance.", Path("packages/cage-conformance/src")),
+    ("cage_jurisdiction_spi.", Path("packages/cage-jurisdiction-spi/src")),
+    ("cage_jurisdiction_eu_ecb.", Path("packages/cage-jurisdiction-eu-ecb/src")),
 )
 
 

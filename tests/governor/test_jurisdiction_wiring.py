@@ -71,17 +71,19 @@ from src.gateway.governance.governor.stages.domain_tiers import DomainTierStage
 from src.gateway.governance.jurisdiction import (
     JURISDICTIONS,
     JurisdictionContribution,
-    eu_ai_act,
+    load_obligation_module,
+    load_obligation_submodule,
     resolve_jurisdiction,
 )
-from src.gateway.governance.jurisdiction.eu_ai_act.fria_tier import (
-    CODE_HOLD,
-    CODE_REJECTED,
-    CODE_STALE,
-    CODE_UNAVAILABLE,
-    SYSTEM_WIDE_ASSESSMENT,
-    FriaTier,
-)
+
+eu_ai_act = load_obligation_module("EU_ECB")
+_fria_tier_mod = load_obligation_submodule("EU_ECB", "fria_tier")
+CODE_HOLD = _fria_tier_mod.CODE_HOLD
+CODE_REJECTED = _fria_tier_mod.CODE_REJECTED
+CODE_STALE = _fria_tier_mod.CODE_STALE
+CODE_UNAVAILABLE = _fria_tier_mod.CODE_UNAVAILABLE
+SYSTEM_WIDE_ASSESSMENT = _fria_tier_mod.SYSTEM_WIDE_ASSESSMENT
+FriaTier = _fria_tier_mod.FriaTier
 from src.gateway.governance.normative_provider import StubNormativeProvider
 from src.gateway.governance.seams.normative import ValidationResult
 from src.gateway.server.workload_identity import _serving

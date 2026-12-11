@@ -32,10 +32,17 @@ def _case(outcome: str = "passed", msg: str = "") -> jr.CaseResult:
 
 def test_mutation_detectors_cover_all_planned_relocated_artifacts() -> None:
     assert set(dry_run.MUTATION_DETECTORS) == set(jr.MUTATIONS_BY_KEY)
-    for key, (test_files, gate_names) in dry_run.MUTATION_DETECTORS.items():
-        assert test_files or gate_names, f"{key} must name at least one candidate"
-        for gate_name in gate_names:
-            assert gate_name in dry_run.GATE_BY_NAME, f"unknown gate {gate_name!r}"
+    assert set(dry_run.EU_ECB_MUTATION_DETECTORS) == set(jr.EU_ECB_MUTATIONS_BY_KEY)
+    for detectors in (dry_run.MUTATION_DETECTORS, dry_run.EU_ECB_MUTATION_DETECTORS):
+        for key, (test_files, gate_names) in detectors.items():
+            assert test_files or gate_names, f"{key} must name at least one candidate"
+            for gate_name in gate_names:
+                assert gate_name in dry_run.GATE_BY_NAME, f"unknown gate {gate_name!r}"
+
+
+def test_parse_args_accepts_region_eu_ecb() -> None:
+    assert dry_run.parse_args([]).region == "APAC_MAS"
+    assert dry_run.parse_args(["--region", "EU_ECB"]).region == "EU_ECB"
 
 
 def test_extract_scan_counts_parses_gate_totals() -> None:
@@ -68,6 +75,15 @@ def test_normalize_gate_output_maps_relocated_paths_and_registry_digest() -> Non
     assert "<TREE>/config/thresholds/APAC_MAS_BASELINE.json" in norm
     assert "matplotlib-<TMP>" in norm
     assert "manifest_sha256=<SHA>" in norm
+
+    eu_raw = (
+        f"{tree}/.venv/lib/python3.12/site-packages/cage_jurisdiction_eu_ecb"
+        "/data/thresholds/EU_ECB_BASELINE.json\n"
+    )
+    eu_norm = dry_run.normalize_gate_output_for_parity(
+        "check_jurisdiction_registry", eu_raw, tree, workdir
+    )
+    assert "<TREE>/config/thresholds/EU_ECB_BASELINE.json" in eu_norm
 
 
 def test_evaluate_parity_allows_new_package_file_growth_but_rejects_drops() -> None:
@@ -392,4 +408,60 @@ def test_evaluate_post_relocation_results_fails_closed_on_every_defect() -> None
         shadowed_legacy_files=("shadowed legacy file",),
         probe_error="probe failed",
         unguarded_mutations=("unguarded",),
+    ).all_errors()
+
+
+def test_evaluate_parity_eu_code_moves_allows_exact_delta_and_rejects_wrong_delta() -> (
+    None
+):
+    ids = ["tests/a.py::test_1"]
+    res = {"tests/a.py::test_1": _case("passed")}
+    u_ib = dry_run.GateResult(
+        name="check_import_boundaries",
+        rc=0,
+        expected_rc=0,
+        normalized_output="Forward scan: 205 files in src/gateway/",
+    )
+    r_ib_exact = dry_run.GateResult(
+        name="check_import_boundaries",
+        rc=0,
+        expected_rc=0,
+        normalized_output="Forward scan: 203 files in src/gateway/",
+    )
+    r_ib_wrong = dry_run.GateResult(
+        name="check_import_boundaries",
+        rc=0,
+        expected_rc=0,
+        normalized_output="Forward scan: 202 files in src/gateway/",
+    )
+    assert (
+        dry_run.evaluate_parity_results(
+            untouched_collected=ids,
+            relocated_collected=ids,
+            untouched_results=res,
+            relocated_results=res,
+            untouched_gates={"check_import_boundaries": u_ib},
+            relocated_gates={"check_import_boundaries": r_ib_exact},
+            relocated_code_moves=2,
+        ).all_errors()
+        == []
+    )
+    # Without relocated_code_moves or with wrong delta (-3 instead of -2), fail closed.
+    assert dry_run.evaluate_parity_results(
+        untouched_collected=ids,
+        relocated_collected=ids,
+        untouched_results=res,
+        relocated_results=res,
+        untouched_gates={"check_import_boundaries": u_ib},
+        relocated_gates={"check_import_boundaries": r_ib_exact},
+        relocated_code_moves=0,
+    ).all_errors()
+    assert dry_run.evaluate_parity_results(
+        untouched_collected=ids,
+        relocated_collected=ids,
+        untouched_results=res,
+        relocated_results=res,
+        untouched_gates={"check_import_boundaries": u_ib},
+        relocated_gates={"check_import_boundaries": r_ib_wrong},
+        relocated_code_moves=2,
     ).all_errors()
