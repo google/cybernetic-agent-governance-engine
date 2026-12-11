@@ -33,6 +33,7 @@ from src.gateway.governance.jurisdiction.catalog import (
     load_catalog,
     load_runtime_metadata,
     load_runtime_metadata_optional,
+    resolve_logical_artifact,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
@@ -277,30 +278,32 @@ def test_runtime_cold_store_and_webhook_strict_subset_mutations(
         "ap-southeast-1",
         "ap-southeast-2",
     }
-    for region in ("US_FED", "EU_ECB"):
+    base_cat = json.loads(
+        (REPO_ROOT / "config" / "jurisdictions.json").read_text(encoding="utf-8")
+    )
+    for region, entry in base_cat["jurisdictions"].items():
         meta = load_runtime_metadata(region)
-        assert meta.cold_store is None
         rule = get_regional_rule(region)
-        assert set(meta.webhook_allowed_region_suffixes) < set(rule.allowed_locations)
+        if entry["origin"] == "in_tree":
+            assert meta.cold_store is None
+            assert set(meta.webhook_allowed_region_suffixes) < set(
+                rule.allowed_locations
+            )
+        else:
+            assert meta.cold_store is not None
+            assert set(meta.webhook_allowed_region_suffixes) < set(
+                meta.cold_store.allowed_locations
+            )
+            assert rule.allowed_locations == meta.cold_store.allowed_locations
     assert set(apac_meta.webhook_allowed_region_suffixes) < set(
         apac_meta.cold_store.allowed_locations
     )
 
     # Plant mutations on a staged package runtime metadata file
-    base_rt_path = (
-        REPO_ROOT
-        / "packages"
-        / "cage-jurisdiction-apac-mas"
-        / "src"
-        / "cage_jurisdiction_apac_mas"
-        / "data"
-        / "jurisdictions"
-        / "APAC_MAS_RUNTIME.json"
+    base_rt_path = resolve_logical_artifact(
+        "config/jurisdictions/APAC_MAS_RUNTIME.json", repo_root=REPO_ROOT
     )
     base_rt = json.loads(base_rt_path.read_text(encoding="utf-8"))
-    base_cat = json.loads(
-        (REPO_ROOT / "config" / "jurisdictions.json").read_text(encoding="utf-8")
-    )
 
     def _stage_and_load(mutated_rt: dict) -> None:
         sub = tmp_path / "case"

@@ -361,6 +361,59 @@ def test_is_apac_mas_relocated_detects_in_tree_package_and_mixed_states(
         dry_run.is_apac_mas_relocated(tmp_path)
 
 
+def test_is_eu_ecb_relocated_detects_in_tree_package_and_mixed_states(
+    tmp_path: Path,
+) -> None:
+    import json
+
+    (tmp_path / "config").mkdir(parents=True)
+    cat = tmp_path / "config" / "jurisdictions.json"
+    cat.write_text(
+        json.dumps({"jurisdictions": {"EU_ECB": {"origin": "in_tree"}}}),
+        encoding="utf-8",
+    )
+    assert dry_run.is_eu_ecb_relocated(tmp_path) is False
+
+    cat.write_text(
+        json.dumps({"jurisdictions": {"EU_ECB": {"origin": "package"}}}),
+        encoding="utf-8",
+    )
+    for art in jr.EU_ECB_ARTIFACTS:
+        p = tmp_path / art.relocated
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("{}", encoding="utf-8")
+    rt = (
+        tmp_path
+        / dry_run.EU_PKG_DIR_REL
+        / "src"
+        / dry_run.EU_IMPORT_PKG
+        / dry_run.EU_RUNTIME_RESOURCE
+    )
+    rt.parent.mkdir(parents=True, exist_ok=True)
+    rt.write_text("{}", encoding="utf-8")
+    for _src, dst in jr.EU_ECB_CODE_MOVES:
+        p = tmp_path / dst
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("# spi module\n", encoding="utf-8")
+
+    assert dry_run.is_eu_ecb_relocated(tmp_path) is True
+    dry_run.relocate_eu_ecb_tree(tmp_path)
+
+    # Mixed state: legacy code module alongside origin='package' fails closed.
+    shadow_code = tmp_path / jr.EU_ECB_CODE_MOVES[0][0]
+    shadow_code.parent.mkdir(parents=True, exist_ok=True)
+    shadow_code.write_text("# shadow\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="Mixed EU_ECB state"):
+        dry_run.is_eu_ecb_relocated(tmp_path)
+    shadow_code.unlink()
+
+    # Incomplete state: missing relocated SPI module fails closed.
+    code_dst = tmp_path / jr.EU_ECB_CODE_MOVES[0][1]
+    code_dst.unlink()
+    with pytest.raises(RuntimeError, match="Incomplete EU_ECB package relocation"):
+        dry_run.is_eu_ecb_relocated(tmp_path)
+
+
 def test_evaluate_post_relocation_results_fails_closed_on_every_defect() -> None:
     ids = ["tests/a.py::test_1", "tests/b.py::test_2"]
     res = {i: _case("passed") for i in ids}

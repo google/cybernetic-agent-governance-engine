@@ -24,6 +24,7 @@ import pytest
 import yaml
 
 from scripts import check_lula_stub_count as gate
+from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
@@ -712,8 +713,9 @@ class TestGdprArt22Posture:
     def test_eu_ecb_ssp_repoints_gdpr_art22_to_require_approval_and_marks_contest_planned(
         self,
     ) -> None:
-        ssp_path = (
-            REPO_ROOT / "compliance" / "oscal" / "system-security-plan-eu-ecb.yaml"
+        ssp_path = resolve_logical_artifact(
+            "compliance/oscal/system-security-plan-eu-ecb.yaml",
+            repo_root=REPO_ROOT,
         )
         raw = ssp_path.read_text(encoding="utf-8")
         assert "hitl_escalator" not in raw.lower()
@@ -765,9 +767,11 @@ class TestGdprArt22Posture:
     def test_gdpr_art22_and_human_ai_config_lula_manifests_drop_dead_hitl_escalator(
         self,
     ) -> None:
-        gdpr_raw = (LULA_DIR / "lula-validation-gdpr-art22.yaml").read_text(
-            encoding="utf-8"
+        gdpr_path = resolve_logical_artifact(
+            "compliance/lula/lula-validation-gdpr-art22.yaml",
+            repo_root=REPO_ROOT,
         )
+        gdpr_raw = gdpr_path.read_text(encoding="utf-8")
         assert "hitl_escalator" not in gdpr_raw.lower()
         assert "hitl escalator" not in gdpr_raw.lower()
         assert "REQUIRE_APPROVAL" in gdpr_raw
