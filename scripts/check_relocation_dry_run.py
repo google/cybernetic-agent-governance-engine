@@ -1666,6 +1666,40 @@ def _run_probe(
             "repo_root=Path.cwd(), allow_source_package_fallback=False, allow_in_tree_fallback=False)\n"
             "assert 'site-packages' in str(p), f'expected installed .dist-info resolution, got {p}'\n"
         )
+        if region == "EU_ECB":
+            script += (
+                "\nimport asyncio\n"
+                "from datetime import datetime, timedelta, timezone\n"
+                "from opentelemetry.sdk.trace import TracerProvider\n"
+                "from cage_jurisdiction_spi.consequence_magnitude import ConsequenceMagnitudes\n"
+                "from src.cage_finance import CONSEQUENCE_MAGNITUDES\n"
+                "from src.gateway.governance.contracts import ReadOnlyTier\n"
+                "from src.gateway.governance.jurisdiction import load_obligation_module\n"
+                "from src.gateway.governance.seams.normative import ValidationResult\n"
+                "mod = load_obligation_module('EU_ECB')\n"
+                "assert 'site-packages' in str(getattr(mod, '__file__', '')), "
+                "f'expected installed SPI module, got {mod!r}'\n"
+                "class _ProbeProvider:\n"
+                "    def __init__(self, admitted: bool):\n"
+                "        self._admitted = admitted\n"
+                "    async def fetch_baseline(self, region): raise NotImplementedError\n"
+                "    async def validate_fria(self, payload): return ValidationResult(admitted=self._admitted)\n"
+                "    async def submit_evidence(self, receipt): raise NotImplementedError\n"
+                "mags = ConsequenceMagnitudes(CONSEQUENCE_MAGNITUDES)\n"
+                "fresh = {'assessed_at': (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()}\n"
+                "with TracerProvider().get_tracer('probe').start_as_current_span('probe'):\n"
+                "    c_allow = mod.contribution("
+                "provider=_ProbeProvider(True), assessment_lookup=lambda _a: fresh, "
+                "caller_identity=lambda: 'probe-caller', consequence_magnitudes=mags)\n"
+                "    assert len(c_allow.tiers) == 1 and isinstance(c_allow.tiers[0], ReadOnlyTier), c_allow.tiers\n"
+                "    v_allow = asyncio.run(c_allow.tiers[0].evaluate('execute_trade', {'amount': 100}))\n"
+                "    assert v_allow == [], f'expected empty violations on ALLOW, got {v_allow}'\n"
+                "    c_deny = mod.contribution("
+                "provider=_ProbeProvider(False), assessment_lookup=lambda _a: fresh, "
+                "caller_identity=lambda: 'probe-caller', consequence_magnitudes=mags)\n"
+                "    v_deny = asyncio.run(c_deny.tiers[0].evaluate('execute_trade', {'amount': 100}))\n"
+                "    assert len(v_deny) == 1 and v_deny[0].code == 'FRIA_REJECTED', f'expected FRIA_REJECTED, got {v_deny}'\n"
+            )
     proc = _run_cmd([str(py), "-c", script], cwd=tree, env=env, timeout=120.0)
     if proc.returncode != 0:
         raise RuntimeError(
@@ -1865,19 +1899,23 @@ def _verify_mutations(
     return lost, unguarded
 
 
-def _check_relocated_logical_artifacts(relocated: Path) -> list[str]:
+def _check_relocated_logical_artifacts(
+    relocated: Path, *, region: str = "APAC_MAS"
+) -> list[str]:
     missing: list[str] = []
     census_paths = sorted(
         p.relative_to(relocated).as_posix()
         for p in (relocated / "compliance" / "oscal").rglob("*.jsonl")
     )
-    # Include both regional SSPs and all moved APAC_MAS logical paths.
+    # Include both regional SSPs and all moved APAC_MAS / EU_ECB logical paths.
     logical_paths = sorted(
         {
             *BYTE_PARITY_LOGICAL_PATHS,
             *census_paths,
             *(art.legacy for art in jr.ARTIFACTS),
             APAC_RUNTIME_LOGICAL,
+            *(art.legacy for art in jr.EU_ECB_ARTIFACTS),
+            EU_RUNTIME_LOGICAL,
         }
     )
     for logical in logical_paths:
@@ -1893,6 +1931,11 @@ def _check_relocated_logical_artifacts(relocated: Path) -> list[str]:
             continue
         if not resolved.is_file():
             missing.append(f"Resolved artifact file missing for {logical}: {resolved}")
+    if region == "EU_ECB":
+        for _src, dst in jr.EU_ECB_CODE_MOVES:
+            dst_path = relocated / dst
+            if not dst_path.is_file():
+                missing.append(f"Relocated EU_ECB SPI module missing: {dst}")
     return missing
 
 
@@ -1905,20 +1948,35 @@ def _verify_post_relocation_mutations(
     r_base_all: Mapping[str, jr.CaseResult],
     r_gates: Mapping[str, GateResult],
     logs_dir: Path,
+    region: str = "APAC_MAS",
 ) -> list[str]:
-    """Verify all 8 planted defects still fire >= 1 detector on relocated ``HEAD``."""
+    """Verify all planted defects for ``region`` still fire >= 1 detector on relocated ``HEAD``."""
+    detectors_map = (
+        EU_ECB_MUTATION_DETECTORS if region == "EU_ECB" else MUTATION_DETECTORS
+    )
+    mutations_by_key = (
+        jr.EU_ECB_MUTATIONS_BY_KEY if region == "EU_ECB" else jr.MUTATIONS_BY_KEY
+    )
+    artifacts_by_key = (
+        jr.EU_ECB_ARTIFACTS_BY_KEY if region == "EU_ECB" else jr.ARTIFACTS_BY_KEY
+    )
+    refresh_fn = (
+        refresh_relocated_eu_ecb_metadata
+        if region == "EU_ECB"
+        else refresh_relocated_apac_metadata
+    )
     unguarded: list[str] = []
-    for key, (candidate_targets, candidate_gate_names) in MUTATION_DETECTORS.items():
+    for key, (candidate_targets, candidate_gate_names) in detectors_map.items():
         print(f"  [mutation] planting {key}...")
-        mutation = jr.MUTATIONS_BY_KEY[key]
-        artifact = jr.ARTIFACTS_BY_KEY[key]
+        mutation = mutations_by_key[key]
+        artifact = artifacts_by_key[key]
         r_target = relocated / artifact.relocated
         r_orig = r_target.read_text(encoding="utf-8")
         r_cat_path = relocated / "config" / "jurisdictions.json"
         r_cat_orig = r_cat_path.read_text(encoding="utf-8")
         try:
             r_target.write_text(mutation.apply(r_orig), encoding="utf-8")
-            refresh_relocated_apac_metadata(relocated)
+            refresh_fn(relocated)
 
             r_mut_res = _run_serial_nodeids(
                 relocated,
@@ -1966,7 +2024,7 @@ def _verify_post_relocation_mutations(
         finally:
             r_target.write_text(r_orig, encoding="utf-8")
             r_cat_path.write_text(r_cat_orig, encoding="utf-8")
-            refresh_relocated_apac_metadata(relocated)
+            refresh_fn(relocated)
     return unguarded
 
 
@@ -2013,6 +2071,10 @@ def _prepare_parity_trees(
 def _run_post_relocation_parity_leg(
     args: argparse.Namespace, workdir: Path, logs_dir: Path
 ) -> list[str]:
+    region = getattr(args, "region", "APAC_MAS")
+    detectors_map = (
+        EU_ECB_MUTATION_DETECTORS if region == "EU_ECB" else MUTATION_DETECTORS
+    )
     relocated = workdir / "trees" / "relocated"
     clone_tree(
         source=args.source,
@@ -2021,22 +2083,31 @@ def _run_post_relocation_parity_leg(
         snapshot_worktree=args.snapshot_worktree,
     )
     setup_venv(relocated, workdir, name="relocated", offline=args.offline)
-    shadowed = _shadowed_legacy_apac_files(relocated)
+    shadowed = (
+        _shadowed_legacy_eu_files(relocated)
+        if region == "EU_ECB"
+        else _shadowed_legacy_apac_files(relocated)
+    )
     if not shadowed:
-        is_apac_mas_relocated(relocated)
+        if region == "EU_ECB":
+            is_eu_ecb_relocated(relocated)
+        else:
+            is_apac_mas_relocated(relocated)
     r_env = _tree_env(relocated, workdir, name="relocated")
 
-    print("[parity/post-6b] collecting tests in relocated tree...")
+    print(f"[parity/post-{region}] collecting tests in relocated tree...")
     r_collected = _collect_nodeids(relocated, r_env, args.test_paths)
     r_results: dict[str, jr.CaseResult] = {}
     serial_r: dict[str, jr.CaseResult] = {}
     if not args.skip_suite:
-        print(f"[parity/post-6b] running pytest suite ({len(r_collected)} tests)...")
+        print(
+            f"[parity/post-{region}] running pytest suite ({len(r_collected)} tests)..."
+        )
         r_results = _run_pytest_with_recovery(
             relocated,
             r_env,
             r_collected,
-            tag="post6b_r",
+            tag=f"post_{region}_r",
             logs_dir=logs_dir,
             workers=args.workers,
             targets=args.test_paths or (),
@@ -2047,18 +2118,20 @@ def _run_post_relocation_parity_leg(
         )
         if bad_ids:
             print(
-                f"[parity/post-6b] serially re-running {len(bad_ids)} failing test(s)..."
+                f"[parity/post-{region}] serially re-running {len(bad_ids)} failing test(s)..."
             )
             serial_r = _run_serial_nodeids(
                 relocated,
                 r_env,
                 bad_ids,
                 collected=r_collected,
-                tag="post6b_serial_r",
+                tag=f"post_{region}_serial_r",
                 logs_dir=logs_dir,
             )
 
-    print(f"[parity/post-6b] running {len(ALL_EXACT_GATES)} CI and exporter gates...")
+    print(
+        f"[parity/post-{region}] running {len(ALL_EXACT_GATES)} CI and exporter gates..."
+    )
     r_gates: dict[str, GateResult] = {}
     with ThreadPoolExecutor(max_workers=4) as pool:
         r_futs = {
@@ -2068,10 +2141,10 @@ def _run_post_relocation_parity_leg(
         for spec in ALL_EXACT_GATES:
             r_gates[spec.name] = r_futs[spec.name].result()
 
-    missing_artifacts = _check_relocated_logical_artifacts(relocated)
+    missing_artifacts = _check_relocated_logical_artifacts(relocated, region=region)
     probe_error: str | None = None
     try:
-        _run_probe(relocated, r_env, verify_installed_dist=True)
+        _run_probe(relocated, r_env, verify_installed_dist=True, region=region)
     except RuntimeError as exc:
         probe_error = str(exc)
 
@@ -2081,22 +2154,18 @@ def _run_post_relocation_parity_leg(
             r_base_all = dict(r_results)
         else:
             all_targets = sorted(
-                {
-                    target
-                    for targets, _ in MUTATION_DETECTORS.values()
-                    for target in targets
-                }
+                {target for targets, _ in detectors_map.values() for target in targets}
             )
             r_base_all = _run_serial_nodeids(
                 relocated,
                 r_env,
                 all_targets,
                 collected=r_collected,
-                tag="post6b_mut_base",
+                tag=f"post_{region}_mut_base",
                 logs_dir=logs_dir,
             )
         print(
-            f"[parity/post-6b] verifying all {len(MUTATION_DETECTORS)} planted mutations..."
+            f"[parity/post-{region}] verifying all {len(detectors_map)} planted mutations..."
         )
         unguarded = _verify_post_relocation_mutations(
             relocated=relocated,
@@ -2106,10 +2175,11 @@ def _run_post_relocation_parity_leg(
             r_base_all=r_base_all,
             r_gates=r_gates,
             logs_dir=logs_dir,
+            region=region,
         )
 
     shadowed_msgs = [
-        f"Shadowed legacy APAC_MAS file still on disk: {p}" for p in shadowed
+        f"Shadowed legacy {region} file still on disk: {p}" for p in shadowed
     ]
     report = evaluate_post_relocation_results(
         collected=r_collected,
@@ -2126,11 +2196,11 @@ def _run_post_relocation_parity_leg(
 
 
 def run_parity_leg(args: argparse.Namespace, workdir: Path) -> list[str]:
-    """Execute the full parity leg comparing untouched HEAD vs relocated APAC_MAS."""
+    """Execute the full parity leg for ``args.region`` (APAC_MAS or EU_ECB)."""
     logs_dir = workdir / "logs" / "parity"
     logs_dir.mkdir(parents=True, exist_ok=True)
     if (
-        args.region == "APAC_MAS"
+        args.region in ("APAC_MAS", "EU_ECB")
         and args.untouched_rev is None
         and args.rev == "HEAD"
         and not args.snapshot_worktree
@@ -2139,7 +2209,7 @@ def run_parity_leg(args: argparse.Namespace, workdir: Path) -> list[str]:
         if probe_catalog.is_file():
             doc = json.loads(probe_catalog.read_text(encoding="utf-8"))
             if (
-                doc.get("jurisdictions", {}).get("APAC_MAS", {}).get("origin")
+                doc.get("jurisdictions", {}).get(args.region, {}).get("origin")
                 == "package"
             ):
                 return _run_post_relocation_parity_leg(args, workdir, logs_dir)
@@ -2157,7 +2227,7 @@ def run_parity_leg(args: argparse.Namespace, workdir: Path) -> list[str]:
             else is_apac_mas_relocated(probe_dir)
         )
         shutil.rmtree(probe_dir, ignore_errors=True)
-        if already_relocated and args.region == "APAC_MAS":
+        if already_relocated:
             return _run_post_relocation_parity_leg(args, workdir, logs_dir)
     untouched, relocated, u_env, r_env = _prepare_parity_trees(args, workdir)
 

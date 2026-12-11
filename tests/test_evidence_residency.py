@@ -57,6 +57,7 @@ from src.gateway.governance.jurisdiction.catalog import (
     compute_content_tree_sha256,
     compute_manifest_sha256,
     load_catalog,
+    resolve_logical_artifact,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
@@ -129,11 +130,10 @@ def _stage_residency_workspace(
     )
     entry = copy.deepcopy(real_catalog["jurisdictions"][region])
 
-    rt_sample = json.loads(
-        (real_repo / "config" / "jurisdictions" / "EU_ECB_RUNTIME.json").read_text(
-            encoding="utf-8"
-        )
+    rt_path = resolve_logical_artifact(
+        "config/jurisdictions/EU_ECB_RUNTIME.json", repo_root=real_repo
     )
+    rt_sample = json.loads(rt_path.read_text(encoding="utf-8"))
     rt_sample["region"] = region
     if include_cold_store:
         rt_sample["evidence"]["cold_store"] = {
