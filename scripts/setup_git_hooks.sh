@@ -87,6 +87,7 @@ gate_scripts=(
   scripts/check_import_boundaries.py
   scripts/check_posture_guard_integrity.py
   scripts/check_model_free_install.py
+  scripts/check_orjson_closure.py
   scripts/check_conformance_sync.py
   scripts/check_client_sdk_sync.py
   scripts/check_jurisdiction_registry.py

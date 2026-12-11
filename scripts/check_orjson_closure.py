@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Self-enforcing closure & expiry gate for accepted `orjson` advisories (POAM-2026-311).
+
+CAGE accepts the unpatched `orjson==3.11.9` advisories (`PYSEC-2026-4405`,
+`PYSEC-2026-4403`, `PYSEC-2026-4406`; `CVE-2026-111182`) with an expiry of
+`2027-01-15` strictly because:
+
+1. `orjson` is absent from the base install and from every shipped production
+   container closure (`src/gateway/Dockerfile`, `src/compliance_bridge/Dockerfile`,
+   `src/integrations/inference_stub/Dockerfile`).
+2. In `uv.lock`, only the schema-bound LangGraph/LangSmith packages
+   (`langgraph-api`, `langgraph-checkpoint-redis`, `langgraph-sdk`, `langsmith`)
+   depend directly on `orjson`, so attacker-controlled JSON object keys do not
+   reach `orjson.loads()`.
+3. Workflow `--ignore-vuln` suppressions for these three PYSEC IDs in
+   `.github/workflows/dependency-review.yml` and `.github/workflows/security-scan.yml`
+   remain bounded to `DEFAULT_SUPPRESSION_EXPIRY` (`2027-01-15`) and must be
+   removed once `orjson` leaves `uv.lock` or is upgraded past `3.11.9`.
+
+If a dependency change pulls `orjson` into a production image closure, introduces a
+new direct `orjson` dependent, or lets the suppression pass its expiry date, this
+gate fails closed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import shlex
+import sys
+from collections.abc import Iterable, Iterator
+from collections.abc import Set as AbstractSet
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import tomllib
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from scripts.check_model_free_install import (  # noqa: E402
+    _instructions,
+    _load_lock,
+    closure,
+    dockerfile_extras,
+    normalize,
+)
+
+GATE_FINDING = "POAM-2026-311"
+DEFAULT_SUPPRESSION_EXPIRY = date(2027, 1, 15)
+UNPATCHED_ORJSON_VERSION = "3.11.9"
+SUPPRESSED_ORJSON_VULNS = frozenset(
+    {
+        "PYSEC-2026-4405",
+        "PYSEC-2026-4403",
+        "PYSEC-2026-4406",
+    }
+)
+PRODUCTION_IMAGE_DOCKERFILES: tuple[str, ...] = (
+    "src/gateway/Dockerfile",
+    "src/compliance_bridge/Dockerfile",
+    "src/integrations/inference_stub/Dockerfile",
+)
+ALLOWED_ORJSON_DIRECT_PARENTS = frozenset(
+    {
+        "langgraph-api",
+        "langgraph-checkpoint-redis",
+        "langgraph-sdk",
+        "langsmith",
+    }
+)
+SUPPRESSION_WORKFLOWS: tuple[str, ...] = (
+    ".github/workflows/dependency-review.yml",
+    ".github/workflows/security-scan.yml",
+)
+
+_FORBIDDEN_PIP_PACKAGES = frozenset({"orjson"}) | ALLOWED_ORJSON_DIRECT_PARENTS
+_WORD_BREAKS = " \t\n;|&()<>"
+_IGNORE_VULN_RE = re.compile(r"(?<![\w-])--ignore-vuln(?:=|[ \t]+)([^\s;|&()<>]+)")
+
+
+def _dockerfile_pip_packages(dockerfile: str, forbidden: AbstractSet[str]) -> list[str]:
+    """Return any package from ``forbidden`` installed directly via ``pip install``."""
+    found: list[str] = []
+    for line in _instructions(dockerfile):
+        if not re.search(r"\bpip\s+install\b", line):
+            continue
+        try:
+            tokens = shlex.split(line, comments=True)
+        except ValueError:
+            tokens = line.split()
+        for token in tokens:
+            if token.startswith("-") or "://" in token or "/" in token:
+                continue
+            requirement = re.split(r"[\[<>=!~;@ ]", token, maxsplit=1)[0]
+            norm = normalize(requirement) if requirement else ""
+            if norm in forbidden:
+                found.append(norm)
+    return found
+
+
+def _iter_run_scripts(node: Any) -> Iterator[str]:
+    """Yield every ``run`` string inside a parsed GitHub Actions workflow."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "run" and isinstance(value, str):
+                yield value
+            else:
+                yield from _iter_run_scripts(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _iter_run_scripts(item)
+
+
+def _strip_shell_comments(script: str) -> tuple[str, list[str]]:
+    """Separate bash code from unquoted ``#`` comments, joining line continuations."""
+    code: list[str] = []
+    comments: list[str] = []
+    quote = ""
+    i = 0
+    while i < len(script):
+        char = script[i]
+        if char == "\\" and quote != "'" and i + 1 < len(script):
+            escaped = script[i + 1]
+            code.append(" " if escaped == "\n" else char + escaped)
+            i += 2
+            continue
+        if quote:
+            if char == quote:
+                quote = ""
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (i == 0 or script[i - 1] in _WORD_BREAKS):
+            end = script.find("\n", i)
+            end = len(script) if end == -1 else end
+            comments.append(script[i + 1 : end])
+            i = end
+            continue
+        code.append(char)
+        i += 1
+    return "".join(code), comments
+
+
+def _orjson_direct_parents(by_name: dict[str, list[dict[str, Any]]]) -> set[str]:
+    """Return normalized names of all locked packages depending directly on ``orjson``."""
+    parents: set[str] = set()
+    for pkg_list in by_name.values():
+        for pkg in pkg_list:
+            pkg_name = normalize(pkg["name"])
+            dep_lists: list[list[dict[str, Any]]] = [
+                list(pkg.get("dependencies", [])),
+                *[list(v) for v in pkg.get("optional-dependencies", {}).values()],
+                *[list(v) for v in pkg.get("dev-dependencies", {}).values()],
+            ]
+            for deps in dep_lists:
+                if any(normalize(dep["name"]) == "orjson" for dep in deps):
+                    parents.add(pkg_name)
+                    break
+    return parents
+
+
+def check(
+    root: Path,
+    *,
+    as_of: date | None = None,
+    expiry: date = DEFAULT_SUPPRESSION_EXPIRY,
+) -> list[str]:
+    """Return every violation of the ``POAM-2026-311`` invariants."""
+    check_date = as_of or date.today()
+    violations: list[str] = []
+
+    pyproject_path = root / "pyproject.toml"
+    lock_path = root / "uv.lock"
+    project = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))["project"]
+    project_name = normalize(project["name"])
+    by_name = _load_lock(lock_path)
+    if project_name not in by_name:
+        return [f"uv.lock has no entry for the project ({project_name}); run `uv lock`"]
+
+    declared_extras = {
+        normalize(extra)
+        for package in by_name[project_name]
+        for extra in package.get("optional-dependencies", {})
+    }
+
+    def check_closure(label: str, extras: Iterable[str]) -> None:
+        paths = closure(by_name, project_name, extras)
+        if "orjson" in paths:
+            violations.append(
+                f"{label} resolves orjson via {' -> '.join(paths['orjson'])}"
+            )
+
+    check_closure("base install", ())
+
+    for rel_df in PRODUCTION_IMAGE_DOCKERFILES:
+        df_path = root / rel_df
+        df_text = df_path.read_text(encoding="utf-8")
+        extras, problems = dockerfile_extras(df_text)
+        violations += [f"{rel_df}: {problem}" for problem in problems]
+        unknown = sorted(
+            normalize(extra)
+            for extra in extras
+            if normalize(extra) not in declared_extras
+        )
+        violations += [
+            f"{rel_df}: extra {extra!r} is not declared in uv.lock" for extra in unknown
+        ]
+        check_closure(
+            f"{rel_df} (extras: {', '.join(sorted(extras)) or 'none'})", extras
+        )
+        for pkg in _dockerfile_pip_packages(df_text, _FORBIDDEN_PIP_PACKAGES):
+            violations.append(f"{rel_df}: `pip install` names {pkg}")
+
+    unexpected_parents = sorted(
+        _orjson_direct_parents(by_name) - ALLOWED_ORJSON_DIRECT_PARENTS
+    )
+    for parent in unexpected_parents:
+        violations.append(
+            f"uv.lock: {parent} depends directly on orjson outside allowlisted "
+            f"LangGraph/LangSmith callers {sorted(ALLOWED_ORJSON_DIRECT_PARENTS)}"
+        )
+
+    locked_orjson = [str(pkg["version"]) for pkg in by_name.get("orjson", [])]
+    workflows_dir = root / ".github" / "workflows"
+    workflow_files = sorted(
+        [*workflows_dir.glob("*.yml"), *workflows_dir.glob("*.yaml")]
+    )
+    if not workflow_files:
+        violations.append(f"no workflow files found under {workflows_dir}")
+        return violations
+
+    suppressed_by_workflow: dict[str, set[str]] = {}
+    for wf_path in workflow_files:
+        rel_wf = wf_path.relative_to(root).as_posix()
+        parsed = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+        wf_suppressions: set[str] = set()
+        for script in _iter_run_scripts(parsed):
+            code, comments = _strip_shell_comments(script)
+            run_ids = {
+                match.group(1).strip("'\"") for match in _IGNORE_VULN_RE.finditer(code)
+            }
+            scoped_ids = run_ids & SUPPRESSED_ORJSON_VULNS
+            if not scoped_ids:
+                continue
+            wf_suppressions.update(scoped_ids)
+            comment_blob = "\n".join(comments)
+            if GATE_FINDING not in comment_blob:
+                violations.append(
+                    f"{rel_wf}: --ignore-vuln comment must cite {GATE_FINDING}"
+                )
+            if expiry.isoformat() not in comment_blob:
+                violations.append(
+                    f"{rel_wf}: --ignore-vuln comment must record expiry {expiry.isoformat()}"
+                )
+        if wf_suppressions:
+            suppressed_by_workflow[rel_wf] = wf_suppressions
+
+    if suppressed_by_workflow:
+        if check_date > expiry:
+            violations.append(
+                f"orjson pip-audit suppression expired on {expiry.isoformat()} "
+                f"(checked as-of {check_date.isoformat()}); upgrade/remove orjson "
+                f"or re-authorize {GATE_FINDING}"
+            )
+        if locked_orjson != [UNPATCHED_ORJSON_VERSION]:
+            violations.append(
+                f"stale orjson suppression in {sorted(suppressed_by_workflow)}: "
+                f"uv.lock has orjson={locked_orjson or ['absent']} instead of "
+                f"[{UNPATCHED_ORJSON_VERSION!r}]"
+            )
+        for rel_wf, ids in sorted(suppressed_by_workflow.items()):
+            if rel_wf not in SUPPRESSION_WORKFLOWS:
+                violations.append(
+                    f"{rel_wf}: unexpected workflow suppressing {sorted(ids)}"
+                )
+        for expected_wf in SUPPRESSION_WORKFLOWS:
+            actual = suppressed_by_workflow.get(expected_wf, set())
+            if actual != SUPPRESSED_ORJSON_VULNS:
+                violations.append(
+                    f"{expected_wf}: expected exact suppression set "
+                    f"{sorted(SUPPRESSED_ORJSON_VULNS)}, got {sorted(actual)}"
+                )
+
+    return violations
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--root", type=Path, default=REPO_ROOT)
+    parser.add_argument(
+        "--as-of",
+        type=date.fromisoformat,
+        default=None,
+        help="Override current date (YYYY-MM-DD) for deterministic expiry checks.",
+    )
+    args = parser.parse_args(argv)
+    violations = check(args.root, as_of=args.as_of)
+    if violations:
+        print(f"❌ orjson closure & expiry gate failed ({GATE_FINDING}):")
+        for violation in violations:
+            print(f"   • {violation}")
+        return 1
+    print(
+        f"✅ orjson closure & expiry gate ({GATE_FINDING}): base install and all "
+        f"{len(PRODUCTION_IMAGE_DOCKERFILES)} production image closures exclude orjson; "
+        f"suppression bounded through {DEFAULT_SUPPRESSION_EXPIRY.isoformat()}."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -119,6 +119,8 @@ lint:
 	@uv lock --check
 	@echo "==> Checking the base install and gateway image are model-free..."
 	@uv run python scripts/check_model_free_install.py
+	@echo "==> Checking orjson remains excluded from production image closures and suppression expiry..."
+	@uv run python scripts/check_orjson_closure.py
 	@echo "==> Verifying CAGE Client SDK dual-tree parity..."
 	@uv run python scripts/check_client_sdk_sync.py --verbose
 	@echo "==> Verifying jurisdiction catalog schema and baseline lockstep..."
