@@ -190,7 +190,13 @@ def test_workflow_inventory_is_complete_and_classified() -> None:
 
 
 def test_no_workflow_uses_continue_on_error_true() -> None:
-    """No job, step, or matrix entry in .github/workflows/*.yml may set continue-on-error: true."""
+    """No workflow step sets continue-on-error: true except bounded attest retries paired with a fail-closed terminal step."""
+    allowed_retry_steps = {
+        ("review-bypass-attestation.yml", "attest_attempt_1"),
+        ("review-bypass-attestation.yml", "attest_attempt_2"),
+        ("review-bypass-ledger.yml", "attest_attempt_1"),
+        ("review-bypass-ledger.yml", "attest_attempt_2"),
+    }
     violations: list[str] = []
     for path, data in _iter_workflows():
         jobs = data.get("jobs", {}) or {}
@@ -215,11 +221,24 @@ def test_no_workflow_uses_continue_on_error_true() -> None:
                             "sets continue_on_error: true"
                         )
 
-            for idx, step in enumerate(job.get("steps", []) or []):
+            steps = job.get("steps", []) or []
+            terminal_attest = next(
+                (s for s in steps if isinstance(s, dict) and s.get("id") == "attest"),
+                None,
+            )
+            for idx, step in enumerate(steps):
                 if not isinstance(step, dict):
                     continue
                 step_name = step.get("name", f"step[{idx}]")
+                step_id = str(step.get("id") or "")
                 if step.get("continue-on-error") is True:
+                    if (
+                        (path.name, step_id) in allowed_retry_steps
+                        and str(step.get("uses", "")).startswith("actions/attest@")
+                        and terminal_attest is not None
+                        and "continue-on-error" not in terminal_attest
+                    ):
+                        continue
                     violations.append(
                         f"{path.name}:job:{job_id}:step:{step_name!r} sets continue-on-error: true"
                     )

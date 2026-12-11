@@ -28,7 +28,9 @@
 # unreviewed and recorded"; the record discloses the bypass, says
 # `"reviewed": false`, and makes no claim about the change.
 #
-# It fails closed. No step continues on error, the recording steps run only on
+# It fails closed. Only bounded intermediate signing retries (`attest_attempt_1`,
+# `attest_attempt_2`) continue on error into the fail-closed terminal `attest`
+# step; no other step continues on error, the recording steps run only on
 # an UNREVIEWED decision, and the last step passes only on an approval or a
 # verified record, so an error anywhere leaves the check failed and the merge
 # blocked rather than unrecorded. tests/test_review_bypass_attestation.py fails
@@ -141,9 +143,43 @@ jobs:
             --output "${work}/predicate.json"
           echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
 
+      - name: Sign a record that the head is unreviewed (attempt 1)
+        id: attest_attempt_1
+        if: steps.decide.outputs.decision == 'UNREVIEWED'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: review-bypass/pr-${{ github.event.pull_request.number }}
+          subject-digest: sha256:${{ steps.subject.outputs.digest }}
+          predicate-type: https://github.com/google/cybernetic-agent-governance-engine/attestations/review-bypass/v1
+          predicate-path: ${{ runner.temp }}/review-bypass/predicate.json
+
+      - name: Wait 15s before re-signing attempt 2
+        if: steps.decide.outputs.decision == 'UNREVIEWED' && steps.attest_attempt_1.outcome != 'success'
+        run: |
+          set -euo pipefail
+          sleep 15
+
+      - name: Sign a record that the head is unreviewed (attempt 2)
+        id: attest_attempt_2
+        if: steps.decide.outputs.decision == 'UNREVIEWED' && steps.attest_attempt_1.outcome != 'success'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: review-bypass/pr-${{ github.event.pull_request.number }}
+          subject-digest: sha256:${{ steps.subject.outputs.digest }}
+          predicate-type: https://github.com/google/cybernetic-agent-governance-engine/attestations/review-bypass/v1
+          predicate-path: ${{ runner.temp }}/review-bypass/predicate.json
+
+      - name: Wait 45s before re-signing attempt 3
+        if: steps.decide.outputs.decision == 'UNREVIEWED' && steps.attest_attempt_1.outcome != 'success' && steps.attest_attempt_2.outcome != 'success'
+        run: |
+          set -euo pipefail
+          sleep 45
+
       - name: Sign a record that the head is unreviewed
         id: attest
-        if: steps.decide.outputs.decision == 'UNREVIEWED'
+        if: steps.decide.outputs.decision == 'UNREVIEWED' && steps.attest_attempt_1.outcome != 'success' && steps.attest_attempt_2.outcome != 'success'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: review-bypass/pr-${{ github.event.pull_request.number }}
@@ -187,7 +223,7 @@ jobs:
           DECISION: ${{ steps.decide.outputs.decision }}
           VERIFIED: ${{ steps.verify.outputs.verified }}
           DIGEST: ${{ steps.subject.outputs.digest }}
-          ATTESTATION_URL: ${{ steps.attest.outputs.attestation-url }}
+          ATTESTATION_URL: ${{ steps.attest_attempt_1.outputs.attestation-url || steps.attest_attempt_2.outputs.attestation-url || steps.attest.outputs.attestation-url }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
