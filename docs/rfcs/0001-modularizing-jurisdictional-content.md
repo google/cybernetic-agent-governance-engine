@@ -151,11 +151,32 @@ So the available controls stratify three ways, and only the first two are mechan
 | Control | Covers |
 |---|---|
 | Warrants | Deployer reliance on explicitly bound scalar overrides |
-| `jurisdiction-v1` conformance | Structural validity — OSCAL shape, Lula envelopes, no allow-all stubs, AST purity |
+| `jurisdiction-v1` conformance | Structural validity — OSCAL shape, Lula envelopes, no allow-all stubs, `kind: "data"` packaging checks |
 | Disclosure | Everything else: clause selection, interpretation, OSCAL prose |
 
 If external authorship happens, disclosure is the primary control for most of a module's content.
 That is a weaker position than this project usually accepts, and it is the crux of the question.
+
+### Execution boundary: `external` ⇒ `kind: "data"`
+
+If Phase 2 opens `trust_tier: "external"`, **external packages are restricted strictly to
+declarative data (`kind: "data"`, `obligation_factory: "none"`)**:
+
+- **Static data covers Phase 2's full contract.** Overridden threshold scalars (`overridden_paths`
+  backed by `NormBinding`s and institutional warrants), `jurisdiction-v1` validation, OSCAL and
+  Lula manifests, runtime crosswalk/residency metadata, and `D2` disclosure fields are all static
+  data resolved via `locate_file()` without executing package Python (`importlib.import_module()`).
+- **In-process Python sandboxing fails against untrusted code.** CPython exposes object internals
+  (`__class__`, `__subclasses__()`, frame inspection, `gc`, C extensions) inside the host process,
+  so AST and builtin checks cannot serve as a security boundary against an adversarial `external`
+  module executing inside the gateway alongside `KMS_GOVERNANCE_KEY` and Valkey credentials.
+  Pre-import AST checks (`first_party_pinned` + `kind: "spi"`) guard against accidental coupling when
+  maintainers own both source and `content_tree_sha256` — they do not make `external` code safe.
+- **`external` + `kind: "spi"` remains closed until out-of-process isolation exists.** Executable
+  third-party tiers cannot be permitted unless moved out of `importlib.import_module()` into a
+  credential-isolated, empty-egress out-of-process boundary (for example, a hardened worker or
+  `gVisor` sidecar over a Unix domain socket with brokered host RPC, matching how OPA Rego policies
+  already run outside the gateway Python process).
 
 ---
 
@@ -195,6 +216,7 @@ that makes it look like another adapter.
 ## Explicit non-commitments
 
 - No decision has been made to support external jurisdiction modules (`trust_tier: external`).
+- Even if `trust_tier: external` is enabled, external modules are restricted to `kind: "data"` (`obligation_factory: "none"`); executable `external` + `kind: "spi"` remains closed until an out-of-process capability runner exists.
 - Nothing here commits the project to a timeline, and Part 1 is not contingent on Part 2.
 - Any move to external authorship would require a separate decision with its own announcement.
 - Please do not begin work on an external jurisdiction module in reliance on this RFC.
