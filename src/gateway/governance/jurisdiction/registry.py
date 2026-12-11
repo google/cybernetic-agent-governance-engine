@@ -16,9 +16,12 @@
 
 from __future__ import annotations
 
+import ast
 import importlib
+import sys
 from collections.abc import Mapping
 from dataclasses import replace
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
@@ -30,6 +33,7 @@ from cage_jurisdiction_spi.contribution import (
 from cage_jurisdiction_spi.normative import register_runtime_initializer
 
 from src.gateway.governance.jurisdiction.catalog import (
+    JurisdictionCatalogError,
     JurisdictionEntry,
     load_catalog,
     verify_package_entry,
@@ -73,6 +77,77 @@ def _no_obligations(region: str) -> JurisdictionFactory:
     return build
 
 
+_UNSAFE_STDLIB_FOR_SPI: frozenset[str] = frozenset(
+    {
+        "ctypes",
+        "ftplib",
+        "http",
+        "importlib",
+        "marshal",
+        "pickle",
+        "shelve",
+        "smtplib",
+        "socket",
+        "subprocess",
+        "urllib",
+    }
+)
+_ALLOWED_SPI_IMPORT_ROOTS: frozenset[str] = (
+    frozenset(sys.stdlib_module_names) - _UNSAFE_STDLIB_FOR_SPI
+) | frozenset({"cage_jurisdiction_spi", "opentelemetry"})
+_FORBIDDEN_SPI_CALL_NAMES: frozenset[str] = frozenset(
+    {"eval", "exec", "compile", "__import__"}
+)
+
+
+def _check_spi_import_target(module_name: str, *, import_pkg: str, path: Path) -> None:
+    root = module_name.split(".", 1)[0]
+    if root == import_pkg or root in _ALLOWED_SPI_IMPORT_ROOTS:
+        return
+    raise JurisdictionCatalogError(
+        f"SPI package {import_pkg!r} failed AST purity check in {path.name}: "
+        f"unallowlisted import {module_name!r}"
+    )
+
+
+def _verify_package_ast(pkg_root: Path, *, import_pkg: str) -> None:
+    """AST-verify every module in an SPI jurisdiction package before importing it."""
+    py_files = sorted(pkg_root.rglob("*.py"))
+    if not py_files:
+        raise JurisdictionCatalogError(
+            f"SPI package {import_pkg!r} contains no Python modules under {pkg_root}"
+        )
+    for py_path in py_files:
+        if py_path.is_symlink():
+            raise JurisdictionCatalogError(
+                f"Symlinked SPI Python module forbidden: {py_path}"
+            )
+        try:
+            tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
+        except (OSError, SyntaxError) as exc:
+            raise JurisdictionCatalogError(
+                f"SPI package {import_pkg!r} failed AST parse on {py_path.name}: {exc}"
+            ) from exc
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    _check_spi_import_target(
+                        alias.name, import_pkg=import_pkg, path=py_path
+                    )
+            elif isinstance(node, ast.ImportFrom):
+                if node.level == 0 and node.module:
+                    _check_spi_import_target(
+                        node.module, import_pkg=import_pkg, path=py_path
+                    )
+            elif isinstance(node, ast.Call):
+                func = node.func
+                if isinstance(func, ast.Name) and func.id in _FORBIDDEN_SPI_CALL_NAMES:
+                    raise JurisdictionCatalogError(
+                        f"SPI package {import_pkg!r} failed AST purity check in "
+                        f"{py_path.name}: dynamic execution call {func.id}() forbidden"
+                    )
+
+
 def _obligation_module_name(entry: JurisdictionEntry) -> str:
     """Resolve the verified Python module path for an obligation-bearing entry."""
     if entry.obligation_factory == "none":
@@ -90,13 +165,15 @@ def _obligation_module_name(entry: JurisdictionEntry) -> str:
             f"package jurisdiction {entry.region!r} with obligation_factory "
             f"{entry.obligation_factory!r} requires kind='spi' and a distribution"
         )
-    # Fail closed on digest/non-editable/containment verification BEFORE any import.
-    verify_package_entry(
+    # Fail closed on digest/non-editable/containment/AST verification BEFORE any import.
+    pkg_root = verify_package_entry(
         entry,
         expected_governing_version=entry.target_governing_version,
         require_non_editable=True,
     )
-    return entry.distribution.replace("-", "_")
+    import_pkg = entry.distribution.replace("-", "_")
+    _verify_package_ast(pkg_root, import_pkg=import_pkg)
+    return import_pkg
 
 
 def load_obligation_module(

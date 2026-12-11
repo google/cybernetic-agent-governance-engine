@@ -1620,13 +1620,39 @@ def verify_package_entry(
                 raise JurisdictionCatalogError(
                     f"Malformed direct_url.json in {entry.distribution!r}: {exc}"
                 ) from exc
-            if isinstance(direct_url, Mapping) and (
-                direct_url.get("dir_info", {}).get("editable") is True
-            ):
+            if not isinstance(direct_url, Mapping):
+                raise JurisdictionCatalogError(
+                    f"Malformed direct_url.json in {entry.distribution!r}: expected JSON object"
+                )
+            dir_info = direct_url.get("dir_info")
+            if isinstance(dir_info, Mapping) and dir_info.get("editable") is True:
                 raise JurisdictionCatalogError(
                     f"Jurisdiction package {entry.distribution!r} is an editable install, "
                     "which is forbidden for pinned jurisdiction packages"
                 )
+            raw_url = direct_url.get("url")
+            if raw_url is not None:
+                if not isinstance(raw_url, str) or not raw_url.startswith("file://"):
+                    raise JurisdictionCatalogError(
+                        f"Jurisdiction package {entry.distribution!r} direct_url.json URL "
+                        f"must use file:// scheme, got {raw_url!r}"
+                    )
+                url_path = raw_url.rstrip("/").rsplit("/", 1)[-1]
+                expected_slug = entry.distribution.lower()
+                expected_mod = expected_slug.replace("-", "_")
+                if isinstance(dir_info, Mapping):
+                    if url_path.lower() != expected_slug:
+                        raise JurisdictionCatalogError(
+                            f"Jurisdiction package {entry.distribution!r} direct_url.json URL "
+                            f"mismatch: {raw_url!r} does not target {entry.distribution!r}"
+                        )
+                elif not url_path.lower().startswith(
+                    (f"{expected_slug}-", f"{expected_mod}-")
+                ):
+                    raise JurisdictionCatalogError(
+                        f"Jurisdiction package {entry.distribution!r} direct_url.json URL "
+                        f"mismatch: {raw_url!r} does not match {entry.distribution!r}"
+                    )
 
     import_pkg = entry.distribution.replace("-", "_")
     pkg_root = Path(str(dist.locate_file(import_pkg)))

@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -177,31 +178,43 @@ def test_spi_source_has_zero_src_or_dynamic_imports() -> None:
                 ), f"{path.name}: forbidden from-import {mod}"
 
 
-def test_catalog_verifies_content_digest_before_spi_package_import(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """PR 8a fail-closed invariant: content_tree_sha256 mismatch aborts before importing package code."""
-    site = tmp_path / "site-packages"
-    pkg_dir = site / "cage_jurisdiction_dummy_spi"
-    pkg_dir.mkdir(parents=True)
-    marker = tmp_path / "imported.txt"
-    (pkg_dir / "__init__.py").write_text(
-        f"from pathlib import Path\nPath({str(marker)!r}).write_text('pwned')\n",
-        encoding="utf-8",
-    )
-    dist_info = site / "cage_jurisdiction_dummy_spi-0.1.0.dist-info"
-    dist_info.mkdir(parents=True)
+def _write_dummy_spi_dist(
+    site: Path,
+    *,
+    pkg_name: str = "cage_jurisdiction_dummy_spi",
+    dist_name: str = "cage-jurisdiction-dummy-spi",
+    version: str = "0.1.0",
+    init_code: str,
+    submodule_code: str = "SENTINEL_SUB = 42\n",
+    direct_url: dict[str, Any] | str | None = None,
+) -> tuple[Path, Path, str]:
+    pkg_dir = site / pkg_name
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+    (pkg_dir / "__init__.py").write_text(init_code, encoding="utf-8")
+    (pkg_dir / "fria_tier.py").write_text(submodule_code, encoding="utf-8")
+    dist_info = site / f"{pkg_name}-{version}.dist-info"
+    dist_info.mkdir(parents=True, exist_ok=True)
     (dist_info / "METADATA").write_text(
-        "Metadata-Version: 2.1\nName: cage-jurisdiction-dummy-spi\nVersion: 0.1.0\n",
+        f"Metadata-Version: 2.1\nName: {dist_name}\nVersion: {version}\n",
         encoding="utf-8",
     )
     (dist_info / "WHEEL").write_text("Wheel-Version: 1.0\n", encoding="utf-8")
     (dist_info / "RECORD").write_text("", encoding="utf-8")
+    if direct_url is not None:
+        raw_du = direct_url if isinstance(direct_url, str) else json.dumps(direct_url)
+        (dist_info / "direct_url.json").write_text(raw_du, encoding="utf-8")
+    return pkg_dir, dist_info, kernel_catalog.compute_content_tree_sha256(pkg_dir)
 
-    monkeypatch.syspath_prepend(str(site))
-    sys.modules.pop("cage_jurisdiction_dummy_spi", None)
 
-    entry = kernel_catalog.JurisdictionEntry(
+def _dummy_spi_entry(
+    *,
+    digest: str,
+    dist_name: str = "cage-jurisdiction-dummy-spi",
+    version: str = "0.1.0",
+    kind: str = "spi",
+    obligation_factory: str = "eu_ai_act",
+) -> kernel_catalog.JurisdictionEntry:
+    return kernel_catalog.JurisdictionEntry(
         region="EU_ECB",
         origin="package",
         trust_tier="first_party_pinned",
@@ -221,11 +234,11 @@ def test_catalog_verifies_content_digest_before_spi_package_import(
             level="reference_only",
             legal_warranty=False,
         ),
-        obligation_factory="eu_ai_act",
-        kind="spi",
-        distribution="cage-jurisdiction-dummy-spi",
-        version="0.1.0",
-        content_tree_sha256="0" * 64,
+        obligation_factory=obligation_factory,
+        kind=kind,
+        distribution=dist_name,
+        version=version,
+        content_tree_sha256=digest,
         artifacts=(
             kernel_catalog.ArtifactMapping(
                 logical="config/thresholds/EU_ECB_BASELINE.json",
@@ -234,10 +247,284 @@ def test_catalog_verifies_content_digest_before_spi_package_import(
         ),
     )
 
+
+def test_clean_spi_package_loads_only_when_all_pre_import_gates_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Positive control: matching SHA-256, non-editable PEP 610 URL, and AST-pure code load."""
+    pkg_name = "cage_jurisdiction_clean_spi"
+    dist_name = "cage-jurisdiction-clean-spi"
+    site = tmp_path / "site-packages"
+    _, _, digest = _write_dummy_spi_dist(
+        site,
+        pkg_name=pkg_name,
+        dist_name=dist_name,
+        init_code=(
+            "from cage_jurisdiction_spi.contribution import JurisdictionContribution\n"
+            "def contribution(*, consequence_magnitudes=None):\n"
+            "    return JurisdictionContribution(region='EU_ECB')\n"
+        ),
+        direct_url={
+            "url": f"file:///app/packages/{dist_name}",
+            "dir_info": {"editable": False},
+        },
+    )
+    monkeypatch.syspath_prepend(str(site))
+    sys.modules.pop(pkg_name, None)
+    sys.modules.pop(f"{pkg_name}.fria_tier", None)
+    try:
+        entry = _dummy_spi_entry(digest=digest, dist_name=dist_name)
+        mod = kernel_registry.load_obligation_module("EU_ECB", catalog_entry=entry)
+        sub = kernel_registry.load_obligation_submodule(
+            "EU_ECB", "fria_tier", catalog_entry=entry
+        )
+        assert callable(mod.contribution)
+        assert sub.SENTINEL_SUB == 42
+    finally:
+        sys.modules.pop(f"{pkg_name}.fria_tier", None)
+        sys.modules.pop(pkg_name, None)
+
+
+def test_tampered_digest_aborts_before_spi_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PR 8a fail-closed invariant: content_tree_sha256 mismatch aborts before module/submodule import."""
+    pkg_name = "cage_jurisdiction_digest_fail_spi"
+    dist_name = "cage-jurisdiction-digest-fail-spi"
+    site = tmp_path / "site-packages"
+    marker = tmp_path / "imported.txt"
+    side_effect = (
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('pwned')\n"
+    )
+    pkg_dir, _, valid_digest = _write_dummy_spi_dist(
+        site,
+        pkg_name=pkg_name,
+        dist_name=dist_name,
+        init_code=side_effect,
+        submodule_code=side_effect,
+        direct_url={
+            "url": f"file:///app/packages/{dist_name}",
+            "dir_info": {"editable": False},
+        },
+    )
+    monkeypatch.syspath_prepend(str(site))
+    sys.modules.pop(pkg_name, None)
+
+    # Wrong expected digest aborts load_obligation_module before any import executes.
+    bad_entry = _dummy_spi_entry(digest="0" * 64, dist_name=dist_name)
     with pytest.raises(
         kernel_catalog.JurisdictionCatalogError, match="content_tree_sha256 mismatch"
     ):
+        kernel_registry.load_obligation_module("EU_ECB", catalog_entry=bad_entry)
+    assert not marker.exists()
+    assert pkg_name not in sys.modules
+
+    # Tampering a previously pinned submodule on disk aborts load_obligation_submodule before import.
+    (pkg_dir / "fria_tier.py").write_text(
+        side_effect + "\n# tampered\n", encoding="utf-8"
+    )
+    pinned_entry = _dummy_spi_entry(digest=valid_digest, dist_name=dist_name)
+    with pytest.raises(
+        kernel_catalog.JurisdictionCatalogError, match="content_tree_sha256 mismatch"
+    ):
+        kernel_registry.load_obligation_submodule(
+            "EU_ECB", "fria_tier", catalog_entry=pinned_entry
+        )
+    assert not marker.exists()
+    assert pkg_name not in sys.modules
+    assert f"{pkg_name}.fria_tier" not in sys.modules
+
+
+@pytest.mark.parametrize(
+    ("direct_url", "err_match"),
+    [
+        pytest.param(
+            {
+                "url": "file:///app/packages/cage-jurisdiction-pep610-spi",
+                "dir_info": {"editable": True},
+            },
+            "editable install",
+            id="editable_true",
+        ),
+        pytest.param(
+            {
+                "url": "file:///tmp/hijacked-foreign-package",
+                "dir_info": {"editable": False},
+            },
+            "direct_url.json URL mismatch",
+            id="mismatched_local_url",
+        ),
+        pytest.param(
+            {
+                "url": "https://attacker.example/cage_jurisdiction_pep610_spi-0.1.0.whl",
+                "archive_info": {"hash": "sha256=" + ("0" * 64)},
+            },
+            "must use file:// scheme",
+            id="remote_https_url",
+        ),
+        pytest.param(
+            "{not valid json",
+            "Malformed direct_url.json",
+            id="malformed_json",
+        ),
+    ],
+)
+def test_bad_pep610_direct_url_aborts_even_with_valid_digest(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    direct_url: dict[str, Any] | str,
+    err_match: str,
+) -> None:
+    """Editable, mismatched, remote, or malformed PEP 610 direct_url.json aborts before import."""
+    pkg_name = "cage_jurisdiction_pep610_spi"
+    dist_name = "cage-jurisdiction-pep610-spi"
+    site = tmp_path / "site-packages"
+    marker = tmp_path / "pep610_imported.txt"
+    side_effect = (
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('pwned')\n"
+    )
+    _, _, valid_digest = _write_dummy_spi_dist(
+        site,
+        pkg_name=pkg_name,
+        dist_name=dist_name,
+        init_code=side_effect,
+        submodule_code=side_effect,
+        direct_url=direct_url,
+    )
+    monkeypatch.syspath_prepend(str(site))
+    sys.modules.pop(pkg_name, None)
+
+    entry = _dummy_spi_entry(digest=valid_digest, dist_name=dist_name)
+    with pytest.raises(kernel_catalog.JurisdictionCatalogError, match=err_match):
         kernel_registry.load_obligation_module("EU_ECB", catalog_entry=entry)
+    with pytest.raises(kernel_catalog.JurisdictionCatalogError, match=err_match):
+        kernel_registry.load_obligation_submodule(
+            "EU_ECB", "fria_tier", catalog_entry=entry
+        )
 
     assert not marker.exists()
-    assert "cage_jurisdiction_dummy_spi" not in sys.modules
+    assert pkg_name not in sys.modules
+
+
+@pytest.mark.parametrize(
+    ("impure_snippet", "err_match"),
+    [
+        pytest.param(
+            "from src.gateway.governance.contracts import MutatingTier\n",
+            "unallowlisted import 'src.gateway.governance.contracts'",
+            id="kernel_src_import",
+        ),
+        pytest.param(
+            "import cage_client\n",
+            "unallowlisted import 'cage_client'",
+            id="foreign_cage_package_import",
+        ),
+        pytest.param(
+            "import cage_jurisdiction_apac_mas\n",
+            "unallowlisted import 'cage_jurisdiction_apac_mas'",
+            id="cross_jurisdiction_import",
+        ),
+        pytest.param(
+            "import importlib\n",
+            "unallowlisted import 'importlib'",
+            id="importlib_import",
+        ),
+        pytest.param(
+            "import subprocess\n",
+            "unallowlisted import 'subprocess'",
+            id="subprocess_import",
+        ),
+        pytest.param(
+            "eval('1 + 1')\n",
+            r"dynamic execution call eval\(\) forbidden",
+            id="dynamic_eval",
+        ),
+        pytest.param(
+            "exec('pass')\n",
+            r"dynamic execution call exec\(\) forbidden",
+            id="dynamic_exec",
+        ),
+    ],
+)
+def test_ast_impure_entrypoint_or_submodule_aborts_before_import_even_with_valid_digest(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    impure_snippet: str,
+    err_match: str,
+) -> None:
+    """AST-impure code in entrypoint OR submodule aborts before import even when digest & PEP 610 pass."""
+    pkg_name = "cage_jurisdiction_ast_impure_spi"
+    dist_name = "cage-jurisdiction-ast-impure-spi"
+    site = tmp_path / "site-packages"
+    marker = tmp_path / "ast_imported.txt"
+    payload = (
+        f"from pathlib import Path\n"
+        f"Path({str(marker)!r}).write_text('pwned')\n"
+        f"{impure_snippet}"
+    )
+    _, _, valid_digest = _write_dummy_spi_dist(
+        site,
+        pkg_name=pkg_name,
+        dist_name=dist_name,
+        init_code="OK = True\n",
+        submodule_code=payload,
+        direct_url={
+            "url": f"file:///app/packages/{dist_name}",
+            "dir_info": {"editable": False},
+        },
+    )
+    monkeypatch.syspath_prepend(str(site))
+    sys.modules.pop(pkg_name, None)
+    sys.modules.pop(f"{pkg_name}.fria_tier", None)
+
+    entry = _dummy_spi_entry(digest=valid_digest, dist_name=dist_name)
+    with pytest.raises(kernel_catalog.JurisdictionCatalogError, match=err_match):
+        kernel_registry.load_obligation_module("EU_ECB", catalog_entry=entry)
+    with pytest.raises(kernel_catalog.JurisdictionCatalogError, match=err_match):
+        kernel_registry.load_obligation_submodule(
+            "EU_ECB", "fria_tier", catalog_entry=entry
+        )
+
+    assert not marker.exists()
+    assert pkg_name not in sys.modules
+    assert f"{pkg_name}.fria_tier" not in sys.modules
+
+
+def test_data_kind_and_bad_submodule_refuse_before_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """kind='data' packages and invalid submodule names refuse before importing anything."""
+    pkg_name = "cage_jurisdiction_policy_spi"
+    dist_name = "cage-jurisdiction-policy-spi"
+    site = tmp_path / "site-packages"
+    marker = tmp_path / "policy_imported.txt"
+    side_effect = (
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('pwned')\n"
+    )
+    _, _, valid_digest = _write_dummy_spi_dist(
+        site,
+        pkg_name=pkg_name,
+        dist_name=dist_name,
+        init_code=side_effect,
+        submodule_code=side_effect,
+        direct_url={
+            "url": f"file:///app/packages/{dist_name}",
+            "dir_info": {"editable": False},
+        },
+    )
+    monkeypatch.syspath_prepend(str(site))
+    sys.modules.pop(pkg_name, None)
+
+    data_entry = _dummy_spi_entry(digest=valid_digest, dist_name=dist_name, kind="data")
+    with pytest.raises(ValueError, match="requires kind='spi'"):
+        kernel_registry.load_obligation_module("EU_ECB", catalog_entry=data_entry)
+
+    spi_entry = _dummy_spi_entry(digest=valid_digest, dist_name=dist_name)
+    for bad_sub in ("_private", "nested.mod", "../escape", ""):
+        with pytest.raises(ValueError, match="invalid obligation submodule"):
+            kernel_registry.load_obligation_submodule(
+                "EU_ECB", bad_sub, catalog_entry=spi_entry
+            )
+
+    assert not marker.exists()
+    assert pkg_name not in sys.modules
