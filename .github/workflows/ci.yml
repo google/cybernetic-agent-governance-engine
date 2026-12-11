@@ -930,7 +930,7 @@ jobs:
           assert len(cfg['tier1_keywords_cbrn']) >= 10, \
               f'CBRN keyword list too short: {len(cfg[\"tier1_keywords_cbrn\"])} terms (need >= 10)'
           assert cfg.get('tier1_keywords_cbrn_enabled') == True, \
-              'tier1_keywords_cbrn_enabled must be true for US_FED deployment'
+              'tier1_keywords_cbrn_enabled must be true (currently applies to all regions)'
           print(f'CBRN keywords: {len(cfg[\"tier1_keywords_cbrn\"])} terms — OK')
           "
       - name: Validate agentic scope statement present

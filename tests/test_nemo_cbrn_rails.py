@@ -25,7 +25,7 @@ Validates:
 - All 15 CBRN phrases are declared in the ``user ask cbrn synthesis`` block
 - ``bot refuse cbrn`` response block is present
 - ``cbrn safety check`` flow is defined and references both user and bot blocks
-- Region guard comment is present (CAGE_DEPLOYMENT_REGION=US_FED)
+- Region guard notice accurately records that no loader or region gating is implemented (pending Cat-M AO pre-approval)
 - POAM reference AI600-007 is present
 - Phase 3 / Cat-M annotation is present
 """
@@ -68,7 +68,8 @@ EXPECTED_CBRN_PHRASES = [
 EXPECTED_USER_BLOCK = "define user ask cbrn synthesis"
 EXPECTED_BOT_BLOCK = "define bot refuse cbrn"
 EXPECTED_FLOW_BLOCK = "define flow cbrn safety check"
-EXPECTED_REGION_GUARD = "CAGE_DEPLOYMENT_REGION=US_FED"
+EXPECTED_REGION_GUARD_NOTICE = "none implemented"
+EXPECTED_UNDEPLOYED_NOTICE = "not deployed in any region"
 EXPECTED_POAM_REF = "AI600-007"
 EXPECTED_PHASE_ANNOTATION = "Phase"
 EXPECTED_CAT_M_ANNOTATION = "Cat-M"
@@ -195,10 +196,14 @@ class TestCBRNRailComplianceAnnotations:
     """Verify compliance metadata comments are present in the rail file."""
 
     def test_region_guard_comment(self, rail_content: str):
-        """Rail file must declare CAGE_DEPLOYMENT_REGION=US_FED guard."""
-        assert EXPECTED_REGION_GUARD in rail_content, (
-            f"Missing region guard comment: {EXPECTED_REGION_GUARD!r}"
+        """Rail file must accurately document that no loader/region guard is implemented."""
+        assert EXPECTED_REGION_GUARD_NOTICE in rail_content, (
+            f"Missing non-implemented region guard notice: {EXPECTED_REGION_GUARD_NOTICE!r}"
         )
+        assert EXPECTED_UNDEPLOYED_NOTICE in rail_content, (
+            f"Missing non-deployed notice: {EXPECTED_UNDEPLOYED_NOTICE!r}"
+        )
+        assert "loaded only when CAGE_DEPLOYMENT_REGION=US_FED" not in rail_content
 
     def test_poam_reference(self, rail_content: str):
         """Rail file must reference POAM item AI600-007."""

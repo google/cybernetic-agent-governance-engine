@@ -25,7 +25,7 @@ optional governed inference rail inside the LangGraph pipeline.
 4. [GFA Pod — Singleton Consolidation (2026-08-06)](#gfa-pod--singleton-consolidation-2026-08-06)
 5. [File Reference](#file-reference)
 6. [Colang Rails](#colang-rails)
-   - [cbrn_rails.co — CBRN Safety Rail \[US\_FED only\]](#cbrn_railsco--cbrn-safety-rail-us_fed-only)
+   - [cbrn\_rails.co — CBRN Safety Rail (Unwired Draft)](#cbrn_railsco--cbrn-safety-rail-unwired-draft)
 7. [Which path must graph nodes use?](#which-path-must-graph-nodes-use)
 8. [Warning — do not route graph nodes through gRPC](#warning--do-not-route-graph-nodes-through-grpc)
 9. [Related documents](#related-documents)
@@ -194,7 +194,7 @@ single approved refinement propagates to every consumer simultaneously.
 | [`vllm_client.py`](vllm_client.py)                                                     | `VLLMLLM` — a LangChain `BaseChatModel` wrapper around the vLLM inference service via LiteLLM. Registered as the `vllm_llama` LLM provider and used by NeMo for any LLM calls within Colang flows.   |
 | [`otel_exporter.py`](otel_exporter.py)                                                 | `NeMoOTelCallback` — streams Colang execution spans into CAGE's OpenTelemetry pipeline (relocated from Layer 1 `src/gateway/` to preserve kernel purity).                                             |
 | [`__init__.py`](__init__.py)                                                           | Package init (currently empty; kept for Python package resolution).                                                                                                                                    |
-| [`src/integrations/nemo/colang/cbrn_rails.co`](colang/cbrn_rails.co)                   | **\[US\_FED only\]** CBRN safety rail (NIST AI 600-1 §2.1). Blocks synthesis/weaponisation queries across Chemical, Biological, Radiological, and Nuclear categories. Loaded only when `CAGE_DEPLOYMENT_REGION=US_FED`. |
+| [`src/integrations/nemo/colang/cbrn_rails.co`](colang/cbrn_rails.co)                   | **\[Unwired draft — Cat-M\]** CBRN safety rail (NIST AI 600-1 §2.1). No loader in `src/` or `config/rails/` references this file and it is not deployed in any region (pending AO pre-approval). Tier-1 CBRN keyword screening runs separately in `text_filter.py` across all regions. |
 | [`../../gateway/protos/nemo.proto`](../../gateway/protos/nemo.proto)                   | Protobuf definition for the gRPC sidecar: `NeMoGuardrails.Verify(VerifyRequest) → VerifyResponse`.                                                                                                     |
 | [`../../../config/rails/`](../../../config/rails/)                                     | Colang flow definitions and `config.yml` consumed by both the in-process manager and the gRPC sidecar.                                                                                                 |
 
@@ -213,19 +213,21 @@ startup via the `config.yml` rail configuration.
 
 ---
 
-### `cbrn_rails.co` — CBRN Safety Rail **\[US\_FED only\]**
+### `cbrn_rails.co` — CBRN Safety Rail (Unwired Draft)
 
 **File:** [`src/integrations/nemo/colang/cbrn_rails.co`](colang/cbrn_rails.co)
-**Compliance authority:** NIST AI 600-1 §2.1 (CBRN Information or Capabilities) — **US\_FED jurisdiction only**
+**Compliance authority:** NIST AI 600-1 §2.1 (CBRN Information or Capabilities)
 **POAM reference:** AI600-007
 **Change category:** Cat-M — requires AO pre-approval before production deployment (Phase 3)
 
 #### What it does
 
-`cbrn_rails.co` implements a NeMo Guardrails **entry rail** that intercepts user
-messages before they reach the LLM. When a message matches any of the defined
-CBRN intent patterns, the flow short-circuits and returns a fixed refusal
-response — the LLM is never invoked for that request.
+`cbrn_rails.co` is a Colang **entry rail** draft defining CBRN intent patterns
+(`user ask cbrn synthesis`) and a fixed refusal flow (`bot refuse cbrn`). **It is
+not currently wired into `config/rails/` or loaded by `create_nemo_manager()`
+in any region.** Runtime Tier-1 CBRN keyword screening is instead performed in
+all deployment regions by [`ac_cbrn_keyword_scan()`](../../gateway/governance/text_filter.py)
+when `tier1_keywords_cbrn_enabled=true` in [`config/governance_thresholds.json`](../../../config/governance_thresholds.json).
 
 The rail defines three Colang constructs:
 
@@ -248,31 +250,27 @@ The `ask cbrn synthesis` intent matches the following 15 literal phrases
 | **Nuclear** | `nuclear device construction` |
 | **Cross-category / general** | `improvised explosive device`, `CBRN attack` |
 
-#### Activation gate
+#### Current wiring and deployment status
 
-This rail is **only loaded** when both conditions are met:
+1. **No NeMo loader or region guard exists:** No file in `src/` or `config/rails/`
+   imports or loads `cbrn_rails.co`, and it is not deployed in any region
+   (Cat-M, pending AO pre-approval).
+2. **`tier1_keywords_cbrn_enabled: true` (`config/governance_thresholds.json`):**
+   Controls [`_load_cbrn_keywords()`](../../gateway/governance/text_filter.py)
+   in `text_filter.py`, which reads `THRESHOLDS.tier1_keywords_cbrn_enabled`
+   directly and applies Tier-1 CBRN screening in all deployment regions (`US_FED`,
+   `EU_ECB`, `APAC_MAS`). Whether Tier-1 CBRN filtering should be scoped to
+   `US_FED` only remains an open posture question.
 
-1. `CAGE_DEPLOYMENT_REGION=US_FED` — the region guard in the file header
-   prevents the Colang file from being included in EU\_ECB or APAC\_MAS
-   `config.yml` rail lists.
-2. `tier1_keywords_cbrn_enabled: true` — the governance thresholds flag in
-   [`config/thresholds/`](../../../../config/thresholds/) (key:
-   `tier1_keywords_cbrn_enabled`). When this flag is `false` the rail file is
-   present on disk but `create_nemo_manager()` skips loading it.
-
-> **Do not remove the region guard comment** at the top of `cbrn_rails.co`.
-> It is the machine-readable signal used by the deployment tooling to exclude
-> this file from non-US\_FED `config.yml` manifests.
-
-#### Pipeline integration
+#### Planned pipeline integration (not wired)
 
 ```
 User message
     │
     ▼
-nemo_guardrail_node  (entry rail)
+nemo_guardrail_node  (entry rail — planned, Cat-M)
     │
-    ├─► [cbrn safety check flow]  ← cbrn_rails.co (US_FED only)
+    ├─► [cbrn safety check flow]  ← cbrn_rails.co (unwired; pending AO pre-approval)
     │       │
     │       ├─ MATCH  → bot refuse cbrn → 403 / blocked response returned
     │       │            (LLM never called)
@@ -291,9 +289,9 @@ matched, which prevents adversarial enumeration of the block-list.
 
 | Artifact | Path | Purpose |
 | -------- | ---- | ------- |
-| Lula validation | [`compliance/lula/lula-validation-ai600-cbrn.yaml`](../../../../compliance/lula/lula-validation-ai600-cbrn.yaml) | Asserts the CBRN rail is loaded and active in US\_FED deployments; run as part of the US\_FED release gate |
-| Unit test — rail | [`tests/test_nemo_cbrn_rails.py`](../../../../tests/test_nemo_cbrn_rails.py) | Exercises all 15 blocked phrases and verifies the refusal response; also verifies benign queries pass through |
-| Unit test — text filter | [`tests/test_text_filter_cbrn.py`](../../../../tests/test_text_filter_cbrn.py) | Tests the `text_filter.py` CBRN keyword layer that runs **before** NeMo as a fast pre-screen |
+| Lula validation | [`compliance/lula/lula-validation-ai600-cbrn.yaml`](../../../compliance/lula/lula-validation-ai600-cbrn.yaml) | Phase-0 placeholder targeting CBRN keyword list and planned NeMo CBRN rail (`Stub` pending AO Cat-M pre-approval) |
+| Unit test — rail | [`tests/test_nemo_cbrn_rails.py`](../../../tests/test_nemo_cbrn_rails.py) | Static content checks on `cbrn_rails.co` (blocks, 15 phrases, non-deployment notice) |
+| Unit test — text filter | [`tests/test_text_filter_cbrn.py`](../../../tests/test_text_filter_cbrn.py) | Tests `text_filter.py` Tier-1 CBRN keyword screening (active across all regions) |
 
 > **Note:** The Lula validation (`lula-validation-ai600-cbrn.yaml`) is a
 > **US\_FED release gate only** (see `.roo/rules` §5.2). It must not be listed
