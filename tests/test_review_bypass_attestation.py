@@ -904,10 +904,19 @@ def test_no_other_workflow_reports_the_required_check_name() -> None:
 
 @pytest.mark.parametrize("path", WORKFLOW_FILES, ids=lambda path: path.name)
 def test_nothing_continues_on_error(path: Path) -> None:
+    """Only bounded intermediate attest retries continue on error into fail-closed `attest`."""
+    allowed_retry_ids = {"attest_attempt_1", "attest_attempt_2"}
     for job_id, job in _jobs(path).items():
         assert "continue-on-error" not in job, f"{path.name}: job {job_id}"
+        _, terminal_attest = _step(path, "attest")
+        assert "continue-on-error" not in terminal_attest
         for step in job["steps"]:
-            assert "continue-on-error" not in step, f"{path.name}: {step.get('name')}"
+            if "continue-on-error" in step:
+                assert step.get("id") in allowed_retry_ids, (
+                    f"{path.name}: {step.get('name')}"
+                )
+                assert step["continue-on-error"] is True
+                assert str(step.get("uses", "")).startswith("actions/attest@")
 
 
 @pytest.mark.parametrize("path", WORKFLOW_FILES, ids=lambda path: path.name)
@@ -1004,10 +1013,36 @@ def _assert_signs_then_verifies(
     signer: str,
     subject_name: str,
 ) -> int:
+    attempt1_index, attempt1 = _step(path, "attest_attempt_1")
+    attempt2_index, attempt2 = _step(path, "attest_attempt_2")
     attest_index, attest = _step(path, attest_id)
     verify_index, verify = _step(path, verify_id)
-    assert attest["uses"].startswith("actions/attest@")
-    assert attest["if"] == verify["if"] == UNREVIEWED_ONLY
+
+    assert attempt1["if"] == UNREVIEWED_ONLY
+    assert attempt2["if"] == (
+        f"{UNREVIEWED_ONLY} && steps.attest_attempt_1.outcome != 'success'"
+    )
+    assert attest["if"] == (
+        f"{UNREVIEWED_ONLY} && steps.attest_attempt_1.outcome != 'success' "
+        "&& steps.attest_attempt_2.outcome != 'success'"
+    )
+    assert verify["if"] == UNREVIEWED_ONLY
+    assert "continue-on-error" not in attest
+
+    # Bounded backoff waits sit strictly between retries.
+    steps = _steps(path)
+    wait1 = next(s for s in steps[attempt1_index + 1 : attempt2_index] if "run" in s)
+    wait2 = next(s for s in steps[attempt2_index + 1 : attest_index] if "run" in s)
+    assert wait1["if"] == attempt2["if"]
+    assert wait2["if"] == attest["if"]
+    assert "sleep 15" in wait1["run"]
+    assert "sleep 45" in wait2["run"]
+
+    for step in (attempt1, attempt2, attest):
+        assert step["uses"].startswith("actions/attest@")
+        assert step["uses"] == attest["uses"]
+        assert step["with"] == attest["with"]
+
     inputs = attest["with"]
     assert inputs["predicate-type"] == predicate_type
     assert inputs["subject-name"].startswith(subject_name)
@@ -1019,7 +1054,7 @@ def _assert_signs_then_verifies(
     assert f'--signer-workflow "${{GITHUB_REPOSITORY}}/{signer}"' in script
     assert "--source-ref" in script
     assert 'echo "verified=true" >> "${GITHUB_OUTPUT}"' in script
-    assert attest_index < verify_index
+    assert attempt1_index < attempt2_index < attest_index < verify_index
     return verify_index
 
 
@@ -1062,6 +1097,10 @@ def test_the_premerge_check_passes_only_on_an_approval_or_a_verified_record() ->
     assert '"${HEAD_REPO}" != "${GITHUB_REPOSITORY}"' in _steps(path)[fork_index]["run"]
     assert "exit 1" in _steps(path)[fork_index]["run"]
     assert "ATTESTATION_URL" in script
+    assert (
+        _steps(path)[-1]["env"]["ATTESTATION_URL"]
+        == "${{ steps.attest_attempt_1.outputs.attestation-url || steps.attest_attempt_2.outputs.attestation-url || steps.attest.outputs.attestation-url }}"
+    )
 
 
 def test_the_ledger_verifies_the_premerge_record_then_records_the_merge() -> None:
