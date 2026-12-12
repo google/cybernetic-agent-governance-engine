@@ -19,20 +19,6 @@
         "us-west-1",
         "us-west-2"
       ]
-    },
-    "EU_ECB": {
-      "jurisdiction": "European Union (European Central Bank / GDPR Art. 44)",
-      "env_var": "EVIDENCE_COLD_STORE_BUCKET_EU",
-      "allowed_locations": [
-        "europe-west1",
-        "europe-west3",
-        "europe-west4",
-        "europe-central2",
-        "eu-central-1",
-        "eu-west-1",
-        "eu-west-2",
-        "eu-west-3"
-      ]
     }
   }
 }

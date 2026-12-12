@@ -278,6 +278,24 @@ def test_runtime_cold_store_and_webhook_strict_subset_mutations(
         "ap-southeast-1",
         "ap-southeast-2",
     }
+    eu_meta = load_runtime_metadata("EU_ECB")
+    assert eu_meta.cold_store is not None
+    assert eu_meta.cold_store.env_var == "EVIDENCE_COLD_STORE_BUCKET_EU"
+    assert set(eu_meta.webhook_allowed_region_suffixes) == {
+        "europe-west1",
+        "europe-west3",
+        "europe-west4",
+    }
+    assert set(eu_meta.cold_store.allowed_locations) == {
+        "europe-west1",
+        "europe-west3",
+        "europe-west4",
+        "europe-central2",
+        "eu-central-1",
+        "eu-west-1",
+        "eu-west-2",
+        "eu-west-3",
+    }
     base_cat = json.loads(
         (REPO_ROOT / "config" / "jurisdictions.json").read_text(encoding="utf-8")
     )

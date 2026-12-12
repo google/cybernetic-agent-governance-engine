@@ -1428,8 +1428,10 @@ def test_check_script_is_wired_in_ci_hooks_and_makefile() -> None:
     assert "scripts/check_fail_closed_coverage.py" in ci_text
     assert "--cov-context=test" in ci_text
     assert "--cov=cage_client" in ci_text
+    assert "--cov=cage_jurisdiction_eu_ecb" in ci_text
     assert "--cov=packages/cage-conformance/src/cage_conformance" in ci_text
     assert "--verify-coverage .coverage" in ci_text
     assert "scripts/check_fail_closed_coverage.py" in hooks_text
     assert "scripts/check_fail_closed_coverage.py" in makefile_text
+    assert "--cov=cage_jurisdiction_eu_ecb" in makefile_text
     assert "--cov=packages/cage-conformance/src/cage_conformance" in makefile_text

@@ -858,3 +858,155 @@ async def test_real_eu_ai_act_spi_end_to_end_fria_verdicts_and_tamper_refusal(
         kernel_constants.ControlRegistry.reconfigure(prev_region)
         sys.modules.pop(f"{pkg_name}.fria_tier", None)
         sys.modules.pop(pkg_name, None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("connected_evidence_sink")
+async def test_live_relocated_eu_ecb_spi_package_resolves_and_evaluates_fria(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """PR 8c live verification: installed cage_jurisdiction_eu_ecb evaluates FriaTier via catalog."""
+    fakeredis = pytest.importorskip("fakeredis.aioredis")
+
+    from src.cage_finance import CONSEQUENCE_MAGNITUDES
+    from src.cage_finance.plugin import FinanceCagePlugin
+    from src.gateway.governance import defer_queue as defer_queue_mod
+    from src.gateway.governance.env_posture import DeploymentPosture
+    from src.gateway.governance.governor.assembly import (
+        DecisionFlags,
+        GovernorComponents,
+        assemble_governor,
+    )
+    from src.gateway.governance.governor.errors import GovernanceError
+    from src.gateway.governance.governor.governor import SymbolicGovernor
+    from src.gateway.governance.governor.stages.domain_tiers import DomainTierStage
+    from src.gateway.governance.normative_provider import StubNormativeProvider
+    from src.gateway.governance.schemas import thresholds as thresholds_mod
+    from tests.fixtures.governor import (
+        StaticWarrantSource,
+        allow_opa,
+        clean_stpa,
+        default_classifier,
+    )
+
+    entry = kernel_catalog.load_catalog().entry_for("EU_ECB")
+    assert entry.origin == "package"
+    assert entry.kind == "spi"
+    assert entry.distribution == "cage-jurisdiction-eu-ecb"
+    assert entry.trust_tier == "first_party_pinned"
+
+    mod = kernel_registry.load_obligation_module("EU_ECB")
+    sub = kernel_registry.load_obligation_submodule("EU_ECB", "fria_tier")
+    assert "site-packages" in str(getattr(mod, "__file__", ""))
+    assert "site-packages" in str(getattr(sub, "__file__", ""))
+
+    prev_region = kernel_constants.ControlRegistry().active_region
+    redis = fakeredis.FakeRedis(decode_responses=True)
+
+    @asynccontextmanager
+    async def _queue() -> AsyncIterator[defer_queue_mod.DeferQueue]:
+        yield defer_queue_mod.DeferQueue(redis)
+
+    monkeypatch.setattr(defer_queue_mod, "open_defer_queue", _queue)
+    monkeypatch.setattr(
+        thresholds_mod,
+        "THRESHOLDS",
+        thresholds_mod.load_and_validate_thresholds(region="EU_ECB"),
+    )
+    kernel_constants.ControlRegistry.reconfigure("EU_ECB")
+
+    try:
+        fresh = {
+            "assessed_at": (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
+        }
+        stale = {
+            "assessed_at": (
+                datetime.now(timezone.utc) - timedelta(days=400)
+            ).isoformat()
+        }
+        mags = kernel_cm.ConsequenceMagnitudes(CONSEQUENCE_MAGNITUDES)
+
+        def _fria_gov(provider: Any, assessments: Mapping[str, Any]) -> Any:
+            contrib = mod.contribution(
+                provider=provider,
+                assessment_lookup=lambda action: assessments.get(action),
+                caller_identity=lambda: "live-eu-spi-caller",
+                consequence_magnitudes=mags,
+            )
+            assert isinstance(contrib.tiers[0], kernel_contracts.ReadOnlyTier)
+            return SymbolicGovernor(
+                GovernorComponents(
+                    opa=allow_opa(),
+                    core_stages=(),
+                    classifier=default_classifier(),
+                    posture=DeploymentPosture.TEST,
+                    jurisdiction=contrib,
+                )
+            )
+
+        with TracerProvider().get_tracer(__name__).start_as_current_span("live-eu"):
+            wired = assemble_governor(
+                [FinanceCagePlugin()],
+                posture=DeploymentPosture.TEST,
+                opa=allow_opa(),
+                stpa_validator=clean_stpa(),
+                flags=DecisionFlags(defer=True, narrow=False),
+                jurisdiction=mod.contribution(
+                    provider=_SpiProbeProvider(
+                        kernel_normative.ValidationResult(admitted=True)
+                    ),
+                    assessment_lookup=lambda _a: fresh,
+                    consequence_magnitudes=mags,
+                ),
+                warrant_source=StaticWarrantSource.eligible(),
+            )
+            assert [
+                s.name for s in wired.stages if isinstance(s, DomainTierStage)
+            ].count("fria") == 1
+
+            res_allow = await _fria_gov(
+                _SpiProbeProvider(kernel_normative.ValidationResult(admitted=True)),
+                {"execute_trade": fresh},
+            ).validate_action("execute_trade", {"amount": 100})
+            assert res_allow["verdict"] == "ALLOW"
+
+            res_hold = await _fria_gov(
+                _SpiProbeProvider(
+                    kernel_normative.ValidationResult(
+                        admitted=False,
+                        findings=[{"needs_human_review": True, "message": "DPO hold"}],
+                    )
+                ),
+                {"execute_trade": fresh},
+            ).validate_action("execute_trade", {"amount": 100})
+            assert res_hold["verdict"] == "REQUIRE_APPROVAL"
+
+            with pytest.raises(GovernanceError, match="FRIA refused"):
+                await _fria_gov(
+                    _SpiProbeProvider(
+                        kernel_normative.ValidationResult(
+                            admitted=False,
+                            findings=[
+                                {"code": "PROVIDER_01_REFUSE", "message": "revoked"}
+                            ],
+                        )
+                    ),
+                    {"execute_trade": fresh},
+                ).validate_action("execute_trade", {"amount": 100})
+
+            with pytest.raises(GovernanceError, match="stale|assessment|CTRL_FRIA_006"):
+                await _fria_gov(
+                    _SpiProbeProvider(kernel_normative.ValidationResult(admitted=True)),
+                    {"execute_trade": stale},
+                ).validate_action("execute_trade", {"amount": 100})
+
+            stub_contrib = mod.contribution(
+                provider=StubNormativeProvider(),
+                assessment_lookup=lambda _a: fresh,
+                consequence_magnitudes=mags,
+            )
+            with pytest.raises(RuntimeError, match="stub NormativeProvider"):
+                for req in stub_contrib.runtime_requirements:
+                    req.check()
+    finally:
+        kernel_constants.ControlRegistry.reconfigure(prev_region)

@@ -111,7 +111,7 @@ The universal confidence band is applied by `ConfidenceStage` in every region (F
 
 Getters: `get_agent_confidence_threshold()` (env `AGENT_CONFIDENCE_THRESHOLD`), `get_confidence_defer_floor()` (env `CONFIDENCE_DEFER_FLOOR`).
 
-This band is **not** a Fundamental Rights Impact Assessment. The EU AI Act Art. 27 FRIA is a separate phase-1 `fria` tier ([`FriaTier`](../../../src/gateway/governance/jurisdiction/eu_ai_act/fria_tier.py)) that exists only under `CAGE_DEPLOYMENT_REGION=EU_ECB`; it checks the currency of the deployer's FRIA artefact and the `NormativeProvider`'s `validate_fria()` verdict, and does not read model confidence.
+This band is **not** a Fundamental Rights Impact Assessment. The EU AI Act Art. 27 FRIA is a separate phase-1 `fria` tier ([`FriaTier`](../../../packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py)) that exists only under `CAGE_DEPLOYMENT_REGION=EU_ECB`; it checks the currency of the deployer's FRIA artefact and the `NormativeProvider`'s `validate_fria()` verdict, and does not read model confidence.
 
 ### 5.3. Confabulation Risk Score
 

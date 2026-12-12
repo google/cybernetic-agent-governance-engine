@@ -94,7 +94,7 @@ A mint failure is not downgraded to a warning:
 
 ### On the governor path (CAGE note)
 
-The kernel `fria` tier ([`FriaTier`](../../gateway/governance/jurisdiction/eu_ai_act/fria_tier.py))
+The kernel `fria` tier ([`FriaTier`](../../../packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py))
 sends the workload identity the gateway verified for the request as `actor_id`
 and `operator_urn` (wire `actor_id`; empty when there is none, never a request
 value), the active trace id as `correlation_id` (wire `execution_id`, and

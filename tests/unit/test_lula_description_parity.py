@@ -54,6 +54,11 @@ from typing import NamedTuple
 import pytest
 import yaml
 
+from src.gateway.governance.jurisdiction.catalog import (
+    load_catalog,
+    resolve_logical_artifact,
+)
+
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -171,7 +176,10 @@ def findings(row_text: str, regos: list[str]) -> tuple[set[str], set[str]]:
 
 
 def _manifest_regos(name: str) -> list[str]:
-    doc = yaml.safe_load((LULA_DIR / name).read_text(encoding="utf-8"))
+    manifest_path = resolve_logical_artifact(
+        f"compliance/lula/{name}", repo_root=REPO_ROOT
+    )
+    doc = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
     regos = stub_count._extract_rego_bodies(doc)
     assert regos, f"{name} carries no Rego"
     return regos
@@ -345,11 +353,26 @@ _BEFORE_664: dict[str, _Before664] = {
 }
 
 
+def _all_lula_manifests() -> list[Path]:
+    paths: dict[str, Path] = {
+        path.name: path for path in sorted(LULA_DIR.glob("lula-validation-*.yaml"))
+    }
+    catalog = load_catalog(REPO_ROOT / "config" / "jurisdictions.json")
+    for entry in catalog.jurisdictions.values():
+        if entry.origin != "package":
+            continue
+        for art in entry.artifacts:
+            if art.logical.startswith("compliance/lula/lula-validation-"):
+                resolved = resolve_logical_artifact(art.logical, repo_root=REPO_ROOT)
+                paths[resolved.name] = resolved
+    return [paths[name] for name in sorted(paths)]
+
+
 def _manifest_by_uuid(uuid: str) -> str:
     """Return the file name of the manifest whose component-definition has ``uuid``."""
     matches = [
         path.name
-        for path in sorted(LULA_DIR.glob("lula-validation-*.yaml"))
+        for path in _all_lula_manifests()
         if (yaml.safe_load(path.read_text(encoding="utf-8")) or {})
         .get("component-definition", {})
         .get("uuid")
