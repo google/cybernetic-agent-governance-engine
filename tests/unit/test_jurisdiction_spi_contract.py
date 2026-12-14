@@ -448,6 +448,26 @@ def test_bad_pep610_direct_url_aborts_even_with_valid_digest(
             r"dynamic execution call exec\(\) forbidden",
             id="dynamic_exec",
         ),
+        pytest.param(
+            "import builtins\n",
+            "unallowlisted import 'builtins'",
+            id="builtins_module_import",
+        ),
+        pytest.param(
+            "__builtins__['exec']('pass')\n",
+            r"dynamic execution handle __builtins__ forbidden",
+            id="implicit_builtins_handle",
+        ),
+        pytest.param(
+            "import os\nos.system('id')\n",
+            r"process execution call os\.system\(\) forbidden",
+            id="os_process_sink",
+        ),
+        pytest.param(
+            "import asyncio\nasyncio.create_subprocess_shell('id')\n",
+            r"process execution call asyncio\.create_subprocess_shell\(\) forbidden",
+            id="asyncio_process_sink",
+        ),
     ],
 )
 def test_ast_impure_entrypoint_or_submodule_aborts_before_import_even_with_valid_digest(
