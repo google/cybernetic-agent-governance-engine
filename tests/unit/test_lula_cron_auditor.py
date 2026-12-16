@@ -35,6 +35,7 @@ from src.compliance_bridge.auth import (
 from src.compliance_bridge.infra_custody import InfraEvidenceChain
 from src.compliance_bridge.main import InfraEvent, app
 from src.compliance_bridge.types import SUPPORTED_CONTROLS, get_iso_control_map
+from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
@@ -126,9 +127,9 @@ class TestDockerfileAndModuleHardening:
         assert 'resources  = ["validatingadmissionpolicies"]' in cr_body
 
         ia5_doc = yaml.safe_load(
-            (REPO_ROOT / "compliance" / "lula" / "lula-validation-ia5.yaml").read_text(
-                encoding="utf-8"
-            )
+            resolve_logical_artifact(
+                "compliance/lula/lula-validation-ia5.yaml", repo_root=REPO_ROOT
+            ).read_text(encoding="utf-8")
         )
         payload = yaml.safe_load(
             ia5_doc["component-definition"]["back-matter"]["resources"][0][

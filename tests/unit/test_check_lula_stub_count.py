@@ -779,9 +779,11 @@ class TestGdprArt22Posture:
         assert "[0.70, 0.95)" in gdpr_raw
         assert "[0.70, 0.97)" in gdpr_raw
 
-        human_raw = (LULA_DIR / "lula-validation-ai600-human-ai-config.yaml").read_text(
-            encoding="utf-8"
+        human_path = resolve_logical_artifact(
+            "compliance/lula/lula-validation-ai600-human-ai-config.yaml",
+            repo_root=REPO_ROOT,
         )
+        human_raw = human_path.read_text(encoding="utf-8")
         assert "hitl_escalator" not in human_raw.lower()
         assert "hitl escalator" not in human_raw.lower()
         assert "AI600-005" in human_raw

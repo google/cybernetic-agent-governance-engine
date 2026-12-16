@@ -344,7 +344,10 @@ def test_unread_vllm_url_variables_are_removed(path: str) -> None:
 
 
 def _rego(manifest: str) -> tuple[list[str], str]:
-    doc = yaml.safe_load(_read(REPO_ROOT / "compliance" / "lula" / manifest))
+    from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
+
+    path = resolve_logical_artifact(f"compliance/lula/{manifest}", repo_root=REPO_ROOT)
+    doc = yaml.safe_load(_read(path))
     spec = yaml.safe_load(
         doc["component-definition"]["back-matter"]["resources"][0]["description"]
     )
@@ -363,8 +366,14 @@ def _set(rego: str, name: str) -> set[str]:
 
 
 def test_cm6_no_longer_requires_the_nemo_configmap() -> None:
+    from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
+
     doc = yaml.safe_load(
-        _read(REPO_ROOT / "compliance" / "lula" / "lula-validation-cm6.yaml")
+        _read(
+            resolve_logical_artifact(
+                "compliance/lula/lula-validation-cm6.yaml", repo_root=REPO_ROOT
+            )
+        )
     )
     spec = yaml.safe_load(
         doc["component-definition"]["back-matter"]["resources"][0]["description"]

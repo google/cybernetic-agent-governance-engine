@@ -203,7 +203,7 @@ from src.gateway.governance.evidence.residency import load_residency_config
 from src.gateway.governance.jurisdiction.catalog import JurisdictionCatalogError
 from src.compliance_bridge.governance_webhook import WebhookRegistry
 
-assert "APAC_MAS" not in load_residency_config()["regions"]
+assert not Path("config/compliance/residency.json").exists() or "APAC_MAS" not in load_residency_config()["regions"]
 try:
     load_residency_config(region="APAC_MAS")
 except JurisdictionCatalogError:
@@ -234,8 +234,10 @@ for blocked_loc in ("asia-east1", "ap-southeast-1", "ap-southeast-2"):
         raise AssertionError(f"Webhook allowed cold-store-only location {blocked_loc}")
 os.environ["CAGE_ENV"] = "test"
 
-# Removing config/compliance/residency.json still leaves APAC_MAS package rule resolvable.
-Path("config/compliance/residency.json").unlink()
+# Removing config/compliance/residency.json (if still present) leaves APAC_MAS package rule resolvable.
+residency_file = Path("config/compliance/residency.json")
+if residency_file.is_file():
+    residency_file.unlink()
 assert get_regional_rule("APAC_MAS").env_var == "EVIDENCE_COLD_STORE_BUCKET_APAC"
 
 # 5. Normative provider reads package baseline and writes fetched updates to cache_dir.

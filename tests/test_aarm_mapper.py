@@ -36,6 +36,7 @@ from src.compliance_bridge.aarm_mapper import (
     build_aarm_conformance_report,
 )
 from src.compliance_bridge.types import OscalFinding
+from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -117,9 +118,9 @@ def test_all_vector_evidence_files_exist_at_repo_root():
                 f"{vid}: implementation_files entry {rel_path!r} does not exist as a file at {REPO_ROOT}"
             )
         for rel_path in v.lula_validation_files:
-            target = REPO_ROOT / rel_path
+            target = resolve_logical_artifact(rel_path, repo_root=REPO_ROOT)
             assert target.is_file(), (
-                f"{vid}: lula_validation_files entry {rel_path!r} does not exist as a file at {REPO_ROOT}"
+                f"{vid}: lula_validation_files entry {rel_path!r} does not exist at {target}"
             )
 
 

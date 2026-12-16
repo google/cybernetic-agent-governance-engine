@@ -83,8 +83,6 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_residency_config_matches_supported_regions_without_prefixes_or_local() -> None:
     """residency.json covers in_tree regions only; get_regional_rule covers all SUPPORTED_REGIONS."""
-    cfg = load_residency_config()
-    regions = cfg["regions"]
     catalog = load_catalog()
     in_tree_regions = {
         r for r, e in catalog.jurisdictions.items() if e.origin == "in_tree"
@@ -92,13 +90,19 @@ def test_residency_config_matches_supported_regions_without_prefixes_or_local() 
     package_regions = {
         r for r, e in catalog.jurisdictions.items() if e.origin == "package"
     }
-    assert set(regions) == in_tree_regions
-    for pkg_region in package_regions:
-        assert pkg_region not in regions
-    for region, rule in regions.items():
-        assert rule.get("allowed_locations"), region
-        for retired in ("allowed_prefixes", "allow_prefixes", "default_bucket"):
-            assert retired not in rule, (region, retired)
+    if in_tree_regions:
+        cfg = load_residency_config()
+        regions = cfg["regions"]
+        assert set(regions) == in_tree_regions
+        for pkg_region in package_regions:
+            assert pkg_region not in regions
+        for region, rule in regions.items():
+            assert rule.get("allowed_locations"), region
+            for retired in ("allowed_prefixes", "allow_prefixes", "default_bucket"):
+                assert retired not in rule, (region, retired)
+    else:
+        with pytest.raises((FileNotFoundError, JurisdictionCatalogError)):
+            load_residency_config()
 
     for region in sorted(SUPPORTED_REGIONS):
         resolved = get_regional_rule(region)

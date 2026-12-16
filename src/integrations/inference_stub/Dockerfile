@@ -33,6 +33,7 @@ COPY pyproject.toml uv.lock ./
 COPY packages/cage-jurisdiction-apac-mas /app/packages/cage-jurisdiction-apac-mas
 COPY packages/cage-jurisdiction-spi /app/packages/cage-jurisdiction-spi
 COPY packages/cage-jurisdiction-eu-ecb /app/packages/cage-jurisdiction-eu-ecb
+COPY packages/cage-jurisdiction-us-fed /app/packages/cage-jurisdiction-us-fed
 RUN uv venv --python /usr/bin/python3.12 /app/.venv
 ENV VIRTUAL_ENV=/app/.venv \
     UV_PYTHON=/app/.venv/bin/python \

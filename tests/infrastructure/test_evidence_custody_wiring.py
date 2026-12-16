@@ -43,6 +43,8 @@ import yaml
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
+from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
+
 _REPO = Path(__file__).resolve().parents[2]
 _GKE = _REPO / "infra/targets/gcp-gke"
 _GKE_MAIN = _GKE / "main.tf"
@@ -52,7 +54,9 @@ _GATEWAY_MOD = _REPO / "infra/modules/gateway/main.tf"
 _GATEWAY_VARS = _REPO / "infra/modules/gateway/variables.tf"
 _BRIDGE_MOD = _REPO / "infra/modules/compliance_bridge/main.tf"
 _BRIDGE_VARS = _REPO / "infra/modules/compliance_bridge/variables.tf"
-_LULA_SC8 = _REPO / "compliance/lula/lula-validation-sc8.yaml"
+_LULA_SC8 = resolve_logical_artifact(
+    "compliance/lula/lula-validation-sc8.yaml", repo_root=_REPO
+)
 _CH_SINK = _REPO / "src/compliance_bridge/clickhouse_sink.py"
 _CH_SCHEMA = _REPO / "deployment/clickhouse/evidence_stream_schema.sql"
 

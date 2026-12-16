@@ -30,13 +30,17 @@ import yaml
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
+from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GKE_CLUSTER_MODULE_DIR = REPO_ROOT / "infra" / "modules" / "gcp_gke_cluster"
 GATEWAY_MODULE_DIR = REPO_ROOT / "infra" / "modules" / "gateway"
 RECONCILER_MODULE_DIR = REPO_ROOT / "infra" / "modules" / "reconciliation_worker"
 VLLM_MODULE_DIR = REPO_ROOT / "infra" / "modules" / "vllm_inference"
 GKE_TARGET_DIR = REPO_ROOT / "infra" / "targets" / "gcp-gke"
-OSCAL_SSP_PATH = REPO_ROOT / "compliance" / "oscal" / "system-security-plan.yaml"
+OSCAL_SSP_PATH = resolve_logical_artifact(
+    "compliance/oscal/system-security-plan.yaml", repo_root=REPO_ROOT
+)
 
 
 # ============================================================================

@@ -33,16 +33,23 @@ def _case(outcome: str = "passed", msg: str = "") -> jr.CaseResult:
 def test_mutation_detectors_cover_all_planned_relocated_artifacts() -> None:
     assert set(dry_run.MUTATION_DETECTORS) == set(jr.MUTATIONS_BY_KEY)
     assert set(dry_run.EU_ECB_MUTATION_DETECTORS) == set(jr.EU_ECB_MUTATIONS_BY_KEY)
-    for detectors in (dry_run.MUTATION_DETECTORS, dry_run.EU_ECB_MUTATION_DETECTORS):
+    assert set(dry_run.US_FED_MUTATION_DETECTORS) == set(jr.US_FED_MUTATIONS_BY_KEY)
+    assert len(dry_run.US_FED_MUTATION_DETECTORS) == 23
+    for detectors in (
+        dry_run.MUTATION_DETECTORS,
+        dry_run.EU_ECB_MUTATION_DETECTORS,
+        dry_run.US_FED_MUTATION_DETECTORS,
+    ):
         for key, (test_files, gate_names) in detectors.items():
             assert test_files or gate_names, f"{key} must name at least one candidate"
             for gate_name in gate_names:
                 assert gate_name in dry_run.GATE_BY_NAME, f"unknown gate {gate_name!r}"
 
 
-def test_parse_args_accepts_region_eu_ecb() -> None:
+def test_parse_args_accepts_region_eu_ecb_and_us_fed() -> None:
     assert dry_run.parse_args([]).region == "APAC_MAS"
     assert dry_run.parse_args(["--region", "EU_ECB"]).region == "EU_ECB"
+    assert dry_run.parse_args(["--region", "US_FED"]).region == "US_FED"
 
 
 def test_extract_scan_counts_parses_gate_totals() -> None:
@@ -84,6 +91,15 @@ def test_normalize_gate_output_maps_relocated_paths_and_registry_digest() -> Non
         "check_jurisdiction_registry", eu_raw, tree, workdir
     )
     assert "<TREE>/config/thresholds/EU_ECB_BASELINE.json" in eu_norm
+
+    us_raw = (
+        f"{tree}/.venv/lib/python3.12/site-packages/cage_jurisdiction_us_fed"
+        "/data/oscal/system-security-plan.yaml\n"
+    )
+    us_norm = dry_run.normalize_gate_output_for_parity(
+        "check_jurisdiction_registry", us_raw, tree, workdir
+    )
+    assert "<TREE>/compliance/oscal/system-security-plan.yaml" in us_norm
 
 
 def test_evaluate_parity_allows_new_package_file_growth_but_rejects_drops() -> None:

@@ -192,6 +192,83 @@ def test_planted_divergence_in_us_fed_ssp_reported_by_check_stpa_freshness(
     assert "oscal_ssp_exporter export" in errors[0]
 
 
+def test_resolve_us_fed_ssp_path_supports_in_tree_and_package(tmp_path: Path) -> None:
+    """_resolve_us_fed_ssp_path() resolves US_FED SSP across both in_tree and package origins."""
+    import json
+
+    from src.gateway.governance.jurisdiction.catalog import (
+        compute_content_tree_sha256,
+        compute_manifest_sha256,
+    )
+
+    module = _load_gate()
+    repo_root = module._REPO_ROOT
+    assert module._resolve_us_fed_ssp_path(repo_root).is_file()
+
+    # Stage a synthetic packaged US_FED layout in tmp_path.
+    pkg_dir = (
+        tmp_path
+        / "packages"
+        / "cage-jurisdiction-us-fed"
+        / "src"
+        / "cage_jurisdiction_us_fed"
+    )
+    ssp_dst = pkg_dir / "data" / "oscal" / "system-security-plan.yaml"
+    rt_dst = pkg_dir / "data" / "jurisdictions" / "US_FED_RUNTIME.json"
+    ssp_dst.parent.mkdir(parents=True, exist_ok=True)
+    rt_dst.parent.mkdir(parents=True, exist_ok=True)
+    ssp_dst.write_text("system-security-plan:\n  uuid: test\n", encoding="utf-8")
+    rt_src = repo_root / "config" / "jurisdictions" / "US_FED_RUNTIME.json"
+    if not rt_src.is_file():
+        from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
+
+        rt_src = resolve_logical_artifact(
+            "config/jurisdictions/US_FED_RUNTIME.json", repo_root=repo_root
+        )
+    rt_dst.write_text(rt_src.read_text(encoding="utf-8"), encoding="utf-8")
+
+    cat_raw = json.loads(
+        (repo_root / "config" / "jurisdictions.json").read_text("utf-8")
+    )
+    us_entry = dict(cat_raw["jurisdictions"]["US_FED"])
+    us_entry.update(
+        {
+            "origin": "package",
+            "kind": "data",
+            "trust_tier": "first_party_pinned",
+            "distribution": "cage-jurisdiction-us-fed",
+            "version": "0.1.0",
+            "content_tree_sha256": compute_content_tree_sha256(pkg_dir),
+            "artifacts": [
+                {
+                    "logical": "compliance/oscal/system-security-plan.yaml",
+                    "resource": "data/oscal/system-security-plan.yaml",
+                },
+                {
+                    "logical": "config/jurisdictions/US_FED_RUNTIME.json",
+                    "resource": "data/jurisdictions/US_FED_RUNTIME.json",
+                },
+            ],
+            "attestation": {
+                "mode": "repo_sha256_pin",
+                "trust_anchor_ref": None,
+                "evidence_basis": "mixed",
+            },
+        }
+    )
+    cat_out = {
+        "schema_version": "cage-jurisdictions/1",
+        "manifest_sha256": compute_manifest_sha256({"US_FED": us_entry}),
+        "jurisdictions": {"US_FED": us_entry},
+    }
+    (tmp_path / "config").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "config" / "jurisdictions.json").write_text(
+        json.dumps(cat_out), encoding="utf-8"
+    )
+    resolved = module._resolve_us_fed_ssp_path(tmp_path)
+    assert resolved == ssp_dst
+
+
 def test_planted_divergence_in_compiled_stpa_artifact_reported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -35,11 +35,13 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PKG_ROOT = REPO_ROOT / "packages" / "cage-jurisdiction-apac-mas"
 SPI_PKG_ROOT = REPO_ROOT / "packages" / "cage-jurisdiction-spi"
 EU_PKG_ROOT = REPO_ROOT / "packages" / "cage-jurisdiction-eu-ecb"
+US_PKG_ROOT = REPO_ROOT / "packages" / "cage-jurisdiction-us-fed"
 
 WORKSPACE_JURISDICTION_PACKAGES: tuple[tuple[Path, str, str, bool], ...] = (
     (PKG_ROOT, "cage-jurisdiction-apac-mas", "cage_jurisdiction_apac_mas", True),
     (SPI_PKG_ROOT, "cage-jurisdiction-spi", "cage_jurisdiction_spi", False),
     (EU_PKG_ROOT, "cage-jurisdiction-eu-ecb", "cage_jurisdiction_eu_ecb", True),
+    (US_PKG_ROOT, "cage-jurisdiction-us-fed", "cage_jurisdiction_us_fed", True),
 )
 
 SIX_DOCKERFILES: tuple[Path, ...] = (
@@ -240,6 +242,7 @@ def test_all_six_dockerfiles_wire_apac_mas_package_and_strip_builder_sources() -
         "--no-install-package cage-jurisdiction-apac-mas",
         "--no-install-package cage-jurisdiction-spi",
         "--no-install-package cage-jurisdiction-eu-ecb",
+        "--no-install-package cage-jurisdiction-us-fed",
         "--extra compliance",
         "--extra langfuse",
         "--extra inference",
@@ -250,6 +253,8 @@ def test_all_six_dockerfiles_wire_apac_mas_package_and_strip_builder_sources() -
         "uv build --wheel --out-dir /wheels packages/cage-jurisdiction-apac-mas" in line
         and "uv build --wheel --out-dir /wheels packages/cage-jurisdiction-spi" in line
         and "uv build --wheel --out-dir /wheels packages/cage-jurisdiction-eu-ecb"
+        in line
+        and "uv build --wheel --out-dir /wheels packages/cage-jurisdiction-us-fed"
         in line
         and "uv pip install --no-deps --python /app/.venv /wheels/*.whl" in line
         and "rm -rf /wheels /app/packages" in line
@@ -281,6 +286,7 @@ def test_sbom_workflow_verifies_built_images_omit_packages_and_expose_d1_metadat
     assert "cage_jurisdiction_apac_mas" in run_block
     assert "cage-jurisdiction-spi" in run_block
     assert "cage-jurisdiction-eu-ecb" in run_block
+    assert "cage-jurisdiction-us-fed" in run_block
 
     # Parse and execute the extracted Python -c payload so indentation/syntax errors fail locally.
     tokens = shlex.split(run_block)

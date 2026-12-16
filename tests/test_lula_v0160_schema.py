@@ -39,6 +39,12 @@ LULA_DIR = REPO_ROOT / "compliance" / "lula"
 SCHEMA_PATH = LULA_DIR / "schemas" / "lula_v0160_validation.schema.json"
 
 
+def _resolve_lula_file(fname: str) -> Path:
+    from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
+
+    return resolve_logical_artifact(f"compliance/lula/{fname}", repo_root=REPO_ROOT)
+
+
 def _all_lula_files() -> list[Path]:
     from src.gateway.governance.jurisdiction.catalog import iter_resolved_artifacts
 
@@ -140,7 +146,7 @@ def test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants(
 
 def test_ac3_and_sc4_target_in_state_opa_resources_not_deleted_configmap() -> None:
     for fname in ("lula-validation-ac3.yaml", "lula-validation-sc4.yaml"):
-        raw = (LULA_DIR / fname).read_text(encoding="utf-8")
+        raw = _resolve_lula_file(fname).read_text(encoding="utf-8")
         doc = yaml.safe_load(raw)
         desc = doc["component-definition"]["back-matter"]["resources"][0]["description"]
         assert "opa-compliance-status" not in desc, (
@@ -280,7 +286,7 @@ def test_assessment_results_verdict_parser_rejects_not_satisfied_and_zero_observ
 
 def test_ra5_never_targets_hollow_network_policy_shell() -> None:
     """F-109 regression guard: RA-5 must assert an active scanner CronJob, never an orphan NetworkPolicy."""
-    ra5_raw = (LULA_DIR / "lula-validation-ra5.yaml").read_text(encoding="utf-8")
+    ra5_raw = _resolve_lula_file("lula-validation-ra5.yaml").read_text(encoding="utf-8")
     assert "# cage-status: planned" in ra5_raw
     doc = yaml.safe_load(ra5_raw)
     desc = doc["component-definition"]["back-matter"]["resources"][0]["description"]
@@ -297,7 +303,9 @@ def test_ra5_never_targets_hollow_network_policy_shell() -> None:
 
 def test_au12_asserts_blocking_evidence_custody_not_langfuse() -> None:
     """R-2 / F-84 regression guard: AU-12 Lula check must assert blocking hash-chain + WORM cold-store, never Langfuse."""
-    au12_raw = (LULA_DIR / "lula-validation-au12.yaml").read_text(encoding="utf-8")
+    au12_raw = _resolve_lula_file("lula-validation-au12.yaml").read_text(
+        encoding="utf-8"
+    )
     doc = yaml.safe_load(au12_raw)
     resources = doc["component-definition"]["back-matter"]["resources"]
     assert len(resources) == 1

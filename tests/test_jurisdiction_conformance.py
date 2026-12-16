@@ -173,8 +173,13 @@ def _build_real_region_bundle(
     def _read_bytes(logical: str) -> bytes:
         return _resolve_path(logical).read_bytes()
 
-    in_tree_residency = json.loads(_read_text("config/compliance/residency.json"))
-    include_in_tree_residency = region in in_tree_residency.get("regions", {})
+    residency_path = _resolve_path("config/compliance/residency.json")
+    if residency_path.is_file():
+        in_tree_residency = json.loads(residency_path.read_text(encoding="utf-8"))
+        include_in_tree_residency = region in in_tree_residency.get("regions", {})
+    else:
+        in_tree_residency = None
+        include_in_tree_residency = False
 
     rel_paths = [
         f"config/compliance/{region}_BASELINE.json",

@@ -440,15 +440,17 @@ class TestOpaOffNetworkStaticContracts:
         }
         assert runner_env["OPA_URL"] == UDS_DEFAULT_URL
 
+        from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
+
         for lula_name in (
             "lula-validation-ac3.yaml",
             "lula-validation-ia3.yaml",
             "lula-validation-sc4.yaml",
         ):
             doc = yaml.safe_load(
-                (REPO_ROOT / "compliance" / "lula" / lula_name).read_text(
-                    encoding="utf-8"
-                )
+                resolve_logical_artifact(
+                    f"compliance/lula/{lula_name}", repo_root=REPO_ROOT
+                ).read_text(encoding="utf-8")
             )
             desc = yaml.safe_load(
                 doc["component-definition"]["back-matter"]["resources"][0][

@@ -42,6 +42,7 @@ dependencies = [
     "cage-jurisdiction-apac-mas==0.1.0",
     "cage-jurisdiction-spi==0.1.0",
     "cage-jurisdiction-eu-ecb==0.1.0",
+    "cage-jurisdiction-us-fed==0.1.0",
 ]
 
 # The kernel uses asyncio.timeout (src/gateway/governance/kms_signer.py) and
@@ -356,6 +357,7 @@ cage-client = { path = "packages/cage-client", editable = false }
 cage-jurisdiction-apac-mas = { path = "packages/cage-jurisdiction-apac-mas", editable = false }
 cage-jurisdiction-spi = { path = "packages/cage-jurisdiction-spi", editable = false }
 cage-jurisdiction-eu-ecb = { path = "packages/cage-jurisdiction-eu-ecb", editable = false }
+cage-jurisdiction-us-fed = { path = "packages/cage-jurisdiction-us-fed", editable = false }
 en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 
 [project.scripts]

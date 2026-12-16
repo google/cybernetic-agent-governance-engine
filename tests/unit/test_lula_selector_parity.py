@@ -47,11 +47,11 @@ import pytest
 import yaml
 
 from scripts import check_k8s_terraform_parity as parity
+from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-LULA_DIR = REPO_ROOT / "compliance" / "lula"
 
 
 @pytest.fixture(scope="module")
@@ -79,7 +79,10 @@ def test_every_active_kubernetes_manifest_selects_by_name(
     kubernetes = {
         name
         for name in live_report.lula_manifests
-        if "type: kubernetes" in (LULA_DIR / name).read_text(encoding="utf-8")
+        if "type: kubernetes"
+        in resolve_logical_artifact(
+            f"compliance/lula/{name}", repo_root=REPO_ROOT
+        ).read_text(encoding="utf-8")
     }
     assert kubernetes
     assert {sel.manifest for sel in live_report.lula_selectors} == kubernetes

@@ -589,19 +589,34 @@ jobs:
             exit 1
           fi
           git checkout -- config/rails/generated_stpa_rails.co
+          SSP_PATH=$(uv run --no-sync python -c '
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, str(Path.cwd()))
+          from src.gateway.governance.jurisdiction.catalog import load_catalog
+          cat = load_catalog()
+          entry = cat.entry_for("US_FED")
+          if entry.origin == "package" and entry.distribution:
+              import_pkg = entry.distribution.replace("-", "_")
+              res = next(m.resource for m in entry.artifacts if m.logical == "compliance/oscal/system-security-plan.yaml")
+              print(f"packages/{entry.distribution}/src/{import_pkg}/{res}")
+          else:
+              print("compliance/oscal/system-security-plan.yaml")
+          ')
           uv run --no-sync python -c '
           from pathlib import Path
-          p = Path("compliance/oscal/system-security-plan.yaml")
+          import sys
+          p = Path(sys.argv[1])
           t = p.read_text(encoding="utf-8")
-          assert "control-id: sa-11" in t
+          assert "control-id: sa-11" in t, p
           p.write_text(t.replace("control-id: sa-11", "control-id: sa-999", 1), encoding="utf-8")
-          '
+          ' "$SSP_PATH"
           if uv run --no-sync python scripts/check_stpa_freshness.py --verbose; then
             echo "ERROR: check_stpa_freshness.py passed on a deliberately stale US_FED OSCAL SSP!" >&2
-            git checkout -- compliance/oscal/system-security-plan.yaml
+            git checkout -- "$SSP_PATH"
             exit 1
           fi
-          git checkout -- compliance/oscal/system-security-plan.yaml
+          git checkout -- "$SSP_PATH"
           echo "Red-before-green verified on both STPA and US_FED OSCAL artifacts."
       - name: Check generated STPA artifacts are current
         run: |
@@ -2106,6 +2121,7 @@ jobs:
               scripts/check_poam_lula_divergence.py \
               scripts/check_policy_drift.py \
               scripts/check_standard_citations.py \
+              scripts/check_stpa_freshness.py \
               scripts/check_vendor_brands.py \
               scripts/check_yaml_unique_keys.py \
               tests/ \
