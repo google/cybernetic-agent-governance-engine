@@ -54,7 +54,7 @@ import logging
 import os
 import uuid
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from src.gateway.governance.env_posture import resolve_deployment_region
 
@@ -303,28 +303,37 @@ def build_oscal_assessment_results(
     control_ids = sorted({f.control_id for f in findings})
 
     # Phase 1.2: Inject AssurancePosture into metadata
+    from src.gateway.governance.jurisdiction.catalog import (
+        current_jurisdiction_disclosure,
+    )
+
     from .types import AssurancePosture
 
     posture = AssurancePosture()
+    disclosure = current_jurisdiction_disclosure(resolve_deployment_region())
+
+    sar_metadata: dict[str, Any] = {
+        "title": f"CAGE Compliance Assessment Results — {system_name}",
+        "last-modified": now_utc,
+        "version": "1.0.0",
+        "oscal-version": "1.1.2",
+        "assurance-posture": posture.model_dump(mode="json"),
+        "parties": [
+            {
+                "uuid": party_uuid,
+                "type": "tool",
+                "name": assessor,
+                "remarks": "Automated assessor — CAGE Compliance Bridge",
+            }
+        ],
+    }
+    if disclosure is not None:
+        sar_metadata["jurisdiction-disclosure"] = disclosure
 
     return {
         "assessment-results": {
             "uuid": doc_uuid,
-            "metadata": {
-                "title": f"CAGE Compliance Assessment Results — {system_name}",
-                "last-modified": now_utc,
-                "version": "1.0.0",
-                "oscal-version": "1.1.2",
-                "assurance-posture": posture.model_dump(mode="json"),
-                "parties": [
-                    {
-                        "uuid": party_uuid,
-                        "type": "tool",
-                        "name": assessor,
-                        "remarks": "Automated assessor — CAGE Compliance Bridge",
-                    }
-                ],
-            },
+            "metadata": sar_metadata,
             "results": [
                 {
                     "uuid": result_uuid,

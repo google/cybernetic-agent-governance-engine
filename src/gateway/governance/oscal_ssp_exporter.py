@@ -1033,7 +1033,69 @@ def _build_metadata(region: str = "US_FED") -> dict[str, Any]:
             }
         )
 
-    metadata = {
+    from src.gateway.governance.jurisdiction.catalog import (
+        current_jurisdiction_disclosure,
+    )
+
+    disclosure = current_jurisdiction_disclosure(region)
+    if disclosure is not None:
+        prov = disclosure["provenance"]
+        att = disclosure["attestation"]
+        end = disclosure["endorsement"]
+        props.extend(
+            [
+                {
+                    "name": "jurisdiction_trust_tier",
+                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
+                    "value": str(disclosure["trust_tier"]),
+                    "class": "jurisdiction-disclosure",
+                },
+                {
+                    "name": "jurisdiction_provenance_author",
+                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
+                    "value": str(prov["author"]),
+                    "class": "jurisdiction-disclosure",
+                },
+                {
+                    "name": "jurisdiction_provenance_publisher",
+                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
+                    "value": str(prov["publisher"]),
+                    "class": "jurisdiction-disclosure",
+                },
+                {
+                    "name": "jurisdiction_maintainer_standing",
+                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
+                    "value": str(prov["maintainer_standing"]),
+                    "class": "jurisdiction-disclosure",
+                },
+                {
+                    "name": "jurisdiction_attestation_mode",
+                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
+                    "value": str(att["mode"]),
+                    "class": "jurisdiction-disclosure",
+                },
+                {
+                    "name": "jurisdiction_attestation_evidence_basis",
+                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
+                    "value": str(att["evidence_basis"]),
+                    "class": "jurisdiction-disclosure",
+                },
+                {
+                    "name": "jurisdiction_endorsement_level",
+                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
+                    "value": str(end["level"]),
+                    "class": "jurisdiction-disclosure",
+                },
+                {
+                    "name": "jurisdiction_endorsement_legal_warranty",
+                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
+                    "value": str(end["legal_warranty"]).lower(),
+                    "class": "jurisdiction-disclosure",
+                },
+            ]
+        )
+
+    metadata: dict[str, Any] = {
         "title": f"CAGE System Security Plan — {region}",
         "last-modified": _now_iso(),
         "version": "4.1.1",
@@ -1041,6 +1103,8 @@ def _build_metadata(region: str = "US_FED") -> dict[str, Any]:
         "props": props,
         "assurance-posture": posture.model_dump(mode="json"),
     }
+    if disclosure is not None:
+        metadata["jurisdiction-disclosure"] = disclosure
 
     return metadata
 

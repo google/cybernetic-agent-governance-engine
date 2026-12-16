@@ -105,7 +105,12 @@ def decision_trace_event(
     """
     if seal is not None and verdict not in SEALING_VERDICTS:
         raise ValueError(f"verdict {verdict} cannot carry a seal")
-    return {
+    from src.gateway.governance.jurisdiction.catalog import (
+        current_jurisdiction_disclosure,
+    )
+
+    disclosure = current_jurisdiction_disclosure()
+    event: dict[str, Any] = {
         "type": TRACE_EVENT_TYPE,
         "schema_version": TRACE_SCHEMA_VERSION,
         "action": action,
@@ -121,6 +126,9 @@ def decision_trace_event(
         "plan": [list(entry) for entry in result.plan],
         "outcomes": [list(entry) for entry in result.stage_outcomes],
     }
+    if disclosure is not None:
+        event["jurisdiction_disclosure"] = disclosure
+    return event
 
 
 def executed_trace_event(seal: str, *, action: str) -> dict[str, Any]:

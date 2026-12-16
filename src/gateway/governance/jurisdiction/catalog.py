@@ -12,13 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Fail-closed jurisdiction catalog loader (Phase 1: ``core`` + ``first_party_pinned``).
+"""Fail-closed jurisdiction catalog loader (``core``, ``first_party_pinned``, and ``external`` data-only).
 
 Loads and validates ``config/jurisdictions.json`` before any package import
 or region selection happens. Separated ``provenance``, ``attestation``, and
-``endorsement`` fields are mandatory from Phase 1 onward (D2), while runtime
-``trust_tier`` forbids ``"external"`` until Phase 2 opens explicit issuer and
-conformance gates.
+``endorsement`` fields are mandatory from Phase 1 onward (D2); ``trust_tier:
+"external"`` is restricted strictly to ``kind="data"``,
+``obligation_factory="none"``, ``warrant_policy="mandatory_all_overrides"``,
+and ``endorsement.legal_warranty=False`` (``external`` + ``spi`` remains closed
+until an out-of-process runner exists).
 """
 
 from __future__ import annotations
@@ -57,6 +59,9 @@ SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 VALID_ORIGINS: frozenset[str] = frozenset({"in_tree", "package"})
 VALID_PACKAGE_KINDS: frozenset[str] = frozenset({"data", "spi"})
 PHASE_1_TRUST_TIERS: frozenset[str] = frozenset({"core", "first_party_pinned"})
+VALID_TRUST_TIERS: frozenset[str] = frozenset(
+    {"core", "first_party_pinned", "external"}
+)
 VALID_OBLIGATION_FACTORIES: frozenset[str] = frozenset({"none", "eu_ai_act"})
 VALID_MAINTAINER_STANDINGS: frozenset[str] = frozenset(
     {"first_party", "partner", "community"}
@@ -168,6 +173,43 @@ class JurisdictionEntry:
     version: str | None = None
     content_tree_sha256: str | None = None
     artifacts: tuple[ArtifactMapping, ...] = ()
+
+    def to_disclosure_dict(self) -> dict[str, Any]:
+        """Return structured D2 provenance, attestation, and endorsement disclosure."""
+        effective_policy = self.warrant_policy or (
+            "mandatory_all_overrides"
+            if self.trust_tier == "external"
+            else "per_norm_declaration"
+        )
+        disclosure: dict[str, Any] = {
+            "region": self.region,
+            "origin": self.origin,
+            "trust_tier": self.trust_tier,
+            "framework_key": self.framework_key,
+            "target_governing_version": self.target_governing_version,
+            "warrant_policy": effective_policy,
+            "obligation_factory": self.obligation_factory,
+            "provenance": {
+                "author": self.provenance.author,
+                "publisher": self.provenance.publisher,
+                "maintainer_standing": self.provenance.maintainer_standing,
+            },
+            "attestation": {
+                "mode": self.attestation.mode,
+                "trust_anchor_ref": self.attestation.trust_anchor_ref,
+                "evidence_basis": self.attestation.evidence_basis,
+            },
+            "endorsement": {
+                "level": self.endorsement.level,
+                "legal_warranty": self.endorsement.legal_warranty,
+            },
+        }
+        if self.origin == "package":
+            disclosure["kind"] = self.kind
+            disclosure["distribution"] = self.distribution
+            disclosure["version"] = self.version
+            disclosure["content_tree_sha256"] = self.content_tree_sha256
+        return disclosure
 
 
 @dataclass(frozen=True)
@@ -417,15 +459,10 @@ def _parse_entry(region: Any, raw_entry: Any, path_label: str) -> JurisdictionEn
         )
 
     trust_tier = _require_nonempty_str(obj["trust_tier"], field="trust_tier", ctx=ctx)
-    if trust_tier == "external":
-        raise JurisdictionCatalogError(
-            f"Jurisdiction catalog refuses Phase-2 trust_tier 'external' in Phase 1 ({ctx}); "
-            f"allowed values: {sorted(PHASE_1_TRUST_TIERS)}"
-        )
-    if trust_tier not in PHASE_1_TRUST_TIERS:
+    if trust_tier not in VALID_TRUST_TIERS:
         raise JurisdictionCatalogError(
             f"Jurisdiction catalog schema invalid ({ctx}): "
-            f"invalid trust_tier {trust_tier!r}; expected one of {sorted(PHASE_1_TRUST_TIERS)}"
+            f"invalid trust_tier {trust_tier!r}; expected one of {sorted(VALID_TRUST_TIERS)}"
         )
 
     framework_key = _require_nonempty_str(
@@ -496,10 +533,11 @@ def _parse_entry(region: Any, raw_entry: Any, path_label: str) -> JurisdictionEn
         )
 
     # origin == "package"
-    if trust_tier != "first_party_pinned":
+    if trust_tier not in ("first_party_pinned", "external"):
         raise JurisdictionCatalogError(
             f"Jurisdiction catalog schema invalid ({ctx}): "
-            f"Phase-1 package entries require trust_tier 'first_party_pinned', got {trust_tier!r}"
+            f"origin 'package' requires trust_tier in ['external', 'first_party_pinned'], "
+            f"got {trust_tier!r}"
         )
     missing_pkg = sorted(_ENTRY_PACKAGE_ONLY_KEYS - frozenset(obj.keys()))
     if missing_pkg:
@@ -518,6 +556,28 @@ def _parse_entry(region: Any, raw_entry: Any, path_label: str) -> JurisdictionEn
             f"Jurisdiction catalog schema invalid ({ctx}): "
             f"kind 'data' packages must declare obligation_factory 'none', got {obligation_factory!r}"
         )
+    if trust_tier == "external":
+        if kind != "data":
+            raise JurisdictionCatalogError(
+                f"Jurisdiction catalog refuses trust_tier 'external' with kind={kind!r} ({ctx}): "
+                "'external' modules are restricted strictly to kind='data' until an "
+                "out-of-process capability runner exists"
+            )
+        if obligation_factory != "none":
+            raise JurisdictionCatalogError(
+                f"Jurisdiction catalog refuses trust_tier 'external' with "
+                f"obligation_factory={obligation_factory!r} ({ctx}): requires 'none'"
+            )
+        if warrant_policy != "mandatory_all_overrides":
+            raise JurisdictionCatalogError(
+                f"Jurisdiction catalog refuses trust_tier 'external' without "
+                f"warrant_policy='mandatory_all_overrides' ({ctx}): got {warrant_policy!r}"
+            )
+        if endorsement.legal_warranty:
+            raise JurisdictionCatalogError(
+                f"Jurisdiction catalog refuses trust_tier 'external' with "
+                f"legal_warranty=true ({ctx})"
+            )
     distribution = _require_nonempty_str(
         obj["distribution"], field="distribution", ctx=ctx
     )
@@ -699,6 +759,41 @@ def load_supported_regions(
 ) -> frozenset[str]:
     """Return the validated region key set from ``config/jurisdictions.json``."""
     return load_catalog(catalog_path, env=env).supported_regions
+
+
+def resolve_jurisdiction_disclosure_optional(
+    region: str | None = None,
+    *,
+    catalog: JurisdictionCatalog | None = None,
+    catalog_path: Path | None = None,
+) -> dict[str, Any] | None:
+    """Return the D2 disclosure dict for ``region`` if registered in the catalog."""
+    if region is None:
+        from src.gateway.governance.env_posture import resolve_deployment_region
+
+        region = resolve_deployment_region()
+    normalized = str(region).strip().upper()
+    if not normalized:
+        return None
+    active_catalog = (
+        catalog if catalog is not None else load_catalog(catalog_path=catalog_path)
+    )
+    entry = active_catalog.jurisdictions.get(normalized)
+    return entry.to_disclosure_dict() if entry is not None else None
+
+
+def current_jurisdiction_disclosure(
+    region: str | None = None,
+    *,
+    catalog_path: Path | None = None,
+) -> dict[str, Any] | None:
+    """Return D2 disclosure for ``region`` (or active region) when a catalog exists."""
+    target_catalog = (
+        DEFAULT_CATALOG_PATH if catalog_path is None else Path(catalog_path)
+    )
+    if not target_catalog.is_file():
+        return None
+    return resolve_jurisdiction_disclosure_optional(region, catalog_path=target_catalog)
 
 
 def _normalize_logical_path(logical_path: str | Path) -> str:

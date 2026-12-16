@@ -492,6 +492,13 @@ def deferral_event(token: "DeferToken", *, persisted: bool) -> dict[str, Any]:
     reliance = snapshot.get("reliance")
     if reliance:
         event["reliance"] = reliance
+    from src.gateway.governance.jurisdiction.catalog import (
+        current_jurisdiction_disclosure,
+    )
+
+    disclosure = current_jurisdiction_disclosure()
+    if disclosure is not None:
+        event["jurisdiction_disclosure"] = disclosure
     return event
 
 
@@ -572,6 +579,13 @@ def post_hitl_deferral_event(
     }
     if reliance:
         event["reliance"] = reliance_evidence(reliance)
+    from src.gateway.governance.jurisdiction.catalog import (
+        current_jurisdiction_disclosure,
+    )
+
+    disclosure = current_jurisdiction_disclosure()
+    if disclosure is not None:
+        event["jurisdiction_disclosure"] = disclosure
     return event
 
 

@@ -93,6 +93,7 @@ from src.gateway.governance.env_posture import (
     is_enforcing,
     resolve_deployment_region,
     resolve_posture,
+    supported_regions,
 )
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
 from src.gateway.governance.jurisdiction.catalog import (
@@ -462,11 +463,13 @@ class ControlRegistry:
         """
         if region is None:
             region = resolve_deployment_region()
-        elif region not in SUPPORTED_REGIONS:
-            raise DeploymentRegionError(
-                f"ControlRegistry: {region!r} is not a supported region; expected "
-                f"exactly one of {sorted(SUPPORTED_REGIONS)}"
-            )
+        else:
+            allowed_regions = supported_regions()
+            if region not in allowed_regions:
+                raise DeploymentRegionError(
+                    f"ControlRegistry: {region!r} is not a supported region; expected "
+                    f"exactly one of {sorted(allowed_regions)}"
+                )
 
         custom_dir = (
             self._COMPLIANCE_DIR
@@ -734,7 +737,7 @@ def _load_hitl_constants_from_baselines(compliance_dir: Path | None = None) -> N
     loaded_pii_retention: dict[str, str] = {}
     loaded_injection: dict[str, str] = {}
 
-    for region in sorted(SUPPORTED_REGIONS):
+    for region in sorted(supported_regions()):
         baseline_path = _resolve_baseline_path(
             region, override_dir, repo_root=repo_root
         )
