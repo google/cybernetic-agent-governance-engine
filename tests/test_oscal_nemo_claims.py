@@ -42,8 +42,9 @@ from src.gateway.governance.stpa_compiler import load_control_structures
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
+from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
-OSCAL = REPO_ROOT / "compliance" / "oscal"
 NEMO_RAILS = "config/rails/generated_stpa_rails.co"
 NEMO_SSP_COMPONENT = "e5000002-0000-4000-8000-000000000002"
 PII_SSP_COMPONENT = "e5000008-0000-4000-8000-000000000008"
@@ -65,8 +66,12 @@ OSCAL_ARTIFACTS = (
 )
 
 
+def _resolve_oscal(name: str) -> Path:
+    return resolve_logical_artifact(f"compliance/oscal/{name}", repo_root=REPO_ROOT)
+
+
 def _load(name: str) -> dict[str, Any]:
-    return yaml.safe_load((OSCAL / name).read_text(encoding="utf-8"))
+    return yaml.safe_load(_resolve_oscal(name).read_text(encoding="utf-8"))
 
 
 def _flat(text: str) -> str:
@@ -92,7 +97,7 @@ def _requirements(component: dict[str, Any]) -> list[dict[str, Any]]:
 
 @pytest.mark.parametrize("artifact", OSCAL_ARTIFACTS)
 def test_rails_file_is_cited_only_while_a_uca_targets_nemo(artifact: str) -> None:
-    text = (OSCAL / artifact).read_text(encoding="utf-8")
+    text = _resolve_oscal(artifact).read_text(encoding="utf-8")
     assert "nemo" in _production_targets() or NEMO_RAILS not in text
 
 

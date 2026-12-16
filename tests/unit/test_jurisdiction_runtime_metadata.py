@@ -48,6 +48,27 @@ def _write_json(path: Path, data: object) -> Path:
     return path
 
 
+def _in_tree_catalog_entry(base_catalog: dict, region: str = "US_FED") -> dict:
+    """Return a clean in_tree catalog entry even after US_FED relocates to package."""
+    entry = copy.deepcopy(base_catalog["jurisdictions"][region])
+    for pkg_key in (
+        "kind",
+        "distribution",
+        "version",
+        "content_tree_sha256",
+        "artifacts",
+    ):
+        entry.pop(pkg_key, None)
+    entry["origin"] = "in_tree"
+    entry["trust_tier"] = "core"
+    entry["attestation"] = {
+        "mode": "in_tree_git",
+        "trust_anchor_ref": None,
+        "evidence_basis": "mixed",
+    }
+    return entry
+
+
 def test_live_runtime_metadata_validates_against_schema() -> None:
     from src.gateway.governance.jurisdiction.catalog import resolve_artifact
 
@@ -72,9 +93,9 @@ def test_runtime_metadata_fails_closed_on_malformed_or_unlisted_package_artifact
     tmp_path: Path,
 ) -> None:
     sample = json.loads(
-        (REPO_ROOT / "config" / "jurisdictions" / "US_FED_RUNTIME.json").read_text(
-            encoding="utf-8"
-        )
+        resolve_logical_artifact(
+            "config/jurisdictions/US_FED_RUNTIME.json", repo_root=REPO_ROOT
+        ).read_text(encoding="utf-8")
     )
     bad_region = copy.deepcopy(sample)
     bad_region["region"] = "EU_ECB"
@@ -85,14 +106,13 @@ def test_runtime_metadata_fails_closed_on_malformed_or_unlisted_package_artifact
     base_catalog = json.loads(
         (REPO_ROOT / "config" / "jurisdictions.json").read_text(encoding="utf-8")
     )
+    us_in_tree = _in_tree_catalog_entry(base_catalog, "US_FED")
     cat_path = _write_json(
         tmp_path / "config" / "jurisdictions.json",
         {
             "schema_version": "cage-jurisdictions/1",
-            "manifest_sha256": compute_manifest_sha256(
-                {"US_FED": base_catalog["jurisdictions"]["US_FED"]}
-            ),
-            "jurisdictions": {"US_FED": base_catalog["jurisdictions"]["US_FED"]},
+            "manifest_sha256": compute_manifest_sha256({"US_FED": us_in_tree}),
+            "jurisdictions": {"US_FED": us_in_tree},
         },
     )
     with pytest.raises(JurisdictionCatalogError, match="region mismatch"):
@@ -145,7 +165,7 @@ def test_registry_resolves_catalog_obligation_factory_without_code_edits(
         (REPO_ROOT / "config" / "jurisdictions.json").read_text(encoding="utf-8")
     )
     zz_entry = {
-        **copy.deepcopy(base_catalog["jurisdictions"]["US_FED"]),
+        **_in_tree_catalog_entry(base_catalog, "US_FED"),
         "framework_key": "ZZ_SYNTH_FW",
         "obligation_factory": "none",
         "runtime_metadata_path": "config/jurisdictions/ZZ_SYNTH_RUNTIME.json",
@@ -331,7 +351,7 @@ def test_runtime_cold_store_and_webhook_strict_subset_mutations(
             shutil.rmtree(sub)
         rt_dst = sub / "config" / "jurisdictions" / "APAC_MAS_RUNTIME.json"
         _write_json(rt_dst, mutated_rt)
-        in_tree_entry = copy.deepcopy(base_cat["jurisdictions"]["US_FED"])
+        in_tree_entry = _in_tree_catalog_entry(base_cat, "US_FED")
         in_tree_entry["framework_key"] = "MAS_FEAT"
         in_tree_entry["runtime_metadata_path"] = (
             "config/jurisdictions/APAC_MAS_RUNTIME.json"

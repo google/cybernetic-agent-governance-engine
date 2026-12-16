@@ -1030,6 +1030,23 @@ def _check_ttm_and_poam_222_binding(
     valid_metrics = snapshot.all_resolvable_prometheus_names()
     sym_ctx = _discover_non_metric_repo_symbols(repo_root)
 
+    if str(DEFAULT_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(DEFAULT_REPO_ROOT))
+    from src.gateway.governance.jurisdiction.catalog import iter_resolved_artifacts
+
+    resolved_lula_names = {
+        phys.name
+        for _, phys in iter_resolved_artifacts(
+            "compliance/lula",
+            filename_glob="lula-validation-*.yaml",
+            recursive=False,
+            repo_root=repo_root,
+            allow_source_package_fallback=True,
+            allow_absent_catalog_for_explicit_root=True,
+        )
+        if phys.is_file()
+    }
+
     # Parse §2.1 Threshold Registry Table
     sec21 = _extract_markdown_section(ttm_text, "### 2.1")
     if sec21 is None:
@@ -1068,7 +1085,7 @@ def _check_ttm_and_poam_222_binding(
             if lula_col_idx is not None and lula_col_idx < len(cells):
                 lula_cell = cells[lula_col_idx]
                 for fname in _LULA_FILENAME_RE.findall(lula_cell):
-                    if not (repo_root / "compliance" / "lula" / fname).is_file():
+                    if fname not in resolved_lula_names:
                         violations.append(
                             MechanismViolation(
                                 file=ttm_rel,
@@ -1076,7 +1093,7 @@ def _check_ttm_and_poam_222_binding(
                                 kind="missing_ttm_lula_manifest",
                                 detail=(
                                     f"§2.1 Lula Validation column cites {fname!r}, "
-                                    "which does not exist under compliance/lula/"
+                                    "which does not exist under compliance/lula/ or any active jurisdiction package"
                                 ),
                             )
                         )

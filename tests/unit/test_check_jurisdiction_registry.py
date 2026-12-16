@@ -93,7 +93,15 @@ def _clone_config_tree(tmp_path: Path) -> Path:
                     json.dumps(rt_doc, indent=2) + "\n", encoding="utf-8"
                 )
                 res_path = tmp_path / "config" / "compliance" / "residency.json"
-                res_doc = json.loads(res_path.read_text(encoding="utf-8"))
+                if res_path.is_file():
+                    res_doc = json.loads(res_path.read_text(encoding="utf-8"))
+                else:
+                    res_doc = {
+                        "$schema": "https://json-schema.org/draft/2020-12/schema",
+                        "version": "2.0.0",
+                        "description": "Declarative cold storage evidence residency rules across CAGE jurisdictions.",
+                        "regions": {},
+                    }
                 res_doc.setdefault("regions", {})[region] = cold_store
                 res_path.write_text(
                     json.dumps(res_doc, indent=2) + "\n", encoding="utf-8"
@@ -388,8 +396,15 @@ def test_package_residency_shadowing_and_missing_cold_store_fail_closed(
     # 1. Re-adding APAC_MAS into residency.json alongside package entry fails closed.
     root_shadow, _ = _clone_package_repo_tree(tmp_path / "shadow_pkg", monkeypatch)
     res_path = root_shadow / "config" / "compliance" / "residency.json"
-    res_doc = json.loads(res_path.read_text(encoding="utf-8"))
-    res_doc["regions"]["APAC_MAS"] = copy.deepcopy(res_doc["regions"]["US_FED"])
+    if res_path.is_file():
+        res_doc = json.loads(res_path.read_text(encoding="utf-8"))
+    else:
+        res_doc = {"version": "2.0.0", "regions": {}}
+    res_doc.setdefault("regions", {})["APAC_MAS"] = {
+        "jurisdiction": "Singapore (Shadow)",
+        "env_var": "EVIDENCE_COLD_STORE_BUCKET_APAC",
+        "allowed_locations": ["asia-southeast1"],
+    }
     res_path.write_text(json.dumps(res_doc, indent=2) + "\n", encoding="utf-8")
     rc, errs = check_jurisdiction_registry(
         repo_root=root_shadow,
@@ -404,9 +419,7 @@ def test_package_residency_shadowing_and_missing_cold_store_fail_closed(
     ), errs
 
     # 2. Adding evidence.cold_store onto an in_tree runtime file fails closed.
-    root_intree_dup, _ = _clone_package_repo_tree(
-        tmp_path / "shadow_intree", monkeypatch
-    )
+    root_intree_dup = _clone_config_tree(tmp_path / "shadow_intree")
     us_rt = root_intree_dup / "config" / "jurisdictions" / "US_FED_RUNTIME.json"
     us_doc = json.loads(us_rt.read_text(encoding="utf-8"))
     us_doc["evidence"]["cold_store"] = {
@@ -499,7 +512,8 @@ def _apply_packaged_subset_mutation(
         )
     elif mode == "disjoint":
         first = doc["webhook_residency"]["allowed_region_suffixes"][0]
-        doc["webhook_residency"]["allowed_region_suffixes"] = [first, "us-central1"]
+        disjoint_loc = "europe-west1" if region == "US_FED" else "us-central1"
+        doc["webhook_residency"]["allowed_region_suffixes"] = [first, disjoint_loc]
     rt_path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     _refresh_cloned_pkg_digest(root, site_dir, region)
 
@@ -513,6 +527,9 @@ def _apply_packaged_subset_mutation(
         "widen_eu_webhook_to_cold_store",
         "narrow_eu_cold_store_to_match_webhook",
         "disjoint_smaller_eu_webhook",
+        "widen_us_webhook_to_cold_store",
+        "narrow_us_cold_store_to_match_webhook",
+        "disjoint_smaller_us_webhook",
     ],
 )
 def test_planted_webhook_and_cold_store_subset_mutations_fail(
@@ -530,6 +547,9 @@ def test_planted_webhook_and_cold_store_subset_mutations_fail(
         "widen_eu_webhook_to_cold_store": ("EU_ECB", "widen_webhook"),
         "narrow_eu_cold_store_to_match_webhook": ("EU_ECB", "narrow_cold_store"),
         "disjoint_smaller_eu_webhook": ("EU_ECB", "disjoint"),
+        "widen_us_webhook_to_cold_store": ("US_FED", "widen_webhook"),
+        "narrow_us_cold_store_to_match_webhook": ("US_FED", "narrow_cold_store"),
+        "disjoint_smaller_us_webhook": ("US_FED", "disjoint"),
     }
     region, mode = mode_map[mutation_kind]
     if cat_doc["jurisdictions"][region]["origin"] == "package":
@@ -550,9 +570,10 @@ def test_planted_webhook_and_cold_store_subset_mutations_fail(
             res_path.write_text(json.dumps(res_doc, indent=2) + "\n", encoding="utf-8")
         elif mode == "disjoint":
             first = rt_doc["webhook_residency"]["allowed_region_suffixes"][0]
+            disjoint_loc = "europe-west1" if region == "US_FED" else "us-central1"
             rt_doc["webhook_residency"]["allowed_region_suffixes"] = [
                 first,
-                "us-central1",
+                disjoint_loc,
             ]
             rt_path.write_text(json.dumps(rt_doc, indent=2) + "\n", encoding="utf-8")
 

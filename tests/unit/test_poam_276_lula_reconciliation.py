@@ -22,6 +22,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
+
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -29,7 +31,8 @@ LULA_DIR = REPO_ROOT / "compliance" / "lula"
 
 
 def _load_lula_payload(name: str) -> tuple[dict, dict, str]:
-    doc = yaml.safe_load((LULA_DIR / name).read_text(encoding="utf-8"))
+    path = resolve_logical_artifact(f"compliance/lula/{name}", repo_root=REPO_ROOT)
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
     comp = doc["component-definition"]
     res = comp["back-matter"]["resources"][0]
     payload = yaml.safe_load(res["description"])
@@ -84,7 +87,9 @@ def test_si2_remarks_match_digest_pinning_and_pull_policy_rego() -> None:
 
 
 def test_au12_references_v320_evidence_stream_and_not_removed_audit_logger() -> None:
-    raw = (LULA_DIR / "lula-validation-au12.yaml").read_text(encoding="utf-8")
+    raw = resolve_logical_artifact(
+        "compliance/lula/lula-validation-au12.yaml", repo_root=REPO_ROOT
+    ).read_text(encoding="utf-8")
     assert "audit_logger.py" not in raw
     assert "src/gateway/governance/evidence/stream.py" in raw
     assert "src/gateway/governance/evidence/cold_store.py" in raw

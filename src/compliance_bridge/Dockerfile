@@ -59,6 +59,7 @@ COPY pyproject.toml uv.lock ./
 COPY packages/cage-jurisdiction-apac-mas ./packages/cage-jurisdiction-apac-mas
 COPY packages/cage-jurisdiction-spi ./packages/cage-jurisdiction-spi
 COPY packages/cage-jurisdiction-eu-ecb ./packages/cage-jurisdiction-eu-ecb
+COPY packages/cage-jurisdiction-us-fed ./packages/cage-jurisdiction-us-fed
 
 # Install locked dependencies exactly as resolved by uv lock.
 # --frozen enforces the lockfile; --no-dev skips test/lint extras.
@@ -78,10 +79,12 @@ RUN uv sync --frozen --no-dev --no-install-project --no-build \
       --no-install-package cage-jurisdiction-apac-mas \
       --no-install-package cage-jurisdiction-spi \
       --no-install-package cage-jurisdiction-eu-ecb \
+      --no-install-package cage-jurisdiction-us-fed \
       --extra compliance --extra langfuse --extra inference
 RUN uv build --wheel --out-dir /wheels packages/cage-jurisdiction-apac-mas \
  && uv build --wheel --out-dir /wheels packages/cage-jurisdiction-spi \
  && uv build --wheel --out-dir /wheels packages/cage-jurisdiction-eu-ecb \
+ && uv build --wheel --out-dir /wheels packages/cage-jurisdiction-us-fed \
  && uv pip install --no-deps --python /app/.venv /wheels/*.whl \
  && rm -rf /wheels /app/packages
 

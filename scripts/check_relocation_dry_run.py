@@ -87,6 +87,13 @@ EU_PKG_VERSION = "0.1.0"
 EU_RUNTIME_LOGICAL = "config/jurisdictions/EU_ECB_RUNTIME.json"
 EU_RUNTIME_RESOURCE = "data/jurisdictions/EU_ECB_RUNTIME.json"
 
+US_PKG_DIR_REL = Path("packages/cage-jurisdiction-us-fed")
+US_DIST_NAME = "cage-jurisdiction-us-fed"
+US_IMPORT_PKG = "cage_jurisdiction_us_fed"
+US_PKG_VERSION = "0.1.0"
+US_RUNTIME_LOGICAL = "config/jurisdictions/US_FED_RUNTIME.json"
+US_RUNTIME_RESOURCE = "data/jurisdictions/US_FED_RUNTIME.json"
+
 ZZ_SYNTH_REGION = "ZZ_SYNTH"
 ZZ_SYNTH_FRAMEWORK = "ZZ_SYNTH_FW"
 
@@ -289,6 +296,56 @@ EU_ECB_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = 
     ),
 }
 
+US_FED_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "us_thresholds_baseline": (
+        (
+            "tests/cage_finance/test_bounded_trade_server_inputs.py",
+            "tests/cage_finance/test_trade_stpa_inputs.py",
+            "tests/governor/test_regional_overlay.py",
+        ),
+        ("exporter_check_US_FED",),
+    ),
+    "us_compliance_baseline": (
+        (
+            "tests/test_governance_architecture.py::test_governance_control_enum_covers_all_registry_keys",
+            "tests/unit/test_control_attribution_parity.py::test_every_baseline_and_enum_control_maps_in_compliance_aggregator",
+            "tests/unit/test_check_jurisdiction_registry.py",
+        ),
+        ("check_jurisdiction_registry", "check_policy_drift"),
+    ),
+    "us_framework_mapping": (
+        (
+            "tests/test_framework_router.py",
+            "tests/test_oscal_ssp_exporter.py::TestRegionalSspExportAndCheck",
+        ),
+        ("exporter_check_US_FED",),
+    ),
+    "us_oscal_profile": (
+        (
+            "tests/unit/test_yaml_unique_keys.py::test_live_repository_yaml_scan_passes_with_zero_violations",
+        ),
+        ("check_yaml_unique_keys", "check_doc_references_us_profile"),
+    ),
+    "us_oscal_ssp": (
+        ("tests/test_oscal_ssp_exporter.py::TestRegionalSspExportAndCheck",),
+        ("exporter_check_US_FED", "check_stpa_freshness", "check_oscal_claim_census"),
+    ),
+    **{
+        art.key: (
+            (
+                f"tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[{art.basename}]",
+            ),
+            (
+                ("check_lula_stub_count", "check_ai600_lula_manifests")
+                if art.basename.startswith("lula-validation-ai600-")
+                else ("check_lula_stub_count",)
+            ),
+        )
+        for art in jr.US_FED_ARTIFACTS
+        if art.key.startswith("lula_")
+    },
+}
+
 BYTE_PARITY_LOGICAL_PATHS: tuple[str, ...] = (
     "docs/compliance/OSCAL_EVIDENCE_CLAIM_REGISTER.md",
     "tests/.standard-citation-baseline",
@@ -327,6 +384,15 @@ GATE_BY_NAME: dict[str, jr.GateSpec] = {
             "scripts/check_doc_references.py",
             "--path",
             "compliance/oscal/eu-ai-act-profile.yaml",
+        ),
+        "scripts/check_doc_references.py",
+    ),
+    "check_doc_references_us_profile": jr.GateSpec(
+        "check_doc_references_us_profile",
+        (
+            "scripts/check_doc_references.py",
+            "--path",
+            "compliance/oscal/sp800053-profile.yaml",
         ),
         "scripts/check_doc_references.py",
     ),
@@ -497,7 +563,14 @@ def normalize_gate_output_for_parity(
         f"{jr.EU_ECB_PACKAGE_DATA_DIR}/",
         norm,
     )
-    for art in (*jr.ARTIFACTS, *jr.EU_ECB_ARTIFACTS):
+    norm = re.sub(
+        r"\.venv/lib/python[0-9.]+/site-packages/"
+        + re.escape(US_IMPORT_PKG)
+        + r"/data/",
+        f"{jr.US_FED_PACKAGE_DATA_DIR}/",
+        norm,
+    )
+    for art in (*jr.ARTIFACTS, *jr.EU_ECB_ARTIFACTS, *jr.US_FED_ARTIFACTS):
         norm = norm.replace(art.relocated, art.legacy)
     norm = norm.replace(
         f"{jr.PACKAGE_DATA_DIR}/jurisdictions/APAC_MAS_RUNTIME.json",
@@ -506,6 +579,10 @@ def normalize_gate_output_for_parity(
     norm = norm.replace(
         f"{jr.EU_ECB_PACKAGE_DATA_DIR}/jurisdictions/EU_ECB_RUNTIME.json",
         EU_RUNTIME_LOGICAL,
+    )
+    norm = norm.replace(
+        f"{jr.US_FED_PACKAGE_DATA_DIR}/jurisdictions/US_FED_RUNTIME.json",
+        US_RUNTIME_LOGICAL,
     )
     norm = _MPL_TMP_RE.sub("matplotlib-<TMP>", norm)
     norm = jr.normalize_output(norm, str(tree), str(workdir))
@@ -555,7 +632,7 @@ def _package_count_growth_ok(
                 if code_moves > 0 and (gate_name == "check_domain_literals" or idx == 0)
                 else 0
             )
-            if (r_i - u_i) < min_delta or (r_i - u_i) > 25:
+            if (r_i - u_i) < min_delta or (r_i - u_i) > 40:
                 return False
     return True
 
@@ -1298,16 +1375,209 @@ def relocate_eu_ecb_tree(tree: Path) -> None:
     refresh_relocated_eu_ecb_metadata(tree)
 
 
+def refresh_relocated_us_fed_metadata(tree: Path) -> None:
+    """Sync relocated US_FED payload to .venv and refresh tree + manifest digests."""
+    artifact_mappings = [
+        {
+            "logical": art.legacy,
+            "resource": f"data/{art.relocated.split('/data/', 1)[1]}",
+        }
+        for art in jr.US_FED_ARTIFACTS
+    ]
+    rt_rel = f"{US_PKG_DIR_REL}/src/{US_IMPORT_PKG}/{US_RUNTIME_RESOURCE}"
+    if (tree / rt_rel).is_file():
+        artifact_mappings.append(
+            {
+                "logical": US_RUNTIME_LOGICAL,
+                "resource": US_RUNTIME_RESOURCE,
+            }
+        )
+    _sync_pkg_to_venv_and_refresh_catalog(
+        tree,
+        region="US_FED",
+        pkg_dir_rel=US_PKG_DIR_REL,
+        dist_name=US_DIST_NAME,
+        import_pkg=US_IMPORT_PKG,
+        pkg_version=US_PKG_VERSION,
+        kind="data",
+        evidence_basis="mixed",
+        artifact_mappings=artifact_mappings,
+    )
+
+
+def _shadowed_legacy_us_files(tree: Path) -> list[str]:
+    legacy_paths = (
+        *(art.legacy for art in jr.US_FED_ARTIFACTS),
+        US_RUNTIME_LOGICAL,
+    )
+    return sorted(rel for rel in legacy_paths if (tree / rel).exists())
+
+
+def is_us_fed_relocated(tree: Path) -> bool:
+    """Return True when ``US_FED`` already has ``origin == 'package'`` in ``tree``."""
+    catalog_path = tree / "config" / "jurisdictions.json"
+    doc = json.loads(catalog_path.read_text(encoding="utf-8"))
+    us = doc.get("jurisdictions", {}).get("US_FED")
+    if not isinstance(us, Mapping):
+        raise RuntimeError(f"Missing US_FED entry in {catalog_path}")
+    origin = us.get("origin")
+    if origin == "in_tree":
+        return False
+    if origin != "package":
+        raise RuntimeError(f"Unexpected US_FED origin {origin!r} in {catalog_path}")
+    shadowed = _shadowed_legacy_us_files(tree)
+    if shadowed:
+        raise RuntimeError(
+            f"Mixed US_FED state in {tree}: legacy file(s) coexist with origin='package': {shadowed}"
+        )
+    rt_rel = f"{US_PKG_DIR_REL}/src/{US_IMPORT_PKG}/{US_RUNTIME_RESOURCE}"
+    expected = (*(art.relocated for art in jr.US_FED_ARTIFACTS), rt_rel)
+    missing = sorted(rel for rel in expected if not (tree / rel).is_file())
+    if missing:
+        raise RuntimeError(
+            f"Incomplete US_FED package relocation in {tree}: missing {missing}"
+        )
+    return True
+
+
+def relocate_us_fed_tree(tree: Path) -> None:
+    """Apply PR 9b US_FED 23-artifact relocation + cold-store residency migration in ``tree``."""
+    if is_us_fed_relocated(tree):
+        return
+    pkg_dir = tree / US_PKG_DIR_REL
+    import_pkg = pkg_dir / "src" / US_IMPORT_PKG
+    import_pkg.mkdir(parents=True, exist_ok=True)
+    for art in jr.US_FED_ARTIFACTS:
+        src_path = tree / art.legacy
+        dst_path = tree / art.relocated
+        if not src_path.is_file():
+            raise RuntimeError(f"Missing expected legacy US_FED artifact: {src_path}")
+        dst_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src_path), str(dst_path))
+
+    rt_src = tree / US_RUNTIME_LOGICAL
+    rt_dst = import_pkg / US_RUNTIME_RESOURCE
+    if not rt_src.is_file():
+        raise RuntimeError(f"Missing expected US_FED runtime artifact: {rt_src}")
+    rt_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(rt_src), str(rt_dst))
+
+    res_path = tree / "config" / "compliance" / "residency.json"
+    if res_path.is_file():
+        res_doc = json.loads(res_path.read_text(encoding="utf-8"))
+        us_cold_store = res_doc.get("regions", {}).pop("US_FED", None)
+        if us_cold_store is not None:
+            rt_doc = json.loads(rt_dst.read_text(encoding="utf-8"))
+            rt_doc.setdefault("evidence", {})["cold_store"] = us_cold_store
+            rt_dst.write_text(json.dumps(rt_doc, indent=2) + "\n", encoding="utf-8")
+            if res_doc.get("regions"):
+                res_path.write_text(
+                    json.dumps(res_doc, indent=2) + "\n", encoding="utf-8"
+                )
+            else:
+                res_path.unlink()
+                head_sha = _run_cmd(
+                    ["git", "rev-parse", "--short=8", "HEAD"],
+                    cwd=tree,
+                    env=os.environ,
+                    timeout=10.0,
+                ).stdout.strip()
+                if head_sha:
+                    res_link_re = re.compile(
+                        r"\[`?(?:config/compliance/)?residency\.json`?\]"
+                        r"\((?:\.\./){0,2}config/compliance/residency\.json\)"
+                    )
+                    res_bt_re = re.compile(
+                        r"(?<![A-Za-z0-9_/:])`config/compliance/residency\.json`"
+                    )
+                    for md_path in sorted(tree.rglob("*.md")):
+                        rel_md = md_path.relative_to(tree).as_posix()
+                        if rel_md.startswith((".venv/", ".git/", "plans/")):
+                            continue
+                        txt = md_path.read_text(encoding="utf-8")
+                        if "config/compliance/residency.json" in txt:
+                            updated = res_link_re.sub(
+                                f"`{head_sha}:config/compliance/residency.json`", txt
+                            )
+                            updated = res_bt_re.sub(
+                                f"`{head_sha}:config/compliance/residency.json`",
+                                updated,
+                            )
+                            if updated != txt:
+                                md_path.write_text(updated, encoding="utf-8")
+
+    refresh_relocated_us_fed_metadata(tree)
+
+
+def _region_relocation_ops(
+    region: str,
+) -> tuple[
+    Any,
+    Any,
+    Any,
+    Any,
+    dict[str, tuple[tuple[str, ...], tuple[str, ...]]],
+    Mapping[str, jr.Mutation],
+    Mapping[str, jr.Artifact],
+    str,
+]:
+    specs = {
+        "APAC_MAS": (
+            is_apac_mas_relocated,
+            relocate_apac_mas_tree,
+            refresh_relocated_apac_metadata,
+            _shadowed_legacy_apac_files,
+            MUTATION_DETECTORS,
+            jr.MUTATIONS_BY_KEY,
+            jr.ARTIFACTS_BY_KEY,
+            "config/thresholds/APAC_MAS_BASELINE.json",
+        ),
+        "EU_ECB": (
+            is_eu_ecb_relocated,
+            relocate_eu_ecb_tree,
+            refresh_relocated_eu_ecb_metadata,
+            _shadowed_legacy_eu_files,
+            EU_ECB_MUTATION_DETECTORS,
+            jr.EU_ECB_MUTATIONS_BY_KEY,
+            jr.EU_ECB_ARTIFACTS_BY_KEY,
+            "config/thresholds/EU_ECB_BASELINE.json",
+        ),
+        "US_FED": (
+            is_us_fed_relocated,
+            relocate_us_fed_tree,
+            refresh_relocated_us_fed_metadata,
+            _shadowed_legacy_us_files,
+            US_FED_MUTATION_DETECTORS,
+            jr.US_FED_MUTATIONS_BY_KEY,
+            jr.US_FED_ARTIFACTS_BY_KEY,
+            "config/thresholds/US_FED_BASELINE.json",
+        ),
+    }
+    if region not in specs:
+        raise ValueError(f"Unsupported relocation region {region!r}")
+    return specs[region]
+
+
 def apply_zz_synth_extension(tree: Path) -> None:
     """Add data-only ``ZZ_SYNTH`` fixture region with zero Python edits."""
-    comp_src = tree / "config" / "compliance" / "US_FED_BASELINE.json"
+    comp_src = resolve_logical_artifact(
+        "config/compliance/US_FED_BASELINE.json",
+        repo_root=tree,
+        allow_source_package_fallback=True,
+        allow_in_tree_fallback=True,
+    )
     comp_doc = json.loads(comp_src.read_text(encoding="utf-8"))
     comp_doc["_region"] = ZZ_SYNTH_REGION
     (tree / "config" / "compliance" / f"{ZZ_SYNTH_REGION}_BASELINE.json").write_text(
         json.dumps(comp_doc, indent=2) + "\n", encoding="utf-8"
     )
 
-    thr_src = tree / "config" / "thresholds" / "US_FED_BASELINE.json"
+    thr_src = resolve_logical_artifact(
+        "config/thresholds/US_FED_BASELINE.json",
+        repo_root=tree,
+        allow_source_package_fallback=True,
+        allow_in_tree_fallback=True,
+    )
     thr_doc = json.loads(thr_src.read_text(encoding="utf-8"))
     thr_doc["_region"] = ZZ_SYNTH_REGION
     thr_doc["jurisdiction"] = ZZ_SYNTH_REGION
@@ -1316,8 +1586,14 @@ def apply_zz_synth_extension(tree: Path) -> None:
         json.dumps(thr_doc, indent=2) + "\n", encoding="utf-8"
     )
 
-    rt_src = tree / "config" / "jurisdictions" / "US_FED_RUNTIME.json"
+    rt_src = resolve_logical_artifact(
+        "config/jurisdictions/US_FED_RUNTIME.json",
+        repo_root=tree,
+        allow_source_package_fallback=True,
+        allow_in_tree_fallback=True,
+    )
     rt_doc = json.loads(rt_src.read_text(encoding="utf-8"))
+    us_cold_store = rt_doc.get("evidence", {}).pop("cold_store", None)
     rt_doc["region"] = ZZ_SYNTH_REGION
     rt_doc["iso_control"] = {
         "span_attribute": "cage.zz_synth_control",
@@ -1331,13 +1607,29 @@ def apply_zz_synth_extension(tree: Path) -> None:
     )
 
     res_path = tree / "config" / "compliance" / "residency.json"
-    res_doc = json.loads(res_path.read_text(encoding="utf-8"))
-    res_doc["regions"][ZZ_SYNTH_REGION] = json.loads(
-        json.dumps(res_doc["regions"]["US_FED"])
+    if res_path.is_file():
+        res_doc = json.loads(res_path.read_text(encoding="utf-8"))
+    else:
+        res_doc = {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "version": "2.0.0",
+            "description": "Declarative cold storage evidence residency rules across CAGE jurisdictions.",
+            "regions": {},
+        }
+    zz_cold_store = res_doc.get("regions", {}).get("US_FED") or us_cold_store
+    if zz_cold_store is None:
+        raise RuntimeError("Missing US_FED cold-store rule while constructing ZZ_SYNTH")
+    res_doc.setdefault("regions", {})[ZZ_SYNTH_REGION] = json.loads(
+        json.dumps(zz_cold_store)
     )
     res_path.write_text(json.dumps(res_doc, indent=2) + "\n", encoding="utf-8")
 
-    fw_src = tree / "config" / "oscal" / "framework_mappings" / "NIST_SP800_53.json"
+    fw_src = resolve_logical_artifact(
+        "config/oscal/framework_mappings/NIST_SP800_53.json",
+        repo_root=tree,
+        allow_source_package_fallback=True,
+        allow_in_tree_fallback=True,
+    )
     fw_doc = json.loads(fw_src.read_text(encoding="utf-8"))
     fw_doc["_framework_id"] = ZZ_SYNTH_FRAMEWORK
     fw_doc["_framework_label"] = "ZZ Synthetic Framework"
@@ -1654,11 +1946,7 @@ def _run_probe(
     py = tree / ".venv" / "bin" / "python"
     script = jr.CITATION_PROBE
     if verify_installed_dist:
-        threshold_logical = (
-            "config/thresholds/EU_ECB_BASELINE.json"
-            if region == "EU_ECB"
-            else "config/thresholds/APAC_MAS_BASELINE.json"
-        )
+        threshold_logical = _region_relocation_ops(region)[7]
         script += (
             "\nfrom pathlib import Path\n"
             "from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact\n"
@@ -1725,15 +2013,16 @@ def _verify_mutations(
     region: str = "APAC_MAS",
 ) -> tuple[list[str], list[str]]:
     """Run all planted defects for ``region`` in both trees and check zero lost detections."""
-    detectors_map = (
-        EU_ECB_MUTATION_DETECTORS if region == "EU_ECB" else MUTATION_DETECTORS
-    )
-    mutations_by_key = (
-        jr.EU_ECB_MUTATIONS_BY_KEY if region == "EU_ECB" else jr.MUTATIONS_BY_KEY
-    )
-    artifacts_by_key = (
-        jr.EU_ECB_ARTIFACTS_BY_KEY if region == "EU_ECB" else jr.ARTIFACTS_BY_KEY
-    )
+    (
+        is_relocated_fn,
+        _relocate_fn,
+        refresh_fn,
+        _shadowed_fn,
+        detectors_map,
+        mutations_by_key,
+        artifacts_by_key,
+        _thr,
+    ) = _region_relocation_ops(region)
     lost: list[str] = []
     unguarded: list[str] = []
 
@@ -1766,14 +2055,8 @@ def _verify_mutations(
             u_base_all = f_u_base.result()
             r_base_all = f_r_base.result()
 
-    if region == "EU_ECB":
-        u_relocated = is_eu_ecb_relocated(untouched)
-        r_relocated = is_eu_ecb_relocated(relocated)
-        refresh_fn = refresh_relocated_eu_ecb_metadata
-    else:
-        u_relocated = is_apac_mas_relocated(untouched)
-        r_relocated = is_apac_mas_relocated(relocated)
-        refresh_fn = refresh_relocated_apac_metadata
+    u_relocated = is_relocated_fn(untouched)
+    r_relocated = is_relocated_fn(relocated)
 
     for key, (candidate_targets, candidate_gate_names) in detectors_map.items():
         print(f"  [mutation] planting {key}...")
@@ -1907,7 +2190,7 @@ def _check_relocated_logical_artifacts(
         p.relative_to(relocated).as_posix()
         for p in (relocated / "compliance" / "oscal").rglob("*.jsonl")
     )
-    # Include both regional SSPs and all moved APAC_MAS / EU_ECB logical paths.
+    # Include all regional SSPs and all moved APAC_MAS / EU_ECB / US_FED logical paths.
     logical_paths = sorted(
         {
             *BYTE_PARITY_LOGICAL_PATHS,
@@ -1916,6 +2199,8 @@ def _check_relocated_logical_artifacts(
             APAC_RUNTIME_LOGICAL,
             *(art.legacy for art in jr.EU_ECB_ARTIFACTS),
             EU_RUNTIME_LOGICAL,
+            *(art.legacy for art in jr.US_FED_ARTIFACTS),
+            US_RUNTIME_LOGICAL,
         }
     )
     for logical in logical_paths:
@@ -1951,20 +2236,16 @@ def _verify_post_relocation_mutations(
     region: str = "APAC_MAS",
 ) -> list[str]:
     """Verify all planted defects for ``region`` still fire >= 1 detector on relocated ``HEAD``."""
-    detectors_map = (
-        EU_ECB_MUTATION_DETECTORS if region == "EU_ECB" else MUTATION_DETECTORS
-    )
-    mutations_by_key = (
-        jr.EU_ECB_MUTATIONS_BY_KEY if region == "EU_ECB" else jr.MUTATIONS_BY_KEY
-    )
-    artifacts_by_key = (
-        jr.EU_ECB_ARTIFACTS_BY_KEY if region == "EU_ECB" else jr.ARTIFACTS_BY_KEY
-    )
-    refresh_fn = (
-        refresh_relocated_eu_ecb_metadata
-        if region == "EU_ECB"
-        else refresh_relocated_apac_metadata
-    )
+    (
+        _is_relocated_fn,
+        _relocate_fn,
+        refresh_fn,
+        _shadowed_fn,
+        detectors_map,
+        mutations_by_key,
+        artifacts_by_key,
+        _thr,
+    ) = _region_relocation_ops(region)
     unguarded: list[str] = []
     for key, (candidate_targets, candidate_gate_names) in detectors_map.items():
         print(f"  [mutation] planting {key}...")
@@ -2058,11 +2339,9 @@ def _prepare_parity_trees(
         f_u.result()
         f_r.result()
 
-    if args.region == "EU_ECB":
-        if not is_eu_ecb_relocated(relocated):
-            relocate_eu_ecb_tree(relocated)
-    elif not is_apac_mas_relocated(relocated):
-        relocate_apac_mas_tree(relocated)
+    is_relocated_fn, relocate_fn = _region_relocation_ops(args.region)[:2]
+    if not is_relocated_fn(relocated):
+        relocate_fn(relocated)
     u_env = _tree_env(untouched, workdir, name="untouched")
     r_env = _tree_env(relocated, workdir, name="relocated")
     return untouched, relocated, u_env, r_env
@@ -2072,9 +2351,9 @@ def _run_post_relocation_parity_leg(
     args: argparse.Namespace, workdir: Path, logs_dir: Path
 ) -> list[str]:
     region = getattr(args, "region", "APAC_MAS")
-    detectors_map = (
-        EU_ECB_MUTATION_DETECTORS if region == "EU_ECB" else MUTATION_DETECTORS
-    )
+    is_relocated_fn, _rel, _ref, shadowed_fn, detectors_map = _region_relocation_ops(
+        region
+    )[:5]
     relocated = workdir / "trees" / "relocated"
     clone_tree(
         source=args.source,
@@ -2083,16 +2362,9 @@ def _run_post_relocation_parity_leg(
         snapshot_worktree=args.snapshot_worktree,
     )
     setup_venv(relocated, workdir, name="relocated", offline=args.offline)
-    shadowed = (
-        _shadowed_legacy_eu_files(relocated)
-        if region == "EU_ECB"
-        else _shadowed_legacy_apac_files(relocated)
-    )
+    shadowed = shadowed_fn(relocated)
     if not shadowed:
-        if region == "EU_ECB":
-            is_eu_ecb_relocated(relocated)
-        else:
-            is_apac_mas_relocated(relocated)
+        is_relocated_fn(relocated)
     r_env = _tree_env(relocated, workdir, name="relocated")
 
     print(f"[parity/post-{region}] collecting tests in relocated tree...")
@@ -2196,11 +2468,11 @@ def _run_post_relocation_parity_leg(
 
 
 def run_parity_leg(args: argparse.Namespace, workdir: Path) -> list[str]:
-    """Execute the full parity leg for ``args.region`` (APAC_MAS or EU_ECB)."""
+    """Execute the full parity leg for ``args.region`` (APAC_MAS, EU_ECB, or US_FED)."""
     logs_dir = workdir / "logs" / "parity"
     logs_dir.mkdir(parents=True, exist_ok=True)
     if (
-        args.region in ("APAC_MAS", "EU_ECB")
+        args.region in ("APAC_MAS", "EU_ECB", "US_FED")
         and args.untouched_rev is None
         and args.rev == "HEAD"
         and not args.snapshot_worktree
@@ -2221,11 +2493,7 @@ def run_parity_leg(args: argparse.Namespace, workdir: Path) -> list[str]:
             rev=args.rev,
             snapshot_worktree=args.snapshot_worktree,
         )
-        already_relocated = (
-            is_eu_ecb_relocated(probe_dir)
-            if args.region == "EU_ECB"
-            else is_apac_mas_relocated(probe_dir)
-        )
+        already_relocated = _region_relocation_ops(args.region)[0](probe_dir)
         shutil.rmtree(probe_dir, ignore_errors=True)
         if already_relocated:
             return _run_post_relocation_parity_leg(args, workdir, logs_dir)
@@ -2493,7 +2761,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--region",
-        choices=("APAC_MAS", "EU_ECB"),
+        choices=("APAC_MAS", "EU_ECB", "US_FED"),
         default="APAC_MAS",
         help="Target jurisdiction for parity relocation dry-run (default: APAC_MAS).",
     )

@@ -452,6 +452,144 @@ EU_ECB_MUTATIONS_BY_KEY: dict[str, Mutation] = {
 }
 
 # ---------------------------------------------------------------------------
+# US_FED relocated artifacts & planted defects (Phase 1 PR 9a/9b)
+# ---------------------------------------------------------------------------
+
+US_FED_PACKAGE_DATA_DIR = (
+    "packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data"
+)
+
+_US_FED_LULA_NAMES: tuple[str, ...] = (
+    # Active (6)
+    "ia3",
+    "cilium-dpv2",
+    "sc8",
+    "si2",
+    "au12",
+    "metrics",
+    # SP 800-53 Stubs / Planned (7)
+    "sc4",
+    "ac2",
+    "ac3",
+    "cm6",
+    "ia5",
+    "ir6",
+    "ra5",
+    # AI 600-1 Stubs kept intact together (5)
+    "ai600-confabulation",
+    "ai600-data-privacy",
+    "ai600-prompt-injection",
+    "ai600-human-ai-config",
+    "ai600-cbrn",
+)
+
+
+def _us_lula_key(slug: str) -> str:
+    return f"lula_{slug.replace('-', '_')}"
+
+
+US_FED_ARTIFACTS: tuple[Artifact, ...] = (
+    Artifact(
+        "us_thresholds_baseline",
+        "config/thresholds/US_FED_BASELINE.json",
+        f"{US_FED_PACKAGE_DATA_DIR}/thresholds/US_FED_BASELINE.json",
+    ),
+    Artifact(
+        "us_compliance_baseline",
+        "config/compliance/US_FED_BASELINE.json",
+        f"{US_FED_PACKAGE_DATA_DIR}/compliance/US_FED_BASELINE.json",
+    ),
+    Artifact(
+        "us_framework_mapping",
+        "config/oscal/framework_mappings/NIST_SP800_53.json",
+        f"{US_FED_PACKAGE_DATA_DIR}/framework_mappings/NIST_SP800_53.json",
+    ),
+    Artifact(
+        "us_oscal_profile",
+        "compliance/oscal/sp800053-profile.yaml",
+        f"{US_FED_PACKAGE_DATA_DIR}/oscal/sp800053-profile.yaml",
+    ),
+    Artifact(
+        "us_oscal_ssp",
+        "compliance/oscal/system-security-plan.yaml",
+        f"{US_FED_PACKAGE_DATA_DIR}/oscal/system-security-plan.yaml",
+    ),
+    *(
+        Artifact(
+            _us_lula_key(slug),
+            f"compliance/lula/lula-validation-{slug}.yaml",
+            f"{US_FED_PACKAGE_DATA_DIR}/lula/lula-validation-{slug}.yaml",
+        )
+        for slug in _US_FED_LULA_NAMES
+    ),
+)
+
+US_FED_ARTIFACTS_BY_KEY: dict[str, Artifact] = {a.key: a for a in US_FED_ARTIFACTS}
+
+
+def _us_lula_mutation(slug: str) -> Mutation:
+    return Mutation(
+        artifact_key=_us_lula_key(slug),
+        title=f"Bare `validate := true` stub in lula-validation-{slug}.yaml",
+        pattern=r"^              validate if \{\n.*?^              \}\n",
+        replacement="              validate := true\n",
+        intended_check="Lula v0.16.0 schema and Rego invariant tests",
+        rationale=(
+            f"Replacing US_FED manifest lula-validation-{slug}.yaml Rego rule "
+            "with a trivial stub must fail closed after relocation."
+        ),
+    )
+
+
+US_FED_MUTATIONS: tuple[Mutation, ...] = (
+    Mutation(
+        artifact_key="us_thresholds_baseline",
+        title="Misspelt US_FED confidence floor key (`min_trade_confidence` -> `min_trade_confidenc`)",
+        pattern=r'"min_trade_confidence": \{',
+        replacement='"min_trade_confidenc": {',
+        intended_check="finance threshold schema extra='forbid'",
+        rationale="Misspelt US_FED confidence floor key must fail closed rather than silently inheriting global default.",
+    ),
+    Mutation(
+        artifact_key="us_compliance_baseline",
+        title="Orphan US_FED control key `CTRL_BOGUS_999`",
+        pattern=r'^  "_hitl": \{',
+        replacement=_ORPHAN_CONTROL,
+        intended_check="control-registry/enum parity tests",
+        rationale="Orphaned US_FED compliance control key must fail registry parity.",
+    ),
+    Mutation(
+        artifact_key="us_framework_mapping",
+        title="Corrupted UCA-1 control mapping in NIST_SP800_53.json",
+        pattern=r'"UCA-1": \[\n\s+"ac-3",\n\s+"sc-4"\n',
+        replacement='"UCA-1": [\n      "ac-3",\n      "zz-999"\n',
+        intended_check="FrameworkRouter and exporter checks",
+        rationale="Corrupted UCA-1 mapping in NIST_SP800_53.json must remain caught by exporter tests.",
+    ),
+    Mutation(
+        artifact_key="us_oscal_profile",
+        title="Duplicate YAML version key in sp800053-profile.yaml",
+        pattern=r'^    version: "1\.0\.0-draft"\n',
+        replacement='    version: "1.0.0-draft"\n    version: "2.0.0-draft"\n',
+        intended_check="scripts/check_yaml_unique_keys.py",
+        rationale="Duplicate mapping key in US_FED SP 800-53 profile must remain rejected after relocation.",
+    ),
+    Mutation(
+        artifact_key="us_oscal_ssp",
+        title="Control-id typo in US_FED SSP (`sa-11` -> `sa-999`)",
+        pattern=r"control-id: sa-11\n",
+        replacement="control-id: sa-999\n",
+        intended_check="OSCAL SSP exporter, STPA freshness, and census checks",
+        rationale="Invalid control-id in relocated US_FED SSP must remain caught across exporter and freshness gates.",
+    ),
+    *(_us_lula_mutation(slug) for slug in _US_FED_LULA_NAMES),
+)
+
+US_FED_MUTATIONS_BY_KEY: dict[str, Mutation] = {
+    m.artifact_key: m for m in US_FED_MUTATIONS
+}
+
+# ---------------------------------------------------------------------------
 # pytest junit results
 # ---------------------------------------------------------------------------
 

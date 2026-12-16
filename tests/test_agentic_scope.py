@@ -153,10 +153,13 @@ class TestCausalGatekeeperAuthorizedActionSpace:
         The document path is captured in the 'description' field.
         """
         import json
-        import pathlib
+
+        from src.gateway.governance.jurisdiction.catalog import resolve_artifact
 
         baseline = json.loads(
-            pathlib.Path("config/compliance/US_FED_BASELINE.json").read_text()
+            resolve_artifact(
+                "US_FED", "config/compliance/US_FED_BASELINE.json"
+            ).read_text(encoding="utf-8")
         )
         assert "agentic_scope_statement" in baseline, (
             "US_FED_BASELINE.json must contain 'agentic_scope_statement' field "

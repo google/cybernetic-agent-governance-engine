@@ -58,6 +58,7 @@ COPY pyproject.toml uv.lock ./
 COPY packages/cage-jurisdiction-apac-mas /app/packages/cage-jurisdiction-apac-mas
 COPY packages/cage-jurisdiction-spi /app/packages/cage-jurisdiction-spi
 COPY packages/cage-jurisdiction-eu-ecb /app/packages/cage-jurisdiction-eu-ecb
+COPY packages/cage-jurisdiction-us-fed /app/packages/cage-jurisdiction-us-fed
 
 # Create virtual env for the gateway using the system interpreter
 RUN uv venv --python /usr/bin/python3.12 /app/.venv

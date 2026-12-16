@@ -435,7 +435,11 @@ def test_gateway_servicemonitor_and_podmonitoring_select_gateway() -> None:
 
 
 def test_lula_validation_metrics_covers_in_state_podmonitoring() -> None:
-    lula_path = _REPO / "compliance" / "lula" / "lula-validation-metrics.yaml"
+    from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
+
+    lula_path = resolve_logical_artifact(
+        "compliance/lula/lula-validation-metrics.yaml", repo_root=_REPO
+    )
     doc = yaml.safe_load(lula_path.read_text(encoding="utf-8"))
     comp_def = doc["component-definition"]
     impl_req = comp_def["components"][0]["control-implementations"][0][

@@ -504,6 +504,11 @@ version = "0.1.0"
 source = { directory = "packages/cage-jurisdiction-spi" }
 
 [[package]]
+name = "cage-jurisdiction-us-fed"
+version = "0.1.0"
+source = { directory = "packages/cage-jurisdiction-us-fed" }
+
+[[package]]
 name = "catalogue"
 version = "2.0.10"
 source = { registry = "https://pypi.org/simple" }
@@ -927,6 +932,7 @@ dependencies = [
     { name = "cage-jurisdiction-apac-mas" },
     { name = "cage-jurisdiction-eu-ecb" },
     { name = "cage-jurisdiction-spi" },
+    { name = "cage-jurisdiction-us-fed" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "httptools" },
@@ -1070,6 +1076,7 @@ requires-dist = [
     { name = "cage-jurisdiction-apac-mas", directory = "packages/cage-jurisdiction-apac-mas" },
     { name = "cage-jurisdiction-eu-ecb", directory = "packages/cage-jurisdiction-eu-ecb" },
     { name = "cage-jurisdiction-spi", directory = "packages/cage-jurisdiction-spi" },
+    { name = "cage-jurisdiction-us-fed", directory = "packages/cage-jurisdiction-us-fed" },
     { name = "clickhouse-connect", marker = "extra == 'clickhouse'", specifier = ">=0.7.0" },
     { name = "cryptography", specifier = ">=50.0.0" },
     { name = "cybernetic-governance-engine", extras = ["finance"], marker = "extra == 'advisor'" },

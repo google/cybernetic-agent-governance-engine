@@ -72,7 +72,52 @@ _DOMAIN_STPA_DIRS: list[Path] = [
     if any(d.glob("*.yaml"))
 ]
 
-_OSCAL_SSP = _REPO_ROOT / "compliance" / "oscal" / "system-security-plan.yaml"
+_OSCAL_SSP_LOGICAL = "compliance/oscal/system-security-plan.yaml"
+
+
+def _resolve_us_fed_ssp_path(repo_root: Path = _REPO_ROOT) -> Path:
+    """Resolve the US_FED SSP source path across ``in_tree`` and ``package`` origins.
+
+    Prefers the checked-in workspace package source file when ``US_FED`` is
+    packaged so content-drift canaries and developer edits on git-tracked files
+    fail with crisp ``DIFFERS`` diagnostics before rehashing.
+    """
+    if str(_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(_REPO_ROOT))
+    from src.gateway.governance.jurisdiction.catalog import (
+        JurisdictionCatalogError,
+        load_catalog,
+        resolve_logical_artifact,
+    )
+
+    try:
+        catalog = load_catalog(repo_root / "config" / "jurisdictions.json")
+        entry = catalog.entry_for("US_FED")
+        if entry.origin == "package" and entry.distribution:
+            import_pkg = entry.distribution.replace("-", "_")
+            for mapping in entry.artifacts:
+                if mapping.logical == _OSCAL_SSP_LOGICAL:
+                    src_candidate = (
+                        repo_root
+                        / "packages"
+                        / entry.distribution
+                        / "src"
+                        / import_pkg
+                        / mapping.resource
+                    )
+                    if src_candidate.is_file():
+                        return src_candidate
+        return resolve_logical_artifact(
+            _OSCAL_SSP_LOGICAL,
+            repo_root=repo_root,
+            allow_source_package_fallback=True,
+            allow_in_tree_fallback=True,
+        )
+    except JurisdictionCatalogError:
+        return repo_root / "compliance" / "oscal" / "system-security-plan.yaml"
+
+
+_OSCAL_SSP = _resolve_us_fed_ssp_path()
 _OSCAL_COMP_DEF = _REPO_ROOT / "compliance" / "oscal" / "component-definition.yaml"
 _OSCAL_PATCH = _REPO_ROOT / "compliance" / "oscal" / "stpa_compiler_ssp_patch.yaml"
 

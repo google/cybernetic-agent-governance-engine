@@ -699,7 +699,11 @@ class TestCsc04Cm6EndpointsAndLulaManifest:
     def test_lula_validation_cm6_manifest_eliminates_cage_deployment_vacuity(
         self,
     ) -> None:
-        cm6_path = REPO_ROOT / "compliance" / "lula" / "lula-validation-cm6.yaml"
+        from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
+
+        cm6_path = resolve_logical_artifact(
+            "compliance/lula/lula-validation-cm6.yaml", repo_root=REPO_ROOT
+        )
         doc = yaml.safe_load(cm6_path.read_text(encoding="utf-8"))
         desc = yaml.safe_load(
             doc["component-definition"]["back-matter"]["resources"][0]["description"]
