@@ -1080,7 +1080,7 @@ jobs:
       - name: Create kind cluster, load gateway image, and install Linkerd control plane
         if: steps.changed.outputs.run == 'true'
         run: |
-          kind create cluster --name cage-mesh-test --wait 90s
+          kind create cluster --name cage-mesh-test --image mirror.gcr.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 --wait 90s
           kind load image-archive "${RUNNER_TEMP}/cage-gateway-mesh-ci.tar" --name cage-mesh-test
           rm -f "${RUNNER_TEMP}/cage-gateway-mesh-ci.tar"
           LINKERD2_VERSION="edge-26.9.3"
@@ -1130,7 +1130,7 @@ jobs:
         env:
           CAGE_REQUIRE_LINKERD_CLUSTER: "1"
           CAGE_GATEWAY_IMAGE: "cage-gateway:mesh-ci"
-          CAGE_OPA_IMAGE: "openpolicyagent/opa:0.70.0-static"
+          CAGE_OPA_IMAGE: "mirror.gcr.io/openpolicyagent/opa:0.70.0-static@sha256:5679cbbedd1908063b7a68e8af28e662dce4ae3e069b4b5459531b141c6b6ff0"
           SKIP_PORT_FORWARD_CHECKS: "1"
         run: |
           make test-mesh
@@ -1204,6 +1204,12 @@ jobs:
           set -a; source .env; set +a
           test -n "${OPA_AUTH_TOKEN}" || (echo "::error::OPA_AUTH_TOKEN is empty in .env.example" && exit 1)
           docker compose config -q
+          # Pre-pull Compose Docker Hub images from unauthenticated mirror.gcr.io by immutable digest
+          # so shared GitHub Actions runners avoid auth.docker.io rate limits (POAM-2026-309).
+          docker pull mirror.gcr.io/openpolicyagent/opa:0.70.0-static@sha256:5679cbbedd1908063b7a68e8af28e662dce4ae3e069b4b5459531b141c6b6ff0
+          docker tag mirror.gcr.io/openpolicyagent/opa:0.70.0-static@sha256:5679cbbedd1908063b7a68e8af28e662dce4ae3e069b4b5459531b141c6b6ff0 openpolicyagent/opa:0.70.0-static
+          docker pull mirror.gcr.io/library/redis:7.2-alpine@sha256:29e8589c3f9ba699b5f7aa4b3c7733c58852a3626439e619aa0ee78de08c6ca0
+          docker tag mirror.gcr.io/library/redis:7.2-alpine@sha256:29e8589c3f9ba699b5f7aa4b3c7733c58852a3626439e619aa0ee78de08c6ca0 redis:7.2-alpine
           if ! docker compose up -d --build --wait; then
             echo "::error::docker compose up -d --wait failed; dumping container logs:"
             docker compose ps -a || true
@@ -1842,7 +1848,7 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         run: |
           docker run -d --rm --name cage-redis-service -p 127.0.0.1:6379:6379 \
-            redis:7.2-alpine@sha256:29e8589c3f9ba699b5f7aa4b3c7733c58852a3626439e619aa0ee78de08c6ca0 \
+            mirror.gcr.io/library/redis:7.2-alpine@sha256:29e8589c3f9ba699b5f7aa4b3c7733c58852a3626439e619aa0ee78de08c6ca0 \
             redis-server \
             --maxmemory 268435456 \
             --maxmemory-policy noeviction \
