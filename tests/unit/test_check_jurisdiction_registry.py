@@ -56,10 +56,14 @@ def _clone_config_tree(tmp_path: Path) -> Path:
         REPO_ROOT / "schemas" / "jurisdiction_runtime.schema.json",
         tmp_path / "schemas" / "jurisdiction_runtime.schema.json",
     )
-    shutil.copytree(
-        REPO_ROOT / "config" / "jurisdictions",
-        tmp_path / "config" / "jurisdictions",
-    )
+    src_jurisdictions = REPO_ROOT / "config" / "jurisdictions"
+    if src_jurisdictions.is_dir():
+        shutil.copytree(
+            src_jurisdictions,
+            tmp_path / "config" / "jurisdictions",
+        )
+    else:
+        (tmp_path / "config" / "jurisdictions").mkdir(parents=True, exist_ok=True)
     shutil.copytree(
         REPO_ROOT / "config" / "compliance",
         tmp_path / "config" / "compliance",
@@ -319,9 +323,11 @@ def _clone_package_repo_tree(
         REPO_ROOT / "schemas" / "jurisdiction_runtime.schema.json",
         root / "schemas" / "jurisdiction_runtime.schema.json",
     )
-    shutil.copytree(
-        REPO_ROOT / "config" / "jurisdictions", root / "config" / "jurisdictions"
-    )
+    src_jurisdictions = REPO_ROOT / "config" / "jurisdictions"
+    if src_jurisdictions.is_dir():
+        shutil.copytree(src_jurisdictions, root / "config" / "jurisdictions")
+    else:
+        (root / "config" / "jurisdictions").mkdir(parents=True, exist_ok=True)
     shutil.copytree(REPO_ROOT / "config" / "compliance", root / "config" / "compliance")
     shutil.copytree(REPO_ROOT / "config" / "thresholds", root / "config" / "thresholds")
 

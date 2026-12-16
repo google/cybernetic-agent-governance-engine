@@ -2296,7 +2296,7 @@ def _verify_post_relocation_mutations(
                     r_mut_g = r_gate_futs[gate_name].result()
                     if (
                         jr.rc_outcome(r_base_g.rc, spec.expected_rc) == "passed"
-                        and jr.rc_outcome(r_mut_g.rc, spec.expected_rc) == "failed"
+                        and jr.rc_outcome(r_mut_g.rc, spec.expected_rc) in jr.BAD
                     ):
                         detectors += 1
 
