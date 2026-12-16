@@ -126,7 +126,8 @@ _RELIANCE_KEYS = {
     "provider_name",
     "verification_status",
 }
-#: The seal evidence record's fields when no warrant reliance is bound.
+#: The seal evidence record's fields when no warrant reliance is bound
+#: (PR 7 includes D2 ``jurisdiction_disclosure`` on all catalog regions).
 _LEGACY_DECISION_KEYS = {
     "type",
     "schema_version",
@@ -146,6 +147,7 @@ _LEGACY_DECISION_KEYS = {
     "clamped_params_valid",
     "plan",
     "outcomes",
+    "jurisdiction_disclosure",
 }
 
 _BINDING = NormBinding(

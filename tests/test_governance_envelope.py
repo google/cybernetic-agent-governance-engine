@@ -229,8 +229,22 @@ class TestGovernanceEnvelopeBuilder:
         assert envelope.subject.agent_id == "advisor-v1"
         assert envelope.governance_context.tiers_passed == ["stpa", "cbf", "opa"]
         assert not hasattr(envelope.governance_context, "controls_satisfied")
+        assert envelope.governance_context.jurisdiction_disclosure is not None
+        assert (
+            envelope.governance_context.jurisdiction_disclosure["endorsement"][
+                "legal_warranty"
+            ]
+            is False
+        )
         assert envelope.payload == sample_governance_result
         assert envelope.signature is None
+
+        # Wire deserialization without jurisdiction_disclosure must preserve absence (JCS parity).
+        roundtrip_dict = envelope.to_dict()
+        roundtrip_dict["governance_context"].pop("jurisdiction_disclosure", None)
+        restored = builder._envelope_from_dict(roundtrip_dict)
+        assert restored.governance_context.jurisdiction_disclosure is None
+        assert "jurisdiction_disclosure" not in restored.to_dict()["governance_context"]
 
     def test_retired_preview_fields_rejected_at_construction(
         self, sample_governance_result, sample_params

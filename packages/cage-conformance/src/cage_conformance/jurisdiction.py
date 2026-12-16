@@ -664,6 +664,26 @@ def _check_catalog_entry(
             errors.append(
                 f"{ctx}.kind must be one of {sorted(_VALID_PACKAGE_KINDS)}, got {entry.get('kind')!r}"
             )
+        if trust_tier == "external":
+            if entry.get("kind") != "data":
+                errors.append(
+                    f"{ctx}: trust_tier 'external' requires kind 'data' (got {entry.get('kind')!r}; "
+                    "'spi' is forbidden until an out-of-process runner exists)"
+                )
+            if entry.get("obligation_factory", "none") != "none":
+                errors.append(
+                    f"{ctx}: trust_tier 'external' requires obligation_factory 'none' "
+                    f"(got {entry.get('obligation_factory')!r})"
+                )
+            if entry.get("warrant_policy") != "mandatory_all_overrides":
+                errors.append(
+                    f"{ctx}: trust_tier 'external' requires warrant_policy 'mandatory_all_overrides' "
+                    f"(got {entry.get('warrant_policy')!r})"
+                )
+            if isinstance(end, Mapping) and end.get("legal_warranty") is True:
+                errors.append(
+                    f"{ctx}: trust_tier 'external' cannot claim endorsement.legal_warranty=true"
+                )
         dist = entry.get("distribution")
         if not isinstance(dist, str) or not _PACKAGE_DIST_RE.fullmatch(dist):
             errors.append(f"{ctx}.distribution {dist!r} invalid")

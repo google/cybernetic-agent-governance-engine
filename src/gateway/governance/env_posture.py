@@ -219,16 +219,17 @@ def resolve_deployment_region(env: Mapping[str, str] | None = None) -> str:
     """
     source = os.environ if env is None else env
     raw = (source.get(REGION_ENV_VAR) or "").strip()
+    allowed = supported_regions()
     if not raw:
         if is_enforcing(source if env is not None else None):
             raise DeploymentRegionError(
                 f"{REGION_ENV_VAR} is not set: an enforcing posture requires one of "
-                f"{sorted(SUPPORTED_REGIONS)}"
+                f"{sorted(allowed)}"
             )
         return PERMISSIVE_DEFAULT_REGION
-    if raw not in SUPPORTED_REGIONS:
+    if raw not in allowed:
         raise DeploymentRegionError(
             f"{REGION_ENV_VAR}={raw!r} is not a supported region; expected exactly "
-            f"one of {sorted(SUPPORTED_REGIONS)}"
+            f"one of {sorted(allowed)}"
         )
     return raw

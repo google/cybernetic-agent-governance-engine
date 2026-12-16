@@ -77,6 +77,7 @@ Subject hashes:
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import logging
 import os
@@ -89,6 +90,7 @@ from typing import Any
 
 from src.gateway.governance.env_posture import resolve_deployment_region
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
+from src.gateway.governance.jurisdiction.catalog import current_jurisdiction_disclosure
 from src.gateway.governance.seams.attestation import (
     AttestationStatus as AttestationStatus,
 )
@@ -199,6 +201,9 @@ class SubjectMetadata:
         return result
 
 
+_DISCLOSURE_UNSET: Any = object()
+
+
 @dataclass
 class GovernanceContext:
     """Context about the governance evaluation."""
@@ -206,13 +211,25 @@ class GovernanceContext:
     policy_version: str
     tiers_passed: list[str] = field(default_factory=list)
     deployment_region: str = field(default_factory=resolve_deployment_region)
+    jurisdiction_disclosure: dict[str, Any] | None = field(default=_DISCLOSURE_UNSET)
+
+    def __post_init__(self) -> None:
+        if self.jurisdiction_disclosure is _DISCLOSURE_UNSET:
+            self.jurisdiction_disclosure = current_jurisdiction_disclosure(
+                self.deployment_region
+            )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        result: dict[str, Any] = {
             "policy_version": self.policy_version,
             "tiers_passed": self.tiers_passed,
             "deployment_region": self.deployment_region,
         }
+        if self.jurisdiction_disclosure is not None:
+            result["jurisdiction_disclosure"] = copy.deepcopy(
+                self.jurisdiction_disclosure
+            )
+        return result
 
 
 @dataclass
@@ -352,6 +369,7 @@ class GovernanceEnvelopeBuilder:
         executor_id: str = "kernel",
         evaluated_action_hash: str | None = None,
         correlation_id: str | None = None,
+        jurisdiction_disclosure: Mapping[str, Any] | None = None,
     ) -> GovernanceEnvelope:
         """Build an unsigned envelope for external signing.
 
@@ -394,10 +412,17 @@ class GovernanceEnvelopeBuilder:
             evaluated_action_hash=evaluated_action_hash,
         )
 
+        active_region = resolve_deployment_region()
+        disclosure_arg = (
+            copy.deepcopy(dict(jurisdiction_disclosure))
+            if jurisdiction_disclosure is not None
+            else current_jurisdiction_disclosure(active_region)
+        )
         context = GovernanceContext(
             policy_version=self._get_policy_version(),
             tiers_passed=tiers_passed or [],
-            deployment_region=resolve_deployment_region(),
+            deployment_region=active_region,
+            jurisdiction_disclosure=disclosure_arg,
         )
 
         payload_data = dict(governance_result)
@@ -470,6 +495,7 @@ class GovernanceEnvelopeBuilder:
         executor_id: str = "kernel",
         evaluated_action_hash: str | None = None,
         correlation_id: str | None = None,
+        jurisdiction_disclosure: Mapping[str, Any] | None = None,
     ) -> GovernanceEnvelope:
         """Build a signed envelope using the KMS signer.
 
@@ -506,6 +532,7 @@ class GovernanceEnvelopeBuilder:
             executor_id=executor_id,
             evaluated_action_hash=evaluated_action_hash,
             correlation_id=correlation_id,
+            jurisdiction_disclosure=jurisdiction_disclosure,
         )
 
         try:
@@ -786,6 +813,7 @@ class GovernanceEnvelopeBuilder:
         )
 
         context_data = data.get("governance_context", {})
+        raw_disclosure = context_data.get("jurisdiction_disclosure")
         context = GovernanceContext(
             policy_version=context_data.get("policy_version", ""),
             tiers_passed=context_data.get("tiers_passed", []),
@@ -793,6 +821,11 @@ class GovernanceEnvelopeBuilder:
                 context_data["deployment_region"]
                 if "deployment_region" in context_data
                 else resolve_deployment_region()
+            ),
+            jurisdiction_disclosure=(
+                copy.deepcopy(dict(raw_disclosure))
+                if isinstance(raw_disclosure, Mapping)
+                else None
             ),
         )
 

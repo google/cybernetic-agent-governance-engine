@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/google/cybernetic-agent-governance-engine/schemas/jurisdictions.schema.json",
-  "title": "CAGE Jurisdiction Catalog Schema (Phase 1)",
-  "description": "Schema for config/jurisdictions.json with separated trust_tier (runtime loader policy), provenance, attestation, and endorsement disclosure fields. Phase 1 permits only 'core' and 'first_party_pinned'; 'external' is deferred until Phase 2.",
+  "title": "CAGE Jurisdiction Catalog Schema",
+  "description": "Schema for config/jurisdictions.json with separated trust_tier (runtime loader policy), provenance, attestation, and endorsement disclosure fields. Core in-tree entries use 'core'; first-party packages use 'first_party_pinned'; external third-party packages use 'external' and are restricted strictly to kind='data', obligation_factory='none', warrant_policy='mandatory_all_overrides', and legal_warranty=false.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -162,7 +162,8 @@
           "type": "string",
           "enum": [
             "core",
-            "first_party_pinned"
+            "first_party_pinned",
+            "external"
           ]
         },
         "framework_key": {
@@ -249,7 +250,48 @@
             ],
             "properties": {
               "trust_tier": {
-                "const": "first_party_pinned"
+                "enum": [
+                  "first_party_pinned",
+                  "external"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "trust_tier": {
+                "const": "external"
+              }
+            },
+            "required": [
+              "trust_tier"
+            ]
+          },
+          "then": {
+            "required": [
+              "warrant_policy"
+            ],
+            "properties": {
+              "origin": {
+                "const": "package"
+              },
+              "kind": {
+                "const": "data"
+              },
+              "obligation_factory": {
+                "const": "none"
+              },
+              "warrant_policy": {
+                "const": "mandatory_all_overrides"
+              },
+              "endorsement": {
+                "properties": {
+                  "legal_warranty": {
+                    "const": false
+                  }
+                }
               }
             }
           }

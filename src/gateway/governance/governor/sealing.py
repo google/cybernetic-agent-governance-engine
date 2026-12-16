@@ -69,6 +69,12 @@ def _build_decision_context(
     original_result: PipelineResult | None,
 ) -> dict[str, Any]:
     """Build the stage-coverage projection committed into ``GOVERNANCE_DECISION``."""
+    from src.gateway.governance.jurisdiction.catalog import (
+        current_jurisdiction_disclosure,
+    )
+
+    disclosure = current_jurisdiction_disclosure()
+    extra = {"jurisdiction_disclosure": disclosure} if disclosure is not None else {}
     if original_result is not None:
         return {
             "path": path,
@@ -84,6 +90,7 @@ def _build_decision_context(
             "clamped_governed": result.governed,
             "clamped_plan": [list(entry) for entry in result.plan],
             "clamped_outcomes": [list(entry) for entry in result.stage_outcomes],
+            **extra,
         }
     return {
         "path": path,
@@ -96,6 +103,7 @@ def _build_decision_context(
         "clamped_params_valid": False,
         "plan": [list(entry) for entry in result.plan],
         "outcomes": [list(entry) for entry in result.stage_outcomes],
+        **extra,
     }
 
 

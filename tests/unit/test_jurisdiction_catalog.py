@@ -174,24 +174,106 @@ def test_catalog_enumerated_malformed_cases_produce_distinct_readable_errors(
     assert len(set(messages.values())) == len(messages)
 
 
-def test_catalog_rejects_phase2_external_tier_and_disclosure_defects(
+def test_catalog_enforces_external_data_only_tier_and_disclosure_defects(
     tmp_path: Path,
 ) -> None:
-    ext_entry = {
-        **_base_in_tree_entry("MAS_FEAT"),
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    validator = Draft202012Validator(schema)
+
+    ext_base = {
         "origin": "package",
         "trust_tier": "external",
         "kind": "data",
         "distribution": "cage-jurisdiction-external",
         "version": "0.1.0",
         "content_tree_sha256": "0" * 64,
+        "framework_key": "MAS_FEAT",
+        "target_governing_version": "cage-policy-2.1.0",
+        "warrant_policy": "mandatory_all_overrides",
+        "obligation_factory": "none",
         "artifacts": [{"logical": "config/x.json", "resource": "data/x.json"}],
+        "provenance": {
+            "author": "partner-org",
+            "publisher": "partner-publisher",
+            "maintainer_standing": "partner",
+        },
+        "attestation": {
+            "mode": "signed_manifest",
+            "trust_anchor_ref": "sha256:" + ("a" * 64),
+            "evidence_basis": "primary",
+        },
+        "endorsement": {
+            "level": "unendorsed_third_party",
+            "legal_warranty": False,
+        },
     }
-    ext_path = _write_json(
-        tmp_path / "ext.json", _wrap_catalog({"APAC_MAS": ext_entry})
+    ext_valid_raw = _wrap_catalog({"APAC_MAS": ext_base})
+    validator.validate(ext_valid_raw)
+    ext_valid_path = _write_json(tmp_path / "ext_valid.json", ext_valid_raw)
+    loaded = load_catalog(ext_valid_path)
+    disclosure = loaded.entry_for("APAC_MAS").to_disclosure_dict()
+    assert disclosure["trust_tier"] == "external"
+    assert disclosure["kind"] == "data"
+    assert disclosure["warrant_policy"] == "mandatory_all_overrides"
+    assert disclosure["endorsement"] == {
+        "level": "unendorsed_third_party",
+        "legal_warranty": False,
+    }
+    assert disclosure["provenance"]["maintainer_standing"] == "partner"
+
+    # external + kind="spi" MUST remain refused until out-of-process runner exists.
+    ext_spi = {**copy.deepcopy(ext_base), "kind": "spi"}
+    ext_spi_path = _write_json(
+        tmp_path / "ext_spi.json", _wrap_catalog({"APAC_MAS": ext_spi})
     )
-    with pytest.raises(JurisdictionCatalogError, match="Phase-2 trust_tier 'external'"):
-        load_catalog(ext_path)
+    with pytest.raises(JurisdictionCatalogError, match="kind='data'"):
+        load_catalog(ext_spi_path)
+
+    # external + non-"none" obligation_factory or missing/permissive warrant_policy fails closed.
+    ext_factory = {**copy.deepcopy(ext_base), "obligation_factory": "eu_ai_act"}
+    with pytest.raises(JurisdictionCatalogError, match="obligation_factory"):
+        load_catalog(
+            _write_json(
+                tmp_path / "ext_factory.json", _wrap_catalog({"APAC_MAS": ext_factory})
+            )
+        )
+
+    ext_per_norm = {**copy.deepcopy(ext_base), "warrant_policy": "per_norm_declaration"}
+    with pytest.raises(JurisdictionCatalogError, match="mandatory_all_overrides"):
+        load_catalog(
+            _write_json(
+                tmp_path / "ext_per_norm.json",
+                _wrap_catalog({"APAC_MAS": ext_per_norm}),
+            )
+        )
+
+    ext_no_policy = copy.deepcopy(ext_base)
+    del ext_no_policy["warrant_policy"]
+    with pytest.raises(JurisdictionCatalogError, match="mandatory_all_overrides"):
+        load_catalog(
+            _write_json(
+                tmp_path / "ext_no_policy.json",
+                _wrap_catalog({"APAC_MAS": ext_no_policy}),
+            )
+        )
+
+    # Schema validator rejects external+spi and external+legal_warranty=true too.
+    from jsonschema import ValidationError as JsonSchemaValidationError
+
+    with pytest.raises(JsonSchemaValidationError):
+        validator.validate(_wrap_catalog({"APAC_MAS": ext_spi}))
+    ext_warranty = copy.deepcopy(ext_base)
+    ext_warranty["endorsement"]["legal_warranty"] = True
+    ext_warranty["endorsement"]["level"] = "maintainer_curated"
+    with pytest.raises(JsonSchemaValidationError):
+        validator.validate(_wrap_catalog({"APAC_MAS": ext_warranty}))
+    with pytest.raises(JurisdictionCatalogError, match="legal_warranty=true"):
+        load_catalog(
+            _write_json(
+                tmp_path / "ext_warranty.json",
+                _wrap_catalog({"APAC_MAS": ext_warranty}),
+            )
+        )
 
     warranty_entry = copy.deepcopy(_base_in_tree_entry("NIST"))
     warranty_entry["endorsement"]["legal_warranty"] = True

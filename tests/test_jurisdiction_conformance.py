@@ -882,6 +882,18 @@ def _mutate_bundle_case(case: str) -> tuple[dict[str, Any], set[str]]:
             }
         )
         return b, {"digest_integrity"}
+    if case == "external_with_spi_rejected":
+        b["catalog_entry"]["trust_tier"] = "external"
+        b["catalog_entry"]["kind"] = "spi"
+        b["catalog_entry"]["warrant_policy"] = "mandatory_all_overrides"
+        b["catalog_entry"]["obligation_factory"] = "none"
+        return b, {"manifest_integrity"}
+    if case == "external_with_per_norm_warrant_policy_rejected":
+        b["catalog_entry"]["trust_tier"] = "external"
+        b["catalog_entry"]["kind"] = "data"
+        b["catalog_entry"]["warrant_policy"] = "per_norm_declaration"
+        b["catalog_entry"]["obligation_factory"] = "none"
+        return b, {"manifest_integrity"}
     raise AssertionError(f"Unhandled case {case}")
 
 
@@ -923,6 +935,8 @@ def _mutate_bundle_case(case: str) -> tuple[dict[str, Any], set[str]]:
         "digest_bad_b64_and_invalid_artifact_hex",
         "ast_spi_forbidden_cloud_and_exec",
         "digest_sha256_and_metadata_path_rejected",
+        "external_with_spi_rejected",
+        "external_with_per_norm_warrant_policy_rejected",
     ],
 )
 def test_jurisdiction_v1_rejects_planted_defects(case: str) -> None:
