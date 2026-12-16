@@ -2066,7 +2066,7 @@ jobs:
             tests/unit/test_wave1a_server_hardening.py
 
   relocation-dry-run:
-    name: "Jurisdiction Relocation Dry-Run (${{ matrix.leg }})"
+    name: "Jurisdiction Relocation Dry-Run (${{ matrix.leg_name }})"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -2074,7 +2074,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: [parity, extension]
+        include:
+          - leg_name: integrity-apac-mas
+            leg: integrity
+            region: APAC_MAS
+          - leg_name: integrity-eu-ecb
+            leg: integrity
+            region: EU_ECB
+          - leg_name: integrity-us-fed
+            leg: integrity
+            region: US_FED
+          - leg_name: extension
+            leg: extension
+            region: APAC_MAS
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2189,7 +2201,7 @@ jobs:
           if ! git show-ref --verify --quiet refs/heads/main; then
             git fetch --no-tags origin main:refs/heads/main || git branch main origin/main || git branch main HEAD
           fi
-      - name: Run Relocation Dry-Run (${{ matrix.leg }})
+      - name: Run Relocation Dry-Run (${{ matrix.leg_name }})
         if: steps.changed.outputs.run == 'true'
         env:
           OPENAI_API_KEY: "sk-dummy"
@@ -2205,4 +2217,5 @@ jobs:
         run: |
           uv run --offline --no-sync python scripts/check_relocation_dry_run.py \
             --leg "${{ matrix.leg }}" \
+            --region "${{ matrix.region }}" \
             --workers 4

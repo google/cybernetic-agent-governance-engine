@@ -50,6 +50,9 @@ def test_parse_args_accepts_region_eu_ecb_and_us_fed() -> None:
     assert dry_run.parse_args([]).region == "APAC_MAS"
     assert dry_run.parse_args(["--region", "EU_ECB"]).region == "EU_ECB"
     assert dry_run.parse_args(["--region", "US_FED"]).region == "US_FED"
+    integrity_args = dry_run.parse_args(["--leg", "integrity", "--region", "EU_ECB"])
+    assert integrity_args.leg == "integrity"
+    assert integrity_args.region == "EU_ECB"
 
 
 def test_extract_scan_counts_parses_gate_totals() -> None:
@@ -724,3 +727,185 @@ def test_verify_post_relocation_mutations_precomputes_extra_gate_baseline_before
     assert len(observed_contents) == 2
     assert 'version: "2.0"' not in observed_contents[0]
     assert 'version: "2.0"' in observed_contents[1]
+
+
+def test_evaluate_extension_results_single_suite_mode() -> None:
+    """Single-suite extension evaluation catches pre-existing failures without running ext_base."""
+    base_ids = [
+        "tests/a.py::test_pass",
+        "tests/a.py::test_pre_skip",
+    ]
+    ext_ids = [*base_ids, "tests/a.py::test_pass[ZZ_SYNTH]"]
+    ok_gate = dry_run.GateResult("check_jurisdiction_registry", 0, 0, "ok")
+
+    # Passes when pre-existing pass/skip and ZZ_SYNTH passes (including serial recovery).
+    assert (
+        dry_run.evaluate_extension_results(
+            baseline_collected=base_ids,
+            extension_collected=ext_ids,
+            extension_results={
+                base_ids[0]: _case("passed"),
+                base_ids[1]: _case("skipped", "offline"),
+                ext_ids[2]: _case("failure", "xdist flake"),
+            },
+            serial_extension={ext_ids[2]: _case("passed")},
+            extension_gates={"check_jurisdiction_registry": ok_gate},
+            full_extension_suite=True,
+        ).all_errors()
+        == []
+    )
+
+    # Fails if a pre-existing test fails or goes unreported on full extension suite.
+    pre_fail = dry_run.evaluate_extension_results(
+        baseline_collected=base_ids,
+        extension_collected=ext_ids,
+        extension_results={
+            base_ids[0]: _case("failure", "broken by ZZ_SYNTH"),
+            ext_ids[2]: _case("passed"),
+        },
+        extension_gates={"check_jurisdiction_registry": ok_gate},
+        full_extension_suite=True,
+    ).all_errors()
+    assert len(pre_fail) == 1
+    assert "tests/a.py::test_pass" in pre_fail[0]
+    assert "tests/a.py::test_pre_skip" in pre_fail[0]
+
+    # Added ZZ_SYNTH skip fails even under --skip-suite (full_extension_suite=False).
+    skip_added = dry_run.evaluate_extension_results(
+        baseline_collected=base_ids,
+        extension_collected=ext_ids,
+        extension_results={ext_ids[2]: _case("skipped", "masked")},
+        extension_gates={"check_jurisdiction_registry": ok_gate},
+        full_extension_suite=False,
+    ).all_errors()
+    assert any("fixture test(s) skipped" in err for err in skip_added)
+
+
+def test_run_integrity_leg_runs_only_nominated_gates_and_targets_and_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Integrity leg skips full-suite/42-gate sweeps and fails closed on invalid inputs."""
+    # Rejects --untouched-rev
+    bad_args = dry_run.parse_args(
+        ["--leg", "integrity", "--region", "APAC_MAS", "--untouched-rev", "abc1234"]
+    )
+    errs = dry_run.run_integrity_leg(bad_args, tmp_path / "work_rev")
+    assert errs and "--untouched-rev" in errs[0]
+
+    fake_artifact = jr.Artifact(
+        key="fake_art",
+        legacy="config/thresholds/APAC_MAS_BASELINE.json",
+        relocated="pkg/data/thr.json",
+    )
+    fake_mutation = jr.Mutation(
+        artifact_key="fake_art",
+        title="fake",
+        pattern=r"clean",
+        replacement="mutated",
+        intended_check="fake",
+        rationale="test integrity slim path",
+    )
+    fake_gate = jr.GateSpec("fake_nominated_gate", ("scripts/fake.py",), "test")
+    monkeypatch.setitem(dry_run.GATE_BY_NAME, "fake_nominated_gate", fake_gate)
+
+    is_pkg = False
+    monkeypatch.setattr(
+        dry_run,
+        "_region_relocation_ops",
+        lambda _region: (
+            lambda _t: is_pkg,
+            lambda _t: None,
+            lambda _t: None,
+            lambda _t: [],
+            {
+                "fake_art": (
+                    ("tests/fake_mod.py::test_case",),
+                    ("fake_nominated_gate",),
+                )
+            },
+            {"fake_art": fake_mutation},
+            {"fake_art": fake_artifact},
+            fake_artifact.legacy,
+        ),
+    )
+
+    def fake_clone(*, dest: Path, **_kwargs: object) -> None:
+        (dest / "pkg" / "data").mkdir(parents=True, exist_ok=True)
+        (dest / "pkg" / "data" / "thr.json").write_text("clean", encoding="utf-8")
+        (dest / "config").mkdir(parents=True, exist_ok=True)
+        (dest / "config" / "jurisdictions.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(dry_run, "clone_tree", fake_clone)
+    monkeypatch.setattr(dry_run, "setup_venv", lambda *args, **kwargs: Path("py"))
+    monkeypatch.setattr(dry_run, "_tree_env", lambda *args, **kwargs: {"FAKE": "1"})
+    monkeypatch.setattr(
+        dry_run, "_check_relocated_logical_artifacts", lambda *args, **kwargs: []
+    )
+    monkeypatch.setattr(dry_run, "_run_probe", lambda *args, **kwargs: "ok")
+
+    # Rejects in_tree (not packaged) region
+    args = dry_run.parse_args(["--leg", "integrity", "--region", "APAC_MAS"])
+    not_pkg_errs = dry_run.run_integrity_leg(args, tmp_path / "work_intree")
+    assert not_pkg_errs and "origin != 'package'" in not_pkg_errs[0]
+
+    # Packaged region: ensure full suite never runs and only nominated gate + target execute.
+    is_pkg = True
+
+    def forbid_full_suite(
+        *_args: object, **_kwargs: object
+    ) -> dict[str, jr.CaseResult]:
+        raise AssertionError("_run_pytest_with_recovery must not run in integrity leg")
+
+    monkeypatch.setattr(dry_run, "_run_pytest_with_recovery", forbid_full_suite)
+
+    gates_run: list[str] = []
+
+    def fake_gate(
+        tree: Path, _workdir: Path, _env: object, spec: jr.GateSpec
+    ) -> dry_run.GateResult:
+        gates_run.append(spec.name)
+        text = (tree / "pkg" / "data" / "thr.json").read_text(encoding="utf-8")
+        rc = 0 if "mutated" not in text else 1
+        return dry_run.GateResult(spec.name, rc, spec.expected_rc, "out")
+
+    monkeypatch.setattr(dry_run, "_run_gate", fake_gate)
+    monkeypatch.setattr(
+        dry_run,
+        "_collect_nodeids",
+        lambda *args, **kwargs: [
+            "tests/fake_mod.py::test_case",
+            "tests/other.py::test_unrelated",
+        ],
+    )
+
+    serial_calls: list[list[str]] = []
+
+    def fake_serial(
+        tree: Path,
+        _env: object,
+        targets: list[str] | tuple[str, ...],
+        **_kwargs: object,
+    ) -> dict[str, jr.CaseResult]:
+        serial_calls.append(list(targets))
+        text = (tree / "pkg" / "data" / "thr.json").read_text(encoding="utf-8")
+        outcome = "passed" if "mutated" not in text else "failure"
+        return {"tests/fake_mod.py::test_case": _case(outcome)}
+
+    monkeypatch.setattr(dry_run, "_run_serial_nodeids", fake_serial)
+
+    ok_errs = dry_run.run_integrity_leg(args, tmp_path / "work_ok")
+    assert ok_errs == []
+    assert gates_run == ["fake_nominated_gate", "fake_nominated_gate"]
+    assert serial_calls == [
+        ["tests/fake_mod.py::test_case"],
+        ["tests/fake_mod.py::test_case"],
+    ]
+
+    # Fails closed if nominated target matches 0 collected tests.
+    monkeypatch.setattr(
+        dry_run,
+        "_collect_nodeids",
+        lambda *args, **kwargs: ["tests/other.py::test_unrelated"],
+    )
+    missing_errs = dry_run.run_integrity_leg(args, tmp_path / "work_missing")
+    assert missing_errs and "matched 0 collected tests" in missing_errs[0]
