@@ -206,6 +206,32 @@ def test_relocation_dry_run_pr_path_gating_and_push_unconditional() -> None:
     for step in steps[2:]:
         assert step.get("if") == "steps.changed.outputs.run == 'true'", step.get("name")
     assert "scripts/check_relocation_dry_run.py" in steps[-1]["run"]
+    assert '--leg "${{ matrix.leg }}"' in steps[-1]["run"]
+    assert '--region "${{ matrix.region }}"' in steps[-1]["run"]
+
+    matrix_entries = job["strategy"]["matrix"]["include"]
+    assert matrix_entries == [
+        {
+            "leg_name": "integrity-apac-mas",
+            "leg": "integrity",
+            "region": "APAC_MAS",
+        },
+        {
+            "leg_name": "integrity-eu-ecb",
+            "leg": "integrity",
+            "region": "EU_ECB",
+        },
+        {
+            "leg_name": "integrity-us-fed",
+            "leg": "integrity",
+            "region": "US_FED",
+        },
+        {
+            "leg_name": "extension",
+            "leg": "extension",
+            "region": "APAC_MAS",
+        },
+    ]
 
 
 def test_command_payload_hygiene_runs_standalone_without_pythonpath() -> None:

@@ -12,30 +12,35 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Verification gate for jurisdiction externalization (PR 4b ``relocation-dry-run``).
+"""Verification gate for jurisdiction externalization (``relocation-dry-run``).
 
-Runs two clean scratch-tree legs from ``--source`` at ``--rev``:
+Runs clean scratch-tree legs from ``--source`` at ``--rev``:
 
-1. **parity**:
-   Builds ``untouched`` and ``relocated`` trees (moving the 8 ``APAC_MAS``
-   artifacts + ``config/jurisdictions/APAC_MAS_RUNTIME.json`` into
-   ``packages/cage-jurisdiction-apac-mas/``, installing a non-editable
-   ``.dist-info`` distribution in the tree's ``.venv``, and flipping
-   ``config/jurisdictions.json`` ``APAC_MAS`` to ``origin: "package"``).
-   Verifies identical collected pytest node IDs, zero worse outcomes / new skips
-   across the suite, matching gate exit codes / normalized outputs / scanned
-   counts, byte-identical logical compliance artifacts, identical runtime
-   citations, and zero lost defect detections across all 8 planted mutations.
-   Once ``APAC_MAS`` already has ``origin: "package"`` at ``--rev`` (post-6b),
-   ``parity`` verifies the live relocated tree end-to-end (installed-package
-   resolution, full pytest suite, all gates, and all 8 planted mutations) or
-   compares against an explicit ``--untouched-rev`` baseline.
+1. **integrity**:
+   Verifies a packaged region (``APAC_MAS``, ``EU_ECB``, or ``US_FED`` with
+   ``origin: "package"``) end-to-end without duplicating the full CI pytest or
+   unrelated lint-gate sweeps: asserts zero shadowed legacy files, all expected
+   package payload files present, strict dist-only ``site-packages`` resolution
+   via ``_run_probe(verify_installed_dist=True)`` (plus live SPI ``FriaTier``
+   execution for ``EU_ECB``), passing baselines for nominated gates/tests, and
+   strict planted-mutation detection across every defect in the region's
+   ``MUTATIONS`` table.
 
-2. **extension**:
+2. **parity** (cross-revision / pre-relocation mode):
+   When ``--untouched-rev`` is given or the target region is still ``in_tree``,
+   compares ``untouched`` and ``relocated`` trees across the full pytest suite,
+   all CI/exporter gates, byte parity, citations, and mutations. Once the
+   region is already packaged and ``--untouched-rev`` is unset, delegates to
+   ``integrity``.
+
+3. **extension**:
    Builds an ``extension`` tree on top of ``relocated`` with a data-only
    fixture region (``ZZ_SYNTH``) registered solely through data files (zero
-   Python source edits). Verifies every new collected node ID names ``ZZ_SYNTH``
-   and passes, zero pre-existing tests worsen, and every CI/exporter gate passes.
+   Python source edits). Collects test inventories across both trees, runs the
+   pytest suite on the extended tree (without duplicating the full baseline
+   suite already covered by ``Pytest Logic Tests``), verifies zero vanished
+   tests, zero non-``ZZ_SYNTH`` additions, passing non-skipped ``ZZ_SYNTH``
+   additions, zero failing tests, and passing CI/exporter gates.
 """
 
 from __future__ import annotations
@@ -784,34 +789,21 @@ def evaluate_extension_results(
     *,
     baseline_collected: Sequence[str],
     extension_collected: Sequence[str],
-    baseline_results: Mapping[str, jr.CaseResult],
+    baseline_results: Mapping[str, jr.CaseResult] | None = None,
     extension_results: Mapping[str, jr.CaseResult],
     serial_baseline: Mapping[str, jr.CaseResult] | None = None,
     serial_extension: Mapping[str, jr.CaseResult] | None = None,
     extension_gates: Mapping[str, GateResult] | None = None,
+    allowed_failures: Iterable[str] = (),
+    full_extension_suite: bool = False,
     fixture_region: str = ZZ_SYNTH_REGION,
 ) -> ExtensionReport:
     """Pure evaluation of all extension leg pass/fail criteria."""
     ext_gates = extension_gates or {}
-    cmp_res = jr.compare(
-        baseline_collected,
-        extension_collected,
-        baseline_results,
-        extension_results,
-        serial_baseline,
-        serial_extension,
-    )
-    non_fixture_added = sorted(n for n in cmp_res.appeared if fixture_region not in n)
-    failing_added: list[str] = []
-    skipped_added: list[str] = []
-    for nodeid in cmp_res.appeared:
-        if fixture_region not in nodeid:
-            continue
-        res = extension_results.get(nodeid)
-        if res is None or res.bad:
-            failing_added.append(nodeid)
-        elif res.outcome == jr.Outcome.SKIPPED:
-            skipped_added.append(nodeid)
+    base_res = baseline_results or {}
+    e_eff = dict(extension_results)
+    if serial_extension:
+        e_eff.update(serial_extension)
 
     gate_failures: list[str] = []
     for name, g in sorted(ext_gates.items()):
@@ -820,13 +812,59 @@ def evaluate_extension_results(
                 f"Extension gate {name!r} failed (rc={g.rc}, expected={g.expected_rc})"
             )
 
+    if base_res:
+        cmp_res = jr.compare(
+            baseline_collected,
+            extension_collected,
+            base_res,
+            extension_results,
+            serial_baseline,
+            serial_extension,
+        )
+        vanished = cmp_res.vanished
+        appeared = cmp_res.appeared
+        new_failures = sorted(cmp_res.new_failures)
+        newly_skipped = cmp_res.newly_skipped
+    else:
+        b_ids = set(baseline_collected)
+        e_ids = set(extension_collected)
+        vanished = sorted(b_ids - e_ids)
+        appeared = sorted(e_ids - b_ids)
+        allowed = set(allowed_failures)
+        failing_pre: list[str] = []
+        if full_extension_suite:
+            for nodeid in sorted(b_ids & e_ids):
+                if nodeid in allowed:
+                    continue
+                res = e_eff.get(nodeid)
+                if res is None or res.bad:
+                    failing_pre.append(nodeid)
+        else:
+            for nodeid in sorted((b_ids & e_ids) & set(e_eff)):
+                if nodeid not in allowed and e_eff[nodeid].bad:
+                    failing_pre.append(nodeid)
+        new_failures = failing_pre
+        newly_skipped = []
+
+    non_fixture_added = sorted(n for n in appeared if fixture_region not in n)
+    failing_added: list[str] = []
+    skipped_added: list[str] = []
+    for nodeid in appeared:
+        if fixture_region not in nodeid:
+            continue
+        res = e_eff.get(nodeid)
+        if res is None or res.bad:
+            failing_added.append(nodeid)
+        elif res.outcome == jr.Outcome.SKIPPED:
+            skipped_added.append(nodeid)
+
     return ExtensionReport(
-        vanished_nodeids=tuple(cmp_res.vanished),
+        vanished_nodeids=tuple(vanished),
         non_fixture_added_nodeids=tuple(non_fixture_added),
         failing_added_nodeids=tuple(sorted(failing_added)),
         skipped_added_nodeids=tuple(sorted(skipped_added)),
-        new_failures=tuple(sorted(cmp_res.new_failures)),
-        newly_skipped=tuple(cmp_res.newly_skipped),
+        new_failures=tuple(new_failures),
+        newly_skipped=tuple(newly_skipped),
         gate_failures=tuple(gate_failures),
     )
 
@@ -2389,71 +2427,65 @@ def _prepare_parity_trees(
     return untouched, relocated, u_env, r_env
 
 
-def _run_post_relocation_parity_leg(
+def _matching_collected_nodeids(
+    targets: Sequence[str], collected: Sequence[str]
+) -> tuple[list[str], list[str]]:
+    """Return ``(matched_nodeids, unmatched_targets)`` for ``targets`` against ``collected``."""
+    matched: list[str] = []
+    seen: set[str] = set()
+    missing_targets: list[str] = []
+    for target in targets:
+        hits = [
+            n
+            for n in collected
+            if n == target or n.startswith(f"{target}::") or n.startswith(f"{target}[")
+        ]
+        if not hits:
+            missing_targets.append(target)
+        for n in hits:
+            if n not in seen:
+                seen.add(n)
+                matched.append(n)
+    return matched, missing_targets
+
+
+def _run_post_relocation_integrity_leg(
     args: argparse.Namespace, workdir: Path, logs_dir: Path
 ) -> list[str]:
+    """Verify packaged layout, dist-only probes, and strict mutations without duplicating full CI."""
+    if getattr(args, "untouched_rev", None):
+        return [
+            "--leg integrity validates the live packaged layout at --rev and cannot be combined with --untouched-rev"
+        ]
     region = getattr(args, "region", "APAC_MAS")
     is_relocated_fn, _rel, _ref, shadowed_fn, detectors_map = _region_relocation_ops(
         region
     )[:5]
-    relocated = workdir / "trees" / "relocated"
+    relocated = workdir / "trees" / f"integrity_{region.lower()}"
     clone_tree(
         source=args.source,
         dest=relocated,
         rev=args.rev,
         snapshot_worktree=args.snapshot_worktree,
     )
-    setup_venv(relocated, workdir, name="relocated", offline=args.offline)
-    shadowed = shadowed_fn(relocated)
-    if not shadowed:
-        is_relocated_fn(relocated)
-    r_env = _tree_env(relocated, workdir, name="relocated")
-
-    print(f"[parity/post-{region}] collecting tests in relocated tree...")
-    r_collected = _collect_nodeids(relocated, r_env, args.test_paths)
-    r_results: dict[str, jr.CaseResult] = {}
-    serial_r: dict[str, jr.CaseResult] = {}
-    if not args.skip_suite:
-        print(
-            f"[parity/post-{region}] running pytest suite ({len(r_collected)} tests)..."
-        )
-        r_results = _run_pytest_with_recovery(
-            relocated,
-            r_env,
-            r_collected,
-            tag=f"post_{region}_r",
-            logs_dir=logs_dir,
-            workers=args.workers,
-            targets=args.test_paths or (),
-        )
-        allowed = set(args.allow_untouched_failure)
-        bad_ids = sorted(
-            n for n, res in r_results.items() if res.bad and n not in allowed
-        )
-        if bad_ids:
-            print(
-                f"[parity/post-{region}] serially re-running {len(bad_ids)} failing test(s)..."
-            )
-            serial_r = _run_serial_nodeids(
-                relocated,
-                r_env,
-                bad_ids,
-                collected=r_collected,
-                tag=f"post_{region}_serial_r",
-                logs_dir=logs_dir,
-            )
-
-    print(
-        f"[parity/post-{region}] running {len(ALL_EXACT_GATES)} CI and exporter gates..."
+    setup_venv(
+        relocated, workdir, name=f"integrity_{region.lower()}", offline=args.offline
     )
-    r_gates: dict[str, GateResult] = {}
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        r_futs = {
-            spec.name: pool.submit(_run_gate, relocated, workdir, r_env, spec)
-            for spec in ALL_EXACT_GATES
-        }
-        for spec in ALL_EXACT_GATES:
-            r_gates[spec.name] = r_futs[spec.name].result()
+    shadowed = shadowed_fn(relocated)
+    shadowed_msgs = [
+        f"Shadowed legacy {region} file still on disk: {p}" for p in shadowed
+    ]
+    if not shadowed and not is_relocated_fn(relocated):
+        return [f"Region {region} is not packaged (origin != 'package') in {relocated}"]
+    r_env = _tree_env(relocated, workdir, name=f"integrity_{region.lower()}")
+
+    nominated_gate_names = sorted(
+        {gn for _, gns in detectors_map.values() for gn in gns}
+    )
+    print(
+        f"[integrity/{region}] running {len(nominated_gate_names)} nominated baseline gate(s)..."
+    )
+    r_gates = _ensure_extra_gate_baselines(relocated, workdir, r_env, {}, detectors_map)
 
     missing_artifacts = _check_relocated_logical_artifacts(relocated, region=region)
     probe_error: str | None = None
@@ -2462,24 +2494,36 @@ def _run_post_relocation_parity_leg(
     except RuntimeError as exc:
         probe_error = str(exc)
 
+    r_collected: list[str] = []
+    r_base_all: dict[str, jr.CaseResult] = {}
+    matched_targets: list[str] = []
     unguarded: list[str] = []
     if not args.skip_mutations:
-        if r_results:
-            r_base_all = dict(r_results)
-        else:
-            all_targets = sorted(
-                {target for targets, _ in detectors_map.values() for target in targets}
-            )
-            r_base_all = _run_serial_nodeids(
-                relocated,
-                r_env,
-                all_targets,
-                collected=r_collected,
-                tag=f"post_{region}_mut_base",
-                logs_dir=logs_dir,
-            )
+        print(f"[integrity/{region}] collecting tests for nominated targets...")
+        r_collected = _collect_nodeids(relocated, r_env, args.test_paths)
+        all_targets = sorted(
+            {target for targets, _ in detectors_map.values() for target in targets}
+        )
+        matched_targets, missing_targets = _matching_collected_nodeids(
+            all_targets, r_collected
+        )
+        if missing_targets:
+            return [
+                f"Nominated mutation test target(s) matched 0 collected tests for {region}: {missing_targets}"
+            ]
         print(
-            f"[parity/post-{region}] verifying all {len(detectors_map)} planted mutations..."
+            f"[integrity/{region}] running baseline for {len(matched_targets)} nominated test(s)..."
+        )
+        r_base_all = _run_serial_nodeids(
+            relocated,
+            r_env,
+            all_targets,
+            collected=r_collected,
+            tag=f"integrity_{region}_mut_base",
+            logs_dir=logs_dir,
+        )
+        print(
+            f"[integrity/{region}] verifying all {len(detectors_map)} planted mutations..."
         )
         unguarded = _verify_post_relocation_mutations(
             relocated=relocated,
@@ -2492,13 +2536,9 @@ def _run_post_relocation_parity_leg(
             region=region,
         )
 
-    shadowed_msgs = [
-        f"Shadowed legacy {region} file still on disk: {p}" for p in shadowed
-    ]
     report = evaluate_post_relocation_results(
-        collected=r_collected,
-        results=r_results,
-        serial_results=serial_r,
+        collected=matched_targets,
+        results=r_base_all,
         allowed_failures=args.allow_untouched_failure,
         gates=r_gates,
         missing_artifacts=missing_artifacts,
@@ -2507,6 +2547,21 @@ def _run_post_relocation_parity_leg(
         unguarded_mutations=unguarded,
     )
     return report.all_errors()
+
+
+def _run_post_relocation_parity_leg(
+    args: argparse.Namespace, workdir: Path, logs_dir: Path
+) -> list[str]:
+    """Compatibility alias routing post-relocation parity runs to slim integrity checks."""
+    return _run_post_relocation_integrity_leg(args, workdir, logs_dir)
+
+
+def run_integrity_leg(args: argparse.Namespace, workdir: Path) -> list[str]:
+    """Execute packaged integrity + strict mutation contract verification for ``--region``."""
+    region = getattr(args, "region", "APAC_MAS")
+    logs_dir = workdir / "logs" / f"integrity_{region.lower()}"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    return _run_post_relocation_integrity_leg(args, workdir, logs_dir)
 
 
 def run_parity_leg(args: argparse.Namespace, workdir: Path) -> list[str]:
@@ -2707,23 +2762,13 @@ def run_extension_leg(args: argparse.Namespace, workdir: Path) -> list[str]:
         rel_collected = r_col.result()
         ext_collected = e_col.result()
 
-    r_results: dict[str, jr.CaseResult] = {}
     e_results: dict[str, jr.CaseResult] = {}
-    serial_r: dict[str, jr.CaseResult] = {}
     serial_e: dict[str, jr.CaseResult] = {}
     added_ids = sorted(set(ext_collected) - set(rel_collected))
-    if not args.skip_suite:
+    full_suite = not args.skip_suite
+    if full_suite:
         print(f"[extension] running pytest suite ({len(ext_collected)} tests)...")
         targets = args.test_paths or ()
-        r_results = _run_pytest_with_recovery(
-            relocated,
-            r_env,
-            rel_collected,
-            tag="ext_base",
-            logs_dir=logs_dir,
-            workers=args.workers,
-            targets=targets,
-        )
         e_results = _run_pytest_with_recovery(
             extended,
             e_env,
@@ -2733,27 +2778,18 @@ def run_extension_leg(args: argparse.Namespace, workdir: Path) -> list[str]:
             workers=args.workers,
             targets=targets,
         )
-        diff_ids = [
-            n
-            for n in jr.differing_tests(r_results, e_results)
-            if n in set(rel_collected)
-        ]
-        if diff_ids:
+        allowed = set(args.allow_untouched_failure)
+        bad_ids = sorted(
+            n for n, res in e_results.items() if res.bad and n not in allowed
+        )
+        if bad_ids:
             print(
-                f"[extension] serially re-running {len(diff_ids)} differing pre-existing test(s)..."
-            )
-            serial_r = _run_serial_nodeids(
-                relocated,
-                r_env,
-                diff_ids,
-                collected=rel_collected,
-                tag="ext_serial_r",
-                logs_dir=logs_dir,
+                f"[extension] serially re-running {len(bad_ids)} failing extended test(s)..."
             )
             serial_e = _run_serial_nodeids(
                 extended,
                 e_env,
-                diff_ids,
+                bad_ids,
                 collected=ext_collected,
                 tag="ext_serial_e",
                 logs_dir=logs_dir,
@@ -2781,11 +2817,11 @@ def run_extension_leg(args: argparse.Namespace, workdir: Path) -> list[str]:
     report = evaluate_extension_results(
         baseline_collected=rel_collected,
         extension_collected=ext_collected,
-        baseline_results=r_results,
         extension_results=e_results,
-        serial_baseline=serial_r,
         serial_extension=serial_e,
         extension_gates=ext_gates,
+        allowed_failures=args.allow_untouched_failure,
+        full_extension_suite=full_suite,
         fixture_region=ZZ_SYNTH_REGION,
     )
     return report.all_errors()
@@ -2797,7 +2833,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--leg",
-        choices=("parity", "extension", "both"),
+        choices=("integrity", "parity", "extension", "both"),
         default="both",
         help="Dry-run leg to execute (default: both).",
     )
@@ -2890,6 +2926,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         all_errors: list[str] = []
+        if args.leg == "integrity":
+            all_errors.extend(run_integrity_leg(args, workdir))
         if args.leg in ("parity", "both"):
             all_errors.extend(run_parity_leg(args, workdir))
         if args.leg in ("extension", "both"):
