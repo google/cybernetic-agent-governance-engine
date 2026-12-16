@@ -73,7 +73,10 @@ def _record(
     ctx = dict(context)
     now = datetime.fromisoformat(ctx.pop("evaluation_timestamp").replace("Z", "+00:00"))
     standing = WarrantStandingVerifier.verify_standing(
-        Warrant(**warrant) if warrant is not None else None, context=ctx, now=now
+        Warrant(**warrant) if warrant is not None else None,
+        context=ctx,
+        now=now,
+        expected_norm_id=SHARED_WARRANT["norm_id"],
     )
     record = RelianceRecord(
         norm_id=SHARED_WARRANT["norm_id"],

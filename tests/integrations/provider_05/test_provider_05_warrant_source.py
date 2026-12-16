@@ -57,7 +57,9 @@ NORM_ID = SHARED_WARRANT["norm_id"]
 def _verify(warrant: Warrant | None, context: dict[str, Any]):
     ctx = dict(context)
     now = datetime.fromisoformat(ctx.pop("evaluation_timestamp").replace("Z", "+00:00"))
-    return WarrantStandingVerifier.verify_standing(warrant, context=ctx, now=now)
+    return WarrantStandingVerifier.verify_standing(
+        warrant, context=ctx, now=now, expected_norm_id=NORM_ID
+    )
 
 
 def test_satisfies_warrant_source_protocol() -> None:

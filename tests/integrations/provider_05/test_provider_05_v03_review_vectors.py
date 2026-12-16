@@ -396,6 +396,7 @@ async def test_all_29_expected_outcome_vectors_csv(
                 warrant,
                 ctx,
                 now=_PINNED_NOW,
+                expected_norm_id=warrant.norm_id,
                 key_manifest=manifest,
             )
             assert res.reliance_status.value == expected_status, (

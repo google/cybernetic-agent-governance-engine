@@ -98,7 +98,10 @@ async def test_falsifiable_test_a_active_warrant_is_eligible_and_attested(
         "governing_version": "cage-policy-2.1.0",
     }
     standing = WarrantStandingVerifier.verify_standing(
-        warrant, context=context, now=EVAL_TIME
+        warrant,
+        context=context,
+        now=EVAL_TIME,
+        expected_norm_id=warrant.norm_id,
     )
     assert standing.eligible is True
     assert standing.reliance_status == RelianceStatus.ELIGIBLE
@@ -171,7 +174,10 @@ async def test_falsifiable_test_b_revoked_warrant_is_ineligible_not_denied(
         "governing_version": "cage-policy-2.1.0",
     }
     standing = WarrantStandingVerifier.verify_standing(
-        warrant, context=context, now=EVAL_TIME
+        warrant,
+        context=context,
+        now=EVAL_TIME,
+        expected_norm_id=warrant.norm_id,
     )
 
     # Test B Assertion: 0.97 becomes ineligible for reliance

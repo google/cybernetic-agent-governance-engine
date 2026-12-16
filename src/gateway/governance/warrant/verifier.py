@@ -26,7 +26,9 @@ Precision:
 
 Fail-closed invariant:
   The evaluation context must carry ``action``, ``jurisdiction`` and
-  ``governing_version``; absence is UNRESOLVED, never "in scope".
+  ``governing_version``, and callers must bind verification to an expected
+  norm via ``expected_norm_id`` (or ``context['norm_id']``); absence is
+  UNRESOLVED, never "in scope".
 """
 
 from __future__ import annotations
@@ -62,18 +64,49 @@ def _values_match(declared: Any, expected: Any) -> bool:
     return str(declared) == str(expected)
 
 
+def _resolve_norm_parameter_spec(warrant: Warrant) -> tuple[Any, str | None]:
+    """Resolve the norm parameter specification for ``warrant.norm_id``.
+
+    Prefers exact ``warrant.norm_id`` lookup without falling back on falsy values
+    (e.g. ``{}`` under the full key must not be bypassed). Permits the legacy
+    VEIP v0.2/v0.3 single-entry shorthand keyed by trailing leaf segment only
+    when ``norm_parameters`` contains a single entry, rejecting ambiguous leaf
+    fallbacks inside multi-entry parameter bundles.
+    """
+    params = warrant.norm_parameters
+    if not isinstance(params, Mapping) or not params:
+        return None, "Warrant norm_parameters is missing or empty"
+    if warrant.norm_id in params:
+        return params[warrant.norm_id], None
+
+    leaf_key = warrant.norm_id.rsplit(".", 1)[-1]
+    if len(params) == 1 and leaf_key and leaf_key in params:
+        return params[leaf_key], None
+
+    if len(params) > 1 and leaf_key and leaf_key in params:
+        return None, (
+            f"Ambiguous multi-entry warrant norm_parameters uses leaf key "
+            f"{leaf_key!r} instead of full norm_id {warrant.norm_id!r}"
+        )
+
+    return None, f"Warrant norm_parameters has no value entry for {warrant.norm_id!r}"
+
+
 class WarrantStandingVerifier:
     """CAGE verifier for checking standing and reliance eligibility of warrants.
 
     Check order (first failure wins):
       0. Presence: a warrant was supplied (else MISSING).
-      1. Context: action, jurisdiction and governing_version are supplied.
+      1. Context: action, jurisdiction, governing_version, and expected norm
+         binding (``expected_norm_id`` or ``context['norm_id']``) are supplied.
       2. Cryptographic Integrity & Authenticity:
          - v0.2: verified key manifest, ``kid`` resolution (UNKNOWN_KID fails
            closed), active key window, JCS digest, and Ed25519 signature over
            JCS(warrant_with_digest). Sets ``verification_status = "VERIFIED"``.
          - v0.1 (unsigned, no key manifest): JCS digest only;
            ``verification_status = "UNVERIFIED"``.
+      2b. Norm Identity Binding: ``warrant.norm_id`` equals the bound norm ID
+          (else UNRESOLVED).
       3. Status: ACTIVE (REVOKED -> REVOKED; SUSPENDED/unknown -> UNRESOLVED).
       4. Currency: evaluation time within [valid_from, valid_until].
       4b. State Freshness (v0.2): evaluation time within ``max_age_seconds`` of
@@ -90,6 +123,7 @@ class WarrantStandingVerifier:
         context: dict[str, Any] | None = None,
         now: datetime | None = None,
         *,
+        expected_norm_id: str | None = None,
         key_manifest: VerifiedKeyManifest | None = None,
         max_age_seconds: float | None = None,
     ) -> StandingVerificationResult:
@@ -135,6 +169,34 @@ class WarrantStandingVerifier:
             return _ineligible(
                 RelianceStatus.INELIGIBLE_UNRESOLVED,
                 f"Evaluation context missing required keys: {missing_keys}",
+            )
+
+        raw_ctx_norm = context.get("norm_id")
+        ctx_norm_id = raw_ctx_norm.strip() if isinstance(raw_ctx_norm, str) else ""
+        if raw_ctx_norm is not None and not ctx_norm_id:
+            return _ineligible(
+                RelianceStatus.INELIGIBLE_UNRESOLVED,
+                "Evaluation context 'norm_id' must be a non-empty string",
+            )
+        kw_norm_id = (
+            expected_norm_id.strip() if isinstance(expected_norm_id, str) else ""
+        )
+        if expected_norm_id is not None and not kw_norm_id:
+            return _ineligible(
+                RelianceStatus.INELIGIBLE_UNRESOLVED,
+                "expected_norm_id must be a non-empty string",
+            )
+        if kw_norm_id and ctx_norm_id and kw_norm_id != ctx_norm_id:
+            return _ineligible(
+                RelianceStatus.INELIGIBLE_UNRESOLVED,
+                f"Conflicting norm bindings: expected_norm_id={kw_norm_id!r} "
+                f"vs context['norm_id']={ctx_norm_id!r}",
+            )
+        target_norm_id = kw_norm_id or ctx_norm_id
+        if not target_norm_id:
+            return _ineligible(
+                RelianceStatus.INELIGIBLE_UNRESOLVED,
+                "Evaluation missing expected_norm_id (or context['norm_id']) binding",
             )
 
         # 2. Cryptographic integrity & authenticity
@@ -228,6 +290,14 @@ class WarrantStandingVerifier:
                     f"vs computed {computed_digest}",
                 )
 
+        # 2b. Norm identity binding (evaluated after authenticity/integrity)
+        if warrant.norm_id != target_norm_id:
+            return _ineligible(
+                RelianceStatus.INELIGIBLE_UNRESOLVED,
+                f"Warrant norm_id {warrant.norm_id!r} does not match expected norm "
+                f"{target_norm_id!r}",
+            )
+
         # 3. Status
         if warrant.status == WarrantStatus.REVOKED:
             return _ineligible(
@@ -310,10 +380,12 @@ class WarrantStandingVerifier:
                     "Warrant norm_parameters is missing or empty",
                 )
             if "norm_value" in context and context["norm_value"] is not None:
-                leaf_key = warrant.norm_id.rsplit(".", 1)[-1]
-                param_spec = warrant.norm_parameters.get(
-                    warrant.norm_id
-                ) or warrant.norm_parameters.get(leaf_key)
+                param_spec, param_err = _resolve_norm_parameter_spec(warrant)
+                if param_err is not None:
+                    return _ineligible(
+                        RelianceStatus.INELIGIBLE_UNRESOLVED,
+                        param_err,
+                    )
                 if not isinstance(param_spec, Mapping) or "value" not in param_spec:
                     return _ineligible(
                         RelianceStatus.INELIGIBLE_UNRESOLVED,
