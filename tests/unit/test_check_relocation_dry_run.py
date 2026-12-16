@@ -569,15 +569,15 @@ def test_verify_post_relocation_mutations_credits_gate_only_detection(
     monkeypatch.setattr(
         dry_run,
         "_region_relocation_ops",
-        lambda _region: (
-            lambda _t: True,
-            lambda _t: None,
-            lambda _t: None,
-            lambda _t: [],
-            fake_detectors,
-            {"fake_ssp": fake_mutation},
-            {"fake_ssp": fake_artifact},
-            "pkg/data/thr.json",
+        lambda _region: dry_run.RegionRelocationOps(
+            is_relocated=lambda _t: True,
+            relocate=lambda _t: None,
+            refresh=lambda _t: None,
+            shadowed=lambda _t: [],
+            detectors_map=fake_detectors,
+            mutations_by_key={"fake_ssp": fake_mutation},
+            artifacts_by_key={"fake_ssp": fake_artifact},
+            threshold_logical="pkg/data/thr.json",
         ),
     )
     monkeypatch.setattr(
@@ -688,15 +688,15 @@ def test_verify_post_relocation_mutations_precomputes_extra_gate_baseline_before
     monkeypatch.setattr(
         dry_run,
         "_region_relocation_ops",
-        lambda _region: (
-            lambda _t: True,
-            lambda _t: None,
-            lambda _t: None,
-            lambda _t: [],
-            {"fake_profile": ((), ("fake_scoped_profile_gate",))},
-            {"fake_profile": fake_mutation},
-            {"fake_profile": fake_artifact},
-            "pkg/data/thr.json",
+        lambda _region: dry_run.RegionRelocationOps(
+            is_relocated=lambda _t: True,
+            relocate=lambda _t: None,
+            refresh=lambda _t: None,
+            shadowed=lambda _t: [],
+            detectors_map={"fake_profile": ((), ("fake_scoped_profile_gate",))},
+            mutations_by_key={"fake_profile": fake_mutation},
+            artifacts_by_key={"fake_profile": fake_artifact},
+            threshold_logical="pkg/data/thr.json",
         ),
     )
     monkeypatch.setattr(dry_run, "_run_serial_nodeids", lambda *args, **kwargs: {})
@@ -812,20 +812,20 @@ def test_run_integrity_leg_runs_only_nominated_gates_and_targets_and_fails_close
     monkeypatch.setattr(
         dry_run,
         "_region_relocation_ops",
-        lambda _region: (
-            lambda _t: is_pkg,
-            lambda _t: None,
-            lambda _t: None,
-            lambda _t: [],
-            {
+        lambda _region: dry_run.RegionRelocationOps(
+            is_relocated=lambda _t: is_pkg,
+            relocate=lambda _t: None,
+            refresh=lambda _t: None,
+            shadowed=lambda _t: [],
+            detectors_map={
                 "fake_art": (
                     ("tests/fake_mod.py::test_case",),
                     ("fake_nominated_gate",),
                 )
             },
-            {"fake_art": fake_mutation},
-            {"fake_art": fake_artifact},
-            fake_artifact.legacy,
+            mutations_by_key={"fake_art": fake_mutation},
+            artifacts_by_key={"fake_art": fake_artifact},
+            threshold_logical=fake_artifact.legacy,
         ),
     )
 
@@ -909,3 +909,162 @@ def test_run_integrity_leg_runs_only_nominated_gates_and_targets_and_fails_close
     )
     missing_errs = dry_run.run_integrity_leg(args, tmp_path / "work_missing")
     assert missing_errs and "matched 0 collected tests" in missing_errs[0]
+
+
+def test_verify_mutations_dual_tree_parity_and_baseline_ordering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Dual-tree ``_verify_mutations`` precomputes uncached gates before planting and catches lost/unguarded defects."""
+    untouched = tmp_path / "untouched"
+    relocated = tmp_path / "relocated"
+    u_payload = untouched / "legacy" / "thr.json"
+    r_payload = relocated / "pkg" / "data" / "thr.json"
+    u_payload.parent.mkdir(parents=True, exist_ok=True)
+    r_payload.parent.mkdir(parents=True, exist_ok=True)
+    u_payload.write_text("clean", encoding="utf-8")
+    r_payload.write_text("clean", encoding="utf-8")
+    (untouched / "config").mkdir(parents=True, exist_ok=True)
+    (relocated / "config").mkdir(parents=True, exist_ok=True)
+    (untouched / "config" / "jurisdictions.json").write_text("{}", encoding="utf-8")
+    (relocated / "config" / "jurisdictions.json").write_text("{}", encoding="utf-8")
+
+    fake_artifact = jr.Artifact(
+        key="fake_dual",
+        legacy="legacy/thr.json",
+        relocated="pkg/data/thr.json",
+    )
+    fake_mutation = jr.Mutation(
+        artifact_key="fake_dual",
+        title="fake dual mutation",
+        pattern=r"clean",
+        replacement="mutated",
+        intended_check="dual tree test",
+        rationale="keep --untouched-rev _verify_mutations exercised in unit tests",
+    )
+    fake_gate = jr.GateSpec("fake_dual_gate", ("scripts/fake_dual.py",), "test")
+    monkeypatch.setitem(dry_run.GATE_BY_NAME, "fake_dual_gate", fake_gate)
+    monkeypatch.setattr(
+        dry_run,
+        "_region_relocation_ops",
+        lambda _region: dry_run.RegionRelocationOps(
+            is_relocated=lambda tree: tree == relocated,
+            relocate=lambda _t: None,
+            refresh=lambda _t: None,
+            shadowed=lambda _t: [],
+            detectors_map={
+                "fake_dual": (
+                    ("tests/a.py::test_dual",),
+                    ("fake_dual_gate",),
+                )
+            },
+            mutations_by_key={"fake_dual": fake_mutation},
+            artifacts_by_key={"fake_dual": fake_artifact},
+            threshold_logical=fake_artifact.legacy,
+        ),
+    )
+
+    u_gate_mut_rc = 1
+    r_gate_mut_rc = 1
+    observed_gate_texts: list[tuple[str, str]] = []
+
+    def fake_gate(
+        tree: Path, _workdir: Path, _env: object, spec: jr.GateSpec
+    ) -> dry_run.GateResult:
+        text = (
+            u_payload.read_text(encoding="utf-8")
+            if tree == untouched
+            else r_payload.read_text(encoding="utf-8")
+        )
+        observed_gate_texts.append((tree.name, text))
+        if "mutated" not in text:
+            return dry_run.GateResult(spec.name, 0, spec.expected_rc, "ok")
+        rc = u_gate_mut_rc if tree == untouched else r_gate_mut_rc
+        return dry_run.GateResult(spec.name, rc, spec.expected_rc, "out")
+
+    r_test_mut_outcome = "failure"
+
+    def fake_serial(
+        tree: Path, *_args: object, **_kwargs: object
+    ) -> dict[str, jr.CaseResult]:
+        text = (
+            u_payload.read_text(encoding="utf-8")
+            if tree == untouched
+            else r_payload.read_text(encoding="utf-8")
+        )
+        if "mutated" not in text:
+            return {"tests/a.py::test_dual": _case("passed")}
+        outcome = "failure" if tree == untouched else r_test_mut_outcome
+        return {"tests/a.py::test_dual": _case(outcome)}
+
+    monkeypatch.setattr(dry_run, "_run_gate", fake_gate)
+    monkeypatch.setattr(dry_run, "_run_serial_nodeids", fake_serial)
+
+    nodeids = ["tests/a.py::test_dual"]
+    base_res = {"tests/a.py::test_dual": _case("passed")}
+
+    # 1. Happy path: uncached gate baselines run before disk mutation; both trees detect cleanly.
+    lost, unguarded = dry_run._verify_mutations(
+        untouched=untouched,
+        relocated=relocated,
+        workdir=tmp_path / "work_ok",
+        u_env={},
+        r_env={},
+        u_collected=nodeids,
+        r_collected=nodeids,
+        u_results=base_res,
+        r_results=base_res,
+        u_gates={},
+        r_gates={},
+        logs_dir=tmp_path / "logs",
+        region="US_FED",
+    )
+    assert lost == []
+    assert unguarded == []
+    assert ("untouched", "clean") in observed_gate_texts
+    assert ("relocated", "clean") in observed_gate_texts
+    assert ("untouched", "mutated") in observed_gate_texts
+    assert ("relocated", "mutated") in observed_gate_texts
+
+    # 2. Lost gate detection in relocated tree surfaces in `lost`.
+    r_gate_mut_rc = 0
+    lost_gate, unguarded_gate = dry_run._verify_mutations(
+        untouched=untouched,
+        relocated=relocated,
+        workdir=tmp_path / "work_lost",
+        u_env={},
+        r_env={},
+        u_collected=nodeids,
+        r_collected=nodeids,
+        u_results=base_res,
+        r_results=base_res,
+        u_gates={},
+        r_gates={},
+        logs_dir=tmp_path / "logs",
+        region="US_FED",
+    )
+    assert unguarded_gate == []
+    assert lost_gate == [
+        f"Mutation 'fake_dual' gate detector {jr.LOST_PASSING}: fake_dual_gate"
+    ]
+
+    # 3. Nominated gate failing in untouched tree flags `unguarded` even when pytest passes/detects.
+    u_gate_mut_rc = 0
+    r_gate_mut_rc = 0
+    _, unguarded_u = dry_run._verify_mutations(
+        untouched=untouched,
+        relocated=relocated,
+        workdir=tmp_path / "work_unguarded",
+        u_env={},
+        r_env={},
+        u_collected=nodeids,
+        r_collected=nodeids,
+        u_results=base_res,
+        r_results=base_res,
+        u_gates={},
+        r_gates={},
+        logs_dir=tmp_path / "logs",
+        region="US_FED",
+    )
+    assert unguarded_u == [
+        "Mutation 'fake_dual' nominated gate 'fake_dual_gate' failed to detect in untouched tree"
+    ]
