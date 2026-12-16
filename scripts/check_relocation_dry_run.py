@@ -190,7 +190,7 @@ MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
             "tests/unit/test_control_attribution_parity.py::test_every_baseline_and_enum_control_maps_in_compliance_aggregator",
             "tests/unit/test_check_jurisdiction_registry.py",
         ),
-        ("check_jurisdiction_registry", "check_policy_drift"),
+        (),
     ),
     "framework_mapping": (
         (
@@ -210,7 +210,6 @@ MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         (
             "exporter_check_APAC_MAS",
             "exporter_check_apac_ssp_step",
-            "check_oscal_claim_census",
         ),
     ),
     "lula_mas_feat": (
@@ -218,7 +217,7 @@ MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
             "tests/test_ci_gate_effectiveness.py::test_retired_compliance_matrix_folded_into_staging_lifecycle_gate_w",
             "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-mas-feat.yaml]",
         ),
-        ("check_apac_mas_posture",),
+        (),
     ),
     "lula_mas_notice655": (
         (
@@ -231,7 +230,7 @@ MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         (
             "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-mas-trm-s6.yaml]",
         ),
-        ("check_apac_mas_posture",),
+        (),
     ),
 }
 
@@ -250,7 +249,7 @@ EU_ECB_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = 
             "tests/unit/test_control_attribution_parity.py::test_every_baseline_and_enum_control_maps_in_compliance_aggregator",
             "tests/unit/test_check_jurisdiction_registry.py",
         ),
-        ("check_jurisdiction_registry", "check_policy_drift"),
+        (),
     ),
     "eu_framework_mapping": (
         (
@@ -267,19 +266,19 @@ EU_ECB_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = 
     ),
     "eu_oscal_ssp": (
         ("tests/test_oscal_ssp_exporter.py::TestRegionalSspExportAndCheck",),
-        ("exporter_check_EU_ECB", "check_oscal_claim_census"),
+        ("exporter_check_EU_ECB",),
     ),
     "lula_eu_fria": (
         (
             "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-eu-fria.yaml]",
         ),
-        ("check_eu_ecb_posture",),
+        ("check_lula_stub_count",),
     ),
     "lula_eu_ai_act_art9": (
         (
             "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-eu-ai-act-art9.yaml]",
         ),
-        ("check_eu_ecb_posture",),
+        (),
     ),
     "lula_gdpr_art22": (
         (
@@ -292,7 +291,7 @@ EU_ECB_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = 
         (
             "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-dora-art10.yaml]",
         ),
-        ("check_eu_ecb_posture",),
+        (),
     ),
 }
 
@@ -311,7 +310,7 @@ US_FED_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = 
             "tests/unit/test_control_attribution_parity.py::test_every_baseline_and_enum_control_maps_in_compliance_aggregator",
             "tests/unit/test_check_jurisdiction_registry.py",
         ),
-        ("check_jurisdiction_registry", "check_policy_drift"),
+        (),
     ),
     "us_framework_mapping": (
         (
@@ -328,7 +327,7 @@ US_FED_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = 
     ),
     "us_oscal_ssp": (
         ("tests/test_oscal_ssp_exporter.py::TestRegionalSspExportAndCheck",),
-        ("exporter_check_US_FED", "check_stpa_freshness", "check_oscal_claim_census"),
+        ("exporter_check_US_FED", "check_stpa_freshness"),
     ),
     **{
         art.key: (
@@ -336,7 +335,7 @@ US_FED_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = 
                 f"tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[{art.basename}]",
             ),
             (
-                ("check_lula_stub_count", "check_ai600_lula_manifests")
+                ()
                 if art.basename.startswith("lula-validation-ai600-")
                 else ("check_lula_stub_count",)
             ),
@@ -375,6 +374,8 @@ GATE_BY_NAME: dict[str, jr.GateSpec] = {
             "scripts/check_doc_references.py",
             "--path",
             "compliance/oscal/mas-feat-profile.yaml",
+            "--path",
+            f"{jr.PACKAGE_DATA_DIR}/oscal/mas-feat-profile.yaml",
         ),
         "scripts/check_doc_references.py",
     ),
@@ -384,6 +385,8 @@ GATE_BY_NAME: dict[str, jr.GateSpec] = {
             "scripts/check_doc_references.py",
             "--path",
             "compliance/oscal/eu-ai-act-profile.yaml",
+            "--path",
+            f"{jr.EU_ECB_PACKAGE_DATA_DIR}/oscal/eu-ai-act-profile.yaml",
         ),
         "scripts/check_doc_references.py",
     ),
@@ -393,6 +396,8 @@ GATE_BY_NAME: dict[str, jr.GateSpec] = {
             "scripts/check_doc_references.py",
             "--path",
             "compliance/oscal/sp800053-profile.yaml",
+            "--path",
+            f"{jr.US_FED_PACKAGE_DATA_DIR}/oscal/sp800053-profile.yaml",
         ),
         "scripts/check_doc_references.py",
     ),
@@ -1998,6 +2003,29 @@ def _run_probe(
     return proc.stdout.strip()
 
 
+def _ensure_extra_gate_baselines(
+    tree: Path,
+    workdir: Path,
+    env: Mapping[str, str],
+    base_gates: Mapping[str, GateResult],
+    detectors_map: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]],
+) -> dict[str, GateResult]:
+    """Run any nominated gates absent from ``base_gates`` on the unmutated tree."""
+    out = dict(base_gates)
+    missing = sorted(
+        {gn for _, gns in detectors_map.values() for gn in gns if gn not in out}
+    )
+    if missing:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futs = {
+                gn: pool.submit(_run_gate, tree, workdir, env, GATE_BY_NAME[gn])
+                for gn in missing
+            }
+            for gn in missing:
+                out[gn] = futs[gn].result()
+    return out
+
+
 def _verify_mutations(
     *,
     untouched: Path,
@@ -2059,6 +2087,12 @@ def _verify_mutations(
 
     u_relocated = is_relocated_fn(untouched)
     r_relocated = is_relocated_fn(relocated)
+    u_gates = _ensure_extra_gate_baselines(
+        untouched, workdir, u_env, u_gates, detectors_map
+    )
+    r_gates = _ensure_extra_gate_baselines(
+        relocated, workdir, r_env, r_gates, detectors_map
+    )
 
     for key, (candidate_targets, candidate_gate_names) in detectors_map.items():
         print(f"  [mutation] planting {key}...")
@@ -2141,12 +2175,8 @@ def _verify_mutations(
                 }
                 for gate_name in candidate_gate_names:
                     spec = GATE_BY_NAME[gate_name]
-                    u_base_g = u_gates.get(gate_name) or _run_gate(
-                        untouched, workdir, u_env, spec
-                    )
-                    r_base_g = r_gates.get(gate_name) or _run_gate(
-                        relocated, workdir, r_env, spec
-                    )
+                    u_base_g = u_gates[gate_name]
+                    r_base_g = r_gates[gate_name]
                     u_mut_g = u_gate_futs[gate_name].result()
                     r_mut_g = r_gate_futs[gate_name].result()
                     cat = jr.detector_category(
@@ -2165,6 +2195,11 @@ def _verify_mutations(
                     if cat in (jr.LOST_PASSING, jr.LOST_FAILING, jr.LOST_UNCOLLECTED):
                         lost.append(
                             f"Mutation {key!r} gate detector {cat}: {gate_name}"
+                        )
+                    elif cat != jr.DETECTED_BOTH:
+                        unguarded.append(
+                            f"Mutation {key!r} nominated gate {gate_name!r} "
+                            f"failed to detect in untouched tree"
                         )
 
             if untouched_detectors == 0:
@@ -2248,6 +2283,9 @@ def _verify_post_relocation_mutations(
         artifacts_by_key,
         _thr,
     ) = _region_relocation_ops(region)
+    r_gates = _ensure_extra_gate_baselines(
+        relocated, workdir, r_env, r_gates, detectors_map
+    )
     unguarded: list[str] = []
     for key, (candidate_targets, candidate_gate_names) in detectors_map.items():
         print(f"  [mutation] planting {key}...")
@@ -2289,15 +2327,18 @@ def _verify_post_relocation_mutations(
                 }
                 for gate_name in candidate_gate_names:
                     spec = GATE_BY_NAME[gate_name]
-                    r_base_g = r_gates.get(gate_name) or _run_gate(
-                        relocated, workdir, r_env, spec
-                    )
+                    r_base_g = r_gates[gate_name]
                     r_mut_g = r_gate_futs[gate_name].result()
                     if jr.detects(
                         jr.rc_outcome(r_base_g.rc, spec.expected_rc),
                         jr.rc_outcome(r_mut_g.rc, spec.expected_rc),
                     ):
                         detectors += 1
+                    else:
+                        unguarded.append(
+                            f"Mutation {key!r} nominated gate {gate_name!r} "
+                            "failed to detect in relocated tree"
+                        )
 
             if detectors == 0:
                 unguarded.append(

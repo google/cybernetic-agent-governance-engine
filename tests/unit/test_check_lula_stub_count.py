@@ -1131,3 +1131,73 @@ class TestLulaSspStatusParity:
             [m], [tmp_path / "does-not-exist.yaml"]
         )
         assert any("No OSCAL SSP files found" in e for e in errors)
+
+
+def test_unconditional_validate_true_with_helper_rules_detected_as_stub(
+    tmp_path: Path,
+) -> None:
+    """Mutating ``validate if { ... }`` -> ``validate := true`` fails main() rc=1 with >=3 helper lines."""
+    helper_block = """\
+        domain:
+          type: kubernetes
+          kubernetes-spec:
+            resources:
+              - name: gateway_deploy
+                resource-rule:
+                  group: apps
+                  version: v1
+                  resource: deployments
+                  namespaces:
+                    - governance-stack
+        provider:
+          type: opa
+          opa-spec:
+            rego: |
+              package lula
+              import future.keywords.if
+              helper_ok if {
+                count(input.gateway_deploy) > 0
+                input.gateway_deploy[0].metadata.name == "gateway"
+                input.gateway_deploy[0].spec.replicas >= 1
+              }
+"""
+    valid_embedded = textwrap.dedent(
+        helper_block
+        + """\
+              validate if {
+                helper_ok
+              }
+"""
+    )
+    stub_embedded = textwrap.dedent(
+        helper_block
+        + """\
+              validate := true
+"""
+    )
+    manifest = tmp_path / "lula-validation-helper-stub.yaml"
+    manifest.write_text(
+        _make_oscal_manifest(embedded_yaml=valid_embedded), encoding="utf-8"
+    )
+    (tmp_path / ".stub-baseline").write_text("0\n", encoding="utf-8")
+    poam = tmp_path / "POAM.md"
+    poam.write_text("# POAM\n", encoding="utf-8")
+    cli_args = [
+        "--lula-dir",
+        str(tmp_path),
+        "--baseline-file",
+        str(tmp_path / ".stub-baseline"),
+        "--poam-files",
+        str(poam),
+    ]
+    assert gate.main(cli_args) == 0
+
+    manifest.write_text(
+        _make_oscal_manifest(embedded_yaml=stub_embedded), encoding="utf-8"
+    )
+    res = gate.classify_manifest(manifest)
+    assert res.is_stub
+    assert any("allow-all stub" in reason for reason in res.stub_reasons), (
+        res.stub_reasons
+    )
+    assert gate.main(cli_args) == 1

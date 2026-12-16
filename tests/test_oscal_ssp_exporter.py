@@ -1272,6 +1272,9 @@ class TestRegionalSspExportAndCheck:
     )
 
     _ROOT = Path(__file__).resolve().parents[1]
+    _US_SSP_PATH = _resolve_artifact(
+        "US_FED", "compliance/oscal/system-security-plan.yaml", repo_root=_ROOT
+    )
     _EU_SSP_PATH = _resolve_artifact(
         "EU_ECB", "compliance/oscal/system-security-plan-eu-ecb.yaml", repo_root=_ROOT
     )
@@ -1283,6 +1286,7 @@ class TestRegionalSspExportAndCheck:
 
     def test_committed_regional_ssps_carry_stpa_impl_uuid_and_pass_check(self) -> None:
         for ssp_path, expected_fw, expected_marker in (
+            (self._US_SSP_PATH, "NIST SP 800-53", "→ NIST:"),
             (self._EU_SSP_PATH, "EU AI Act", "→ EU_AI_ACT:"),
             (self._APAC_SSP_PATH, "MAS FEAT", "→ MAS_FEAT:"),
         ):
@@ -1342,6 +1346,31 @@ class TestRegionalSspExportAndCheck:
 
         assert main(["export", "--check", "--ssp", str(apac_copy)]) == 1
         assert apac_copy.read_text(encoding="utf-8") == diverged
+
+    def test_planted_divergence_in_us_fed_ssp_detected_by_export_check(
+        self, tmp_path: Path
+    ) -> None:
+        us_copy = tmp_path / "system-security-plan.yaml"
+        original_text = self._US_SSP_PATH.read_text(encoding="utf-8")
+        us_copy.write_text(original_text, encoding="utf-8")
+        assert (
+            main(["export", "--check", "--platform", "gcp-gke", "--ssp", str(us_copy)])
+            == 0
+        )
+
+        diverged = original_text.replace(
+            f"uuid: {_STPA_IMPL_MARKER}\n      control-id: sa-11",
+            f"uuid: {_STPA_IMPL_MARKER}\n      control-id: sa-999",
+            1,
+        )
+        assert diverged != original_text
+        us_copy.write_text(diverged, encoding="utf-8")
+
+        assert (
+            main(["export", "--check", "--platform", "gcp-gke", "--ssp", str(us_copy)])
+            == 1
+        )
+        assert us_copy.read_text(encoding="utf-8") == diverged
 
     def test_volatile_timestamp_changes_ignored_by_export_check(
         self, tmp_path: Path
