@@ -586,3 +586,20 @@ def test_planted_webhook_and_cold_store_subset_mutations_fail(
     )
     assert rc == 1
     assert any("webhook" in e.lower() for e in errs), errs
+
+
+def test_all_package_catalog_passes_when_in_tree_jurisdictions_dir_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fresh git clones drop empty config/jurisdictions/ once all regions are packaged."""
+    root, _ = _clone_package_repo_tree(tmp_path / "clean_clone", monkeypatch)
+    shutil.rmtree(root / "config" / "jurisdictions", ignore_errors=True)
+    rc, errs = check_jurisdiction_registry(
+        repo_root=root,
+        runtime_jurisdictions=EXPECTED_CORE_REGIONS,
+        runtime_regional_profiles=EXPECTED_CORE_REGIONS,
+        runtime_framework_keys=FW_MAP,
+        runtime_supported_regions=EXPECTED_CORE_REGIONS,
+    )
+    assert rc == 0, errs
+    assert errs == []

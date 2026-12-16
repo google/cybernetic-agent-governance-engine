@@ -110,13 +110,32 @@ def test_residency_config_matches_supported_regions_without_prefixes_or_local() 
         assert resolved.env_var, region
 
 
-@pytest.mark.parametrize("region", ["APAC_MAS", "EU_ECB"])
+@pytest.mark.parametrize("region", ["APAC_MAS", "EU_ECB", "US_FED"])
 def test_load_residency_config_refuses_in_tree_fallback_for_packaged_region(
     region: str,
 ) -> None:
     """Option B + no fallback: load_residency_config refuses in-tree fallback for packaged regions."""
     with pytest.raises(JurisdictionCatalogError, match="declares no artifact"):
         load_residency_config(region=region)
+
+
+def test_us_fed_get_regional_rule_resolves_packaged_cold_store() -> None:
+    """Live US_FED resolves cold-store residency directly from packaged US_FED_RUNTIME.json."""
+    rule = get_regional_rule("US_FED")
+    assert rule.env_var == "EVIDENCE_COLD_STORE_BUCKET_US"
+    assert set(rule.allowed_locations) == {
+        "us-central1",
+        "us-east1",
+        "us-east4",
+        "us-west1",
+        "us-west2",
+        "us-west3",
+        "us-west4",
+        "us-east-1",
+        "us-east-2",
+        "us-west-1",
+        "us-west-2",
+    }
 
 
 def test_eu_ecb_get_regional_rule_resolves_packaged_cold_store() -> None:
