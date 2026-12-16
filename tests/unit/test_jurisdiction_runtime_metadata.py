@@ -316,6 +316,28 @@ def test_runtime_cold_store_and_webhook_strict_subset_mutations(
         "eu-west-2",
         "eu-west-3",
     }
+    us_meta = load_runtime_metadata("US_FED")
+    assert us_meta.cold_store is not None
+    assert us_meta.cold_store.env_var == "EVIDENCE_COLD_STORE_BUCKET_US"
+    assert set(us_meta.webhook_allowed_region_suffixes) == {
+        "us-central1",
+        "us-east1",
+        "us-east4",
+        "us-west1",
+    }
+    assert set(us_meta.cold_store.allowed_locations) == {
+        "us-central1",
+        "us-east1",
+        "us-east4",
+        "us-west1",
+        "us-west2",
+        "us-west3",
+        "us-west4",
+        "us-east-1",
+        "us-east-2",
+        "us-west-1",
+        "us-west-2",
+    }
     base_cat = json.loads(
         (REPO_ROOT / "config" / "jurisdictions.json").read_text(encoding="utf-8")
     )

@@ -56,10 +56,14 @@ def _clone_config_tree(tmp_path: Path) -> Path:
         REPO_ROOT / "schemas" / "jurisdiction_runtime.schema.json",
         tmp_path / "schemas" / "jurisdiction_runtime.schema.json",
     )
-    shutil.copytree(
-        REPO_ROOT / "config" / "jurisdictions",
-        tmp_path / "config" / "jurisdictions",
-    )
+    src_jurisdictions = REPO_ROOT / "config" / "jurisdictions"
+    if src_jurisdictions.is_dir():
+        shutil.copytree(
+            src_jurisdictions,
+            tmp_path / "config" / "jurisdictions",
+        )
+    else:
+        (tmp_path / "config" / "jurisdictions").mkdir(parents=True, exist_ok=True)
     shutil.copytree(
         REPO_ROOT / "config" / "compliance",
         tmp_path / "config" / "compliance",
@@ -319,9 +323,11 @@ def _clone_package_repo_tree(
         REPO_ROOT / "schemas" / "jurisdiction_runtime.schema.json",
         root / "schemas" / "jurisdiction_runtime.schema.json",
     )
-    shutil.copytree(
-        REPO_ROOT / "config" / "jurisdictions", root / "config" / "jurisdictions"
-    )
+    src_jurisdictions = REPO_ROOT / "config" / "jurisdictions"
+    if src_jurisdictions.is_dir():
+        shutil.copytree(src_jurisdictions, root / "config" / "jurisdictions")
+    else:
+        (root / "config" / "jurisdictions").mkdir(parents=True, exist_ok=True)
     shutil.copytree(REPO_ROOT / "config" / "compliance", root / "config" / "compliance")
     shutil.copytree(REPO_ROOT / "config" / "thresholds", root / "config" / "thresholds")
 
@@ -586,3 +592,40 @@ def test_planted_webhook_and_cold_store_subset_mutations_fail(
     )
     assert rc == 1
     assert any("webhook" in e.lower() for e in errs), errs
+
+
+def test_all_package_catalog_passes_when_in_tree_jurisdictions_dir_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fresh git clones drop empty config/jurisdictions/ once all regions are packaged."""
+    root, _ = _clone_package_repo_tree(tmp_path / "clean_clone", monkeypatch)
+    # Strip any synthetic extension region (e.g. ZZ_SYNTH added during the
+    # relocation extension leg) so clean_clone models an all-packaged repo.
+    cat_path = root / "config" / "jurisdictions.json"
+    cat_doc = json.loads(cat_path.read_text(encoding="utf-8"))
+    extra_regions = [
+        r
+        for r in list(cat_doc.get("jurisdictions", {}))
+        if r not in EXPECTED_CORE_REGIONS
+    ]
+    for region in extra_regions:
+        cat_doc["jurisdictions"].pop(region, None)
+        for p in (
+            root / "config" / "compliance" / f"{region}_BASELINE.json",
+            root / "config" / "thresholds" / f"{region}_BASELINE.json",
+        ):
+            p.unlink(missing_ok=True)
+    if extra_regions:
+        cat_doc["manifest_sha256"] = compute_manifest_sha256(cat_doc["jurisdictions"])
+        cat_path.write_text(json.dumps(cat_doc, indent=2) + "\n", encoding="utf-8")
+        (root / "config" / "compliance" / "residency.json").unlink(missing_ok=True)
+    shutil.rmtree(root / "config" / "jurisdictions", ignore_errors=True)
+    rc, errs = check_jurisdiction_registry(
+        repo_root=root,
+        runtime_jurisdictions=EXPECTED_CORE_REGIONS,
+        runtime_regional_profiles=EXPECTED_CORE_REGIONS,
+        runtime_framework_keys=FW_MAP,
+        runtime_supported_regions=EXPECTED_CORE_REGIONS,
+    )
+    assert rc == 0, errs
+    assert errs == []

@@ -103,7 +103,10 @@ def _discover_baseline_regions(
     repo_root: Path,
 ) -> tuple[set[str], list[str]]:
     directory = repo_root / directory_prefix
-    if not directory.is_dir():
+    has_in_tree = any(
+        entry.origin == "in_tree" for entry in catalog.jurisdictions.values()
+    )
+    if not directory.is_dir() and has_in_tree:
         return set(), [f"Missing directory for {label}: {directory}"]
     regions: set[str] = set()
     errors: list[str] = []
@@ -147,7 +150,10 @@ def _discover_runtime_regions(
     repo_root: Path,
 ) -> tuple[set[str], list[str]]:
     directory = repo_root / directory_prefix
-    if not directory.is_dir():
+    has_in_tree = any(
+        entry.origin == "in_tree" for entry in catalog.jurisdictions.values()
+    )
+    if not directory.is_dir() and has_in_tree:
         return set(), [
             f"Missing directory for jurisdiction runtime metadata: {directory}"
         ]

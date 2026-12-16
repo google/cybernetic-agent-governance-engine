@@ -26,13 +26,13 @@ A jurisdiction is not one artifact. Adding or changing one touches:
 
 - `config/thresholds/{REGION}_BASELINE.json` — numeric overrides (confidence floors, CBF gamma,
   drawdown limits, consensus thresholds)
-- `config/compliance/{REGION}_BASELINE.json` and [`config/compliance/residency.json`](../../config/compliance/residency.json) — control
+- `config/compliance/{REGION}_BASELINE.json` and `035a75ba:config/compliance/residency.json` — control
   registry content, HITL citations, and residency rules
 - `config/oscal/framework_mappings/*.json` — control-to-framework mappings
-- [`compliance/oscal/system-security-plan.yaml`](../../compliance/oscal/system-security-plan.yaml) (`US_FED`),
+- [`compliance/oscal/system-security-plan.yaml`](../../packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/oscal/system-security-plan.yaml) (`US_FED`),
   `compliance/oscal/system-security-plan-{region}.yaml` (`EU_ECB`, `APAC_MAS`), and regional
-  OSCAL profiles ([`sp800053-profile.yaml`](../../compliance/oscal/sp800053-profile.yaml),
-  [`eu-ai-act-profile.yaml`](../../compliance/oscal/eu-ai-act-profile.yaml),
+  OSCAL profiles ([`sp800053-profile.yaml`](../../packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/oscal/sp800053-profile.yaml),
+  [`eu-ai-act-profile.yaml`](../../packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/data/oscal/eu-ai-act-profile.yaml),
   [`mas-feat-profile.yaml`](../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/mas-feat-profile.yaml))
 - `compliance/lula/lula-validation-*.yaml` — regional validation manifests
 - Regional posture checks and workflows ([`scripts/check_eu_ecb_posture.py`](../../scripts/check_eu_ecb_posture.py),

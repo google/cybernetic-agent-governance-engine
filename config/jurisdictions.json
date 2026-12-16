@@ -1,10 +1,10 @@
 {
   "schema_version": "cage-jurisdictions/1",
-  "manifest_sha256": "b85abe3bb169767cc0ca9558a55719b6671ce75c6ca77f352f62c8bc04af6c3d",
+  "manifest_sha256": "73eb6a406d132d370ef7d1fff2b369e0a04decc3972c96ec85f96deed2e59ce4",
   "jurisdictions": {
     "US_FED": {
-      "origin": "in_tree",
-      "trust_tier": "core",
+      "origin": "package",
+      "trust_tier": "first_party_pinned",
       "framework_key": "NIST",
       "target_governing_version": "cage-policy-2.1.0",
       "obligation_factory": "none",
@@ -15,14 +15,117 @@
         "maintainer_standing": "first_party"
       },
       "attestation": {
-        "mode": "in_tree_git",
+        "mode": "repo_sha256_pin",
         "trust_anchor_ref": null,
         "evidence_basis": "mixed"
       },
       "endorsement": {
         "level": "reference_only",
         "legal_warranty": false
-      }
+      },
+      "warrant_policy": "per_norm_declaration",
+      "kind": "data",
+      "distribution": "cage-jurisdiction-us-fed",
+      "version": "0.1.0",
+      "content_tree_sha256": "0221d898b1a8abf3cbd4e442a1c137be0e546798f6b5ab9ff49420961aa4a0dd",
+      "artifacts": [
+        {
+          "logical": "config/thresholds/US_FED_BASELINE.json",
+          "resource": "data/thresholds/US_FED_BASELINE.json"
+        },
+        {
+          "logical": "config/compliance/US_FED_BASELINE.json",
+          "resource": "data/compliance/US_FED_BASELINE.json"
+        },
+        {
+          "logical": "config/oscal/framework_mappings/NIST_SP800_53.json",
+          "resource": "data/framework_mappings/NIST_SP800_53.json"
+        },
+        {
+          "logical": "compliance/oscal/sp800053-profile.yaml",
+          "resource": "data/oscal/sp800053-profile.yaml"
+        },
+        {
+          "logical": "compliance/oscal/system-security-plan.yaml",
+          "resource": "data/oscal/system-security-plan.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-ia3.yaml",
+          "resource": "data/lula/lula-validation-ia3.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-cilium-dpv2.yaml",
+          "resource": "data/lula/lula-validation-cilium-dpv2.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-sc8.yaml",
+          "resource": "data/lula/lula-validation-sc8.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-si2.yaml",
+          "resource": "data/lula/lula-validation-si2.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-au12.yaml",
+          "resource": "data/lula/lula-validation-au12.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-metrics.yaml",
+          "resource": "data/lula/lula-validation-metrics.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-sc4.yaml",
+          "resource": "data/lula/lula-validation-sc4.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-ac2.yaml",
+          "resource": "data/lula/lula-validation-ac2.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-ac3.yaml",
+          "resource": "data/lula/lula-validation-ac3.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-cm6.yaml",
+          "resource": "data/lula/lula-validation-cm6.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-ia5.yaml",
+          "resource": "data/lula/lula-validation-ia5.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-ir6.yaml",
+          "resource": "data/lula/lula-validation-ir6.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-ra5.yaml",
+          "resource": "data/lula/lula-validation-ra5.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-ai600-confabulation.yaml",
+          "resource": "data/lula/lula-validation-ai600-confabulation.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-ai600-data-privacy.yaml",
+          "resource": "data/lula/lula-validation-ai600-data-privacy.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-ai600-prompt-injection.yaml",
+          "resource": "data/lula/lula-validation-ai600-prompt-injection.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-ai600-human-ai-config.yaml",
+          "resource": "data/lula/lula-validation-ai600-human-ai-config.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-ai600-cbrn.yaml",
+          "resource": "data/lula/lula-validation-ai600-cbrn.yaml"
+        },
+        {
+          "logical": "config/jurisdictions/US_FED_RUNTIME.json",
+          "resource": "data/jurisdictions/US_FED_RUNTIME.json"
+        }
+      ]
     },
     "EU_ECB": {
       "origin": "package",

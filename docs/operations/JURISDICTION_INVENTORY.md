@@ -89,7 +89,7 @@ Read at `d830249c`; nothing was planned.
 - **Every tier.** None of the preconditions depends on the environment, so `EU_ECB` outside `europe-*` fails at plan in dev and staging as well as prod.
 - **Deliberate.** The binding cites GDPR Art. 44 and MAS TRM §4.2 (DEP-10).
 - **Decided 2026-10-28: postures stay bound to their geography.** Residency is enforced in every tier, dev included, with no bypass. Assessing a posture therefore needs capacity in its region, and the GKE guide states this as a feature.
-- **At runtime,** the evidence cold store refuses a location its jurisdiction doesn't allow ([`residency.py`](../../src/gateway/governance/evidence/residency.py), [`residency.json`](../../config/compliance/residency.json); read).
+- **At runtime,** the evidence cold store refuses a location its jurisdiction doesn't allow ([`residency.py`](../../src/gateway/governance/evidence/residency.py), per-package `*_RUNTIME.json` `evidence.cold_store` replacing `035a75ba:config/compliance/residency.json`; read).
 - **Elsewhere.** OPA has no residency assertion (verified, grep). The two APAC Lula manifests check `asia-southeast1` through their status endpoints.
 
 ## 5. Compliance artifacts

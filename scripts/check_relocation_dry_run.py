@@ -1334,7 +1334,8 @@ def relocate_eu_ecb_tree(tree: Path) -> None:
             rt_doc = json.loads(rt_dst.read_text(encoding="utf-8"))
             rt_doc.setdefault("evidence", {})["cold_store"] = eu_cold_store
             rt_dst.write_text(json.dumps(rt_doc, indent=2) + "\n", encoding="utf-8")
-            res_path.write_text(json.dumps(res_doc, indent=2) + "\n", encoding="utf-8")
+            res_path.parent.mkdir(parents=True, exist_ok=True)
+    res_path.write_text(json.dumps(res_doc, indent=2) + "\n", encoding="utf-8")
 
     # Mirror PR 8b doc/covers/OSCAL path updates in scratch tree so G9 and coverage gates validate parity.
     wiring_test = tree / "tests" / "governor" / "test_jurisdiction_wiring.py"
@@ -1602,9 +1603,9 @@ def apply_zz_synth_extension(tree: Path) -> None:
     }
     rt_doc["compliance_bridge"]["encryption_citation"] = "AES-256 encryption at rest"
     rt_doc["privacy"]["erasure_citation"] = "Right to erasure procedure"
-    (tree / "config" / "jurisdictions" / f"{ZZ_SYNTH_REGION}_RUNTIME.json").write_text(
-        json.dumps(rt_doc, indent=2) + "\n", encoding="utf-8"
-    )
+    zz_rt_path = tree / "config" / "jurisdictions" / f"{ZZ_SYNTH_REGION}_RUNTIME.json"
+    zz_rt_path.parent.mkdir(parents=True, exist_ok=True)
+    zz_rt_path.write_text(json.dumps(rt_doc, indent=2) + "\n", encoding="utf-8")
 
     res_path = tree / "config" / "compliance" / "residency.json"
     if res_path.is_file():
@@ -1622,6 +1623,7 @@ def apply_zz_synth_extension(tree: Path) -> None:
     res_doc.setdefault("regions", {})[ZZ_SYNTH_REGION] = json.loads(
         json.dumps(zz_cold_store)
     )
+    res_path.parent.mkdir(parents=True, exist_ok=True)
     res_path.write_text(json.dumps(res_doc, indent=2) + "\n", encoding="utf-8")
 
     fw_src = resolve_logical_artifact(
@@ -2294,7 +2296,7 @@ def _verify_post_relocation_mutations(
                     r_mut_g = r_gate_futs[gate_name].result()
                     if (
                         jr.rc_outcome(r_base_g.rc, spec.expected_rc) == "passed"
-                        and jr.rc_outcome(r_mut_g.rc, spec.expected_rc) == "failed"
+                        and jr.rc_outcome(r_mut_g.rc, spec.expected_rc) in jr.BAD
                     ):
                         detectors += 1
 

@@ -15,7 +15,7 @@ This is the "Crown Jewel Decoupling" described in the v2.0.0 architecture brief:
 
 | File | Framework | Authority |
 |------|-----------|-----------|
-| `NIST_SP800_53.json` | NIST SP 800-53 Rev 5 | NIST / FedRAMP |
+| `packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/framework_mappings/NIST_SP800_53.json` | NIST SP 800-53 Rev 5 | NIST / FedRAMP |
 | `ISO_42001.json` | ISO/IEC 42001:2023 | ISO AI MSMS |
 | `packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/data/framework_mappings/EU_AI_ACT.json` | EU AI Act (Regulation (EU) 2024/1689) | EU AI Office / EBA / ECB |
 | `packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/framework_mappings/MAS_FEAT.json` | MAS FEAT Principles | Monetary Authority of Singapore |
