@@ -136,7 +136,12 @@ def _evaluate(warrant: dict[str, Any] | None, context: dict[str, Any]):
         ctx.pop("evaluation_timestamp", "2026-08-22T12:00:00Z").replace("Z", "+00:00")
     )
     w = Warrant(**warrant) if warrant is not None else None
-    return WarrantStandingVerifier.verify_standing(w, context=ctx, now=now)
+    return WarrantStandingVerifier.verify_standing(
+        w,
+        context=ctx,
+        now=now,
+        expected_norm_id=SHARED_WARRANT["norm_id"],
+    )
 
 
 # --- Interop: the six VEIP vectors -------------------------------------------
@@ -223,6 +228,7 @@ def test_scope_dimension_is_never_inferred(dropped: str) -> None:
             k: v for k, v in SHARED_CONTEXT.items() if k != "evaluation_timestamp"
         },
         now=datetime(2026, 8, 22, 12, tzinfo=timezone.utc),
+        expected_norm_id=SHARED_WARRANT["norm_id"],
     )
     assert result.reliance_status == RelianceStatus.INELIGIBLE_UNRESOLVED
     assert "scope malformed" in result.reason
@@ -243,7 +249,10 @@ def test_naive_evaluation_time_is_unresolved() -> None:
     w = Warrant(**SHARED_WARRANT)
     ctx = {k: v for k, v in SHARED_CONTEXT.items() if k != "evaluation_timestamp"}
     result = WarrantStandingVerifier.verify_standing(
-        w, ctx, now=datetime(2026, 8, 22, 12)
+        w,
+        ctx,
+        now=datetime(2026, 8, 22, 12),
+        expected_norm_id=SHARED_WARRANT["norm_id"],
     )
     assert result.reliance_status == RelianceStatus.INELIGIBLE_UNRESOLVED
 
@@ -418,6 +427,7 @@ def test_provider_05_v02_scenario_vector(
         warrant,
         context=PROVIDER_05_V02_CONTEXT,
         now=PROVIDER_05_V02_EVAL_TIME,
+        expected_norm_id="confidence.min_trade_confidence",
         key_manifest=manifest,
         max_age_seconds=60.0,
     )
@@ -471,12 +481,16 @@ def test_provider_05_v02_trust_anchor_type_system_invariants() -> None:
             w_v02,
             context=PROVIDER_05_V02_CONTEXT,
             now=PROVIDER_05_V02_EVAL_TIME,
+            expected_norm_id=w_v02.norm_id,
             key_manifest=PROVIDER_05_V02_KEY_MANIFEST,  # type: ignore[arg-type]
         )
 
     # v0.2 warrant without a key manifest fails closed as INELIGIBLE_AUTHENTICITY
     no_manifest = WarrantStandingVerifier.verify_standing(
-        w_v02, context=PROVIDER_05_V02_CONTEXT, now=PROVIDER_05_V02_EVAL_TIME
+        w_v02,
+        context=PROVIDER_05_V02_CONTEXT,
+        now=PROVIDER_05_V02_EVAL_TIME,
+        expected_norm_id=w_v02.norm_id,
     )
     assert no_manifest.reliance_status is RelianceStatus.INELIGIBLE_AUTHENTICITY
     assert no_manifest.verification_status == "UNVERIFIED"
@@ -491,6 +505,7 @@ def test_provider_05_v02_trust_anchor_type_system_invariants() -> None:
         Warrant(**SHARED_WARRANT),
         context=PROVIDER_05_V02_CONTEXT,
         now=PROVIDER_05_V02_EVAL_TIME,
+        expected_norm_id=SHARED_WARRANT["norm_id"],
         key_manifest=manifest,
     )
     assert downgraded.reliance_status is RelianceStatus.INELIGIBLE_AUTHENTICITY
@@ -570,6 +585,7 @@ def test_provider_05_v02_alignment_against_jcar_comparison_target() -> None:
             warrant,
             context=PROVIDER_05_V02_CONTEXT,
             now=PROVIDER_05_V02_EVAL_TIME,
+            expected_norm_id="confidence.min_trade_confidence",
             key_manifest=manifest,
             max_age_seconds=60.0,
         )
@@ -620,6 +636,7 @@ def test_provider_05_v02_joint_conformance_closure_record() -> None:
             warrant,
             context=PROVIDER_05_V02_CONTEXT,
             now=PROVIDER_05_V02_EVAL_TIME,
+            expected_norm_id="confidence.min_trade_confidence",
             key_manifest=manifest,
             max_age_seconds=60.0,
         )

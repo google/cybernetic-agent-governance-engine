@@ -222,19 +222,6 @@ class WarrantStage(Stage):
                 warrant_id=warrant.warrant_id if warrant is not None else "",
                 warrant_digest=warrant.digest if warrant is not None else "",
             )
-        if warrant is not None and warrant.norm_id != binding.norm_id:
-            return StandingVerificationResult(
-                eligible=False,
-                reliance_status=RelianceStatus.INELIGIBLE_UNRESOLVED,
-                reason=(
-                    f"warrant source returned a warrant for norm {warrant.norm_id!r} "
-                    f"when {binding.norm_id!r} was requested"
-                ),
-                attested_at=attested_at,
-                warrant=warrant,
-                warrant_id=warrant.warrant_id,
-                warrant_digest=warrant.digest,
-            )
         if observation.manifest_error and observation.key_manifest is None:
             return StandingVerificationResult(
                 eligible=False,
@@ -265,6 +252,7 @@ class WarrantStage(Stage):
                 "system": system,
             },
             now=now,
+            expected_norm_id=binding.norm_id,
             key_manifest=observation.key_manifest,
             max_age_seconds=observation.max_age_seconds,
         )
