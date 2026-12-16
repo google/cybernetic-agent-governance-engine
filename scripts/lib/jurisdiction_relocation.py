@@ -36,6 +36,7 @@ import tempfile
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -593,11 +594,42 @@ US_FED_MUTATIONS_BY_KEY: dict[str, Mutation] = {
 # pytest junit results
 # ---------------------------------------------------------------------------
 
-OUTCOME_RANK: dict[str, int] = {"passed": 0, "skipped": 1, "failure": 2, "error": 3}
-BAD: frozenset[str] = frozenset({"failure", "error"})
+
+class Outcome(StrEnum):
+    """Canonical outcome vocabulary shared by junit tests and gate exit codes."""
+
+    PASSED = "passed"
+    SKIPPED = "skipped"
+    FAILURE = "failure"
+    ERROR = "error"
+
+
+OUTCOME_RANK: dict[str, int] = {
+    Outcome.PASSED: 0,
+    Outcome.SKIPPED: 1,
+    Outcome.FAILURE: 2,
+    Outcome.ERROR: 3,
+}
+BAD: frozenset[str] = frozenset({Outcome.FAILURE, Outcome.ERROR})
 #: Outcome recorded for a collected test that a run never reported.
-NOT_REPORTED = "error"
+NOT_REPORTED: Outcome = Outcome.ERROR
 NOT_REPORTED_MESSAGE = "not reported by the run (worker crash or collection error)"
+
+
+def parse_outcome(outcome: str) -> Outcome:
+    """Parse ``outcome`` into ``Outcome``, raising ``ValueError`` on unknown values."""
+    try:
+        return Outcome(outcome)
+    except ValueError as exc:
+        valid = tuple(o.value for o in Outcome)
+        raise ValueError(
+            f"Unknown outcome {outcome!r}; expected one of {valid}"
+        ) from exc
+
+
+def validate_outcome(outcome: str | None) -> Outcome | None:
+    """Convert ``outcome`` (or ``None``) to ``Outcome``, raising on unknown values."""
+    return None if outcome is None else parse_outcome(outcome)
 
 
 @dataclass(frozen=True)
@@ -606,6 +638,9 @@ class CaseResult:
 
     outcome: str
     message: str = ""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "outcome", parse_outcome(self.outcome))
 
     @property
     def bad(self) -> bool:
@@ -630,10 +665,10 @@ def merge_case(existing: CaseResult | None, new: CaseResult) -> CaseResult:
 
 def case_from_children(children: Iterable[tuple[str, str, str]]) -> CaseResult:
     """Build a result from ``(tag, message_attr, text)`` triples of a junit testcase."""
-    outcome, text = "passed", ""
+    outcome, text = Outcome.PASSED, ""
     for tag, message, body in children:
         if tag in OUTCOME_RANK and OUTCOME_RANK[tag] > OUTCOME_RANK[outcome]:
-            outcome = tag
+            outcome = Outcome(tag)
             text = f"{message}\n{body}"
     return CaseResult(outcome, text)
 
@@ -686,10 +721,10 @@ def summarize(
     tests = {n: r for n, r in results.items() if wanted is None or n in wanted}
     counts = Counter(r.outcome for r in tests.values())
     return {
-        "passed": counts["passed"],
-        "failed": counts["failure"],
-        "errors": counts["error"],
-        "skipped": counts["skipped"],
+        "passed": counts[Outcome.PASSED],
+        "failed": counts[Outcome.FAILURE],
+        "errors": counts[Outcome.ERROR],
+        "skipped": counts[Outcome.SKIPPED],
         "total": len(tests),
         "junit_rows_not_collected": len(results) - len(tests),
     }
@@ -789,7 +824,9 @@ def compare(
     newly_skipped = sorted(
         n
         for n, r in r_eff.items()
-        if r.outcome == "skipped" and n in u_eff and u_eff[n].outcome == "passed"
+        if r.outcome == Outcome.SKIPPED
+        and n in u_eff
+        and u_eff[n].outcome == Outcome.PASSED
     )
     u_ids, r_ids = set(untouched_collected), set(relocated_collected)
     return Comparison(
@@ -1197,8 +1234,13 @@ NEW_IN_RELOCATED = "detected only in the relocated tree"
 
 def detects(base: str | None, mutated: str | None) -> bool:
     """A detector fires when a non-bad outcome turns bad under the mutation."""
+    base_v = validate_outcome(base)
+    mutated_v = validate_outcome(mutated)
     return (
-        base is not None and mutated is not None and base not in BAD and mutated in BAD
+        base_v is not None
+        and mutated_v is not None
+        and base_v not in BAD
+        and mutated_v in BAD
     )
 
 
@@ -1210,29 +1252,30 @@ def detector_category(
 ) -> str | None:
     """Category of one detector for one mutation, or None when it detects nowhere.
 
-    Outcomes are pytest outcomes for tests, or ``"passed"``/``"failure"`` for
-    gate exit codes; ``None`` means not collected/not run in that tree.
+    Outcomes are ``Outcome`` values (or ``None`` when not collected / not run
+    in that tree); unknown non-``None`` values raise ``ValueError``.
     """
     in_untouched = detects(untouched_base, untouched_mut)
     in_relocated = detects(relocated_base, relocated_mut)
+    rel_base_v = validate_outcome(relocated_base)
     if in_untouched and in_relocated:
         return DETECTED_BOTH
     if in_relocated:
         return NEW_IN_RELOCATED
     if not in_untouched:
         return None
-    if relocated_base is None:
+    if rel_base_v is None:
         return LOST_UNCOLLECTED
-    if relocated_base in BAD:
+    if rel_base_v in BAD:
         return LOST_FAILING
     return LOST_PASSING
 
 
-def rc_outcome(rc: int | None, expected_rc: int = 0) -> str | None:
-    """Map a gate exit code onto the pytest outcome vocabulary."""
+def rc_outcome(rc: int | None, expected_rc: int = 0) -> Outcome | None:
+    """Map a gate exit code onto the canonical ``Outcome`` domain."""
     if rc is None:
         return None
-    return "passed" if rc == expected_rc else "failure"
+    return Outcome.PASSED if rc == expected_rc else Outcome.FAILURE
 
 
 def artifact_verdict(categories: Iterable[str]) -> str:

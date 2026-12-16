@@ -805,7 +805,7 @@ def evaluate_extension_results(
         res = extension_results.get(nodeid)
         if res is None or res.bad:
             failing_added.append(nodeid)
-        elif res.outcome == "skipped":
+        elif res.outcome == jr.Outcome.SKIPPED:
             skipped_added.append(nodeid)
 
     gate_failures: list[str] = []
@@ -2276,8 +2276,7 @@ def _verify_post_relocation_mutations(
                 if (
                     base_r is not None
                     and mut_r is not None
-                    and base_r.outcome == "passed"
-                    and mut_r.bad
+                    and jr.detects(base_r.outcome, mut_r.outcome)
                 ):
                     detectors += 1
 
@@ -2294,9 +2293,9 @@ def _verify_post_relocation_mutations(
                         relocated, workdir, r_env, spec
                     )
                     r_mut_g = r_gate_futs[gate_name].result()
-                    if (
-                        jr.rc_outcome(r_base_g.rc, spec.expected_rc) == "passed"
-                        and jr.rc_outcome(r_mut_g.rc, spec.expected_rc) in jr.BAD
+                    if jr.detects(
+                        jr.rc_outcome(r_base_g.rc, spec.expected_rc),
+                        jr.rc_outcome(r_mut_g.rc, spec.expected_rc),
                     ):
                         detectors += 1
 
