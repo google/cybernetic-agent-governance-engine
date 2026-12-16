@@ -242,8 +242,24 @@ def test_artifact_verdicts_report_unguarded_and_lost_detection() -> None:
     )
     assert "only after the move" in jr.artifact_verdict([jr.NEW_IN_RELOCATED])
     assert jr.rc_outcome(None) is None
-    assert jr.rc_outcome(1, expected_rc=1) == "passed"
-    assert jr.rc_outcome(0, expected_rc=1) == "failure"
+    assert jr.rc_outcome(1, expected_rc=1) is jr.Outcome.PASSED
+    assert jr.rc_outcome(0, expected_rc=1) is jr.Outcome.FAILURE
+    assert {jr.rc_outcome(0), jr.rc_outcome(1)} <= set(jr.Outcome)
+    assert set(jr.OUTCOME_RANK) == set(jr.Outcome)
+    assert jr.BAD <= set(jr.Outcome)
+    assert jr.detects(jr.rc_outcome(0), jr.rc_outcome(1))
+
+
+def test_unknown_outcome_raises_at_boundary() -> None:
+    for bad_outcome in ("failed", "FAIL", ""):
+        with pytest.raises(ValueError, match="Unknown outcome"):
+            jr.CaseResult(bad_outcome)
+        with pytest.raises(ValueError, match="Unknown outcome"):
+            jr.detects("passed", bad_outcome)
+        with pytest.raises(ValueError, match="Unknown outcome"):
+            jr.detects(bad_outcome, "failure")
+        with pytest.raises(ValueError, match="Unknown outcome"):
+            jr.detector_category("passed", "failure", "passed", bad_outcome)
 
 
 def test_gate_verdict_separates_failures_from_silently_reduced_coverage() -> None:

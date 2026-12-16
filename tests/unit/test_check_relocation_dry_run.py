@@ -534,3 +534,91 @@ def test_evaluate_parity_eu_code_moves_allows_exact_delta_and_rejects_wrong_delt
         relocated_gates={"check_import_boundaries": r_ib_wrong},
         relocated_code_moves=2,
     ).all_errors()
+
+
+def test_verify_post_relocation_mutations_credits_gate_only_detection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A mutation caught solely by a CLI gate (with pytest green) must pass."""
+    relocated = tmp_path / "relocated"
+    target_rel = "pkg/data/ssp.yaml"
+    (relocated / "pkg" / "data").mkdir(parents=True)
+    (relocated / target_rel).write_text("control-id: sa-11\n", encoding="utf-8")
+    (relocated / "config").mkdir()
+    (relocated / "config" / "jurisdictions.json").write_text("{}", encoding="utf-8")
+
+    fake_artifact = jr.Artifact("fake_ssp", "compliance/ssp.yaml", target_rel)
+    fake_mutation = jr.Mutation(
+        artifact_key="fake_ssp",
+        title="Fake SSP mutation",
+        pattern=r"control-id: sa-11\n",
+        replacement="control-id: sa-999\n",
+        intended_check="fake gate",
+        rationale="verify gate-only post-relocation detection",
+    )
+    fake_gate = jr.GateSpec(
+        name="fake_ssp_gate",
+        args=("scripts/fake.py",),
+        provenance="test",
+    )
+    fake_detectors = {"fake_ssp": (("tests/a.py::test_1",), ("fake_ssp_gate",))}
+    monkeypatch.setitem(dry_run.GATE_BY_NAME, "fake_ssp_gate", fake_gate)
+    monkeypatch.setattr(
+        dry_run,
+        "_region_relocation_ops",
+        lambda _region: (
+            lambda _t: True,
+            lambda _t: None,
+            lambda _t: None,
+            lambda _t: [],
+            fake_detectors,
+            {"fake_ssp": fake_mutation},
+            {"fake_ssp": fake_artifact},
+            "pkg/data/thr.json",
+        ),
+    )
+    monkeypatch.setattr(
+        dry_run,
+        "_run_serial_nodeids",
+        lambda *args, **kwargs: {"tests/a.py::test_1": _case("passed")},
+    )
+
+    gate_mut_rc = 1
+
+    def fake_run_gate(
+        _tree: Path, _workdir: Path, _env: object, spec: jr.GateSpec
+    ) -> dry_run.GateResult:
+        return dry_run.GateResult(spec.name, gate_mut_rc, spec.expected_rc, "out")
+
+    monkeypatch.setattr(dry_run, "_run_gate", fake_run_gate)
+
+    r_gates = {"fake_ssp_gate": dry_run.GateResult("fake_ssp_gate", 0, 0, "ok")}
+
+    # Gate-only failure (pytest stays passed) must count as detected.
+    assert (
+        dry_run._verify_post_relocation_mutations(
+            relocated=relocated,
+            workdir=tmp_path / "work",
+            r_env={},
+            r_collected=["tests/a.py::test_1"],
+            r_base_all={"tests/a.py::test_1": _case("passed")},
+            r_gates=r_gates,
+            logs_dir=tmp_path / "logs",
+            region="US_FED",
+        )
+        == []
+    )
+
+    # When both pytest and the CLI gate pass, the mutation must be flagged.
+    gate_mut_rc = 0
+    errors = dry_run._verify_post_relocation_mutations(
+        relocated=relocated,
+        workdir=tmp_path / "work",
+        r_env={},
+        r_collected=["tests/a.py::test_1"],
+        r_base_all={"tests/a.py::test_1": _case("passed")},
+        r_gates=r_gates,
+        logs_dir=tmp_path / "logs",
+        region="US_FED",
+    )
+    assert errors == ["Mutation 'fake_ssp' fired 0 detectors in relocated tree"]
