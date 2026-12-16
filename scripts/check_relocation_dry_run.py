@@ -55,11 +55,11 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -1553,48 +1553,50 @@ def relocate_us_fed_tree(tree: Path) -> None:
     refresh_relocated_us_fed_metadata(tree)
 
 
-def _region_relocation_ops(
-    region: str,
-) -> tuple[
-    Any,
-    Any,
-    Any,
-    Any,
-    dict[str, tuple[tuple[str, ...], tuple[str, ...]]],
-    Mapping[str, jr.Mutation],
-    Mapping[str, jr.Artifact],
-    str,
-]:
-    specs = {
-        "APAC_MAS": (
-            is_apac_mas_relocated,
-            relocate_apac_mas_tree,
-            refresh_relocated_apac_metadata,
-            _shadowed_legacy_apac_files,
-            MUTATION_DETECTORS,
-            jr.MUTATIONS_BY_KEY,
-            jr.ARTIFACTS_BY_KEY,
-            "config/thresholds/APAC_MAS_BASELINE.json",
+class RegionRelocationOps(NamedTuple):
+    """Typed dispatch table for per-region relocation and verification helpers."""
+
+    is_relocated: Callable[[Path], bool]
+    relocate: Callable[[Path], None]
+    refresh: Callable[[Path], None]
+    shadowed: Callable[[Path], list[str]]
+    detectors_map: dict[str, tuple[tuple[str, ...], tuple[str, ...]]]
+    mutations_by_key: Mapping[str, jr.Mutation]
+    artifacts_by_key: Mapping[str, jr.Artifact]
+    threshold_logical: str
+
+
+def _region_relocation_ops(region: str) -> RegionRelocationOps:
+    specs: dict[str, RegionRelocationOps] = {
+        "APAC_MAS": RegionRelocationOps(
+            is_relocated=is_apac_mas_relocated,
+            relocate=relocate_apac_mas_tree,
+            refresh=refresh_relocated_apac_metadata,
+            shadowed=_shadowed_legacy_apac_files,
+            detectors_map=MUTATION_DETECTORS,
+            mutations_by_key=jr.MUTATIONS_BY_KEY,
+            artifacts_by_key=jr.ARTIFACTS_BY_KEY,
+            threshold_logical="config/thresholds/APAC_MAS_BASELINE.json",
         ),
-        "EU_ECB": (
-            is_eu_ecb_relocated,
-            relocate_eu_ecb_tree,
-            refresh_relocated_eu_ecb_metadata,
-            _shadowed_legacy_eu_files,
-            EU_ECB_MUTATION_DETECTORS,
-            jr.EU_ECB_MUTATIONS_BY_KEY,
-            jr.EU_ECB_ARTIFACTS_BY_KEY,
-            "config/thresholds/EU_ECB_BASELINE.json",
+        "EU_ECB": RegionRelocationOps(
+            is_relocated=is_eu_ecb_relocated,
+            relocate=relocate_eu_ecb_tree,
+            refresh=refresh_relocated_eu_ecb_metadata,
+            shadowed=_shadowed_legacy_eu_files,
+            detectors_map=EU_ECB_MUTATION_DETECTORS,
+            mutations_by_key=jr.EU_ECB_MUTATIONS_BY_KEY,
+            artifacts_by_key=jr.EU_ECB_ARTIFACTS_BY_KEY,
+            threshold_logical="config/thresholds/EU_ECB_BASELINE.json",
         ),
-        "US_FED": (
-            is_us_fed_relocated,
-            relocate_us_fed_tree,
-            refresh_relocated_us_fed_metadata,
-            _shadowed_legacy_us_files,
-            US_FED_MUTATION_DETECTORS,
-            jr.US_FED_MUTATIONS_BY_KEY,
-            jr.US_FED_ARTIFACTS_BY_KEY,
-            "config/thresholds/US_FED_BASELINE.json",
+        "US_FED": RegionRelocationOps(
+            is_relocated=is_us_fed_relocated,
+            relocate=relocate_us_fed_tree,
+            refresh=refresh_relocated_us_fed_metadata,
+            shadowed=_shadowed_legacy_us_files,
+            detectors_map=US_FED_MUTATION_DETECTORS,
+            mutations_by_key=jr.US_FED_MUTATIONS_BY_KEY,
+            artifacts_by_key=jr.US_FED_ARTIFACTS_BY_KEY,
+            threshold_logical="config/thresholds/US_FED_BASELINE.json",
         ),
     }
     if region not in specs:
@@ -1991,7 +1993,7 @@ def _run_probe(
     py = tree / ".venv" / "bin" / "python"
     script = jr.CITATION_PROBE
     if verify_installed_dist:
-        threshold_logical = _region_relocation_ops(region)[7]
+        threshold_logical = _region_relocation_ops(region).threshold_logical
         script += (
             "\nfrom pathlib import Path\n"
             "from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact\n"
@@ -2081,16 +2083,12 @@ def _verify_mutations(
     region: str = "APAC_MAS",
 ) -> tuple[list[str], list[str]]:
     """Run all planted defects for ``region`` in both trees and check zero lost detections."""
-    (
-        is_relocated_fn,
-        _relocate_fn,
-        refresh_fn,
-        _shadowed_fn,
-        detectors_map,
-        mutations_by_key,
-        artifacts_by_key,
-        _thr,
-    ) = _region_relocation_ops(region)
+    ops = _region_relocation_ops(region)
+    is_relocated_fn = ops.is_relocated
+    refresh_fn = ops.refresh
+    detectors_map = ops.detectors_map
+    mutations_by_key = ops.mutations_by_key
+    artifacts_by_key = ops.artifacts_by_key
     lost: list[str] = []
     unguarded: list[str] = []
 
@@ -2311,16 +2309,11 @@ def _verify_post_relocation_mutations(
     region: str = "APAC_MAS",
 ) -> list[str]:
     """Verify all planted defects for ``region`` still fire >= 1 detector on relocated ``HEAD``."""
-    (
-        _is_relocated_fn,
-        _relocate_fn,
-        refresh_fn,
-        _shadowed_fn,
-        detectors_map,
-        mutations_by_key,
-        artifacts_by_key,
-        _thr,
-    ) = _region_relocation_ops(region)
+    ops = _region_relocation_ops(region)
+    refresh_fn = ops.refresh
+    detectors_map = ops.detectors_map
+    mutations_by_key = ops.mutations_by_key
+    artifacts_by_key = ops.artifacts_by_key
     r_gates = _ensure_extra_gate_baselines(
         relocated, workdir, r_env, r_gates, detectors_map
     )
@@ -2419,9 +2412,9 @@ def _prepare_parity_trees(
         f_u.result()
         f_r.result()
 
-    is_relocated_fn, relocate_fn = _region_relocation_ops(args.region)[:2]
-    if not is_relocated_fn(relocated):
-        relocate_fn(relocated)
+    ops = _region_relocation_ops(args.region)
+    if not ops.is_relocated(relocated):
+        ops.relocate(relocated)
     u_env = _tree_env(untouched, workdir, name="untouched")
     r_env = _tree_env(relocated, workdir, name="relocated")
     return untouched, relocated, u_env, r_env
@@ -2458,9 +2451,10 @@ def _run_post_relocation_integrity_leg(
             "--leg integrity validates the live packaged layout at --rev and cannot be combined with --untouched-rev"
         ]
     region = getattr(args, "region", "APAC_MAS")
-    is_relocated_fn, _rel, _ref, shadowed_fn, detectors_map = _region_relocation_ops(
-        region
-    )[:5]
+    ops = _region_relocation_ops(region)
+    is_relocated_fn = ops.is_relocated
+    shadowed_fn = ops.shadowed
+    detectors_map = ops.detectors_map
     relocated = workdir / "trees" / f"integrity_{region.lower()}"
     clone_tree(
         source=args.source,
@@ -2590,7 +2584,7 @@ def run_parity_leg(args: argparse.Namespace, workdir: Path) -> list[str]:
             rev=args.rev,
             snapshot_worktree=args.snapshot_worktree,
         )
-        already_relocated = _region_relocation_ops(args.region)[0](probe_dir)
+        already_relocated = _region_relocation_ops(args.region).is_relocated(probe_dir)
         shutil.rmtree(probe_dir, ignore_errors=True)
         if already_relocated:
             return _run_post_relocation_parity_leg(args, workdir, logs_dir)
@@ -2677,9 +2671,7 @@ def run_parity_leg(args: argparse.Namespace, workdir: Path) -> list[str]:
     lost: list[str] = []
     unguarded: list[str] = []
     if not args.skip_mutations:
-        detectors_for_region = (
-            EU_ECB_MUTATION_DETECTORS if args.region == "EU_ECB" else MUTATION_DETECTORS
-        )
+        detectors_for_region = _region_relocation_ops(args.region).detectors_map
         print(
             f"[parity] verifying all {len(detectors_for_region)} planted mutations ({args.region})..."
         )
