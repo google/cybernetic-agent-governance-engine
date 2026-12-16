@@ -2003,6 +2003,29 @@ def _run_probe(
     return proc.stdout.strip()
 
 
+def _ensure_extra_gate_baselines(
+    tree: Path,
+    workdir: Path,
+    env: Mapping[str, str],
+    base_gates: Mapping[str, GateResult],
+    detectors_map: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]],
+) -> dict[str, GateResult]:
+    """Run any nominated gates absent from ``base_gates`` on the unmutated tree."""
+    out = dict(base_gates)
+    missing = sorted(
+        {gn for _, gns in detectors_map.values() for gn in gns if gn not in out}
+    )
+    if missing:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futs = {
+                gn: pool.submit(_run_gate, tree, workdir, env, GATE_BY_NAME[gn])
+                for gn in missing
+            }
+            for gn in missing:
+                out[gn] = futs[gn].result()
+    return out
+
+
 def _verify_mutations(
     *,
     untouched: Path,
@@ -2064,6 +2087,12 @@ def _verify_mutations(
 
     u_relocated = is_relocated_fn(untouched)
     r_relocated = is_relocated_fn(relocated)
+    u_gates = _ensure_extra_gate_baselines(
+        untouched, workdir, u_env, u_gates, detectors_map
+    )
+    r_gates = _ensure_extra_gate_baselines(
+        relocated, workdir, r_env, r_gates, detectors_map
+    )
 
     for key, (candidate_targets, candidate_gate_names) in detectors_map.items():
         print(f"  [mutation] planting {key}...")
@@ -2146,12 +2175,8 @@ def _verify_mutations(
                 }
                 for gate_name in candidate_gate_names:
                     spec = GATE_BY_NAME[gate_name]
-                    u_base_g = u_gates.get(gate_name) or _run_gate(
-                        untouched, workdir, u_env, spec
-                    )
-                    r_base_g = r_gates.get(gate_name) or _run_gate(
-                        relocated, workdir, r_env, spec
-                    )
+                    u_base_g = u_gates[gate_name]
+                    r_base_g = r_gates[gate_name]
                     u_mut_g = u_gate_futs[gate_name].result()
                     r_mut_g = r_gate_futs[gate_name].result()
                     cat = jr.detector_category(
@@ -2258,6 +2283,9 @@ def _verify_post_relocation_mutations(
         artifacts_by_key,
         _thr,
     ) = _region_relocation_ops(region)
+    r_gates = _ensure_extra_gate_baselines(
+        relocated, workdir, r_env, r_gates, detectors_map
+    )
     unguarded: list[str] = []
     for key, (candidate_targets, candidate_gate_names) in detectors_map.items():
         print(f"  [mutation] planting {key}...")
@@ -2299,9 +2327,7 @@ def _verify_post_relocation_mutations(
                 }
                 for gate_name in candidate_gate_names:
                     spec = GATE_BY_NAME[gate_name]
-                    r_base_g = r_gates.get(gate_name) or _run_gate(
-                        relocated, workdir, r_env, spec
-                    )
+                    r_base_g = r_gates[gate_name]
                     r_mut_g = r_gate_futs[gate_name].result()
                     if jr.detects(
                         jr.rc_outcome(r_base_g.rc, spec.expected_rc),

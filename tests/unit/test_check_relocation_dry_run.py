@@ -650,3 +650,77 @@ def test_verify_post_relocation_mutations_credits_gate_only_detection(
         "Mutation 'fake_ssp' nominated gate 'fake_ssp_gate' failed to detect in relocated tree",
         "Mutation 'fake_ssp' fired 0 detectors in relocated tree",
     ]
+
+
+def test_verify_post_relocation_mutations_precomputes_extra_gate_baseline_before_mutation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Extra gates not in ``r_gates`` must run on the unmutated tree before mutation."""
+    relocated = tmp_path / "relocated"
+    payload = relocated / "pkg" / "data" / "profile.yaml"
+    payload.parent.mkdir(parents=True, exist_ok=True)
+    payload.write_text('version: "1.0"\n', encoding="utf-8")
+    (relocated / "config").mkdir(parents=True, exist_ok=True)
+    (relocated / "config" / "jurisdictions.json").write_text("{}", encoding="utf-8")
+
+    fake_artifact = jr.Artifact(
+        key="fake_profile",
+        legacy="compliance/oscal/profile.yaml",
+        relocated="pkg/data/profile.yaml",
+    )
+    fake_mutation = jr.Mutation(
+        artifact_key="fake_profile",
+        title="duplicate key",
+        pattern=r'version: "1\.0"\n',
+        replacement='version: "1.0"\nversion: "2.0"\n',
+        intended_check="extra scoped gate",
+        rationale="ensure baseline runs before disk mutation",
+    )
+    fake_gate = jr.GateSpec(
+        name="fake_scoped_profile_gate",
+        args=("scripts/fake_scoped.py",),
+        provenance="test",
+    )
+    monkeypatch.setitem(dry_run.GATE_BY_NAME, "fake_scoped_profile_gate", fake_gate)
+    monkeypatch.setattr(
+        dry_run,
+        "_region_relocation_ops",
+        lambda _region: (
+            lambda _t: True,
+            lambda _t: None,
+            lambda _t: None,
+            lambda _t: [],
+            {"fake_profile": ((), ("fake_scoped_profile_gate",))},
+            {"fake_profile": fake_mutation},
+            {"fake_profile": fake_artifact},
+            "pkg/data/thr.json",
+        ),
+    )
+    monkeypatch.setattr(dry_run, "_run_serial_nodeids", lambda *args, **kwargs: {})
+
+    observed_contents: list[str] = []
+
+    def disk_reading_gate(
+        tree: Path, _workdir: Path, _env: object, spec: jr.GateSpec
+    ) -> dry_run.GateResult:
+        text = (tree / "pkg" / "data" / "profile.yaml").read_text(encoding="utf-8")
+        observed_contents.append(text)
+        rc = 0 if 'version: "2.0"' not in text else 1
+        return dry_run.GateResult(spec.name, rc, spec.expected_rc, "out")
+
+    monkeypatch.setattr(dry_run, "_run_gate", disk_reading_gate)
+
+    errors = dry_run._verify_post_relocation_mutations(
+        relocated=relocated,
+        workdir=tmp_path / "work",
+        r_env={},
+        r_collected=[],
+        r_base_all={},
+        r_gates={},
+        logs_dir=tmp_path / "logs",
+        region="APAC_MAS",
+    )
+    assert errors == []
+    assert len(observed_contents) == 2
+    assert 'version: "2.0"' not in observed_contents[0]
+    assert 'version: "2.0"' in observed_contents[1]
