@@ -23,6 +23,10 @@ Verifies that:
    and any domain STPA YAML sources match their compiled `stpa/` artifacts.
 3. `ControlRegistry.active_hash` matches the JCS-canonicalized SHA-256 of the
    on-disk regional compliance baseline (`config/compliance/<REGION>_BASELINE.json`).
+   Known limitation (POAM-2026-314): Step 3 hashes `ControlRegistry` loaded from
+   that same on-disk baseline file, so it catches runtime/loading or overlay
+   mismatches rather than unaligned semantic edits made directly inside the
+   baseline JSON (which are covered separately by enum/attribution parity tests).
 
 Exit codes:
     0  No drift detected.

@@ -32,7 +32,10 @@ both OSCAL ``component-definition`` documents with embedded
 
 2. **Stub classification**:
    A manifest is classified as a **stub** if ANY of the following are true:
-   - Any Rego policy body contains ``default allow = true`` (allow-all stub).
+   - Any Rego policy body contains ``default allow = true``,
+     ``default validate = true``, or an unconditional ``validate := true`` /
+     ``validate = true`` / ``allow := true`` assignment (even when helper
+     rules remain above it).
    - A ``kubernetes`` domain has an empty/absent ``resources`` list, or an
      ``api`` domain has an empty/absent ``requests`` list.
    - Structured OSCAL/manifest metadata fields (``metadata.title``,
@@ -544,10 +547,22 @@ def classify_manifest(path: Path) -> ManifestResult:
         structural_errors.append(msg)
         stub_reasons.append(msg)
 
-    # Check 1 & 4: Rego allow-all default or fewer than 3 meaningful rule lines
+    # Check 1 & 4: Rego allow-all rule/default or fewer than 3 meaningful rule lines
     for rego in rego_bodies:
-        if re.search(r"\bdefault\s+allow\s*=\s*true\b", rego):
+        clean_rego = "\n".join(
+            line
+            for line in rego.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        )
+        if re.search(r"\bdefault\s+allow\s*=\s*true\b", clean_rego):
             stub_reasons.append("Rego contains 'default allow = true' (allow-all stub)")
+        elif re.search(
+            r"\b(?:default\s+)?(?:allow|validate)\s*:?=\s*true\b",
+            clean_rego,
+        ):
+            stub_reasons.append(
+                "Rego contains unconditional allow/validate = true (allow-all stub)"
+            )
         meaningful = _rego_meaningful_line_count(rego)
         if meaningful < 3:
             stub_reasons.append(

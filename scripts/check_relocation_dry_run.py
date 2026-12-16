@@ -190,7 +190,7 @@ MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
             "tests/unit/test_control_attribution_parity.py::test_every_baseline_and_enum_control_maps_in_compliance_aggregator",
             "tests/unit/test_check_jurisdiction_registry.py",
         ),
-        ("check_jurisdiction_registry", "check_policy_drift"),
+        (),
     ),
     "framework_mapping": (
         (
@@ -210,7 +210,6 @@ MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         (
             "exporter_check_APAC_MAS",
             "exporter_check_apac_ssp_step",
-            "check_oscal_claim_census",
         ),
     ),
     "lula_mas_feat": (
@@ -218,7 +217,7 @@ MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
             "tests/test_ci_gate_effectiveness.py::test_retired_compliance_matrix_folded_into_staging_lifecycle_gate_w",
             "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-mas-feat.yaml]",
         ),
-        ("check_apac_mas_posture",),
+        (),
     ),
     "lula_mas_notice655": (
         (
@@ -231,7 +230,7 @@ MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         (
             "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-mas-trm-s6.yaml]",
         ),
-        ("check_apac_mas_posture",),
+        ("check_lula_stub_count",),
     ),
 }
 
@@ -250,7 +249,7 @@ EU_ECB_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = 
             "tests/unit/test_control_attribution_parity.py::test_every_baseline_and_enum_control_maps_in_compliance_aggregator",
             "tests/unit/test_check_jurisdiction_registry.py",
         ),
-        ("check_jurisdiction_registry", "check_policy_drift"),
+        (),
     ),
     "eu_framework_mapping": (
         (
@@ -267,19 +266,19 @@ EU_ECB_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = 
     ),
     "eu_oscal_ssp": (
         ("tests/test_oscal_ssp_exporter.py::TestRegionalSspExportAndCheck",),
-        ("exporter_check_EU_ECB", "check_oscal_claim_census"),
+        ("exporter_check_EU_ECB",),
     ),
     "lula_eu_fria": (
         (
             "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-eu-fria.yaml]",
         ),
-        ("check_eu_ecb_posture",),
+        (),
     ),
     "lula_eu_ai_act_art9": (
         (
             "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-eu-ai-act-art9.yaml]",
         ),
-        ("check_eu_ecb_posture",),
+        ("check_lula_stub_count",),
     ),
     "lula_gdpr_art22": (
         (
@@ -292,7 +291,7 @@ EU_ECB_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = 
         (
             "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-dora-art10.yaml]",
         ),
-        ("check_eu_ecb_posture",),
+        ("check_lula_stub_count",),
     ),
 }
 
@@ -311,7 +310,7 @@ US_FED_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = 
             "tests/unit/test_control_attribution_parity.py::test_every_baseline_and_enum_control_maps_in_compliance_aggregator",
             "tests/unit/test_check_jurisdiction_registry.py",
         ),
-        ("check_jurisdiction_registry", "check_policy_drift"),
+        (),
     ),
     "us_framework_mapping": (
         (
@@ -328,7 +327,7 @@ US_FED_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = 
     ),
     "us_oscal_ssp": (
         ("tests/test_oscal_ssp_exporter.py::TestRegionalSspExportAndCheck",),
-        ("exporter_check_US_FED", "check_stpa_freshness", "check_oscal_claim_census"),
+        ("exporter_check_US_FED", "check_stpa_freshness"),
     ),
     **{
         art.key: (
@@ -336,7 +335,7 @@ US_FED_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = 
                 f"tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[{art.basename}]",
             ),
             (
-                ("check_lula_stub_count", "check_ai600_lula_manifests")
+                ()
                 if art.basename.startswith("lula-validation-ai600-")
                 else ("check_lula_stub_count",)
             ),
@@ -2166,6 +2165,11 @@ def _verify_mutations(
                         lost.append(
                             f"Mutation {key!r} gate detector {cat}: {gate_name}"
                         )
+                    elif cat != jr.DETECTED_BOTH:
+                        unguarded.append(
+                            f"Mutation {key!r} nominated gate {gate_name!r} "
+                            f"failed to detect in untouched tree"
+                        )
 
             if untouched_detectors == 0:
                 unguarded.append(
@@ -2298,6 +2302,11 @@ def _verify_post_relocation_mutations(
                         jr.rc_outcome(r_mut_g.rc, spec.expected_rc),
                     ):
                         detectors += 1
+                    else:
+                        unguarded.append(
+                            f"Mutation {key!r} nominated gate {gate_name!r} "
+                            "failed to detect in relocated tree"
+                        )
 
             if detectors == 0:
                 unguarded.append(

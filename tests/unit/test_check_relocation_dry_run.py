@@ -609,8 +609,13 @@ def test_verify_post_relocation_mutations_credits_gate_only_detection(
         == []
     )
 
-    # When both pytest and the CLI gate pass, the mutation must be flagged.
+    # Nominated gate returning rc=0 must fail strictly even if pytest catches it.
     gate_mut_rc = 0
+    monkeypatch.setattr(
+        dry_run,
+        "_run_serial_nodeids",
+        lambda *args, **kwargs: {"tests/a.py::test_1": _case("failure")},
+    )
     errors = dry_run._verify_post_relocation_mutations(
         relocated=relocated,
         workdir=tmp_path / "work",
@@ -621,4 +626,27 @@ def test_verify_post_relocation_mutations_credits_gate_only_detection(
         logs_dir=tmp_path / "logs",
         region="US_FED",
     )
-    assert errors == ["Mutation 'fake_ssp' fired 0 detectors in relocated tree"]
+    assert errors == [
+        "Mutation 'fake_ssp' nominated gate 'fake_ssp_gate' failed to detect in relocated tree"
+    ]
+
+    # When both pytest and the empty/nominated gate set stay green, flag 0 detectors.
+    monkeypatch.setattr(
+        dry_run,
+        "_run_serial_nodeids",
+        lambda *args, **kwargs: {"tests/a.py::test_1": _case("passed")},
+    )
+    errors_both = dry_run._verify_post_relocation_mutations(
+        relocated=relocated,
+        workdir=tmp_path / "work",
+        r_env={},
+        r_collected=["tests/a.py::test_1"],
+        r_base_all={"tests/a.py::test_1": _case("passed")},
+        r_gates=r_gates,
+        logs_dir=tmp_path / "logs",
+        region="US_FED",
+    )
+    assert errors_both == [
+        "Mutation 'fake_ssp' nominated gate 'fake_ssp_gate' failed to detect in relocated tree",
+        "Mutation 'fake_ssp' fired 0 detectors in relocated tree",
+    ]
