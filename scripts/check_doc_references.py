@@ -3964,11 +3964,22 @@ def _audit_oscal_and_lula_yaml_in_run(
         {p.resolve() for p in scoped_files} if scoped_files is not None else None
     )
 
-    oscal_files = _discover_audit_yaml_files(root, "compliance/oscal")
-    lula_files = _discover_audit_yaml_files(root, "compliance/lula")
     if scope_set is not None:
-        oscal_files = [p for p in oscal_files if p in scope_set]
-        lula_files = [p for p in lula_files if p in scope_set]
+        oscal_files = sorted(
+            p
+            for p in scope_set
+            if p.suffix in {".yaml", ".yml"}
+            and _logical_oscal_or_lula_path(p, root).startswith("compliance/oscal/")
+        )
+        lula_files = sorted(
+            p
+            for p in scope_set
+            if p.suffix in {".yaml", ".yml"}
+            and _logical_oscal_or_lula_path(p, root).startswith("compliance/lula/")
+        )
+    else:
+        oscal_files = _discover_audit_yaml_files(root, "compliance/oscal")
+        lula_files = _discover_audit_yaml_files(root, "compliance/lula")
 
     for y_file in lula_files:
         raw = y_file.read_text(encoding="utf-8")

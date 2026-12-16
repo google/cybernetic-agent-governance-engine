@@ -2308,4 +2308,62 @@ def test_memoized_main_matches_uncached_failures_on_all_four_planted_defects(
     assert memoized_text == uncached_text
 
 
+def test_scoped_oscal_yaml_under_packages_detected_even_when_installed_in_site_packages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``--path packages/...`` must audit the targeted YAML even if discovery resolves to a wheel."""
+    pkg_profile = (
+        tmp_path
+        / "packages"
+        / "cage-jurisdiction-apac-mas"
+        / "src"
+        / "cage_jurisdiction_apac_mas"
+        / "data"
+        / "oscal"
+        / "mas-feat-profile.yaml"
+    )
+    pkg_profile.parent.mkdir(parents=True)
+    pkg_profile.write_text(
+        'profile:\n  metadata:\n    version: "1.0"\n    version: "2.0"\n',
+        encoding="utf-8",
+    )
+    site_profile = (
+        tmp_path
+        / ".venv"
+        / "lib"
+        / "python3.12"
+        / "site-packages"
+        / "cage_jurisdiction_apac_mas"
+        / "data"
+        / "oscal"
+        / "mas-feat-profile.yaml"
+    )
+    site_profile.parent.mkdir(parents=True)
+    site_profile.write_text(
+        'profile:\n  metadata:\n    version: "1.0"\n', encoding="utf-8"
+    )
+
+    monkeypatch.setattr(g9, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(g9, "DOC_ROOTS", [])
+    monkeypatch.setattr(
+        g9,
+        "_logical_oscal_or_lula_path",
+        lambda y_file, _root: "compliance/oscal/mas-feat-profile.yaml",
+    )
+    monkeypatch.setattr(
+        g9,
+        "_discover_audit_yaml_files",
+        lambda _root, prefix: (
+            [site_profile.resolve()] if prefix == "compliance/oscal" else []
+        ),
+    )
+
+    out_path = tmp_path / "scoped.txt"
+    rc = main(["--path", str(pkg_profile), "--output", str(out_path)])
+    report = out_path.read_text(encoding="utf-8")
+    assert rc == 1
+    assert "YAML Duplicate Key" in report
+    assert "mas-feat-profile.yaml" in report
+
+
 # Regression coverage binding: POAM-2026-224, POAM-2026-260

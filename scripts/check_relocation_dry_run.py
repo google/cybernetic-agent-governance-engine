@@ -230,7 +230,7 @@ MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         (
             "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-mas-trm-s6.yaml]",
         ),
-        ("check_lula_stub_count",),
+        (),
     ),
 }
 
@@ -272,13 +272,13 @@ EU_ECB_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = 
         (
             "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-eu-fria.yaml]",
         ),
-        (),
+        ("check_lula_stub_count",),
     ),
     "lula_eu_ai_act_art9": (
         (
             "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-eu-ai-act-art9.yaml]",
         ),
-        ("check_lula_stub_count",),
+        (),
     ),
     "lula_gdpr_art22": (
         (
@@ -291,7 +291,7 @@ EU_ECB_MUTATION_DETECTORS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = 
         (
             "tests/test_lula_v0160_schema.py::test_lula_manifest_conforms_to_v0160_schema_and_rego_invariants[lula-validation-dora-art10.yaml]",
         ),
-        ("check_lula_stub_count",),
+        (),
     ),
 }
 
@@ -374,6 +374,8 @@ GATE_BY_NAME: dict[str, jr.GateSpec] = {
             "scripts/check_doc_references.py",
             "--path",
             "compliance/oscal/mas-feat-profile.yaml",
+            "--path",
+            f"{jr.PACKAGE_DATA_DIR}/oscal/mas-feat-profile.yaml",
         ),
         "scripts/check_doc_references.py",
     ),
@@ -383,6 +385,8 @@ GATE_BY_NAME: dict[str, jr.GateSpec] = {
             "scripts/check_doc_references.py",
             "--path",
             "compliance/oscal/eu-ai-act-profile.yaml",
+            "--path",
+            f"{jr.EU_ECB_PACKAGE_DATA_DIR}/oscal/eu-ai-act-profile.yaml",
         ),
         "scripts/check_doc_references.py",
     ),
@@ -392,6 +396,8 @@ GATE_BY_NAME: dict[str, jr.GateSpec] = {
             "scripts/check_doc_references.py",
             "--path",
             "compliance/oscal/sp800053-profile.yaml",
+            "--path",
+            f"{jr.US_FED_PACKAGE_DATA_DIR}/oscal/sp800053-profile.yaml",
         ),
         "scripts/check_doc_references.py",
     ),
