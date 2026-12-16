@@ -267,6 +267,7 @@ _ORPHANS_SELECTED_BEFORE_664 = (
 def test_objects_selected_before_664_are_not_created(
     live_report: parity.ParityReport, resource: str, name: str
 ) -> None:
+    """POAM-2026-026: confirm standalone token-quota-proxy Deployment (and #664 orphans) are absent from infra/."""
     assert name not in _created(live_report).get(resource, set())
 
 
