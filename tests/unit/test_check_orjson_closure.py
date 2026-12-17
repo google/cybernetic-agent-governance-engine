@@ -11,14 +11,15 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-# Regression coverage binding: POAM-2026-311
+# Regression coverage binding: POAM-2026-311, POAM-2026-316
 
-"""Self-enforcing closure & expiry gate tests for POAM-2026-311 (`orjson==3.11.9`).
+"""Self-enforcing closure & expiry gate tests for POAM-2026-311 and POAM-2026-316.
 
 Copies real repository inputs (`pyproject.toml`, `uv.lock`, shipped container
-Dockerfiles, and `.github/workflows/`) into `tmp_path` and verifies that
-`scripts/check_orjson_closure.py` passes before expiry on the clean tree while
-failing closed on every planted violation.
+Dockerfiles, `packages/cage-client/uv.lock`, and `.github/workflows/`) into
+`tmp_path` and verifies that `scripts/check_orjson_closure.py` passes before
+expiry on the clean tree while failing closed on every planted violation for
+both `orjson` and the LangGraph/LangSmith cluster.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ _AFTER_EXPIRY = date(2027, 1, 16)
 _STATIC_INPUTS = (
     "pyproject.toml",
     "uv.lock",
+    "packages/cage-client/uv.lock",
     *gate.PRODUCTION_IMAGE_DOCKERFILES,
 )
 
@@ -124,6 +126,108 @@ def test_pip_install_orjson_in_compliance_bridge_fails(copy: Path) -> None:
     )
 
 
+def _strip_orjson_deps(lock_text: str) -> str:
+    return re.sub(r'^    \{ name = "orjson"[^\n]*\n', "", lock_text, flags=re.MULTILINE)
+
+
+def test_cluster_package_without_orjson_in_base_install_fails(copy: Path) -> None:
+    lock = copy / "uv.lock"
+    text = _strip_orjson_deps(lock.read_text(encoding="utf-8"))
+    root = re.search(r'\[\[package\]\]\nname = "cybernetic-governance-engine"\n', text)
+    assert root is not None
+    deps = text.index("dependencies = [\n", root.end()) + len("dependencies = [\n")
+    lock.write_text(
+        text[:deps] + '    { name = "langgraph-api" },\n' + text[deps:],
+        encoding="utf-8",
+    )
+
+    violations = gate.check(copy, as_of=_BEFORE_EXPIRY)
+    assert any(v.startswith("base install resolves langgraph-api") for v in violations)
+    assert not any("resolves orjson" in v for v in violations)
+
+
+def test_cluster_package_without_orjson_in_gateway_image_fails(copy: Path) -> None:
+    lock = copy / "uv.lock"
+    text = _strip_orjson_deps(lock.read_text(encoding="utf-8"))
+    root = re.search(r'\[\[package\]\]\nname = "cybernetic-governance-engine"\n', text)
+    assert root is not None
+    gw_extra = text.index("gateway = [\n", root.end()) + len("gateway = [\n")
+    lock.write_text(
+        text[:gw_extra] + '    { name = "langsmith" },\n' + text[gw_extra:],
+        encoding="utf-8",
+    )
+
+    violations = gate.check(copy, as_of=_BEFORE_EXPIRY)
+    assert any(
+        "src/gateway/Dockerfile" in v and "resolves langsmith" in v for v in violations
+    )
+    assert not any("resolves orjson" in v for v in violations)
+
+
+def test_pip_install_cluster_package_in_inference_stub_fails(copy: Path) -> None:
+    dockerfile = copy / "src/integrations/inference_stub/Dockerfile"
+    dockerfile.write_text(
+        dockerfile.read_text(encoding="utf-8")
+        + "\nRUN uv pip install --python /app/.venv langgraph-api==0.16.9\n",
+        encoding="utf-8",
+    )
+    violations = gate.check(copy, as_of=_BEFORE_EXPIRY)
+    assert any(
+        "src/integrations/inference_stub/Dockerfile: `pip install` names langgraph-api"
+        in v
+        for v in violations
+    )
+
+
+def test_client_sdk_lockfile_pulling_langgraph_api_fails(copy: Path) -> None:
+    client_lock = copy / "packages" / "cage-client" / "uv.lock"
+    client_lock.write_text(
+        client_lock.read_text(encoding="utf-8")
+        + '\n[[package]]\nname = "langgraph-api"\nversion = "0.16.9"\n',
+        encoding="utf-8",
+    )
+    violations = gate.check(copy, as_of=_BEFORE_EXPIRY)
+    assert any(
+        "packages/cage-client/uv.lock resolves langgraph-api" in v for v in violations
+    )
+
+
+def test_client_sdk_base_install_pulling_langsmith_or_orjson_fails(copy: Path) -> None:
+    client_lock = copy / "packages" / "cage-client" / "uv.lock"
+    text = client_lock.read_text(encoding="utf-8")
+    root = re.search(r'\[\[package\]\]\nname = "cage-client"\n', text)
+    assert root is not None
+    deps = text.index("dependencies = [\n", root.end()) + len("dependencies = [\n")
+    client_lock.write_text(
+        text[:deps] + '    { name = "langsmith" },\n' + text[deps:],
+        encoding="utf-8",
+    )
+    violations = gate.check(copy, as_of=_BEFORE_EXPIRY)
+    assert any(
+        "packages/cage-client base install resolves langsmith" in v for v in violations
+    )
+    assert any(
+        "packages/cage-client base install resolves orjson" in v for v in violations
+    )
+
+
+def test_client_sdk_lockfile_new_direct_orjson_parent_fails(copy: Path) -> None:
+    client_lock = copy / "packages" / "cage-client" / "uv.lock"
+    text = client_lock.read_text(encoding="utf-8")
+    httpx_pkg = re.search(r'\[\[package\]\]\nname = "httpx"\n', text)
+    assert httpx_pkg is not None
+    deps = text.index("dependencies = [\n", httpx_pkg.end()) + len("dependencies = [\n")
+    client_lock.write_text(
+        text[:deps] + '    { name = "orjson" },\n' + text[deps:],
+        encoding="utf-8",
+    )
+    violations = gate.check(copy, as_of=_BEFORE_EXPIRY)
+    assert any(
+        "packages/cage-client/uv.lock: httpx depends directly on orjson" in v
+        for v in violations
+    )
+
+
 def test_new_direct_orjson_dependent_in_lockfile_fails(copy: Path) -> None:
     lock = copy / "uv.lock"
     text = lock.read_text(encoding="utf-8")
@@ -183,6 +287,21 @@ def test_stale_suppression_after_orjson_upgrade_fails_closed(copy: Path) -> None
     )
     violations = gate.check(copy, as_of=_BEFORE_EXPIRY)
     assert any("stale orjson suppression" in v for v in violations)
+
+
+def test_stale_suppression_after_client_sdk_orjson_upgrade_fails_closed(
+    copy: Path,
+) -> None:
+    _edit(
+        copy / "packages/cage-client/uv.lock",
+        'name = "orjson"\nversion = "3.12.0"',
+        'name = "orjson"\nversion = "3.13.1"',
+    )
+    violations = gate.check(copy, as_of=_BEFORE_EXPIRY)
+    assert any(
+        "stale orjson suppression" in v and "packages/cage-client/uv.lock" in v
+        for v in violations
+    )
 
 
 def test_workflow_suppression_drift_or_missing_expiry_comment_fails(

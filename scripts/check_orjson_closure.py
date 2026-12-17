@@ -13,27 +13,42 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Self-enforcing closure & expiry gate for accepted `orjson` advisories (POAM-2026-311).
+"""Self-enforcing closure & expiry gate for the excluded LangGraph/LangSmith & `orjson` cluster (POAM-2026-311, POAM-2026-316).
 
 CAGE accepts the unpatched `orjson==3.11.9` advisories (`PYSEC-2026-4405`,
-`PYSEC-2026-4403`, `PYSEC-2026-4406`; `CVE-2026-111182`) with an expiry of
-`2027-01-15` strictly because:
+`PYSEC-2026-4403`, `PYSEC-2026-4406`; `POAM-2026-311`, expiring `2027-01-15`)
+and bundled JS lockfile advisories in `langgraph-api==0.16.9`'s
+`langgraph_api/js/yarn.lock` (`GHSA-p4f5-76q4-ffq7` `vite@6.4.5`/`8.1.6`;
+`POAM-2026-316`) strictly because:
 
-1. `orjson` is absent from the base install and from every shipped production
-   container closure (`src/gateway/Dockerfile`, `src/compliance_bridge/Dockerfile`,
-   `src/integrations/inference_stub/Dockerfile`).
-2. In `uv.lock`, only the schema-bound LangGraph/LangSmith packages
+1. `orjson` AND the entire schema-bound LangGraph/LangSmith cluster
    (`langgraph-api`, `langgraph-checkpoint-redis`, `langgraph-sdk`, `langsmith`)
-   depend directly on `orjson`, so attacker-controlled JSON object keys do not
-   reach `orjson.loads()`.
-3. Workflow `--ignore-vuln` suppressions for these three PYSEC IDs in
+   are absent from the base install, every shipped production container
+   closure (`src/gateway/Dockerfile`, `src/compliance_bridge/Dockerfile`,
+   `src/integrations/inference_stub/Dockerfile`), AND the bare / `[http2]`
+   closures of `packages/cage-client/uv.lock`.
+2. In `packages/cage-client/uv.lock` across all extras (including optional
+   `[langgraph]` / `[all]`), `langgraph-api` and `langgraph-checkpoint-redis`
+   remain absent (no `langgraph_api/js/yarn.lock` surface enters the SDK),
+   while `[langgraph]` by design resolves upstream `langgraph-sdk` and
+   `langsmith` (plus transitive `orjson`) confined strictly to `langgraph-sdk`
+   and `langsmith` as direct `orjson` parents.
+3. In root `uv.lock`, only `ALLOWED_ORJSON_DIRECT_PARENTS` (`langgraph-api`,
+   `langgraph-checkpoint-redis`, `langgraph-sdk`, `langsmith`) depend directly on
+   `orjson`, so attacker-controlled JSON object keys do not reach `orjson.loads()`.
+4. Workflow `--ignore-vuln` suppressions for the three PYSEC IDs in
    `.github/workflows/dependency-review.yml` and `.github/workflows/security-scan.yml`
    remain bounded to `DEFAULT_SUPPRESSION_EXPIRY` (`2027-01-15`) and must be
-   removed once `orjson` leaves `uv.lock` or is upgraded past `3.11.9`.
+   removed or re-evaluated once `orjson` leaves either lockfile or moves off
+   its pinned unpatched version (`3.11.9` in root `uv.lock`, `3.12.0` in
+   `packages/cage-client/uv.lock`).
 
-If a dependency change pulls `orjson` into a production image closure, introduces a
-new direct `orjson` dependent, or lets the suppression pass its expiry date, this
-gate fails closed.
+If a dependency change pulls `orjson` or any member of the LangGraph/LangSmith
+cluster into the base install, a production image closure, or `cage-client`
+bare/`[http2]` (even without `orjson`), introduces a new direct `orjson`
+dependent in either lockfile, pulls `langgraph-api` or
+`langgraph-checkpoint-redis` into `packages/cage-client/uv.lock`, or lets the
+suppression pass its expiry date, this gate fails closed.
 """
 
 from __future__ import annotations
@@ -64,9 +79,11 @@ from scripts.check_model_free_install import (  # noqa: E402
 )
 
 GATE_FINDING = "POAM-2026-311"
+CLUSTER_FINDING = "POAM-2026-316"
 DEFAULT_SUPPRESSION_EXPIRY = date(2027, 1, 15)
 DEFAULT_WARNING_WINDOW_DAYS = 14
 UNPATCHED_ORJSON_VERSION = "3.11.9"
+UNPATCHED_CLIENT_SDK_ORJSON_VERSION = "3.12.0"
 SUPPRESSED_ORJSON_VULNS = frozenset(
     {
         "PYSEC-2026-4405",
@@ -87,12 +104,19 @@ ALLOWED_ORJSON_DIRECT_PARENTS = frozenset(
         "langsmith",
     }
 )
+EXCLUDED_CLUSTER_PACKAGES = frozenset({"orjson"}) | ALLOWED_ORJSON_DIRECT_PARENTS
+CLIENT_SDK_PROJECT = "cage-client"
+CLIENT_SDK_CLEAN_EXTRAS: tuple[tuple[str, ...], ...] = ((), ("http2",))
+CLIENT_SDK_EXCLUDED_PACKAGES = frozenset(
+    {"langgraph-api", "langgraph-checkpoint-redis"}
+)
+CLIENT_SDK_ALLOWED_ORJSON_PARENTS = frozenset({"langgraph-sdk", "langsmith"})
 SUPPRESSION_WORKFLOWS: tuple[str, ...] = (
     ".github/workflows/dependency-review.yml",
     ".github/workflows/security-scan.yml",
 )
 
-_FORBIDDEN_PIP_PACKAGES = frozenset({"orjson"}) | ALLOWED_ORJSON_DIRECT_PARENTS
+_FORBIDDEN_PIP_PACKAGES = EXCLUDED_CLUSTER_PACKAGES
 _WORD_BREAKS = " \t\n;|&()<>"
 _IGNORE_VULN_RE = re.compile(r"(?<![\w-])--ignore-vuln(?:=|[ \t]+)([^\s;|&()<>]+)")
 
@@ -208,10 +232,11 @@ def evaluate(
 
     def check_closure(label: str, extras: Iterable[str]) -> None:
         paths = closure(by_name, project_name, extras)
-        if "orjson" in paths:
-            violations.append(
-                f"{label} resolves orjson via {' -> '.join(paths['orjson'])}"
-            )
+        for pkg in sorted(EXCLUDED_CLUSTER_PACKAGES):
+            if pkg in paths:
+                violations.append(
+                    f"{label} resolves {pkg} via {' -> '.join(paths[pkg])}"
+                )
 
     check_closure("base install", ())
 
@@ -242,6 +267,47 @@ def evaluate(
             f"uv.lock: {parent} depends directly on orjson outside allowlisted "
             f"LangGraph/LangSmith callers {sorted(ALLOWED_ORJSON_DIRECT_PARENTS)}"
         )
+
+    client_lock_path = root / "packages" / "cage-client" / "uv.lock"
+    client_locked_orjson: list[str] = []
+    if client_lock_path.is_file():
+        client_by_name = _load_lock(client_lock_path)
+        client_locked_orjson = [
+            str(pkg["version"]) for pkg in client_by_name.get("orjson", [])
+        ]
+        if CLIENT_SDK_PROJECT not in client_by_name:
+            violations.append(
+                f"packages/cage-client/uv.lock has no entry for {CLIENT_SDK_PROJECT}"
+            )
+        else:
+            for client_extras in CLIENT_SDK_CLEAN_EXTRAS:
+                extra_suffix = (
+                    f"[{','.join(client_extras)}]" if client_extras else " base install"
+                )
+                client_paths = closure(
+                    client_by_name, CLIENT_SDK_PROJECT, client_extras
+                )
+                for pkg in sorted(EXCLUDED_CLUSTER_PACKAGES):
+                    if pkg in client_paths:
+                        violations.append(
+                            f"packages/cage-client{extra_suffix} resolves {pkg} via "
+                            f"{' -> '.join(client_paths[pkg])}"
+                        )
+        for pkg in sorted(CLIENT_SDK_EXCLUDED_PACKAGES):
+            if pkg in client_by_name:
+                violations.append(
+                    f"packages/cage-client/uv.lock resolves {pkg} "
+                    f"(forbidden bundled JS lockfile / cluster surface in {CLUSTER_FINDING})"
+                )
+        client_unexpected_parents = sorted(
+            _orjson_direct_parents(client_by_name) - CLIENT_SDK_ALLOWED_ORJSON_PARENTS
+        )
+        for parent in client_unexpected_parents:
+            violations.append(
+                f"packages/cage-client/uv.lock: {parent} depends directly on orjson "
+                f"outside allowlisted [langgraph] callers "
+                f"{sorted(CLIENT_SDK_ALLOWED_ORJSON_PARENTS)}"
+            )
 
     locked_orjson = [str(pkg["version"]) for pkg in by_name.get("orjson", [])]
     workflows_dir = root / ".github" / "workflows"
@@ -299,6 +365,15 @@ def evaluate(
                 f"uv.lock has orjson={locked_orjson or ['absent']} instead of "
                 f"[{UNPATCHED_ORJSON_VERSION!r}]"
             )
+        if client_lock_path.is_file() and client_locked_orjson != [
+            UNPATCHED_CLIENT_SDK_ORJSON_VERSION
+        ]:
+            violations.append(
+                f"stale orjson suppression in {sorted(suppressed_by_workflow)}: "
+                f"packages/cage-client/uv.lock has orjson="
+                f"{client_locked_orjson or ['absent']} instead of "
+                f"[{UNPATCHED_CLIENT_SDK_ORJSON_VERSION!r}]"
+            )
         for rel_wf, ids in sorted(suppressed_by_workflow.items()):
             if rel_wf not in SUPPRESSION_WORKFLOWS:
                 violations.append(
@@ -347,13 +422,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::warning title={GATE_FINDING} orjson suppression expiring::{warning}")
         print(f"⚠️  {warning}")
     if violations:
-        print(f"❌ orjson closure & expiry gate failed ({GATE_FINDING}):")
+        print(
+            f"❌ LangGraph/LangSmith & orjson closure gate failed "
+            f"({GATE_FINDING}, {CLUSTER_FINDING}):"
+        )
         for violation in violations:
             print(f"   • {violation}")
         return 1
     print(
-        f"✅ orjson closure & expiry gate ({GATE_FINDING}): base install and all "
-        f"{len(PRODUCTION_IMAGE_DOCKERFILES)} production image closures exclude orjson; "
+        f"✅ LangGraph/LangSmith & orjson closure gate ({GATE_FINDING}, {CLUSTER_FINDING}): "
+        f"base install, all {len(PRODUCTION_IMAGE_DOCKERFILES)} production images, and "
+        f"cage-client base/[http2] exclude {sorted(EXCLUDED_CLUSTER_PACKAGES)}; "
+        f"cage-client[langgraph] excludes {sorted(CLIENT_SDK_EXCLUDED_PACKAGES)}; "
         f"suppression bounded through {DEFAULT_SUPPRESSION_EXPIRY.isoformat()}."
     )
     return 0
