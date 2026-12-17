@@ -1178,41 +1178,6 @@ def test_enforcing_posture_refuses_assembly_without_configured_tracer(
 # --- Posture: an enforcing EU posture refuses the stub --------------------------
 
 
-@pytest.fixture
-def healthy(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
-    """Every non-jurisdiction probe healthy (mirrors test_startup_posture)."""
-
-    class _Signer:
-        is_kms_active = True
-
-        def validate_ready(self) -> None:
-            return None
-
-    class _Verifier:
-        trust_anchor_kids = ("projects/p/cryptoKeys/reconciler/cryptoKeyVersions/1",)
-
-    class _Redis:
-        def ping_ready(self) -> None:
-            return None
-
-    monkeypatch.setattr(posture_mod, "_signer", lambda: _Signer())
-    monkeypatch.setattr(posture_mod, "_redis", lambda: _Redis())
-    monkeypatch.setattr(posture_mod, "_reconciler_verifier", lambda: _Verifier())
-    monkeypatch.setenv("RECONCILIATION_PROVIDER", "ledger")
-    monkeypatch.setenv(
-        "KMS_GOVERNANCE_KEY",
-        "projects/p/locations/l/keyRings/r/cryptoKeys/cage-gateway-seal-signer",
-    )
-    monkeypatch.setenv(
-        "RECONCILER_KMS_KEY",
-        "projects/p/locations/l/keyRings/r/cryptoKeys/cage-reconciler-snapshot-signer",
-    )
-    monkeypatch.setattr(
-        "src.gateway.governance.routing_seal._USING_DEFAULT_SALT", False
-    )
-    return monkeypatch
-
-
 def _eu_components(provider: Any, posture: DeploymentPosture) -> GovernorComponents:
     return GovernorComponents(
         opa=allow_opa(),
@@ -1229,7 +1194,7 @@ def _eu_components(provider: Any, posture: DeploymentPosture) -> GovernorCompone
     'src.gateway.governance.governor.posture:assert_production_posture#raise PostureViolation(f"startup posture',
 )
 def test_enforcing_eu_posture_refuses_the_stub_provider(
-    healthy: pytest.MonkeyPatch,
+    healthy_posture: pytest.MonkeyPatch,
 ) -> None:
     components = _eu_components(StubNormativeProvider(), DeploymentPosture.PRODUCTION)
     with pytest.raises(
@@ -1239,21 +1204,21 @@ def test_enforcing_eu_posture_refuses_the_stub_provider(
 
 
 def test_enforcing_eu_posture_accepts_a_real_provider(
-    healthy: pytest.MonkeyPatch,
+    healthy_posture: pytest.MonkeyPatch,
 ) -> None:
     components = _eu_components(_FakeProvider(), DeploymentPosture.PRODUCTION)
     assert_production_posture(DeploymentPosture.PRODUCTION, components=components)
 
 
 def test_permissive_eu_posture_logs_but_starts_on_the_stub(
-    healthy: pytest.MonkeyPatch,
+    healthy_posture: pytest.MonkeyPatch,
 ) -> None:
     components = _eu_components(StubNormativeProvider(), DeploymentPosture.DEV)
     assert_production_posture(DeploymentPosture.DEV, components=components)
 
 
 def test_non_eu_posture_has_no_jurisdiction_requirement(
-    healthy: pytest.MonkeyPatch,
+    healthy_posture: pytest.MonkeyPatch,
 ) -> None:
     components = GovernorComponents(
         opa=allow_opa(),

@@ -1245,6 +1245,84 @@ def mock_gateway_client(monkeypatch):
 
 
 @pytest.fixture()
+def otel_tracer_provider(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    """Install a real SDK TracerProvider for tests that explicitly request it.
+
+    Not autouse — request this fixture explicitly so OTel dependencies stay
+    visible at the test signature instead of relying on directory conftest
+    order.
+    """
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+
+    from src.gateway.governance.governor import governor as governor_module
+    from src.gateway.governance.governor.stages import (
+        domain_tiers as domain_tiers_module,
+    )
+
+    provider = TracerProvider()
+    monkeypatch.setenv("OTEL_TRACES_EXPORTER", "memory")
+    monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
+    monkeypatch.setattr(
+        governor_module,
+        "tracer",
+        provider.get_tracer(governor_module.__name__),
+    )
+    monkeypatch.setattr(
+        domain_tiers_module,
+        "tracer",
+        provider.get_tracer(domain_tiers_module.__name__),
+    )
+    return monkeypatch
+
+
+@pytest.fixture()
+def healthy_posture(
+    monkeypatch: pytest.MonkeyPatch,
+    otel_tracer_provider: pytest.MonkeyPatch,
+) -> pytest.MonkeyPatch:
+    """Wire every startup posture probe healthy for explicit opt-in posture tests.
+
+    Not autouse — request this fixture explicitly instead of duplicating
+    ``_Signer`` / ``_Redis`` / ``_Verifier`` stubs per module.
+    """
+    from opentelemetry import trace
+
+    from src.gateway.governance.governor import posture as posture_mod
+
+    class _Signer:
+        is_kms_active = True
+
+        def validate_ready(self) -> None:
+            return None
+
+    class _Verifier:
+        trust_anchor_kids = ("projects/p/cryptoKeys/reconciler/cryptoKeyVersions/1",)
+
+    class _Redis:
+        def ping_ready(self) -> None:
+            return None
+
+    assert not isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider)
+    monkeypatch.setattr(posture_mod, "_signer", lambda: _Signer())
+    monkeypatch.setattr(posture_mod, "_redis", lambda: _Redis())
+    monkeypatch.setattr(posture_mod, "_reconciler_verifier", lambda: _Verifier())
+    monkeypatch.setenv("RECONCILIATION_PROVIDER", "ledger")
+    monkeypatch.setenv(
+        "KMS_GOVERNANCE_KEY",
+        "projects/p/locations/l/keyRings/r/cryptoKeys/cage-gateway-seal-signer",
+    )
+    monkeypatch.setenv(
+        "RECONCILER_KMS_KEY",
+        "projects/p/locations/l/keyRings/r/cryptoKeys/cage-reconciler-snapshot-signer",
+    )
+    monkeypatch.setattr(
+        "src.gateway.governance.routing_seal._USING_DEFAULT_SALT", False
+    )
+    return monkeypatch
+
+
+@pytest.fixture()
 def mock_gateway_client_denied(monkeypatch):
     """Stub GatewayClient.validate_action to return a DENIED verdict.
 

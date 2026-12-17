@@ -334,6 +334,7 @@ def test_bootstrap_registers_the_domain_overlays(
 
 def test_bootstrap_refuses_unfilled_engine_slots(
     monkeypatch: pytest.MonkeyPatch,
+    otel_tracer_provider: pytest.MonkeyPatch,
 ) -> None:
     from src.gateway.governance import plugin_loader
     from src.gateway.governance.governor.bootstrap import bootstrap_governor
