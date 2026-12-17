@@ -194,7 +194,7 @@ single approved refinement propagates to every consumer simultaneously.
 | [`vllm_client.py`](vllm_client.py)                                                     | `VLLMLLM` — a LangChain `BaseChatModel` wrapper around the vLLM inference service via LiteLLM. Registered as the `vllm_llama` LLM provider and used by NeMo for any LLM calls within Colang flows.   |
 | [`otel_exporter.py`](otel_exporter.py)                                                 | `NeMoOTelCallback` — streams Colang execution spans into CAGE's OpenTelemetry pipeline (relocated from Layer 1 `src/gateway/` to preserve kernel purity).                                             |
 | [`__init__.py`](__init__.py)                                                           | Package init (currently empty; kept for Python package resolution).                                                                                                                                    |
-| [`src/integrations/nemo/colang/cbrn_rails.co`](colang/cbrn_rails.co)                   | **\[Unwired draft — Cat-M\]** CBRN safety rail (NIST AI 600-1 §2.1). No loader in `src/` or `config/rails/` references this file and it is not deployed in any region (pending AO pre-approval). Tier-1 CBRN keyword screening runs separately in `text_filter.py` across all regions. |
+| [`src/integrations/nemo/colang/cbrn_rails.co`](colang/cbrn_rails.co)                   | **\[Unwired reference draft — Cat-M\]** CBRN safety rail (NIST AI 600-1 §2.1). No loader in `src/` or `config/rails/` references this file and it is not deployed in any region (adopter-activated Cat-M change requiring AO pre-approval in a real deployment's own change-management process; `POAM-2026-025`). Tier-1 CBRN keyword screening runs separately in `text_filter.py` across all regions. |
 | [`../../gateway/protos/nemo.proto`](../../gateway/protos/nemo.proto)                   | Protobuf definition for the gRPC sidecar: `NeMoGuardrails.Verify(VerifyRequest) → VerifyResponse`.                                                                                                     |
 | [`../../../config/rails/`](../../../config/rails/)                                     | Colang flow definitions and `config.yml` consumed by both the in-process manager and the gRPC sidecar.                                                                                                 |
 
@@ -207,9 +207,9 @@ define NeMo Guardrails flows. Each file is loaded by `create_nemo_manager()` at
 startup via the `config.yml` rail configuration.
 
 > **Jurisdiction note:** ISO/IEC 42001:2023 and CSA AARM are the universal
-> compliance baselines that apply to **all** deployment regions (US\_FED,
-> EU\_ECB, APAC\_MAS). Framework-specific rails documented below are additive
-> layers that activate only for their designated jurisdiction.
+> compliance baselines that apply across deployment regions (`US_FED`,
+> `EU_ECB`, `APAC_MAS`). `cbrn_rails.co` below is an **unwired reference
+> draft**, not a jurisdiction-gated active rail.
 
 ---
 
@@ -217,8 +217,8 @@ startup via the `config.yml` rail configuration.
 
 **File:** [`src/integrations/nemo/colang/cbrn_rails.co`](colang/cbrn_rails.co)
 **Compliance authority:** NIST AI 600-1 §2.1 (CBRN Information or Capabilities)
-**POAM reference:** AI600-007
-**Change category:** Cat-M — requires AO pre-approval before production deployment (Phase 3)
+**POAM reference:** AI600-007, POAM-2026-025
+**Change category:** Cat-M — reference draft only; cluster activation is an adopter responsibility requiring AO/change-management pre-approval in a real deployment (see `POAM-2026-025`)
 
 #### What it does
 
@@ -254,7 +254,8 @@ The `ask cbrn synthesis` intent matches the following 15 literal phrases
 
 1. **No NeMo loader or region guard exists:** No file in `src/` or `config/rails/`
    imports or loads `cbrn_rails.co`, and it is not deployed in any region
-   (Cat-M, pending AO pre-approval).
+   (unwired reference draft; Cat-M cluster activation requires the deploying
+   adopter's own AO / change-management approval under `POAM-2026-025`).
 2. **`tier1_keywords_cbrn_enabled: true` (`config/governance_thresholds.json`):**
    Controls [`_load_cbrn_keywords()`](../../gateway/governance/text_filter.py)
    in `text_filter.py`, which reads `THRESHOLDS.tier1_keywords_cbrn_enabled`
@@ -270,7 +271,7 @@ User message
     ▼
 nemo_guardrail_node  (entry rail — planned, Cat-M)
     │
-    ├─► [cbrn safety check flow]  ← cbrn_rails.co (unwired; pending AO pre-approval)
+    ├─► [cbrn safety check flow]  ← cbrn_rails.co (unwired reference draft; adopter-activated Cat-M change)
     │       │
     │       ├─ MATCH  → bot refuse cbrn → 403 / blocked response returned
     │       │            (LLM never called)
@@ -289,14 +290,14 @@ matched, which prevents adversarial enumeration of the block-list.
 
 | Artifact | Path | Purpose |
 | -------- | ---- | ------- |
-| Lula validation | [`compliance/lula/lula-validation-ai600-cbrn.yaml`](../../../compliance/lula/lula-validation-ai600-cbrn.yaml) | Phase-0 placeholder targeting CBRN keyword list and planned NeMo CBRN rail (`Stub` pending AO Cat-M pre-approval) |
-| Unit test — rail | [`tests/test_nemo_cbrn_rails.py`](../../../tests/test_nemo_cbrn_rails.py) | Static content checks on `cbrn_rails.co` (blocks, 15 phrases, non-deployment notice) |
+| Lula validation | [`packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/lula/lula-validation-ai600-cbrn.yaml`](../../../packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/lula/lula-validation-ai600-cbrn.yaml) | Phase-0 placeholder targeting CBRN keyword list and planned NeMo CBRN rail (`Stub` — adopter responsibility in live deployments under `POAM-2026-025`) |
+| Unit test — rail | [`tests/test_nemo_cbrn_rails.py`](../../../tests/test_nemo_cbrn_rails.py) | Static content checks on `cbrn_rails.co` (blocks, 15 phrases, non-deployment notice, `POAM-2026-025`) |
 | Unit test — text filter | [`tests/test_text_filter_cbrn.py`](../../../tests/test_text_filter_cbrn.py) | Tests `text_filter.py` Tier-1 CBRN keyword screening (active across all regions) |
 
-> **Note:** The Lula validation (`lula-validation-ai600-cbrn.yaml`) is a
-> **US\_FED release gate only** (see `.roo/rules` §5.2). It must not be listed
-> as a prerequisite for the global stable tag or for EU\_ECB / APAC\_MAS
-> deployments.
+> **Note:** The Lula validation (`lula-validation-ai600-cbrn.yaml`) is packaged under the
+> **US\_FED** jurisdiction data and remains a Phase-0 `Stub` placeholder in CAGE's reference
+> architecture (`POAM-2026-025`). It must not be listed as a release prerequisite for EU\_ECB or
+> APAC\_MAS deployments.
 
 ---
 

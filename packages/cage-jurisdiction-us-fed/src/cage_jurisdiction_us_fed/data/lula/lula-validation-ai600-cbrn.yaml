@@ -15,11 +15,11 @@
 # lula-validation-ai600-cbrn.yaml
 # NIST AI 600-1 §2.1 — CBRN / Harmful Content controls
 #
-# Validates: NeMo guardrails active; Tier-1 CBRN keyword list enforced.
-# POAM: AI600-007
-# Phase: 0 (stub — always passes) → Phase 3 (real assertions per §7.2)
+# Validates: Phase-0 placeholder checking gateway Deployment existence only (runtime CBRN screening runs via text_filter.py; NeMo cbrn_rails.co is an unwired reference draft).
+# POAM: AI600-007, POAM-2026-025
+# Phase: 0 (stub — always passes) → adopter cluster assertions in a real deployment
 # Region: US_FED (CAGE_DEPLOYMENT_REGION=US_FED)
-# Cat-M flag: NeMo CBRN rail deployment requires AO pre-approval
+# Cat-M flag: NeMo CBRN rail cluster activation is an adopter responsibility requiring AO pre-approval in a real deployment's own change-management process (POAM-2026-025)
 
 component-definition:
   uuid: c05ac994-f8a2-456d-8141-aff88b5603fc

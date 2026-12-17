@@ -438,7 +438,7 @@ The NeMo integration is now a complete subsystem with the following components:
 | [`src/integrations/nemo/actions.py`](../../src/integrations/nemo/actions.py) | Custom Colang actions: STPA check, CBF check, OPA check — injected via context to avoid re-entrant loops |
 | [`src/integrations/nemo/server.py`](../../src/integrations/nemo/server.py) | Standalone Colang runtime for external callers (`nemo-service` pod) |
 | [`src/integrations/nemo/vllm_client.py`](../../src/integrations/nemo/vllm_client.py) | Async vLLM client used by NeMo actions for LLM inference |
-| [`src/integrations/nemo/colang/cbrn_rails.co`](../../src/integrations/nemo/colang/cbrn_rails.co) | CBRN (Chemical, Biological, Radiological, Nuclear) Colang draft rail — unwired (no loader in `src/`, not deployed in any region; Cat-M change requiring AO pre-approval). Tier-1 CBRN keyword screening in [`text_filter.py`](../../src/gateway/governance/text_filter.py) runs across all regions (`US_FED`-scoping open). |
+| [`src/integrations/nemo/colang/cbrn_rails.co`](../../src/integrations/nemo/colang/cbrn_rails.co) | CBRN (Chemical, Biological, Radiological, Nuclear) Colang draft rail — unwired reference content (no loader in `src/`, not deployed in any region; Cat-M cluster activation belongs to a real deployment's own change-management / AO approval process under `POAM-2026-025`). Tier-1 CBRN keyword screening in [`text_filter.py`](../../src/gateway/governance/text_filter.py) runs across all regions (`US_FED`-scoping open). |
 
 ### NIST AI 600-1 Compliance Gates (Phases 0–3)
 
@@ -446,7 +446,7 @@ All four phases of the NIST AI 600-1 implementation are now complete. The follow
 
 | Phase | Control | Manifest | Status |
 |-------|---------|----------|--------|
-| Phase 0 | §2.1 CBRN / Harmful Content | `lula-validation-ai600-cbrn.yaml` | 🔶 Stub (Cat-M: AO pre-approval required) |
+| Phase 0 | §2.1 CBRN / Harmful Content | `lula-validation-ai600-cbrn.yaml` | 🔶 Stub (adopter-activated Cat-M reference; `POAM-2026-025`) |
 | Phase 1 | §2.2 Confabulation | `lula-validation-ai600-confabulation.yaml` | 🔶 Stub (requires Langfuse metric) |
 | Phase 2 | §2.4 Data Privacy | `lula-validation-ai600-data-privacy.yaml` | ✅ Active |
 | Phase 2 | §2.9 Prompt Injection | `lula-validation-ai600-prompt-injection.yaml` | 🔶 Stub |

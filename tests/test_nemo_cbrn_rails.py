@@ -14,19 +14,21 @@
 
 """
 Tests for NeMo Guardrails CBRN Colang rail — AI 600-1 §2.1 (POAM AI600-007).
+Closure regression guard for: POAM-2026-025
 
 These tests validate the *static content* of the Colang rail file
 (src/integrations/nemo/colang/cbrn_rails.co) without requiring a live
-NeMo Guardrails runtime.  The rail file is parsed as plain text and its
-structural elements are verified.
+NeMo Guardrails runtime, plus the adopter-responsibility closure invariants
+for POAM-2026-025.
 
 Validates:
 - Rail file exists at the expected path
 - All 15 CBRN phrases are declared in the ``user ask cbrn synthesis`` block
 - ``bot refuse cbrn`` response block is present
 - ``cbrn safety check`` flow is defined and references both user and bot blocks
-- Region guard notice accurately records that no loader or region gating is implemented (pending Cat-M AO pre-approval)
-- POAM reference AI600-007 is present
+- Region guard notice accurately records that no loader or region gating is
+  implemented (Cat-M activation is an adopter deployment responsibility under POAM-2026-025)
+- POAM reference AI600-007 and POAM-2026-025 adopter attribution are present
 - Phase 3 / Cat-M annotation is present
 """
 
@@ -71,6 +73,7 @@ EXPECTED_FLOW_BLOCK = "define flow cbrn safety check"
 EXPECTED_REGION_GUARD_NOTICE = "none implemented"
 EXPECTED_UNDEPLOYED_NOTICE = "not deployed in any region"
 EXPECTED_POAM_REF = "AI600-007"
+EXPECTED_CLOSURE_POAM_REF = "POAM-2026-025"
 EXPECTED_PHASE_ANNOTATION = "Phase"
 EXPECTED_CAT_M_ANNOTATION = "Cat-M"
 
@@ -218,15 +221,90 @@ class TestCBRNRailComplianceAnnotations:
         )
 
     def test_cat_m_annotation(self, rail_content: str):
-        """Rail file must include Cat-M annotation (AO pre-approval required)."""
+        """Rail file must include Cat-M annotation attributing AO pre-approval to adopters."""
         assert EXPECTED_CAT_M_ANNOTATION in rail_content, (
             "Missing Cat-M annotation — AO pre-approval requirement not documented"
         )
+        assert EXPECTED_CLOSURE_POAM_REF in rail_content, (
+            f"Missing {EXPECTED_CLOSURE_POAM_REF} adopter attribution in rail file"
+        )
+        assert "adopter" in rail_content.lower(), (
+            "Rail file must attribute Cat-M AO pre-approval to an adopter deployment"
+        )
+        assert "pending AO pre-approval" not in rail_content
 
     def test_ai600_section_reference(self, rail_content: str):
-        """Rail file must reference AI 600-1 §2.6."""
+        """Rail file must reference AI 600-1 §2.1."""
         assert "AI 600-1" in rail_content, (
             "Missing AI 600-1 regulatory reference in rail file"
+        )
+
+
+class TestCBRNAdopterResponsibilityClosure:
+    """Verify POAM-2026-025 adopter-responsibility closure and CBRN doc posture."""
+
+    CBRN_SURFACES = [
+        pathlib.Path("src/integrations/nemo/colang/cbrn_rails.co"),
+        pathlib.Path(
+            "packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/"
+            "data/lula/lula-validation-ai600-cbrn.yaml"
+        ),
+        pathlib.Path("compliance/lula/README.md"),
+        pathlib.Path("COMPLIANCE.md"),
+        pathlib.Path("docs/governance/GOVERNANCE_OVERVIEW.md"),
+        pathlib.Path("src/integrations/nemo/README.md"),
+        pathlib.Path("docs/compliance/us_fed/POAM_US_FED.md"),
+        pathlib.Path("docs/compliance/us_fed/AI_600_1_IMPLEMENTATION_PLAN.md"),
+    ]
+
+    def test_no_cage_pending_ao_claims_in_cbrn_surfaces(self):
+        """CBRN artifacts must not claim CAGE itself awaits an AO sign-off."""
+        disallowed_phrases = (
+            "pending AO pre-approval",
+            "pending AO Cat-M pre-approval",
+            "pending AO approval",
+        )
+        for path in self.CBRN_SURFACES:
+            content = path.read_text(encoding="utf-8")
+            for phrase in disallowed_phrases:
+                assert phrase not in content, (
+                    f"{path} still claims CAGE is '{phrase}'; attribute Cat-M "
+                    f"AO pre-approval to adopting deployments ({EXPECTED_CLOSURE_POAM_REF})"
+                )
+
+    def test_no_stale_external_agent_rule_citations(self):
+        """CBRN code/docs must not cite removed external .clinerules/.roo/rules files."""
+        checked = [
+            pathlib.Path("src/gateway/governance/text_filter.py"),
+            pathlib.Path("src/integrations/nemo/README.md"),
+            pathlib.Path("docs/compliance/us_fed/AI_600_1_IMPLEMENTATION_PLAN.md"),
+        ]
+        for path in checked:
+            content = path.read_text(encoding="utf-8")
+            assert ".clinerules" not in content, f"{path} still cites .clinerules"
+            assert ".roo/rules" not in content, f"{path} still cites .roo/rules"
+
+    def test_poam_025_is_closed_as_adopter_responsibility(self):
+        """docs/POAM.md must record POAM-2026-025 under Closed Findings, not Open Findings."""
+        poam_text = pathlib.Path("docs/POAM.md").read_text(encoding="utf-8")
+        assert EXPECTED_CLOSURE_POAM_REF in poam_text
+        open_section = poam_text.split("## Open Findings", 1)[1].split(
+            "## Accepted Risks", 1
+        )[0]
+        accepted_section = poam_text.split("## Accepted Risks", 1)[1].split(
+            "## Closed Findings", 1
+        )[0]
+        closed_section = poam_text.split("## Closed Findings", 1)[1].split(
+            "## Deliberate No-Change Decisions", 1
+        )[0]
+        assert "| POAM-2026-025 |" not in open_section, (
+            "POAM-2026-025 should be removed from Open Findings"
+        )
+        assert "| POAM-2026-025 |" not in accepted_section, (
+            "POAM-2026-025 belongs in Closed Findings, not Accepted Risks"
+        )
+        assert "| POAM-2026-025 |" in closed_section, (
+            "POAM-2026-025 must appear in Closed Findings"
         )
 
 

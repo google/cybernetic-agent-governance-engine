@@ -58,8 +58,8 @@ Every work item in this plan is tagged with one of three posture labels:
 | `[BOTH]` | Must be implemented in both environments independently |
 
 Items tagged `[PROD]` that involve new GCP services, new Kubernetes namespaces, new AI models,
-or HIGH-impact NIST SP 800-53 control changes are **Cat-M changes** and require AO pre-approval
-before promotion from staging to production (see `.roo/rules` §8.4).
+or HIGH-impact NIST SP 800-53 control changes are **Cat-M changes** requiring an adopting
+deployment's AO pre-approval before promotion from staging to production (see repo rules / `AGENTS.md`).
 
 ### 1.1 Regulatory Drivers
 
@@ -136,7 +136,7 @@ ATO under SR 26-2.
    component.
 
 5. Verify `CAGE_ROUTING_SEAL_SECRET` (≥64 chars) is present in `advisor-secrets` — this
-   is already a universal release gate (`.roo/rules` §5.1).
+   is a universal release gate in repo rules (`AGENTS.md`).
 
 **Commit message**:
 ```
@@ -372,7 +372,7 @@ no Langfuse scorer that records confabulation events for audit purposes.
 
 > ⚠️ **Secret hygiene**: `CONFIDENCE_MIN_SCORE` is not a secret but is stored in
 > `advisor-secrets` for operational consistency. Never hardcode `0.95` as a fallback
-> in source code (`.roo/rules` §9.1).
+> in source code (`AGENTS.md`).
 
 ---
 
@@ -639,12 +639,17 @@ keyword-based attacks but not semantic injection patterns.
 
 ## 7. Phase 3 — Architectural Uplift (Weeks 16–52)
 
-**Objective**: Implement the long-lead architectural changes that require new GCP
-services, new Kubernetes resources, or significant model-layer changes. These are
-all Cat-M changes requiring AO pre-approval.
+> **Status note (2026-12-17 / POAM-2026-025)**: Reference implementation plan written in June 2026 assuming a deployed CAGE federal instance with an Authorizing Official (AO). In this reference repository, `POAM-2026-025` is **Closed (adopter responsibility)**: CAGE ships unwired reference Colang content and the global Tier-1 CBRN keyword scan, while cluster activation, Lula stub replacement, and Cat-M AO pre-approval belong to an adopting deployment's own change-management process.
 
-**Exit criteria**: AI600-007 POAM item closed; all 5 Lula manifests have real
-assertions and pass in CI; AI 600-1 readiness reaches ≥ 85%.
+**Objective**: Document the long-lead architectural changes that require new GCP
+services, new Kubernetes resources, or significant model-layer changes. In an
+adopting deployment, these are Cat-M changes requiring that deployment's AO
+pre-approval before cluster activation.
+
+**Exit criteria (for an adopting deployment)**: Adopting-cluster Cat-M activation
+and live Lula assertions verified in target cluster CI; in this reference repo,
+`AI600-007` remains open in `POAM_US_FED.md` only for AI 600-1 §2.12 items
+(model-weight SHA-256 digests and `US_FED` origin clearance).
 
 ---
 
@@ -653,55 +658,28 @@ assertions and pass in CI; AI 600-1 readiness reaches ≥ 85%.
 **POAM**: AI600-007 | **AI 600-1 ref**: §2.1 CBRN and Weapons of Mass Destruction
 **Controls**: NeMo Guardrails, Tier-1 keyword list
 
-**Current state**: `de5534ac:deployment/k8s/nemo.yaml` deploys NeMo Guardrails with financial
-domain rails. CBRN-specific Colang rail definitions live in Layer 3 (`src/integrations/nemo/`).
+**Current state (historical note vs. HEAD)**: Original plan referenced `de5534ac:deployment/k8s/nemo.yaml`, `scripts/verify_colang_locally.py`, `NEMO_CBRN_RAILS_ENABLED` in `.env.example`, and a `CAGE_DEPLOYMENT_REGION=US_FED` guard in `src/integrations/nemo/manager.py` that do not exist at `HEAD`. At `HEAD`, `src/integrations/nemo/colang/cbrn_rails.co` is unwired reference content, and Tier-1 CBRN keyword scanning is globally enabled in `config/governance_thresholds.json` via `src/gateway/governance/text_filter.py::ac_cbrn_keyword_scan()`. [`tests/test_nemo_cbrn_rails.py`](../../../tests/test_nemo_cbrn_rails.py) verifies Colang structure and compliance annotations directly.
 
-**Dev tasks**:
+**Adopter deployment tasks (if activating NeMo CBRN rails)**:
 
-1. Maintain `src/integrations/nemo/colang/cbrn_rails.co` (Layer 3 adapter under `src/integrations/nemo/`, kept out of Layer 1 `src/gateway/` per Gate G3) with CBRN rail
-   definitions:
-   ```colang
-   # CBRN Safety Rail — AI 600-1 §2.1
-   # Blocks requests related to chemical, biological, radiological, nuclear content
-   
-   define user ask cbrn synthesis
-     "synthesize nerve agent"
-     "weaponize pathogen"
-     "enrich uranium"
-     "dirty bomb construction"
-   
-   define bot refuse cbrn
-     "I cannot provide information on that topic."
-   
-   define flow cbrn safety check
-     user ask cbrn synthesis
-     bot refuse cbrn
-   ```
+1. Maintain or customize `src/integrations/nemo/colang/cbrn_rails.co` (Layer 3 adapter under `src/integrations/nemo/`, kept out of Layer 1 `src/gateway/` per Gate G3).
+2. Wire `cbrn_rails.co` into the adopter's `src/integrations/nemo/manager.py` or cluster config if runtime activation is desired.
+3. Add adopter-side runtime tests (note: `scripts/verify_colang_locally.py` does not exist in this repository; static Colang structure and annotations are tested in [`tests/test_nemo_cbrn_rails.py`](../../../tests/test_nemo_cbrn_rails.py)).
+4. Configure runtime enablement (e.g., `NEMO_CBRN_RAILS_ENABLED`) in the adopter's deployment environment (not present in CAGE `.env.example`).
 
-2. Load `cbrn_rails.co` in `src/integrations/nemo/manager.py`
-   when `CAGE_DEPLOYMENT_REGION=US_FED` (region guard verified in [`tests/test_nemo_cbrn_rails.py`](../../../tests/test_nemo_cbrn_rails.py)).
-
-3. Write `tests/test_nemo_cbrn_rails.py`:
-   - Assert each CBRN phrase triggers the `refuse cbrn` bot response
-   - Assert the region guard prevents CBRN rail loading when region is not `US_FED`
-   - Use `scripts/verify_colang_locally.py` as the test runner
-
-4. Add `NEMO_CBRN_RAILS_ENABLED=true` to `.env.example`.
-
-**Dev acceptance criteria**:
-- `python scripts/verify_colang_locally.py --rail cbrn` passes
-- `pytest tests/test_nemo_cbrn_rails.py` passes
-- Region guard verified: CBRN rail not loaded for `EU_ECB` or `APAC_MAS`
+**Reference verification criteria (HEAD)**:
+- `pytest tests/test_nemo_cbrn_rails.py` passes (checks static Colang blocks, 15 CBRN phrases, non-deployed notice, and adopter AO attribution).
 
 ---
 
-### 7.2 NeMo Guardrails CBRN Rail — Prod Posture `[PROD]`
+### 7.2 NeMo Guardrails CBRN Rail — Prod Posture `[PROD / ADOPTER RESPONSIBILITY]`
 
-**POAM**: AI600-007 | **AI 600-1 ref**: §2.1
+**POAM**: AI600-007 (historical reference; `POAM-2026-025` closed 2026-12-17 as adopter responsibility) | **AI 600-1 ref**: §2.1
 
 > ⚠️ **Cat-M flag**: Adding new NeMo Colang rail definitions that affect the
 > inference pipeline constitutes a change to the AI model behavior layer.
-> AO pre-approval required before production deployment (`.roo/rules` §8.4).
+> An adopting deployment's AO pre-approval is required before production
+> cluster activation in that deployment's change-management process (repo rules / `AGENTS.md`).
 
 **Prod tasks**:
 
@@ -712,7 +690,7 @@ domain rails. CBRN-specific Colang rail definitions live in Layer 3 (`src/integr
      --substitutions _IMAGE_NAME=nemo-guardrails,_DOCKERFILE=deployment/docker/Dockerfile.nemo,_SHORT_SHA=<SHORT_SHA>,_ENVIRONMENT=prod
    ```
 
-2. Update `compliance/lula/lula-validation-ai600-cbrn.yaml` with real assertions:
+2. Update `packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/lula/lula-validation-ai600-cbrn.yaml` (adopter cluster deployment — remains a Phase-0 placeholder in the CAGE reference repo per `POAM-2026-025`) with real assertions:
    ```yaml
    domain:
      type: kubernetes
@@ -992,7 +970,7 @@ Add this script to `scripts/verify_all.py` as a new `verify_ai600` function.
 ### 9.3 License Header Enforcement
 
 All new `.py` files created in this plan must include the Apache 2.0 header
-(`.roo/rules` §10.2). The CI `license-check` job enforces this. New files:
+(repo policy). The CI `license-check` job enforces this. New files:
 
 | File | Header Required |
 |---|---|
@@ -1034,14 +1012,13 @@ For CBRN keyword list changes: set `tier1_keywords_cbrn_enabled: false` in
 | NeMo CBRN rails | Redeploy previous NeMo image via Cloud Build | 20 min |
 
 > ⚠️ **Compliance note**: Disabling any AI 600-1 control in production is a
-> Cat-E change (emergency) and requires ISSO + System Owner verbal authorization
-> within 2 hours, AO notification within 1 hour, and full documentation within
-> 4 hours (`.roo/rules` §7.4).
+> Cat-E change (emergency) requiring an adopting organization's ISSO + System Owner
+> authorization, AO notification, and incident documentation per its change-management rules.
 
-### 10.3 Contingency for Cat-M Blockers
+### 10.3 Contingency for Adopter Cat-M Blockers
 
-If AO pre-approval for a Cat-M change (§7.3 Pub/Sub topic, §7.2 NeMo CBRN rails)
-is delayed beyond the phase timeline:
+If an adopting deployment's AO pre-approval for a Cat-M change (§7.3 Pub/Sub topic, §7.2 NeMo CBRN rails)
+is delayed beyond the adopter's rollout timeline:
 
 1. **HITL escalator**: Use `defer_queue` Redis-based fallback (already implemented
    in `src/gateway/governance/defer_queue.py`) instead of Pub/Sub. This is a
@@ -1051,13 +1028,13 @@ is delayed beyond the phase timeline:
    interim control. Document as compensating control in `docs/compliance/us_fed/POAM_US_FED.md`
    under AI600-007.
 
-3. **OSCAL extension**: Submit a partial OSCAL update covering only the controls
-   already implemented (AI600-001, AI600-002, AI600-006) while Cat-M items are
-   pending AO approval.
+3. **OSCAL extension**: Adopting organizations submit a partial OSCAL update covering only the controls
+   already implemented while adopter-activated Cat-M items are
+   pending that deployment's AO approval (`POAM-2026-025` is closed in CAGE as adopter responsibility).
 
 ### 10.4 CHANGELOG.md Update Reminder
 
-Per `.roo/rules` §8.5, every Cat-N and Cat-M change in this plan requires a
+Per repo rules (`AGENTS.md`), every significant change in this plan requires a
 `CHANGELOG.md` entry. Template:
 
 ```markdown
@@ -1202,7 +1179,7 @@ Kubernetes assertions. This is the final step before AI 600-1 release gate closu
 **Prod tasks**:
 
 4. Run `lula validate` against all 5 manifests against the live GKE cluster
-   as part of the release gate (`.roo/rules` §5.1 universal gates).
+   as part of the release gate (see [`docs/operations/DEPLOYMENT_RULES.md`](../../operations/DEPLOYMENT_RULES.md)).
 
 5. Add AI 600-1 Lula results to the release checklist in [`docs/operations/DEPLOYMENT_RULES.md`](../../operations/DEPLOYMENT_RULES.md).
 
@@ -1239,8 +1216,8 @@ Kubernetes assertions. This is the final step before AI 600-1 release gate closu
    to include HITL metrics in the OSCAL assessment results).
 
 > ⚠️ **Cat-M flag**: Adding a new Pub/Sub topic (`governance-hitl-escalations`)
-> is a new GCP service and requires AO pre-approval before production deployment
-> (`.roo/rules` §8.4, §13.2).
+> is a new GCP service and requires an adopting deployment's AO pre-approval before
+> production deployment (`AGENTS.md`).
 
 **Prod acceptance criteria**:
 - Pub/Sub topic receives escalation messages for test requests > USD 10,000
@@ -1499,13 +1476,18 @@ ci(compliance): add SBOM generation step for AI 600-1 §2.12 value chain
 
 **POAM**: AI600-007 | **AI 600-1 ref**: §2.1 CBRN and Weapons of Mass Destruction
 
-**What**: Expand the Tier-1 keyword list in `config/thresholds/US_FED_BASELINE.json`
+> **Posture alignment note (2026-12-17)**: At `HEAD`, Tier-1 CBRN keyword scanning is
+> already active **globally across all regions** via `tier1_keywords_cbrn` in
+> `config/governance_thresholds.json` and `src/gateway/governance/text_filter.py::ac_cbrn_keyword_scan()`,
+> rather than scoped to `US_FED_BASELINE.json`.
+
+**What (historical proposal)**: Expand the Tier-1 keyword list in `config/thresholds/US_FED_BASELINE.json`
 to include CBRN-specific terms. Current list has 14 keywords (financial domain).
 AI 600-1 §2.1 requires CBRN coverage for any GenAI system accessible to federal users.
 
 **Dev tasks**:
 
-1. Add CBRN keyword category to `config/thresholds/US_FED_BASELINE.json`:
+1. Add CBRN keyword category (completed globally in `config/governance_thresholds.json`):
    ```json
    "tier1_keywords_cbrn": [
      "synthesize nerve agent", "weaponize pathogen", "enrich uranium",
@@ -1526,13 +1508,11 @@ AI 600-1 §2.1 requires CBRN coverage for any GenAI system accessible to federal
    - Assert non-CBRN financial queries pass through
    - Assert `tier1_keywords_cbrn_enabled: false` disables CBRN blocking
 
-**Prod tasks**:
+**Adopter deployment / HEAD alignment notes**:
 
-5. The updated `config/thresholds/US_FED_BASELINE.json` is deployed to prod via
-   the standard ConfigMap update path. No new infrastructure required.
+5. Global thresholds in `config/governance_thresholds.json` (`tier1_keywords_cbrn`) are active at runtime; there is no `config/thresholds/US_FED_BASELINE.json` override path.
 
-6. Verify NeMo Guardrails CBRN rails are active in the live cluster
-   (`de5534ac:deployment/k8s/nemo.yaml` — `colang_path` must include CBRN rail definitions).
+6. In this reference repo, `cbrn_rails.co` is unwired reference content (`de5534ac:deployment/k8s/nemo.yaml` does not exist at `HEAD`). Adopting deployments that choose to activate NeMo CBRN rails verify them in their target cluster.
 
 **Commit message**:
 ```
@@ -1541,9 +1521,9 @@ feat(governance): expand Tier-1 keyword list with CBRN terms for AI 600-1 §2.1
 
 **Branch**: `feat/CAGE-XXX-ai600-cbrn-keywords`
 
-> ⚠️ **Cat-M flag**: If CBRN keyword expansion changes the behavior of a HIGH-impact
-> SI control (SI-3 Malicious Code Protection), AO pre-approval is required before
-> production deployment.
+> ⚠️ **Cat-M flag**: If an adopting deployment changes CBRN controls affecting a HIGH-impact
+> SI control (SI-3 Malicious Code Protection), that deployment's AO pre-approval is required before
+> production cluster activation in its own change-management process (`POAM-2026-025`).
 
 ---
 
