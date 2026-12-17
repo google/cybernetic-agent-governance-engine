@@ -50,6 +50,7 @@ class Repo:
     c1: str  # main, 2026-01-05 (squash of #12)
     c2: str  # main, rebased: author 2026-01-01, committer 2026-01-06
     digits: str  # main, all-digit 8-char abbreviation, 2026-01-07
+    utc_straddle: str  # main, 2026-12-02T19:59:09-05:00 (2026-12-03T00:59:09Z)
     head: str  # kept feature-branch head (off main), 2026-02-01
     head2: str  # second kept feature-branch head (off main)
     gone: str  # tip of a deleted branch, still in the object store
@@ -138,6 +139,7 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> Repo:
             break
     assert digits, "could not mint an all-digit abbreviated SHA"
     _git(root, "update-ref", "refs/heads/main", digits)
+    utc_straddle = _commit(root, "utc midnight straddle", "2026-12-02T19:59:09-05:00")
 
     head = _branch_commit(root, "feat/x", c0, "head", "2026-02-01T12:00:00+00:00")
     head2 = _branch_commit(root, "feat/y", c0, "head2", "2026-02-02T12:00:00+00:00")
@@ -154,6 +156,7 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> Repo:
         c1=c1,
         c2=c2,
         digits=digits,
+        utc_straddle=utc_straddle,
         head=head,
         head2=head2,
         gone=gone,
@@ -537,6 +540,49 @@ def test_planted_ratchet_slack_fails_compare_and_cli_without_blocking_update(
 
     assert _check(repo, path, one, "--update-baseline") == 0
     assert _check(repo, path, one) == 0
+
+
+def test_chronology_violation_cli_explains_utc_convention(
+    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    c_straddle = _s(repo.utc_straddle)
+    res_bad = _scan(
+        repo,
+        f"**Status:** Closed (2026-12-02) — merged in `#12` as `{c_straddle}`.\n",
+    )
+    assert _chron(res_bad) == {c_straddle: "chronology_violation"}
+    assert [v.cls for v in res_bad.violations] == ["chronology_violation"]
+
+    res_ok = _scan(
+        repo,
+        f"**Status:** Closed (2026-12-03) — merged in `#12` as `{c_straddle}`.\n",
+    )
+    assert _chron(res_ok) == {c_straddle: "chronology_ok"}
+    assert res_ok.violations == []
+
+    path = _baseline(
+        repo,
+        tmp_path,
+        f"**Status:** Closed (2026-12-03) — merged in `#12` as `{c_straddle}`.\n",
+    )
+    capsys.readouterr()
+    rc = _check(
+        repo,
+        path,
+        f"**Status:** Closed (2026-12-02) — merged in `#12` as `{c_straddle}`.\n",
+    )
+    assert rc == 1
+    err_out = capsys.readouterr().err
+    assert "[chronology_violation]" in err_out
+    assert "UTC" in err_out
+    assert (
+        _check(
+            repo,
+            path,
+            f"**Status:** Closed (2026-12-03) — merged in `#12` as `{c_straddle}`.\n",
+        )
+        == 0
+    )
 
 
 def test_detector_change_requires_recompute_with_reason(

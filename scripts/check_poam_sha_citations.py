@@ -1440,6 +1440,12 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
         else:
+            if any("[chronology_violation]" in f for f in failures):
+                print(
+                    "  POA&M dates use UTC (YYYY-MM-DD): set closure_date >= "
+                    "the cited commit's UTC committer date (`git show -s --format=%cI`).",
+                    file=sys.stderr,
+                )
             print(
                 "  Fix the citation; the grammar is in "
                 "scripts/check_poam_sha_citations.py.",
