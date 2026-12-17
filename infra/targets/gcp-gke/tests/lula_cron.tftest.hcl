@@ -95,19 +95,19 @@ run "staging_plans_lula_cron_active_specs_and_dedicated_ksas" {
   }
 
   assert {
-    condition     = module.lula_cron[0].active_spec_count == 26
-    error_message = "ConfigMap/lula-active-validations must include all 26 active Lula specs and exclude the 7 planned/not-applicable specs"
+    condition     = module.lula_cron[0].evaluated_spec_count == 26
+    error_message = "ConfigMap/lula-active-validations must include all 26 evaluated Lula specs and exclude the 7 planned/not-applicable specs"
   }
 
   assert {
     condition = (
-      !contains(module.lula_cron[0].active_spec_names, "lula-validation-ra5.yaml") &&
-      !contains(module.lula_cron[0].active_spec_names, "lula-validation-dora-art10.yaml") &&
-      !contains(module.lula_cron[0].active_spec_names, "lula-validation-eu-ai-act-art9.yaml") &&
-      !contains(module.lula_cron[0].active_spec_names, "lula-validation-gdpr-art22.yaml") &&
-      !contains(module.lula_cron[0].active_spec_names, "lula-validation-mas-feat.yaml") &&
-      !contains(module.lula_cron[0].active_spec_names, "lula-validation-mas-notice655.yaml") &&
-      !contains(module.lula_cron[0].active_spec_names, "lula-validation-mas-trm-s6.yaml")
+      !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-ra5.yaml") &&
+      !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-dora-art10.yaml") &&
+      !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-eu-ai-act-art9.yaml") &&
+      !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-gdpr-art22.yaml") &&
+      !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-mas-feat.yaml") &&
+      !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-mas-notice655.yaml") &&
+      !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-mas-trm-s6.yaml")
     )
     error_message = "planned and not-applicable Lula specs must never be mounted into ConfigMap/lula-active-validations"
   }
