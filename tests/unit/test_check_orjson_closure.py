@@ -130,19 +130,62 @@ def _strip_orjson_deps(lock_text: str) -> str:
     return re.sub(r'^    \{ name = "orjson"[^\n]*\n', "", lock_text, flags=re.MULTILINE)
 
 
-def test_cluster_package_without_orjson_in_base_install_fails(copy: Path) -> None:
+def test_cluster_membership_and_surface_sets_are_pinned() -> None:
+    """POAM-2026-316 sole-control guard: stop the excluded set or surface shrinking quietly."""
+    assert gate.EXCLUDED_CLUSTER_PACKAGES == frozenset(
+        {
+            "orjson",
+            "langgraph-api",
+            "langgraph-checkpoint-redis",
+            "langgraph-sdk",
+            "langsmith",
+        }
+    )
+    assert gate.ALLOWED_ORJSON_DIRECT_PARENTS == frozenset(
+        {
+            "langgraph-api",
+            "langgraph-checkpoint-redis",
+            "langgraph-sdk",
+            "langsmith",
+        }
+    )
+    assert gate.CLIENT_SDK_EXCLUDED_PACKAGES == frozenset(
+        {"langgraph-api", "langgraph-checkpoint-redis"}
+    )
+    assert gate.CLIENT_SDK_ALLOWED_ORJSON_PARENTS == frozenset(
+        {"langgraph-sdk", "langsmith"}
+    )
+    assert gate.PRODUCTION_IMAGE_DOCKERFILES == (
+        "src/gateway/Dockerfile",
+        "src/compliance_bridge/Dockerfile",
+        "src/integrations/inference_stub/Dockerfile",
+    )
+
+
+@pytest.mark.parametrize(
+    "cluster_pkg",
+    (
+        "langgraph-api",
+        "langgraph-checkpoint-redis",
+        "langgraph-sdk",
+        "langsmith",
+    ),
+)
+def test_cluster_package_without_orjson_in_base_install_fails(
+    copy: Path, cluster_pkg: str
+) -> None:
     lock = copy / "uv.lock"
     text = _strip_orjson_deps(lock.read_text(encoding="utf-8"))
     root = re.search(r'\[\[package\]\]\nname = "cybernetic-governance-engine"\n', text)
     assert root is not None
     deps = text.index("dependencies = [\n", root.end()) + len("dependencies = [\n")
     lock.write_text(
-        text[:deps] + '    { name = "langgraph-api" },\n' + text[deps:],
+        text[:deps] + f'    {{ name = "{cluster_pkg}" }},\n' + text[deps:],
         encoding="utf-8",
     )
 
     violations = gate.check(copy, as_of=_BEFORE_EXPIRY)
-    assert any(v.startswith("base install resolves langgraph-api") for v in violations)
+    assert any(v.startswith(f"base install resolves {cluster_pkg}") for v in violations)
     assert not any("resolves orjson" in v for v in violations)
 
 
@@ -179,16 +222,22 @@ def test_pip_install_cluster_package_in_inference_stub_fails(copy: Path) -> None
     )
 
 
-def test_client_sdk_lockfile_pulling_langgraph_api_fails(copy: Path) -> None:
+@pytest.mark.parametrize(
+    "excluded_pkg",
+    ("langgraph-api", "langgraph-checkpoint-redis"),
+)
+def test_client_sdk_lockfile_pulling_excluded_pkg_fails(
+    copy: Path, excluded_pkg: str
+) -> None:
     client_lock = copy / "packages" / "cage-client" / "uv.lock"
     client_lock.write_text(
         client_lock.read_text(encoding="utf-8")
-        + '\n[[package]]\nname = "langgraph-api"\nversion = "0.16.9"\n',
+        + f'\n[[package]]\nname = "{excluded_pkg}"\nversion = "0.16.9"\n',
         encoding="utf-8",
     )
     violations = gate.check(copy, as_of=_BEFORE_EXPIRY)
     assert any(
-        "packages/cage-client/uv.lock resolves langgraph-api" in v for v in violations
+        f"packages/cage-client/uv.lock resolves {excluded_pkg}" in v for v in violations
     )
 
 
