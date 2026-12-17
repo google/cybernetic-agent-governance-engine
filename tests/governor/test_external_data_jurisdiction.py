@@ -435,11 +435,16 @@ def _restore_global_region_state(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture
 def evidence_and_defer(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("CAGE_SEAL_STRICT_MODE", "false")
+    from tests.fixtures.enforcing_bootstrap import (
+        install_hermetic_enforcing_bootstrap,
+        seed_signed_cash_snapshot,
+    )
+
     monkeypatch.setenv("CAGE_ENV", "test")
     redis_server = fakeredis.FakeServer()
-    cbf_sync = fakeredis.FakeStrictRedis(server=redis_server, decode_responses=True)
-    cbf_sync.set("safety:current_cash", "1000000.0")
+    boot = install_hermetic_enforcing_bootstrap(monkeypatch, redis_server=redis_server)
+    seed_signed_cash_snapshot(boot, cash_balance=1_000_000.0)
+    boot.sync_redis.set("safety:current_cash", "1000000.0")
     cbf_async = fakeredis.aioredis.FakeRedis(
         server=redis_server, decode_responses=False
     )
@@ -449,7 +454,7 @@ def evidence_and_defer(monkeypatch: pytest.MonkeyPatch):
         "src.gateway.governance.safety.cbf_engine.redis_client", raw_cbf
     )
     monkeypatch.setattr(
-        "src.gateway.governance.safety.cbf_engine.sync_redis_client", cbf_sync
+        "src.gateway.governance.safety.cbf_engine.sync_redis_client", boot.sync_redis
     )
     seal_redis = fakeredis.aioredis.FakeRedis(
         server=redis_server, decode_responses=False
@@ -577,6 +582,7 @@ async def test_external_data_wheel_loads_without_import_surfaces_disclosure_and_
     (rel,) = decision_payload["reliance"]
     assert rel["reliance_status"] == "ELIGIBLE"
     assert rel["verification_status"] == "VERIFIED"
+    assert sealed.seal.startswith("eyJ") and sealed.seal.count(".") == 2
     assert verify_seal_against_evidence(
         sealed.seal, "execute_trade", sealed.params, decision, prev_hash=prev_hash
     )

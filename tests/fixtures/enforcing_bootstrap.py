@@ -208,8 +208,25 @@ def install_hermetic_enforcing_bootstrap(
             attributes=attributes,
         )
 
+    from src.gateway.governance.governor import governor as governor_mod
+    from src.gateway.governance.governor.stages import (
+        domain_tiers as domain_tiers_mod,
+    )
+
+    monkeypatch.setenv("OTEL_TRACES_EXPORTER", "memory")
+    monkeypatch.setattr(otel_trace, "_TRACER_PROVIDER", tracer_provider)
     monkeypatch.setattr(otel_trace, "get_tracer", _hermetic_get_tracer)
     monkeypatch.setattr(otel_trace, "get_tracer_provider", lambda: tracer_provider)
+    monkeypatch.setattr(
+        governor_mod,
+        "tracer",
+        tracer_provider.get_tracer(governor_mod.__name__),
+    )
+    monkeypatch.setattr(
+        domain_tiers_mod,
+        "tracer",
+        tracer_provider.get_tracer(domain_tiers_mod.__name__),
+    )
 
     server = redis_server if redis_server is not None else fakeredis.FakeServer()
     sync_redis = fakeredis.FakeRedis(server=server, decode_responses=True)
