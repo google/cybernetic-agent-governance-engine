@@ -389,6 +389,17 @@ jobs:
         # start site. Zero waivers: wire into service lifespan or delete dead loops.
         run: |
           uv run python scripts/check_daemon_lifespans.py --verbose
+      - name: Install OPA (0.70.0)
+        run: |
+          OPA_VERSION="0.70.0"
+          OPA_SHA256="00d114b94fdb1606a48cccdfc73c9ccdc62c38721150131ae578d5ff3df5c084"
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 5 --retry-connrefused \
+            -o "${RUNNER_TEMP}/opa" \
+            "https://openpolicyagent.org/downloads/v${OPA_VERSION}/opa_linux_amd64_static"
+          echo "${OPA_SHA256}  ${RUNNER_TEMP}/opa" | sha256sum -c -
+          chmod 0755 "${RUNNER_TEMP}/opa"
+          sudo mv "${RUNNER_TEMP}/opa" /usr/local/bin/opa
+          opa version
       - name: Lula stub count gate (OSCAL Rego extraction & downward-only baseline)
         run: |
           uv run python scripts/check_lula_stub_count.py
@@ -850,6 +861,17 @@ jobs:
           python-version-file: "pyproject.toml"
       - name: Install dependencies
         run: uv sync --locked --only-group dev
+      - name: Install OPA (0.70.0)
+        run: |
+          OPA_VERSION="0.70.0"
+          OPA_SHA256="00d114b94fdb1606a48cccdfc73c9ccdc62c38721150131ae578d5ff3df5c084"
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 5 --retry-connrefused \
+            -o "${RUNNER_TEMP}/opa" \
+            "https://openpolicyagent.org/downloads/v${OPA_VERSION}/opa_linux_amd64_static"
+          echo "${OPA_SHA256}  ${RUNNER_TEMP}/opa" | sha256sum -c -
+          chmod 0755 "${RUNNER_TEMP}/opa"
+          sudo mv "${RUNNER_TEMP}/opa" /usr/local/bin/opa
+          opa version
       - name: Validate AI 600-1 Lula manifest structure (stub syntax check)
         # Stub manifests use OSCAL component-definition structure (not standalone domain/provider).
         # The domain/provider are embedded inside back-matter.resources[].description.
