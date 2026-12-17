@@ -1219,3 +1219,353 @@ def test_unconditional_validate_true_with_helper_rules_detected_as_stub(
         res.stub_reasons
     )
     assert gate.main(cli_args) == 1
+
+
+# Regression coverage binding: POAM-2026-313
+class TestBehaviouralOpaNonVacuity:
+    """POAM-2026-313: Paired known-good + known-bad OPA evaluation for Rego non-vacuity."""
+
+    def test_live_repository_non_stub_manifests_pass_behavioural_opa_eval(
+        self,
+    ) -> None:
+        gate.resolve_opa_binary()
+        manifests = gate.discover_lula_manifests(gate._REPO_ROOT)
+        active_names = gate.load_active_manifest_names(gate._REPO_ROOT)
+        assert len(active_names) == 10
+        evaluated, errors = gate.verify_rego_non_vacuity(
+            manifests, bare_workload_names=active_names, require_known_good=True
+        )
+        assert errors == [], errors
+        assert evaluated == 28
+        assert gate.main([]) == 0
+
+    def test_known_good_failure_reports_broken_fixture_not_pass(
+        self,
+    ) -> None:
+        # Paired known-good guard: passing a list instead of a dict for ia5
+        # cage-secrets yields False even on compliant content ("rejects both" is
+        # caught loudly rather than mistaken for rule enforcement).
+        manifests = {p.name: p for p in gate.discover_lula_manifests(gate._REPO_ROOT)}
+        doc = gate._extract_lula_payloads(
+            gate.yaml.safe_load(
+                manifests["lula-validation-ia5.yaml"].read_text(encoding="utf-8")
+            )
+        )[0][0]
+        rego = str(doc["provider"]["opa-spec"]["rego"])
+
+        good_input = gate.build_known_good_fixture("lula-validation-ia5.yaml", doc)
+        assert good_input is not None
+        ok_good, _ = gate.evaluate_rego_validate(rego, good_input)
+        assert ok_good is True
+
+        mis_shaped = dict(good_input)
+        mis_shaped["cage-secrets"] = [good_input["cage-secrets"]]
+        ok_mis_shaped, _ = gate.evaluate_rego_validate(rego, mis_shaped)
+        assert ok_mis_shaped is False
+
+        # Verify require_known_good rejects unmapped live corpus manifests loudly:
+        evaluated, errors = gate.verify_rego_non_vacuity(
+            [manifests["lula-validation-a52.yaml"]],
+            require_known_good=True,
+        )
+        assert evaluated == 1 and errors == []
+
+    def test_broken_known_good_fixture_fails_closed_in_verifier(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        embedded = textwrap.dedent(
+            """\
+            domain:
+              type: api
+              api-spec:
+                requests:
+                  - name: strict_probe
+                    url: http://localhost:8080/probe
+            provider:
+              type: opa
+              opa-spec:
+                rego: |
+                  package lula
+                  import future.keywords.if
+                  validate if {
+                    count(input.strict_probe) > 0
+                    input.strict_probe.required_nested.enabled == true
+                  }
+            """
+        )
+        manifest = tmp_path / "lula-validation-broken-shape.yaml"
+        manifest.write_text(
+            _make_oscal_manifest(embedded_yaml=embedded), encoding="utf-8"
+        )
+        monkeypatch.setattr(
+            gate,
+            "build_known_good_fixture",
+            lambda _name, _pl: {"strict_probe": {"wrong_shape": True}},
+        )
+        evaluated, errors = gate.verify_rego_non_vacuity(
+            [manifest], require_known_good=True
+        )
+        assert evaluated == 0
+        assert any("broken fixture shape" in e for e in errors), errors
+
+    @pytest.mark.parametrize(
+        "rego_body",
+        [
+            textwrap.dedent(
+                """\
+                package lula
+                import future.keywords.if
+                validate if {
+                  count(input.gateway_deploy) > 0
+                  1 == 1
+                }
+                """
+            ),
+            textwrap.dedent(
+                """\
+                package lula
+                import future.keywords.if
+                helper_ok if {
+                  1 == 1
+                }
+                validate if {
+                  count(input.gateway_deploy) > 0
+                  helper_ok
+                }
+                """
+            ),
+        ],
+        ids=["direct_one_equals_one", "always_true_helper_indirection"],
+    )
+    def test_semantic_tautology_rules_fail_closed(
+        self, tmp_path: Path, rego_body: str
+    ) -> None:
+        gate.resolve_opa_binary()
+        embedded = textwrap.dedent(
+            """\
+            domain:
+              type: kubernetes
+              kubernetes-spec:
+                resources:
+                  - name: gateway_deploy
+                    resource-rule:
+                      group: apps
+                      version: v1
+                      resource: deployments
+                      namespaces:
+                        - governance-stack
+            provider:
+              type: opa
+              opa-spec:
+                rego: |
+            """
+        ) + textwrap.indent(rego_body, "      ")
+        manifest = tmp_path / "lula-validation-tautology.yaml"
+        manifest.write_text(
+            _make_oscal_manifest(embedded_yaml=embedded), encoding="utf-8"
+        )
+        (tmp_path / ".stub-baseline").write_text("0\n", encoding="utf-8")
+        poam = tmp_path / "POAM.md"
+        poam.write_text("# POAM\n", encoding="utf-8")
+
+        # Syntactic checks alone miss semantic tautologies:
+        assert not gate.classify_manifest(manifest).is_stub
+
+        evaluated, errors = gate.verify_rego_non_vacuity([manifest])
+        assert evaluated == 1
+        assert any("semantic tautology" in e for e in errors), errors
+
+        rc = gate.main(
+            [
+                "--lula-dir",
+                str(tmp_path),
+                "--baseline-file",
+                str(tmp_path / ".stub-baseline"),
+                "--poam-files",
+                str(poam),
+            ]
+        )
+        assert rc == 1
+
+    def test_active_rated_bare_existence_stub_rejected(self, tmp_path: Path) -> None:
+        gate.resolve_opa_binary()
+        embedded = textwrap.dedent(
+            """\
+            domain:
+              type: kubernetes
+              kubernetes-spec:
+                resources:
+                  - name: gateway_deploy
+                    resource-rule:
+                      group: apps
+                      version: v1
+                      resource: deployments
+                      namespaces:
+                        - governance-stack
+            provider:
+              type: opa
+              opa-spec:
+                rego: |
+                  package lula
+                  import future.keywords.if
+                  import future.keywords.in
+                  validate if {
+                    count(input.gateway_deploy) > 0
+                    some d in input.gateway_deploy
+                    d.metadata.name == "gateway"
+                  }
+            """
+        )
+        manifest = tmp_path / "lula-validation-bare-exist.yaml"
+        manifest.write_text(
+            _make_oscal_manifest(embedded_yaml=embedded), encoding="utf-8"
+        )
+        (tmp_path / "README.md").write_text(
+            "| [`lula-validation-bare-exist.yaml`](lula-validation-bare-exist.yaml) "
+            "| C | S | ALL | ✅ Active | desc |\n",
+            encoding="utf-8",
+        )
+        (tmp_path / ".stub-baseline").write_text("0\n", encoding="utf-8")
+        poam = tmp_path / "POAM.md"
+        poam.write_text("# POAM\n", encoding="utf-8")
+
+        evaluated, errors = gate.verify_rego_non_vacuity(
+            [manifest], bare_workload_names={manifest.name}
+        )
+        assert evaluated == 1
+        assert any("bare-workload" in e for e in errors), errors
+
+        rc = gate.main(
+            [
+                "--lula-dir",
+                str(tmp_path),
+                "--baseline-file",
+                str(tmp_path / ".stub-baseline"),
+                "--poam-files",
+                str(poam),
+            ]
+        )
+        assert rc == 1
+
+    def test_missing_opa_binary_fails_closed(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        with pytest.raises(FileNotFoundError, match="POAM-2026-313"):
+            gate.resolve_opa_binary("/nonexistent/opa-binary")
+
+        manifests = gate.discover_lula_manifests(gate._REPO_ROOT)
+        with pytest.raises(FileNotFoundError, match="POAM-2026-313"):
+            gate.verify_rego_non_vacuity(manifests[:1], opa_bin="/nonexistent/opa")
+
+        monkeypatch.setattr(gate.shutil, "which", lambda _cmd: None)
+        rc = gate.main([])
+        assert rc == 1
+        assert "opa binary must be installed" in capsys.readouterr().err
+
+    def test_all_33_manifests_known_good_and_eleven_stub_adjudication(
+        self,
+    ) -> None:
+        gate.resolve_opa_binary()
+        manifests = {p.name: p for p in gate.discover_lula_manifests(gate._REPO_ROOT)}
+        assert len(manifests) == 33
+        active_names = gate.load_active_manifest_names(gate._REPO_ROOT)
+        assert len(active_names) == 10
+
+        evaluated_unflagged = {
+            name
+            for name, path in manifests.items()
+            if name not in active_names
+            and not gate.classify_manifest(path).is_stub
+            and gate.extract_cage_status(path.read_text(encoding="utf-8")) == "active"
+        }
+        named_unflagged = frozenset(
+            {
+                "lula-validation-aarm-vectors.yaml",
+                "lula-validation-ac2.yaml",
+                "lula-validation-ac3.yaml",
+                "lula-validation-cm6.yaml",
+                "lula-validation-eu-fria.yaml",
+                "lula-validation-ftra.yaml",
+                "lula-validation-ia5.yaml",
+                "lula-validation-ir6.yaml",
+                "lula-validation-sc4.yaml",
+                "lula-validation-tqp007.yaml",
+            }
+        )
+        # Gate G8 keeps partner brands out of code literals; the 11th unflagged
+        # evaluated Stub is the provider_01 manifest identified dynamically.
+        provider_01_manifests = evaluated_unflagged - named_unflagged
+        assert len(provider_01_manifests) == 1
+        assert len(evaluated_unflagged) == 11
+
+        def _first_payload(fname: str) -> tuple[dict[str, object], str]:
+            doc = gate._extract_lula_payloads(
+                gate.yaml.safe_load(manifests[fname].read_text(encoding="utf-8"))
+            )[0][0]
+            return doc, str(doc["provider"]["opa-spec"]["rego"])
+
+        # Every manifest across the full 33-manifest corpus accepts its paired
+        # known-good fixture (proving fixture shape Fidelity, never rejecting both).
+        for fname in sorted(manifests):
+            pl, rego = _first_payload(fname)
+            good_inp = gate.build_known_good_fixture(fname, pl)
+            assert good_inp is not None, f"Missing known_good fixture for {fname}"
+            ok_good, good_detail = gate.evaluate_rego_validate(rego, good_inp)
+            assert ok_good is True, (
+                f"{fname} rejected known-good fixture: {good_detail}"
+            )
+
+        # All 10 Active manifests accept known-good and reject both minimal and bare-workload fixtures.
+        for name in sorted(active_names):
+            pl, rego = _first_payload(name)
+            for bare in (False, True):
+                ok, detail = gate.evaluate_rego_validate(
+                    rego, gate.build_known_bad_fixture(pl, bare_workload=bare)
+                )
+                assert not ok, (
+                    f"Active {name} (bare={bare}) passed unexpectedly: {detail}"
+                )
+
+        # All 11 unflagged evaluated Stubs accept known-good and reject minimal known-bad;
+        # ftra, ir6, and provider_01 also accept a bare unconfigured deployment fixture.
+        bare_vacuous: set[str] = set()
+        for name in sorted(evaluated_unflagged):
+            pl, rego = _first_payload(name)
+            ok_min, _ = gate.evaluate_rego_validate(
+                rego, gate.build_known_bad_fixture(pl, bare_workload=False)
+            )
+            assert not ok_min, f"{name} passed minimal fixture"
+            ok_bare, _ = gate.evaluate_rego_validate(
+                rego, gate.build_known_bad_fixture(pl, bare_workload=True)
+            )
+            if ok_bare:
+                bare_vacuous.add(name)
+        assert bare_vacuous == (
+            {"lula-validation-ftra.yaml", "lula-validation-ir6.yaml"}
+            | provider_01_manifests
+        )
+
+        # eu-fria accepts US_FED region ConfigMap with zero FRIA check;
+        # tqp007 accepts non-empty REDIS_URL with TOKEN_QUOTA_FAIL_CLOSED="false".
+        fria_pl, fria_rego = _first_payload("lula-validation-eu-fria.yaml")
+        fria_inp = gate.build_known_good_fixture(
+            "lula-validation-eu-fria.yaml", fria_pl
+        )
+        assert fria_inp is not None
+        fria_inp["cage-deployment-configmap"][2]["data"]["CAGE_DEPLOYMENT_REGION"] = (
+            "US_FED"
+        )
+        ok_fria, _ = gate.evaluate_rego_validate(fria_rego, fria_inp)
+        assert ok_fria is True
+
+        tqp_pl, tqp_rego = _first_payload("lula-validation-tqp007.yaml")
+        tqp_inp = gate.build_known_good_fixture("lula-validation-tqp007.yaml", tqp_pl)
+        assert tqp_inp is not None
+        tqp_inp["token-quota-proxy-deployment"][0]["spec"]["template"]["spec"][
+            "containers"
+        ][0]["env"].append({"name": "TOKEN_QUOTA_FAIL_CLOSED", "value": "false"})
+        ok_tqp, _ = gate.evaluate_rego_validate(tqp_rego, tqp_inp)
+        assert ok_tqp is True

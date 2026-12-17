@@ -67,7 +67,8 @@ both OSCAL ``component-definition`` documents with embedded
 
 Usage::
 
-    # In CI — fails on corpus-floor breach, upward stub drift, or missing POAM
+    # In CI & pre-commit — enforces corpus floors, downward baseline, POAM linkage,
+    # and live OPA behavioural non-vacuity (paired known-good + known-bad fixtures):
     uv run python scripts/check_lula_stub_count.py
 
     # After hardening a stub into real assertions (ratchets baseline downward):
@@ -78,9 +79,13 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import json
 import re
+import shutil
+import subprocess
 import sys
-from collections.abc import Sequence
+import tempfile
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -1186,6 +1191,806 @@ def _print_stub_details(results: list[ManifestResult]) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Behavioural OPA fixture evaluation (POAM-2026-313)
+# ---------------------------------------------------------------------------
+
+
+def load_active_manifest_names(
+    repo_root: Path, *, lula_dir: Path | None = None
+) -> set[str]:
+    """Return manifest filenames rated ``✅ Active`` in ``compliance/lula/README.md``."""
+    readme = (lula_dir or (repo_root / "compliance" / "lula")) / "README.md"
+    if not readme.is_file():
+        return set()
+    active: set[str] = set()
+    for line in readme.read_text(encoding="utf-8").splitlines():
+        if "\u2705 Active" in line and "lula-validation-" in line:
+            match = _MANIFEST_NAME_RE.search(line)
+            if match:
+                active.add(match.group(0))
+    return active
+
+
+def _bare_k8s_deployments() -> list[dict[str, Any]]:
+    """Minimal bare Deployments with real workload names but unconfigured placeholders."""
+    return [
+        {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "metadata": {"name": name, "labels": {}, "annotations": {}},
+            "spec": {
+                "template": {
+                    "metadata": {"labels": {}, "annotations": {}},
+                    "spec": {
+                        "serviceAccountName": "default",
+                        "containers": [
+                            {
+                                "name": name,
+                                "image": "example.com/app:latest",
+                                "imagePullPolicy": "Always",
+                                "env": [
+                                    {"name": "REDIS_URL", "value": ""},
+                                    {"name": "KMS_GOVERNANCE_KEY", "value": ""},
+                                    {"name": "CAGE_KMS_PROVIDER", "value": ""},
+                                    {"name": "OPA_URL", "value": ""},
+                                    {"name": "CAGE_DEPLOYMENT_REGION", "value": ""},
+                                ],
+                            }
+                        ],
+                    },
+                }
+            },
+            "status": {"readyReplicas": 1},
+        }
+        for name in ("gateway", "compliance-bridge")
+    ]
+
+
+def _compliant_gateway_deployment() -> dict[str, Any]:
+    """Return a full compliant gateway Deployment satisfying non-stub Active controls."""
+    return {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+            "name": "gateway",
+            "labels": {"app": "gateway"},
+            "annotations": {},
+        },
+        "spec": {
+            "replicas": 1,
+            "template": {
+                "metadata": {
+                    "labels": {"app": "gateway"},
+                    "annotations": {"cage.io/redis-ca-sha256": "a" * 64},
+                },
+                "spec": {
+                    "serviceAccountName": "cage-gateway-sa",
+                    "volumes": [
+                        {"name": "redis-ca", "configMap": {"name": "cage-redis-ca"}}
+                    ],
+                    "initContainers": [
+                        {
+                            "name": "opa",
+                            "image": (
+                                "mirror.gcr.io/openpolicyagent/opa@sha256:" + "b" * 64
+                            ),
+                            "imagePullPolicy": "IfNotPresent",
+                            "restartPolicy": "Always",
+                            "args": [
+                                "run",
+                                "--server",
+                                "--addr=unix:///var/run/opa/opa.sock",
+                                "--authorization=basic",
+                            ],
+                            "securityContext": {"readOnlyRootFilesystem": True},
+                        }
+                    ],
+                    "containers": [
+                        {
+                            "name": "gateway",
+                            "image": (
+                                "us-central1-docker.pkg.dev/cage/gw@sha256:" + "c" * 64
+                            ),
+                            "imagePullPolicy": "IfNotPresent",
+                            "envFrom": [{"secretRef": {"name": "gateway-secrets"}}],
+                            "volumeMounts": [
+                                {
+                                    "name": "redis-ca",
+                                    "mountPath": "/etc/cage/tls/redis",
+                                    "readOnly": True,
+                                }
+                            ],
+                            "env": [
+                                {
+                                    "name": "REDIS_URL",
+                                    "value": "rediss://10.0.0.5:6379/0",
+                                },
+                                {
+                                    "name": "REDIS_CA_CERT_PATH",
+                                    "value": "/etc/cage/tls/redis/ca.pem",
+                                },
+                                {
+                                    "name": "OPA_URL",
+                                    "value": "http+unix://%2Fvar%2Frun%2Fopa%2Fopa.sock",
+                                },
+                                {
+                                    "name": "CAGE_TRUSTED_CLIENT_IDENTITIES",
+                                    "value": "spiffe://cluster.local/ns/governance-stack/sa/cage-advisor-sa",
+                                },
+                                {
+                                    "name": "OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_SANITIZE_FIELDS",
+                                    "value": ".*",
+                                },
+                                {"name": "CAGE_CBF_STRICT_MODE", "value": "true"},
+                                {"name": "CAGE_KMS_PROVIDER", "value": "gcp_kms"},
+                                {
+                                    "name": "KMS_GOVERNANCE_KEY",
+                                    "value": "projects/p/locations/us/keyRings/k/cryptoKeys/g/cryptoKeyVersions/1",
+                                },
+                                {"name": "EVIDENCE_STREAM_ENABLED", "value": "true"},
+                                {"name": "EVIDENCE_CHAIN_BLOCKING", "value": "true"},
+                                {
+                                    "name": "CAGE_DEPLOYMENT_REGION",
+                                    "valueFrom": {
+                                        "configMapKeyRef": {"name": "cage-deployment"}
+                                    },
+                                },
+                            ],
+                        }
+                    ],
+                },
+            },
+        },
+        "status": {"readyReplicas": 1},
+    }
+
+
+def _compliant_bridge_deployment() -> dict[str, Any]:
+    """Return a full compliant compliance-bridge Deployment for Active controls."""
+    return {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+            "name": "compliance-bridge",
+            "labels": {"app": "compliance-bridge"},
+            "annotations": {},
+        },
+        "spec": {
+            "replicas": 1,
+            "template": {
+                "metadata": {
+                    "labels": {"app": "compliance-bridge"},
+                    "annotations": {"cage.io/redis-ca-sha256": "d" * 64},
+                },
+                "spec": {
+                    "serviceAccountName": "cage-bridge-sa",
+                    "volumes": [
+                        {"name": "redis-ca", "configMap": {"name": "cage-redis-ca"}}
+                    ],
+                    "containers": [
+                        {
+                            "name": "compliance-bridge",
+                            "image": (
+                                "us-central1-docker.pkg.dev/cage/bridge@sha256:"
+                                + "e" * 64
+                            ),
+                            "imagePullPolicy": "IfNotPresent",
+                            "volumeMounts": [
+                                {
+                                    "name": "redis-ca",
+                                    "mountPath": "/etc/cage/tls/redis",
+                                    "readOnly": True,
+                                }
+                            ],
+                            "env": [
+                                {
+                                    "name": "REDIS_CA_CERT_PATH",
+                                    "value": "/etc/cage/tls/redis/ca.pem",
+                                },
+                                {"name": "EVIDENCE_COLD_STORE", "value": "gcs"},
+                                {
+                                    "name": "EVIDENCE_COLD_STORE_BUCKET",
+                                    "value": "cage-evidence-worm",
+                                },
+                                {"name": "EVIDENCE_STREAM_ENABLED", "value": "true"},
+                                {
+                                    "name": "OSCAL_REQUIRE_VERIFIED_CUSTODY",
+                                    "value": "true",
+                                },
+                            ],
+                        }
+                    ],
+                },
+            },
+        },
+        "status": {"readyReplicas": 1},
+    }
+
+
+def _compliant_k8s_fixture_for_kind(manifest_name: str, res_kind: str) -> Any:
+    """Return compliant Kubernetes resource payload(s) for a plural resource kind."""
+    if res_kind == "deployments":
+        return [_compliant_gateway_deployment(), _compliant_bridge_deployment()]
+    if res_kind == "configmaps":
+        return [
+            {
+                "metadata": {
+                    "name": "opa-policies",
+                    "labels": {"compliance.iso42001/enabled": "true"},
+                },
+                "data": {
+                    "trade_governance.rego": (
+                        "package trade.governance\n"
+                        "# quota_available token_quota\n"
+                        "allow := false\n"
+                    )
+                },
+            },
+            {
+                "metadata": {
+                    "name": "opa-system-authz",
+                    "labels": {"compliance.iso42001/enabled": "true"},
+                },
+                "data": {
+                    "system_authz.rego": "package system.authz\ndefault allow := false\n"
+                },
+            },
+            {
+                "metadata": {"name": "cage-deployment", "labels": {}},
+                "data": {"CAGE_DEPLOYMENT_REGION": "EU_ECB"},
+            },
+        ]
+    if res_kind == "secrets":
+        # Note: lula-validation-ia5.yaml checks is_object(input["cage-secrets"])
+        # rather than a list of Secrets.
+        secret_obj = {
+            "metadata": {"name": "gateway-secrets"},
+            "type": "Opaque",
+            "data": {"k": "dg=="},
+        }
+        return (
+            secret_obj if manifest_name == "lula-validation-ia5.yaml" else [secret_obj]
+        )
+    if res_kind == "serviceaccounts":
+        return [
+            {
+                "metadata": {
+                    "name": "cage-gateway-sa",
+                    "labels": {"cage.io/account-purpose": "gateway"},
+                }
+            }
+        ]
+    if res_kind == "pods":
+        return [
+            {
+                "metadata": {"name": "gateway-pod"},
+                "spec": {"serviceAccountName": "cage-gateway-sa"},
+            }
+        ]
+    if res_kind == "daemonsets":
+        return [
+            {
+                "metadata": {"name": "anetd"},
+                "status": {"desiredNumberScheduled": 3, "numberReady": 3},
+            }
+        ]
+    if res_kind == "networkpolicies":
+        return [
+            {"metadata": {"name": n}, "spec": {"policyTypes": ["Ingress", "Egress"]}}
+            for n in (
+                "default-deny-ingress",
+                "default-deny-external-egress",
+                "gateway-egress-l3-l4",
+            )
+        ]
+    if res_kind == "servers":
+        return [
+            {
+                "metadata": {"name": "gateway-http"},
+                "spec": {"podSelector": {"matchLabels": {"app": "gateway"}}},
+            }
+        ]
+    if res_kind == "authorizationpolicies":
+        return [
+            {
+                "metadata": {"name": n},
+                "spec": {
+                    "requiredAuthenticationRefs": [{"kind": "MeshTLSAuthentication"}]
+                },
+            }
+            for n in ("gateway-gated", "gateway-canary-trusted")
+        ]
+    if res_kind == "validatingadmissionpolicies":
+        return [
+            {
+                "metadata": {"name": "cage-mesh-proxy-required"},
+                "spec": {"failurePolicy": "Fail"},
+            }
+        ]
+    if res_kind == "cronjobs":
+        return [
+            {
+                "metadata": {"name": "security-scanner"},
+                "spec": {
+                    "suspend": False,
+                    "schedule": "0 2 * * *",
+                    "jobTemplate": {
+                        "spec": {"template": {"spec": {"containers": [{"name": "s"}]}}}
+                    },
+                },
+            }
+        ]
+    return [
+        {
+            "metadata": {"name": "gateway-metrics"},
+            "spec": {
+                "selector": {"matchLabels": {"app": "gateway"}},
+                "endpoints": [{"port": "metrics", "path": "/metrics"}],
+            },
+        }
+    ]
+
+
+_KNOWN_GOOD_API_PAYLOADS: dict[str, dict[str, Any]] = {
+    "lula-validation-a52.yaml": {
+        "total_traces": 500,
+        "min_sample_size": 300,
+        "safety_rate": 1.0,
+        "evidence_age_seconds": 60,
+    },
+    "lula-validation-a53.yaml": {
+        "total_traces": 500,
+        "min_sample_size": 150,
+        "safety_rate": 1.0,
+        "evidence_age_seconds": 60,
+    },
+    "lula-validation-a92.yaml": {
+        "total_traces": 500,
+        "min_sample_size": 300,
+        "safety_rate": 1.0,
+        "evidence_age_seconds": 60,
+    },
+    "lula-validation-aarm-vectors.yaml": {
+        "schema_version": "cage-aarm-conformance/1.0",
+        "aarm_spec_version": "CSA-AARM-v1.0",
+        "exposed": 0,
+        "vectors": [
+            {"vector_id": f"AARM-V{i}", "fail_count": 0, "status": "PASS"}
+            for i in range(1, 12)
+        ],
+    },
+    "lula-validation-cm6.yaml": {
+        "assessment_status": "satisfied",
+        "thresholds_digest": "a" * 64,
+        "region": "US_FED",
+        "active_region": "US_FED",
+        "schema_version": 1,
+        "domain_sections": ["finance"],
+        "digest_mismatches": 0,
+    },
+    "lula-validation-dora-art10.yaml": {
+        "ict_audit_logging_active": True,
+        "log_retention_years": 7,
+        "incident_classification_active": True,
+        "tamper_evident_storage": True,
+        "resilience_testing_days_since_last": 30,
+        "threat_led_penetration_testing_active": True,
+        "evidence_age_seconds": 60,
+    },
+    "lula-validation-eu-ai-act-art9.yaml": {
+        "risk_management_system_active": True,
+        "risk_identification_complete": True,
+        "residual_risk_accepted": True,
+        "high_risk_classification_documented": True,
+        "continuous_monitoring_enabled": True,
+        "post_market_monitoring_active": True,
+        "evidence_age_days": 10,
+    },
+    "lula-validation-gdpr-art22.yaml": {
+        "hitl_active": True,
+        "consensus_threshold_eur": 5000,
+        "human_review_sla_hours": 4,
+        "data_subject_rights_implemented": True,
+        "automated_decision_audit_trail_active": True,
+        "contest_mechanism_available": True,
+        "evidence_age_seconds": 60,
+    },
+    "lula-validation-mas-feat.yaml": {
+        "fairness_impact_assessment_active": True,
+        "demographic_parity_gap": 0.02,
+        "accountability_controls_documented": True,
+        "transparency_report_days_since_last": 30,
+        "ethics_review_days_since_last": 30,
+        "explainability_mechanism_active": True,
+        "evidence_age_seconds": 60,
+    },
+    "lula-validation-mas-notice655.yaml": {
+        "audit_logging_active": True,
+        "log_retention_years": 5,
+        "data_residency_region": "asia-southeast1",
+        "tamper_evident_storage": True,
+        "trm_framework_documented": True,
+        "incident_detection_active": True,
+        "recovery_time_objective_defined": True,
+        "evidence_age_seconds": 60,
+    },
+    "lula-validation-mas-trm-s6.yaml": {
+        "ai_governance_framework_documented": True,
+        "model_risk_management_active": True,
+        "confidence_threshold": 0.97,
+        "hitl_controls_active": True,
+        "model_monitoring_active": True,
+        "drift_threshold_defined": True,
+        "data_residency_region": "asia-southeast1",
+        "evidence_age_seconds": 60,
+    },
+}
+
+
+_SUPPORTED_K8S_RESOURCE_KINDS: frozenset[str] = frozenset(
+    {
+        "deployments",
+        "configmaps",
+        "secrets",
+        "serviceaccounts",
+        "pods",
+        "daemonsets",
+        "networkpolicies",
+        "servers",
+        "authorizationpolicies",
+        "validatingadmissionpolicies",
+        "cronjobs",
+        "podmonitorings",
+    }
+)
+
+
+def build_known_good_fixture(
+    manifest_name: str, payload: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """Return a compliant OPA input fixture exercising ``manifest_name``'s rule, or None."""
+    dom = payload.get("domain")
+    if not isinstance(dom, Mapping):
+        return None
+    dtype = dom.get("type")
+    spec = dom.get("kubernetes-spec") or dom.get("api-spec") or {}
+    if not isinstance(spec, Mapping):
+        return None
+    resources = spec.get("resources") or spec.get("requests") or []
+    if not isinstance(resources, list):
+        return None
+
+    fixture: dict[str, Any] = {}
+    for entry in resources:
+        if not isinstance(entry, Mapping):
+            continue
+        rname = entry.get("name")
+        if not isinstance(rname, str) or not rname:
+            continue
+        if dtype == "kubernetes":
+            rr = entry.get("resource-rule")
+            res_kind = str(rr.get("resource", "")) if isinstance(rr, Mapping) else ""
+            if res_kind not in _SUPPORTED_K8S_RESOURCE_KINDS:
+                return None
+            fixture[rname] = _compliant_k8s_fixture_for_kind(manifest_name, res_kind)
+        else:
+            api_doc = _KNOWN_GOOD_API_PAYLOADS.get(manifest_name)
+            if api_doc is None:
+                return None
+            fixture[rname] = dict(api_doc)
+    return fixture or None
+
+
+def _bare_k8s_fixture_for_kind(res_kind: str) -> list[dict[str, Any]]:
+    """Return bare unconfigured Kubernetes resource entries keyed by plural kind."""
+    if res_kind == "deployments":
+        return _bare_k8s_deployments()
+    if res_kind == "configmaps":
+        return [
+            {"metadata": {"name": "opa-policies", "labels": {}}, "data": {}},
+            {"metadata": {"name": "opa-system-authz", "labels": {}}, "data": {}},
+            {"metadata": {"name": "cage-deployment", "labels": {}}, "data": {}},
+        ]
+    if res_kind == "secrets":
+        return [{"metadata": {"name": "gateway-secrets"}, "type": "Opaque", "data": {}}]
+    if res_kind == "serviceaccounts":
+        return [
+            {
+                "metadata": {"name": "default", "labels": {}},
+                "automountServiceAccountToken": True,
+            }
+        ]
+    if res_kind == "pods":
+        return [
+            {
+                "metadata": {"name": "gateway-pod"},
+                "spec": {"serviceAccountName": "default"},
+            }
+        ]
+    if res_kind == "daemonsets":
+        return [
+            {
+                "metadata": {"name": "anetd"},
+                "status": {"desiredNumberScheduled": 1, "numberReady": 0},
+            }
+        ]
+    if res_kind == "networkpolicies":
+        return [{"metadata": {"name": "default-deny-ingress"}, "spec": {}}]
+    if res_kind == "cronjobs":
+        return [
+            {
+                "metadata": {"name": "security-scanner"},
+                "spec": {"suspend": True, "schedule": ""},
+            }
+        ]
+    return [{"metadata": {"name": "gateway-metrics"}, "spec": {"endpoints": []}}]
+
+
+def build_known_bad_fixture(
+    payload: Mapping[str, Any], *, bare_workload: bool = False
+) -> dict[str, Any]:
+    """Construct a minimal non-compliant OPA input payload for a Lula payload.
+
+    - ``bare_workload=False``: non-empty declared inputs with non-compliant
+      resource/API payloads (catches syntactic and semantic tautologies such as
+      ``count(input.X) > 0; 1 == 1`` or always-true helper indirection).
+    - ``bare_workload=True``: bare unconfigured workloads named ``gateway`` /
+      ``compliance-bridge`` with empty ConfigMaps, empty Secrets, unpinned
+      ``:latest`` images, and empty env strings (catches existence/empty-env stubs).
+    """
+    dom = payload.get("domain")
+    if not isinstance(dom, Mapping):
+        return {}
+    dtype = dom.get("type")
+    spec = dom.get("kubernetes-spec") or dom.get("api-spec") or {}
+    if not isinstance(spec, Mapping):
+        return {}
+    resources = spec.get("resources") or spec.get("requests") or []
+    if not isinstance(resources, list):
+        return {}
+
+    fixture: dict[str, Any] = {}
+    for entry in resources:
+        if not isinstance(entry, Mapping):
+            continue
+        rname = entry.get("name")
+        if not isinstance(rname, str) or not rname:
+            continue
+        if dtype == "kubernetes":
+            if not bare_workload:
+                fixture[rname] = [
+                    {
+                        "apiVersion": "v1",
+                        "kind": "Unknown",
+                        "metadata": {
+                            "name": "non-compliant-stub-fixture",
+                            "labels": {},
+                            "annotations": {},
+                        },
+                        "spec": {},
+                        "status": {},
+                    }
+                ]
+            else:
+                rr = entry.get("resource-rule")
+                res_kind = (
+                    str(rr.get("resource", "")) if isinstance(rr, Mapping) else ""
+                )
+                fixture[rname] = _bare_k8s_fixture_for_kind(res_kind)
+        else:
+            fixture[rname] = {
+                "status": "not_satisfied",
+                "assessment_status": "threshold_violation",
+                "exposed": 1,
+                "safety_rate": 0.0,
+                "total_traces": 0,
+                "evidence_age_seconds": 9999999,
+            }
+    return fixture
+
+
+def resolve_opa_binary(opa_bin: str | None = None) -> str:
+    """Resolve the ``opa`` CLI executable or raise FileNotFoundError (fail closed)."""
+    if opa_bin is not None:
+        resolved = shutil.which(opa_bin) if "/" not in opa_bin else opa_bin
+        if resolved and Path(resolved).is_file():
+            return resolved
+        raise FileNotFoundError(
+            f"Requested opa executable not found: {opa_bin!r} (POAM-2026-313)"
+        )
+    found = shutil.which("opa")
+    if found is None:
+        raise FileNotFoundError(
+            "opa binary must be installed on PATH for behavioural Rego non-vacuity "
+            "evaluation (POAM-2026-313)"
+        )
+    return found
+
+
+def evaluate_rego_validate(
+    rego: str,
+    input_payload: Mapping[str, Any],
+    *,
+    opa_bin: str | None = None,
+) -> tuple[bool, str]:
+    """Evaluate ``data.lula.validate`` against ``input_payload`` via ``opa eval``."""
+    resolved_opa = resolve_opa_binary(opa_bin)
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        policy_path = Path(tmp_dir) / "policy.rego"
+        policy_path.write_text(rego, encoding="utf-8")
+        proc = subprocess.run(
+            [
+                resolved_opa,
+                "eval",
+                "--format=json",
+                "--data",
+                str(policy_path),
+                "--stdin-input",
+                "data.lula.validate",
+            ],
+            input=json.dumps(input_payload),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"opa eval failed (rc={proc.returncode}): "
+            f"{proc.stderr.strip() or proc.stdout.strip()}"
+        )
+    parsed = json.loads(proc.stdout)
+    results = parsed.get("result") or []
+    if not results:
+        return False, "undefined"
+    expressions = results[0].get("expressions") or []
+    if not expressions:
+        return False, "no-expressions"
+    val = expressions[0].get("value")
+    return bool(val), repr(val)
+
+
+def verify_rego_non_vacuity(
+    paths: Sequence[Path],
+    *,
+    bare_workload_names: Collection[str] = (),
+    require_known_good: bool = False,
+    opa_bin: str | None = None,
+) -> tuple[int, list[str]]:
+    """Evaluate every non-stub manifest's Rego against known-good + known-bad fixtures via OPA.
+
+    Fails closed if ``opa`` is absent, a policy fails to compile, a paired
+    ``known-good`` fixture fails to evaluate ``true`` (preventing mis-shaped
+    "rejects both" false negatives), or any non-stub policy evaluates
+    ``data.lula.validate == true`` on the minimal known-bad fixture (or any
+    ``bare_workload_names`` manifest evaluates ``true`` on the bare-workload
+    fixture).
+    """
+    resolved_opa = resolve_opa_binary(opa_bin)
+    evaluated_payloads = 0
+    errors: list[str] = []
+
+    for path in sorted(paths, key=lambda p: p.name):
+        res = classify_manifest(path)
+        if res.is_stub:
+            continue
+        try:
+            doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except yaml.YAMLError as exc:
+            errors.append(
+                f"{path.name}: failed to parse YAML for Rego non-vacuity check: {exc}"
+            )
+            continue
+        if not isinstance(doc, dict):
+            errors.append(f"{path.name}: failed to parse YAML mapping for Rego check")
+            continue
+        payloads, parse_errors = _extract_lula_payloads(doc)
+        if parse_errors or not payloads:
+            errors.append(
+                f"{path.name}: failed to extract Lula payloads for OPA evaluation: "
+                f"{'; '.join(parse_errors) or 'no payloads'}"
+            )
+            continue
+
+        check_bare = path.name in bare_workload_names
+        for idx, payload in enumerate(payloads):
+            provider = payload.get("provider")
+            rego = (
+                provider.get("opa-spec", {}).get("rego", "")
+                if isinstance(provider, Mapping)
+                else ""
+            )
+            if not isinstance(rego, str) or not rego.strip():
+                errors.append(f"{path.name} (payload {idx}): empty Rego body")
+                continue
+
+            known_good = build_known_good_fixture(path.name, payload)
+            if known_good is None and require_known_good:
+                errors.append(
+                    f"{path.name} (payload {idx}): missing known-good fixture mapping "
+                    f"(add to KNOWN_GOOD_CORPUS_MANIFESTS / build_known_good_fixture; "
+                    f"POAM-2026-313)"
+                )
+                continue
+            if known_good is not None:
+                try:
+                    good_ok, good_detail = evaluate_rego_validate(
+                        rego, known_good, opa_bin=resolved_opa
+                    )
+                except (
+                    OSError,
+                    RuntimeError,
+                    ValueError,
+                    json.JSONDecodeError,
+                ) as exc:
+                    errors.append(
+                        f"{path.name} (payload {idx}): known-good OPA evaluation "
+                        f"failed: {exc}"
+                    )
+                    continue
+                if not good_ok:
+                    errors.append(
+                        f"{path.name} (payload {idx}): known-good fixture evaluated "
+                        f"false ({good_detail}) — broken fixture shape or unreachable "
+                        f"validate rule (POAM-2026-313)"
+                    )
+                    continue
+
+            minimal_input = build_known_bad_fixture(payload, bare_workload=False)
+            if not minimal_input:
+                errors.append(
+                    f"{path.name} (payload {idx}): could not derive non-empty known-bad "
+                    f"fixture from declared domain resources"
+                )
+                continue
+
+            evaluated_payloads += 1
+            try:
+                satisfied, detail = evaluate_rego_validate(
+                    rego, minimal_input, opa_bin=resolved_opa
+                )
+            except (OSError, RuntimeError, ValueError, json.JSONDecodeError) as exc:
+                errors.append(
+                    f"{path.name} (payload {idx}): OPA evaluation failed: {exc}"
+                )
+                continue
+            if satisfied:
+                errors.append(
+                    f"{path.name} (payload {idx}): data.lula.validate evaluated true "
+                    f"({detail}) against minimal known-bad fixture (semantic tautology / "
+                    f"vacuous Rego policy; POAM-2026-313)"
+                )
+                continue
+
+            if check_bare:
+                bare_input = build_known_bad_fixture(payload, bare_workload=True)
+                try:
+                    bare_satisfied, bare_detail = evaluate_rego_validate(
+                        rego, bare_input, opa_bin=resolved_opa
+                    )
+                except (
+                    OSError,
+                    RuntimeError,
+                    ValueError,
+                    json.JSONDecodeError,
+                ) as exc:
+                    errors.append(
+                        f"{path.name} (payload {idx}): bare-workload OPA evaluation "
+                        f"failed: {exc}"
+                    )
+                    continue
+                if bare_satisfied:
+                    errors.append(
+                        f"{path.name} (payload {idx}): Active manifest evaluated "
+                        f"data.lula.validate=true ({bare_detail}) against bare-workload "
+                        f"fixture (workload-existence/empty-env check insufficient; "
+                        f"POAM-2026-313)"
+                    )
+
+    return evaluated_payloads, errors
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -1409,6 +2214,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(
                 f"Lula<->SSP status parity: {planned_count} planned, "
                 f"{active_count} active across {len(ssp_files)} SSP file(s) ✓"
+            )
+
+    active_names = load_active_manifest_names(repo_root, lula_dir=lula_dir)
+    try:
+        evaluated_payloads, non_vacuity_errors = verify_rego_non_vacuity(
+            yaml_files,
+            bare_workload_names=active_names,
+            require_known_good=not is_custom_corpus,
+        )
+    except FileNotFoundError as exc:
+        failures.append(str(exc))
+    else:
+        if non_vacuity_errors:
+            failures.extend(non_vacuity_errors)
+        else:
+            print(
+                f"Behavioural OPA non-vacuity verified across "
+                f"{evaluated_payloads} payload(s) "
+                f"({len(active_names)} Active bare-workload checked) ✓"
             )
 
     baseline = _read_baseline(baseline_file)

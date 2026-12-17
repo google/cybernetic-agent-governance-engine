@@ -313,3 +313,24 @@ def test_au12_asserts_blocking_evidence_custody_not_langfuse() -> None:
     assert "langfuse" not in desc.lower()
     assert '"EVIDENCE_CHAIN_BLOCKING", "true"' in desc
     assert "EVIDENCE_COLD_STORE" in desc
+
+
+# Regression coverage binding: POAM-2026-313
+def test_all_non_stub_lula_manifests_reject_known_bad_opa_fixtures() -> None:
+    """POAM-2026-313: every non-stub manifest fails closed against minimal known-bad OPA input."""
+    from scripts.check_lula_stub_count import (
+        load_active_manifest_names,
+        resolve_opa_binary,
+        verify_rego_non_vacuity,
+    )
+
+    resolve_opa_binary()
+    manifests = _all_lula_files()
+    assert len(manifests) >= 30
+    active_names = load_active_manifest_names(REPO_ROOT)
+    assert len(active_names) == 10
+    evaluated, errors = verify_rego_non_vacuity(
+        manifests, bare_workload_names=active_names, require_known_good=True
+    )
+    assert errors == [], errors
+    assert evaluated == 28
