@@ -1590,14 +1590,35 @@ class TestBehaviouralOpaNonVacuity:
             | provider_01_manifests
         )
 
-        # eu-fria accepts US_FED region ConfigMap with zero FRIA check until PR B (POAM-2026-317).
+        # POAM-2026-317: eu-fria accepts EU_ECB and refuses off-region US_FED/APAC_MAS ConfigMaps.
         fria_pl, fria_rego = _first_payload("lula-validation-eu-fria.yaml")
-        fria_inp = gate.build_known_good_fixture(
-            "lula-validation-eu-fria.yaml", fria_pl
+        for off_region in ("US_FED", "APAC_MAS"):
+            fria_inp = gate.build_known_good_fixture(
+                "lula-validation-eu-fria.yaml", fria_pl
+            )
+            assert fria_inp is not None
+            fria_inp["cage-deployment-configmap"][2]["data"][
+                "CAGE_DEPLOYMENT_REGION"
+            ] = off_region
+            ok_fria, _ = gate.evaluate_rego_validate(fria_rego, fria_inp)
+            assert ok_fria is False, f"eu-fria accepted off-region {off_region}"
+
+    def test_verify_rego_non_vacuity_rejects_off_region_eu_fria(
+        self, tmp_path: Path
+    ) -> None:
+        gate.resolve_opa_binary()
+        fria_src = gate._REPO_ROOT / (
+            "packages/cage-jurisdiction-eu-ecb/src/"
+            "cage_jurisdiction_eu_ecb/data/lula/lula-validation-eu-fria.yaml"
         )
-        assert fria_inp is not None
-        fria_inp["cage-deployment-configmap"][2]["data"]["CAGE_DEPLOYMENT_REGION"] = (
-            "US_FED"
+        permissive_text = fria_src.read_text(encoding="utf-8").replace(
+            'cm.data.CAGE_DEPLOYMENT_REGION == "EU_ECB"',
+            'cm.data.CAGE_DEPLOYMENT_REGION in {"EU_ECB", "US_FED", "APAC_MAS"}',
         )
-        ok_fria, _ = gate.evaluate_rego_validate(fria_rego, fria_inp)
-        assert ok_fria is True
+        planted = tmp_path / "lula-validation-eu-fria.yaml"
+        planted.write_text(permissive_text, encoding="utf-8")
+        evaluated, errors = gate.verify_rego_non_vacuity(
+            [planted], require_known_good=True
+        )
+        assert evaluated == 1
+        assert any("off-region deployment region 'US_FED'" in e for e in errors)

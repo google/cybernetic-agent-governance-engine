@@ -296,15 +296,15 @@ _BEFORE_664: dict[str, _Before664] = {
             }
         ),
     ),
-    # lula-validation-eu-fria.yaml
+    # lula-validation-eu-fria.yaml (region_is_eu_ecb restored under POAM-2026-317;
+    # external provider assertions remain uncommissioned under EU-001)
     "2ed0f8fd-6e9e-5bff-870b-a604fcaf8f4d": _Before664(
         label="eu-fria",
-        kept=frozenset({"gateway_running"}),
+        kept=frozenset({"gateway_running", "region_is_eu_ecb"}),
         deleted=frozenset(
             {
                 "normative_provider_not_static",
                 "normative_endpoint_set",
-                "region_is_eu_ecb",
             }
         ),
     ),
@@ -385,7 +385,8 @@ def test_replaying_664_against_this_check_reports_each_removal(uuid: str) -> Non
 
     Had the rows named their rules before ``#664``, as this file now requires,
     every one of the six would have failed here, including ``eu-fria``'s
-    ``region_is_eu_ecb`` and the ``ftra`` rules named for retired resources.
+    external provider rules (``region_is_eu_ecb`` was restored in POAM-2026-317)
+    and the ``ftra`` rules named for retired resources.
     None of the rules ``#664`` kept is reported.
     """
     before = _BEFORE_664[uuid]
