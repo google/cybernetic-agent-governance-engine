@@ -67,6 +67,7 @@ from .evidence_custodian import (
 from .infra_custody import DEFAULT_INFRA_STREAM_KEY, INFRA_STREAM_KEY_ENV
 from .types import (
     CONTROL_EVALUATION_EVENT_TYPES,
+    LULA_AUDIT_MIN_MANIFESTS_BY_REGION,
     STATISTICAL_TRACE_LULA_SPECS,
     Cm6ThresholdsPosture,
     ComplianceMetrics,
@@ -815,19 +816,26 @@ def _parse_control_list(value: Any) -> tuple[bool, list[str]]:
     return False, []
 
 
-def _lula_min_manifests_floor() -> int:
-    """Return the minimum evaluated Lula manifest floor (never below 1).
+def resolve_lula_audit_min_manifests() -> int:
+    """Return the per-region minimum evaluated Lula manifest floor (never below 1).
 
-    Default ``26`` is the authoritative zero-margin evaluated-corpus ratchet
-    (10 README-rated Active + 16 evaluated Stubs = 8 universal + 17 US_FED +
-    1 EU_ECB + 0 APAC_MAS, vs Terraform's coarser ``>= 20`` plan guard; D7
-    single-region topologies must set ``LULA_AUDIT_MIN_MANIFESTS`` explicitly).
+    Reads ``LULA_AUDIT_MIN_MANIFESTS`` when set (passed explicitly from
+    ``module.compliance_bridge`` / ``module.lula_cron``), falling back to the
+    active region's zero-margin evaluated corpus floor (`US_FED` = 24,
+    `EU_ECB` = 8, `APAC_MAS` = 7; see POAM-2026-317 and POAM-2026-318).
     """
-    raw = os.environ.get("LULA_AUDIT_MIN_MANIFESTS", "26").strip()
-    try:
-        return max(1, int(raw))
-    except ValueError:
-        return 26
+    raw = os.environ.get("LULA_AUDIT_MIN_MANIFESTS", "").strip()
+    if raw:
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            pass
+    region = resolve_deployment_region()
+    return LULA_AUDIT_MIN_MANIFESTS_BY_REGION.get(region, 24)
+
+
+def _lula_min_manifests_floor() -> int:
+    return resolve_lula_audit_min_manifests()
 
 
 def _is_insufficient_traffic_lula_audit(

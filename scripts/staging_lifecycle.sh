@@ -1635,13 +1635,17 @@ if [[ "$READINESS_FAILED" == "false" ]]; then
     echo -e "${CYAN}╚══════════════════════════════════════════════════════════════════╝${RESET}"
     echo ""
 
-    info "Scanning compliance/lula/ and catalog package data/lula/lula-validation-*.yaml..."
+    active_lula_region="${CAGE_DEPLOYMENT_REGION:-US_FED}"
+    active_lula_pkg_slug="cage_jurisdiction_$(printf '%s' "$active_lula_region" | tr '[:upper:]' '[:lower:]')"
+    info "Scanning compliance/lula/ and ${active_lula_region} (${active_lula_pkg_slug}) data/lula/lula-validation-*.yaml..."
     shopt -s nullglob
     extra_lula_dirs=()
+    extra_lula_args=()
     validation_files=("$REPO_ROOT"/compliance/lula/lula-validation-*.yaml)
-    for pkg_lula_dir in "$REPO_ROOT"/packages/*/src/*/data/lula; do
+    for pkg_lula_dir in "$REPO_ROOT"/packages/*/src/"${active_lula_pkg_slug}"/data/lula; do
       if [[ -d "$pkg_lula_dir" ]]; then
         extra_lula_dirs+=("$pkg_lula_dir")
+        extra_lula_args+=(--extra-lula-dir "$pkg_lula_dir")
         validation_files+=("$pkg_lula_dir"/lula-validation-*.yaml)
       fi
     done
@@ -1738,10 +1742,6 @@ if [[ "$READINESS_FAILED" == "false" ]]; then
 
       # "N of N satisfied" counts every evaluated spec. Record which of them the
       # Lula README rates Active, the only ones citable as POA&M closure evidence.
-      extra_lula_args=()
-      for d in ${extra_lula_dirs[@]+"${extra_lula_dirs[@]}"}; do
-        extra_lula_args+=(--extra-lula-dir "$d")
-      done
       if ! python3 "$REPO_ROOT/scripts/lula_rating_breakdown.py" \
         --lula-dir "$REPO_ROOT/compliance/lula" \
         ${extra_lula_args[@]+"${extra_lula_args[@]}"} \
@@ -1824,7 +1824,9 @@ if errors:
       printf '%s\n' "$job_logs" > "$ARCHIVE_DIR/lula/job-lula-gate-w.log"
       if ! python3 "$REPO_ROOT/scripts/verify_lula_assessment_results.py" \
         --gate-w-job-logs "$ARCHIVE_DIR/lula/job-lula-gate-w.log" \
-        --lula-manifests-dir "$REPO_ROOT/compliance/lula"; then
+        --lula-manifests-dir "$REPO_ROOT/compliance/lula" \
+        --region "$active_lula_region" \
+        ${extra_lula_args[@]+"${extra_lula_args[@]}"}; then
         error "Job/lula-gate-w log & /v1/infra/events receipt verification FAILED"
         ((LULA_FAILURES++)) || true
       elif ! verify_worm_evidence_chain "Phase 3 Job/lula-gate-w WORM custody"; then

@@ -122,5 +122,5 @@ def test_lula_active_count_and_archived_results_reconciled() -> None:
     assert "lula-validation-sc4.yaml" not in r29["evaluated_rated_active"]
 
     compliance_md = (REPO_ROOT / "COMPLIANCE.md").read_text(encoding="utf-8")
-    assert "10 of the 26 evaluated manifests Active" in compliance_md
-    assert "The 16 evaluated stubs" in compliance_md
+    assert "10 of the 25 evaluated manifests Active" in compliance_md
+    assert "The 15 evaluated stubs" in compliance_md

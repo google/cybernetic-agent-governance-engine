@@ -109,15 +109,17 @@ _MANIFEST_GLOB = "lula-validation-*.yaml"
 # Decision 3 / D7-deferred corpus assumption (see RFC 0001):
 # Both live-corpus floors assume all three first-party jurisdiction wheels
 # (cage-jurisdiction-{us-fed,eu-ecb,apac-mas}) plus in-tree compliance/lula/
-# universal specs are installed together (33 manifests = 8 universal + 18 US_FED
-# + 4 EU_ECB + 3 APAC_MAS). Any future D7 single-region build that drops region
-# wheels (e.g. omitting US_FED -> 15 manifests, EU_ECB -> 29, APAC_MAS -> 30)
-# must parameterize these floors per installed region set rather than relaxing them.
+# universal specs are installed together (32 manifests = 7 universal + 18 US_FED
+# + 4 EU_ECB + 3 APAC_MAS after tqp007 retirement under POAM-2026-317). Any
+# future D7 single-region build that drops region wheels (e.g. omitting US_FED ->
+# 14 manifests, EU_ECB -> 28, APAC_MAS -> 29) must parameterize these floors per
+# installed region set rather than relaxing them.
 # Sibling hardcoded floors: tests/test_ci_gate_effectiveness.py (>= 30 corpus),
-# infra/modules/lula_cron/main.tf (coarse plan-time guard >= 20 evaluated specs),
-# and compliance_bridge _DEFAULT_LULA_AUDIT_MIN_MANIFESTS = 26 (authoritative
-# 0-margin runtime ratchet over the 26 evaluated specs = 10 README-rated Active
-# + 16 evaluated Stubs; distinct from compliance/lula/README.md's 10 Active count).
+# infra/modules/lula_cron/main.tf (per-region evaluated-spec floor: US_FED >= 24,
+# EU_ECB >= 8, APAC_MAS >= 7), and compliance_bridge
+# LULA_AUDIT_MIN_MANIFESTS_BY_REGION (authoritative 0-margin runtime ratchet over
+# evaluated manifests per deployed region: US_FED=24, EU_ECB=8, APAC_MAS=7;
+# distinct from compliance/lula/README.md's 10 corpus-wide Active count).
 _LIVE_CORPUS_MIN_MANIFESTS = 30
 _LIVE_CORPUS_MIN_REGO_BODIES = 30
 

@@ -37,3 +37,8 @@ output "infra_evidence_previous_batch_attestation_digest" {
   value       = trimspace(var.infra_evidence_previous_batch_attestation_digest)
 }
 
+output "lula_audit_min_manifests_env" {
+  description = "Configured LULA_AUDIT_MIN_MANIFESTS env value on compliance-bridge."
+  value       = one([for e in kubernetes_deployment.compliance_bridge.spec[0].template[0].spec[0].container[0].env : e.value if e.name == "LULA_AUDIT_MIN_MANIFESTS"])
+}
+

@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -173,8 +174,24 @@ _NON_ACTIVE_STATUS_RE = re.compile(
 _API_DOMAIN_TYPE_RE = re.compile(r"^\s*type:\s*api(?:\s|$)", re.MULTILINE)
 
 
-def _iter_manifest_files(manifests_dir: Path) -> list[Path]:
-    """Return ``lula-validation-*.yaml`` paths from *manifests_dir* and catalog packages."""
+def _iter_manifest_files(
+    manifests_dir: Path,
+    *,
+    extra_lula_dirs: Sequence[Path] = (),
+    region: str | None = None,
+) -> list[Path]:
+    """Return ``lula-validation-*.yaml`` paths from *manifests_dir* and optional region/extra dirs."""
+    if extra_lula_dirs or (region is not None and region != "ALL"):
+        seen_names: set[str] = set()
+        files: list[Path] = []
+        for directory in (manifests_dir, *extra_lula_dirs):
+            if not directory.is_dir():
+                continue
+            for p in sorted(directory.glob("lula-validation-*.yaml")):
+                if p.is_file() and p.name not in seen_names:
+                    seen_names.add(p.name)
+                    files.append(p)
+        return sorted(files, key=lambda p: p.name)
     resolved = manifests_dir.resolve()
     if resolved.name == "lula" and resolved.parent.name == "compliance":
         repo_root = resolved.parent.parent
@@ -208,19 +225,26 @@ def _iter_manifest_files(manifests_dir: Path) -> list[Path]:
 
 def discover_active_lula_manifests(
     manifests_dir: Path,
+    *,
+    extra_lula_dirs: Sequence[Path] = (),
+    region: str | None = None,
 ) -> tuple[list[str], list[str], list[str]]:
     """Independently enumerate ``lula-validation-*.yaml`` in ``manifests_dir``.
 
     Returns ``(active_stems, api_stems, skipped_stems)`` sorted lexicographically,
     excluding only manifests carrying an explicit ``# cage-status: planned`` or
-    ``# cage-status: not-applicable`` header line.
+    ``# cage-status: not-applicable`` header line. When ``extra_lula_dirs`` or a
+    non-``ALL`` ``region`` is provided, scans ``manifests_dir`` plus
+    ``extra_lula_dirs`` explicitly rather than expanding all catalog regions.
     """
     if not manifests_dir.is_dir():
         raise ValueError(f"Lula manifests directory does not exist: {manifests_dir}")
     active_stems: list[str] = []
     api_stems: list[str] = []
     skipped_stems: list[str] = []
-    for path in _iter_manifest_files(manifests_dir):
+    for path in _iter_manifest_files(
+        manifests_dir, extra_lula_dirs=extra_lula_dirs, region=region
+    ):
         if not path.is_file():
             continue
         raw = path.read_text(encoding="utf-8")
@@ -238,6 +262,8 @@ def verify_lula_gate_w_job_logs(
     logs: str,
     *,
     lula_manifests_dir: Path | None = None,
+    extra_lula_dirs: Sequence[Path] = (),
+    region: str | None = None,
     expected_active_count: int = 1,
     expected_api_specs: list[str] | tuple[str, ...] = (),
 ) -> tuple[bool, list[str]]:
@@ -260,7 +286,9 @@ def verify_lula_gate_w_job_logs(
     if lula_manifests_dir is not None:
         try:
             active_stems, api_stems, _ = discover_active_lula_manifests(
-                lula_manifests_dir
+                lula_manifests_dir,
+                extra_lula_dirs=extra_lula_dirs,
+                region=region,
             )
         except ValueError as exc:
             return False, [str(exc)]
@@ -516,6 +544,19 @@ def main(argv: list[str] | None = None) -> int:
         help="Path to compliance/lula directory for independent active-manifest set parity",
     )
     parser.add_argument(
+        "--extra-lula-dir",
+        action="append",
+        type=Path,
+        default=[],
+        help="Additional regional Lula manifest directory to include in parity discovery (repeatable)",
+    )
+    parser.add_argument(
+        "--region",
+        choices=("ALL", "US_FED", "EU_ECB", "APAC_MAS"),
+        default=None,
+        help="Limit manifest parity discovery to Universal plus explicit --extra-lula-dir directories for the deployed region",
+    )
+    parser.add_argument(
         "--expected-active-count",
         type=int,
         default=1,
@@ -540,6 +581,8 @@ def main(argv: list[str] | None = None) -> int:
         ok_logs, log_errs = verify_lula_gate_w_job_logs(
             logs_text,
             lula_manifests_dir=args.lula_manifests_dir,
+            extra_lula_dirs=args.extra_lula_dir,
+            region=args.region,
             expected_active_count=args.expected_active_count,
             expected_api_specs=args.expected_api_spec,
         )

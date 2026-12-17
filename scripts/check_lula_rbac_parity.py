@@ -40,7 +40,13 @@ DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[1]
 LULA_DIR_REL = Path("compliance") / "lula"
 LULA_CRON_REL = Path("infra") / "modules" / "lula_cron"
 
-MIN_EXECUTED_K8S_RULES = 20
+MIN_EXECUTED_K8S_RULES_BY_REGION: dict[str, int] = {
+    "ALL": 20,  # repo-wide parity across Universal + all 3 region packages
+    "US_FED": 20,  # Universal + US_FED executed Kubernetes resource-rules
+    "EU_ECB": 6,  # Universal (4) + EU_ECB (2) executed Kubernetes resource-rules
+    "APAC_MAS": 4,  # Universal (4) + APAC_MAS (0) executed Kubernetes resource-rules
+}
+MIN_EXECUTED_K8S_RULES = MIN_EXECUTED_K8S_RULES_BY_REGION["ALL"]
 
 CLUSTER_ROLE_TYPES: frozenset[str] = frozenset(
     {"kubernetes_cluster_role", "kubernetes_cluster_role_v1"}
@@ -425,6 +431,8 @@ def _extract_lula_cron_rbac_rules(
 
 def _extract_executed_lula_queries(
     repo_root: Path,
+    *,
+    region: str = "ALL",
 ) -> tuple[tuple[str, ...], list[LulaResourceQuery]]:
     """Return manifests loaded by ``lula_cron`` and all Kubernetes queries."""
     lula_dir = repo_root / LULA_DIR_REL
@@ -433,7 +441,26 @@ def _extract_executed_lula_queries(
 
     if str(DEFAULT_REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(DEFAULT_REPO_ROOT))
-    from src.gateway.governance.jurisdiction.catalog import iter_resolved_artifacts
+    from src.gateway.governance.jurisdiction.catalog import (
+        iter_resolved_artifacts,
+        load_catalog,
+    )
+
+    normalized_region = region.strip().upper()
+    if normalized_region not in MIN_EXECUTED_K8S_RULES_BY_REGION:
+        raise RbacParityError(
+            f"Unsupported region {region!r}; expected one of "
+            f"{sorted(MIN_EXECUTED_K8S_RULES_BY_REGION)}"
+        )
+
+    package_owner_by_logical: dict[str, str] = {}
+    catalog_file = repo_root / "config" / "jurisdictions.json"
+    if normalized_region != "ALL" and catalog_file.is_file():
+        catalog = load_catalog(catalog_file)
+        for reg_name, entry in catalog.jurisdictions.items():
+            if entry.origin == "package":
+                for art in entry.artifacts:
+                    package_owner_by_logical[art.logical] = reg_name
 
     stub_mod = _sibling_script("check_lula_stub_count")
     manifests: list[str] = []
@@ -447,7 +474,11 @@ def _extract_executed_lula_queries(
         allow_source_package_fallback=True,
         allow_absent_catalog_for_explicit_root=True,
     )
-    for _, path in sorted(lula_pairs, key=lambda item: Path(item[0]).name):
+    for logical_rel, path in sorted(lula_pairs, key=lambda item: Path(item[0]).name):
+        if normalized_region != "ALL":
+            owner = package_owner_by_logical.get(logical_rel)
+            if owner is not None and owner != normalized_region:
+                continue
         raw_text = path.read_text(encoding="utf-8")
         if _PLANNED_STATUS_RE.search(raw_text):
             continue
@@ -506,16 +537,19 @@ def verify_lula_rbac_parity(
     repo_root: Path = DEFAULT_REPO_ROOT,
     *,
     enforce_floors: bool = True,
+    region: str = "ALL",
 ) -> RbacParityReport:
     """Verify every executed Lula ``resource-rule`` has matching ``lula_cron`` RBAC."""
     resolved_ns = _resolve_lula_namespace(repo_root)
     rules = _extract_lula_cron_rbac_rules(repo_root, resolved_ns)
-    manifests, queries = _extract_executed_lula_queries(repo_root)
+    manifests, queries = _extract_executed_lula_queries(repo_root, region=region)
+    normalized_region = region.strip().upper()
+    min_rules = MIN_EXECUTED_K8S_RULES_BY_REGION[normalized_region]
 
-    if enforce_floors and len(queries) < MIN_EXECUTED_K8S_RULES:
+    if enforce_floors and len(queries) < min_rules:
         raise RbacParityError(
-            f"Corpus floor check failed: found {len(queries)} kubernetes resource-rule(s) "
-            f"< MIN_EXECUTED_K8S_RULES={MIN_EXECUTED_K8S_RULES}"
+            f"Corpus floor check failed ({normalized_region}): found {len(queries)} "
+            f"kubernetes resource-rule(s) < min_rules={min_rules}"
         )
 
     uncovered: list[str] = []
@@ -563,6 +597,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Repository root path (defaults to repo root).",
     )
     parser.add_argument(
+        "--region",
+        default="ALL",
+        choices=sorted(MIN_EXECUTED_K8S_RULES_BY_REGION),
+        help="Deployment region scope (ALL checks repo-wide shared RBAC parity).",
+    )
+    parser.add_argument(
         "--no-floors",
         action="store_true",
         help="Disable corpus-size floors (for synthetic unit-test fixtures).",
@@ -573,6 +613,7 @@ def main(argv: list[str] | None = None) -> int:
         report = verify_lula_rbac_parity(
             args.repo_root.resolve(),
             enforce_floors=not args.no_floors,
+            region=args.region,
         )
     except RbacParityError as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
