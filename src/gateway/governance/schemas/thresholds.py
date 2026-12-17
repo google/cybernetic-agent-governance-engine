@@ -450,7 +450,7 @@ class GovernanceThresholds(BaseModel):
 
     tier1_keywords: list[str] = Field(default_factory=list)
 
-    # AI 600-1 §2.1 CBRN keyword list (active in all regions when enabled; US_FED-scoping open)
+    # AI 600-1 §2.1 CBRN keyword list (universal runtime control across all regions per DEP-22 Option C)
     tier1_keywords_cbrn: list[str] = Field(default_factory=list)
     tier1_keywords_cbrn_enabled: bool = False
 

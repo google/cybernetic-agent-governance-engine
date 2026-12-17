@@ -84,7 +84,7 @@ The following principles are mandated by `.roo/rules` and must be enforced at ev
 | Rule | Requirement |
 |------|-------------|
 | **R-1** | ISO 42001 controls MUST be active in all regions with no `CAGE_DEPLOYMENT_REGION` guard |
-| **R-2** | NIST SP 800-53 / AI 600-1 logic MUST be gated on `CAGE_DEPLOYMENT_REGION == "US_FED"` |
+| **R-2** | NIST SP 800-53 / SR 26-2 logic MUST be gated on `CAGE_DEPLOYMENT_REGION == "US_FED"` *(implemented runtime NIST AI 600-1 controls apply universally across all regions while their Lula/OSCAL SSP statements remain packaged in `US_FED`)* |
 | **R-3** | EU AI Act / GDPR / DORA logic MUST be gated on `CAGE_DEPLOYMENT_REGION == "EU_ECB"` |
 | **R-4** | MAS FEAT / MAS Notice 655 / MAS TRM logic MUST be gated on `CAGE_DEPLOYMENT_REGION == "APAC_MAS"` |
 | **R-5** | Shared utilities MUST contain only ISO 42001 constructs; jurisdictional extensions via override/extension mechanisms only |
@@ -684,22 +684,22 @@ lifecycle {
 
 ---
 
-### DEP-22 🟡 RECLASSIFIED — CBRN keyword list is globally active while compliance classification remains `US_FED`-tagged
+### DEP-22 ✅ RESOLVED (Option C, `2026-12-17`) — CBRN keyword list and implemented AI 600-1 runtime controls classified universal; ISO crosswalk held pending `POAM-2026-247`
 
 | Attribute | Value |
 |-----------|-------|
-| **File** | `.github/workflows/ci.yml:913-935` (formerly `:245`; assertion at `L932-L933`) |
-| **Violation** | Type D — CI/CD Pipeline & Classification Conflation |
+| **File** | `.github/workflows/ci.yml:946-958` (formerly `:245`; assertion at `L955-L956`) |
+| **Violation** | Type D — CI/CD Pipeline & Classification Conflation *(resolved)* |
 | **Severity** | MEDIUM |
-| **Rule Violated** | R-2 |
-| **Status** | 🟡 **RECLASSIFIED (`2026-12-10`)** — Truthfulness/documentation fix landed; universal vs. `US_FED` classification remains open (Option C follow-up). |
+| **Rule Violated** | R-2 *(reconciled with [`docs/POAM.md`](../../POAM.md) all-regions AI 600-1 scope)* |
+| **Status** | ✅ **RESOLVED (`2026-12-17`)** — Option C landed: `ac_cbrn_keyword_scan()` (`CTRL_CBRN_011`) and the implemented NIST AI 600-1 runtime controls (`§2.1`, `§2.2`, `§2.4`, `§2.7`, `§2.9`) classified universal across all regions directly under NIST AI 600-1; ISO 42001 crosswalk held until `POAM-2026-247` repairs generated mappings. |
 
-**Issue:** The CBRN keyword check asserts `cfg.get('tier1_keywords_cbrn_enabled') == True` unconditionally on every branch. Previously, `_comment_cbrn` in [`config/governance_thresholds.json`](../../../config/governance_thresholds.json), [`src/gateway/governance/schemas/thresholds.py`](../../../src/gateway/governance/schemas/thresholds.py), [`src/gateway/governance/text_filter.py`](../../../src/gateway/governance/text_filter.py), [`src/integrations/nemo/colang/cbrn_rails.co`](../../../src/integrations/nemo/colang/cbrn_rails.co), [`COMPLIANCE.md`](../../../COMPLIANCE.md), [`GOVERNANCE_OVERVIEW.md`](../../governance/GOVERNANCE_OVERVIEW.md), and `.github/workflows/ci.yml:933` falsely claimed `US_FED`-only runtime scoping (and for `cbrn_rails.co`, a non-existent `CAGE_DEPLOYMENT_REGION=US_FED` loader guard), whereas [`text_filter.py`](../../../src/gateway/governance/text_filter.py) reads `THRESHOLDS.tier1_keywords_cbrn_enabled` globally in all regions and `cbrn_rails.co` has no loader in `src/` or `config/rails/` (unwired reference content whose Cat-M cluster activation belongs to a real deployment's own change-management / AO approval process under `POAM-2026-025`).
+**Issue:** The CBRN keyword check asserts `cfg.get('tier1_keywords_cbrn_enabled') == True` unconditionally on every branch. Previously, `_comment_cbrn` in [`config/governance_thresholds.json`](../../../config/governance_thresholds.json), [`src/gateway/governance/schemas/thresholds.py`](../../../src/gateway/governance/schemas/thresholds.py), [`src/gateway/governance/text_filter.py`](../../../src/gateway/governance/text_filter.py), [`src/integrations/nemo/colang/cbrn_rails.co`](../../../src/integrations/nemo/colang/cbrn_rails.co), [`COMPLIANCE.md`](../../../COMPLIANCE.md), [`GOVERNANCE_OVERVIEW.md`](../../governance/GOVERNANCE_OVERVIEW.md), and `.github/workflows/ci.yml:955-956` claimed `US_FED`-only runtime scoping (while `COMPLIANCE.md` labeled AI 600-1 `US_FED only` even as [`docs/POAM.md`](../../POAM.md) scoped AI 600-1 across all regions and `cbrn_rails.co` lacked any loader in `src/`).
 
-**Resolution status (`2026-12-10`, updated `2026-12-17`):**
-- *Completed (Option A — truthfulness fix & `POAM-2026-025` adopter disposition):* Corrected all config comments, docstrings, CI assertion messaging (`.github/workflows/ci.yml:932-933`), Colang/README notes, compliance docs, and tests ([`tests/test_text_filter_cbrn.py`](../../../tests/test_text_filter_cbrn.py), [`tests/test_nemo_cbrn_rails.py`](../../../tests/test_nemo_cbrn_rails.py)) to state actual runtime behavior (Tier-1 CBRN keyword screening active across all regions; `cbrn_rails.co` unwired reference content, with `POAM-2026-025` closed `2026-12-17` as adopter responsibility matching `POAM-2026-084`).
-- *Remaining (Option C follow-up):* Reconcile the formal compliance classification (`lula-validation-ai600-cbrn.yaml` region tag, US SSP statement `g7000021`, `evidence_claim_census.jsonl`, and universal control tables) so the keyword control's classification matches its global enforcement without reducing safety in `EU_ECB` / `APAC_MAS`.
-- *Recommended resolution (Option C over Option B):* Record the classification as **universal (Option C)** and reject **Option B (`US_FED`-only gating)** for two reasons: (1) the Tier-1 CBRN keyword list screens content that no jurisdiction permits, and (2) the historical `US_FED` tag appears inherited from `AI 600-1` being the citation source rather than the control being US-scoped. Keep the universal classification scoped to the live `ac_cbrn_keyword_scan()` screening control rather than universalizing `lula-validation-ai600-cbrn.yaml` / `g7000021` (which also carry the unwired Cat-M NeMo rail reference template), and verify any ISO 42001 anchor against [`compliance/standards/iso_iec_42001_2023.json`](../../../compliance/standards/iso_iec_42001_2023.json).
+**Resolution (`2026-12-10`–`2026-12-17`):**
+- *Option A & `POAM-2026-025` (`2026-12-10`, `#1097`, `#1121`):* Corrected code comments, CI assertion messaging, Colang/README notes, compliance docs, and tests ([`tests/test_text_filter_cbrn.py`](../../../tests/test_text_filter_cbrn.py), [`tests/test_nemo_cbrn_rails.py`](../../../tests/test_nemo_cbrn_rails.py)) to state actual runtime behavior (Tier-1 CBRN keyword screening active across all regions; `cbrn_rails.co` unwired reference content, with `POAM-2026-025` closed `2026-12-17` as adopter responsibility matching `POAM-2026-084`).
+- *Option C (`2026-12-17`):* Classified `ac_cbrn_keyword_scan()` (`CTRL_CBRN_011`) and the implemented NIST AI 600-1 runtime controls (`§2.1` CBRN, `§2.2` confabulation, `§2.4` PII sanitization, `§2.7` HITL/DEFER, `§2.9` prompt injection) as **universal across all regions** directly under NIST AI 600-1 across [`COMPLIANCE.md`](../../../COMPLIANCE.md), [`GOVERNANCE_OVERVIEW.md`](../../governance/GOVERNANCE_OVERVIEW.md), [`compliance/lula/README.md`](../../../compliance/lula/README.md), [`GOVERNANCE_CROSSWALK.md`](GOVERNANCE_CROSSWALK.md), architecture headers, threshold schemas, and CI, unifying those docs with [`docs/POAM.md`](../../POAM.md) and rejecting Option B (`US_FED`-only gating) because CBRN screening blocks content no jurisdiction permits.
+- *ISO 42001 anchor check ([`iso_iec_42001_2023.json`](../../../compliance/standards/iso_iec_42001_2023.json)):* Verified that sourced `A.5.2` is `"AI system impact assessment process"` (not content filtering), while `A.9.4` is one of the Annex A controls whose titles are swapped in `ISO_42001.json` and `iso_control.py` (`POAM-2026-247`). Therefore no ISO 42001 crosswalk is added on `CTRL_CBRN_011` until `POAM-2026-247` repairs those generated mappings; `lula-validation-ai600-cbrn.yaml` and `system-security-plan.yaml#g7000021-0000-4000-8000-000000000021` remain inside `packages/cage-jurisdiction-us-fed/` alongside the unwired Cat-M `cbrn_rails.co` draft.
 
 ---
 
@@ -1282,7 +1282,7 @@ Findings are grouped into four priority tiers based on severity and deployment r
 | DEP-17 | NIST SC-39 labels on all Namespace definitions | `de5534ac:deployment/k8s/pod-security-admission.yaml` | S |
 | DEP-19 | OPA policy bundle has no jurisdiction-specific overlay | `deployment/opa_config.yaml` | L |
 | DEP-21 | AI 600-1 Lula validation runs universally in CI | `.github/workflows/ci.yml` | S |
-| DEP-22 | CBRN keyword check asserts `True` universally | `.github/workflows/ci.yml` | S |
+| DEP-22 | ✅ Resolved (Option C — universal AI 600-1 §2.1 runtime screening) | `.github/workflows/ci.yml` | S |
 | CA-06 | OSCAL component definition mixes ISO 42001 and NIST | `compliance/oscal/component-definition.yaml` | M |
 | CA-07 | EU AI Act and MAS FEAT OSCAL profiles not integrated in SSP | `compliance/oscal/` | M |
 
@@ -1384,7 +1384,7 @@ Use this pattern as the template for the missing `eu-ecb-compliance-gate` and `a
 | DEP-19 | 🟡 MEDIUM | Deployment | `deployment/opa_config.yaml:64` | R-7 |
 | DEP-20 | 🟡 MEDIUM | Deployment | `infra/targets/gcp-gke/main.tf:210` | R-3 |
 | DEP-21 | 🟡 MEDIUM | Deployment | `.github/workflows/ci.yml:119` | R-2 |
-| DEP-22 | 🟡 MEDIUM | Deployment | `.github/workflows/ci.yml:245` | R-2 |
+| DEP-22 | ✅ RESOLVED | Deployment | `.github/workflows/ci.yml:946` | R-2 |
 | DEP-23 | 🟢 LOW | Deployment | `scripts/verify_all.py:43` | R-7 |
 | DEP-24 | 🟢 LOW | Deployment | `.github/workflows/ci.yml:99` | R-7 |
 | DEP-25 | 🟢 LOW | Deployment | `.github/workflows/security-scan.yml:47` | R-8 |

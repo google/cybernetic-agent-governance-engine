@@ -259,9 +259,9 @@ The `ask cbrn synthesis` intent matches the following 15 literal phrases
 2. **`tier1_keywords_cbrn_enabled: true` (`config/governance_thresholds.json`):**
    Controls [`_load_cbrn_keywords()`](../../gateway/governance/text_filter.py)
    in `text_filter.py`, which reads `THRESHOLDS.tier1_keywords_cbrn_enabled`
-   directly and applies Tier-1 CBRN screening in all deployment regions (`US_FED`,
-   `EU_ECB`, `APAC_MAS`). Whether Tier-1 CBRN filtering should be scoped to
-   `US_FED` only remains an open posture question.
+   directly and applies Tier-1 CBRN screening across all deployment regions (`US_FED`,
+   `EU_ECB`, `APAC_MAS`) as a universal NIST AI 600-1 §2.1 runtime control
+   (`DEP-22` Option C resolved; matching [`docs/POAM.md`](../../../docs/POAM.md)).
 
 #### Planned pipeline integration (not wired)
 

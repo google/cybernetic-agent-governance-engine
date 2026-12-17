@@ -1,6 +1,6 @@
 # The Cybernetic Governance of Agentic AI: A Systems-Theoretic Analysis of ISO/IEC 42001 and the Cybernetic Agent Governance Engine (CAGE) Architecture
 
-> **Jurisdiction separation principle:** **ISO/IEC 42001:2023 is the sole universal governance baseline** for CAGE. All VSM mappings, clause references, and control IDs in this document apply to every deployment region. Jurisdiction-specific frameworks (SR 26-2, NIST AI 600-1 — US_FED; EU AI Act, GDPR, DORA — EU_ECB; MAS FEAT, MAS Notice 655 — APAC_MAS) are additive layers activated by `CAGE_DEPLOYMENT_REGION` and impose no obligations on other regions.
+> **Jurisdiction separation principle:** **ISO/IEC 42001:2023** (together with universal NIST AI 600-1 runtime safety controls, per [`docs/POAM.md`](../../POAM.md)) forms the cross-region baseline for CAGE. All VSM mappings, clause references, and control IDs in this document apply to every deployment region. Jurisdiction-specific frameworks (SR 26-2, NIST SP 800-53 + US_FED AI 600-1 SSP/Lula bundle — US_FED; EU AI Act, GDPR, DORA — EU_ECB; MAS FEAT, MAS Notice 655 — APAC_MAS) are additive layers activated by `CAGE_DEPLOYMENT_REGION` and impose no obligations on other regions.
 
 ## 1. Introduction: The Epistemological Crisis of Autonomous Agents
 

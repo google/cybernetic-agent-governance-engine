@@ -9,11 +9,11 @@
 > For Layer 4 reference application architecture, see `docs/examples/governed-financial-advisor/ARCHITECTURE.md`. For the standalone offline evaluation system, see [`EVALUATION_AND_ALIGNMENT_HARNESS.md`](EVALUATION_AND_ALIGNMENT_HARNESS.md).
 
 **Version:** v3.2.0  
-**Universal Compliance Baseline:** ISO/IEC 42001:2023 · CSA AARM v1.0 *(all deployment regions)*  
-**Jurisdiction-Specific Addenda:** SR 26-2 / NIST AI 600-1 / NIST SP 800-53 *(US_FED only)* · EU AI Act / GDPR / DORA *(EU_ECB only)* · MAS FEAT / MAS Notice 655 *(APAC_MAS only)*  
+**Universal Compliance Baseline:** ISO/IEC 42001:2023 · CSA AARM v1.0 · NIST AI 600-1 runtime controls *(all deployment regions)*  
+**Jurisdiction-Specific Addenda:** SR 26-2 / NIST SP 800-53 *(US_FED only; plus AI 600-1 OSCAL/Lula manifests)* · EU AI Act / GDPR / DORA *(EU_ECB only)* · MAS FEAT / MAS Notice 655 *(APAC_MAS only)*  
 **Last Updated:** 2026-10-22  
 
-> **Jurisdiction separation principle:** ISO/IEC 42001:2023 is the **sole universal governance baseline** — every control, pipeline step, and audit artifact applies to all deployment regions. All other regulatory frameworks are **additive, jurisdiction-specific layers** activated exclusively by the `CAGE_DEPLOYMENT_REGION` environment variable. No US_FED, EU_ECB, or APAC_MAS obligation is imposed on deployments in other regions.
+> **Jurisdiction separation principle:** ISO/IEC 42001:2023 and implemented NIST AI 600-1 runtime controls apply to all deployment regions (matching [`docs/POAM.md`](../POAM.md)). Jurisdiction-specific frameworks are **additive layers** activated by the `CAGE_DEPLOYMENT_REGION` environment variable and impose no cross-region obligations.
 
 ---
 

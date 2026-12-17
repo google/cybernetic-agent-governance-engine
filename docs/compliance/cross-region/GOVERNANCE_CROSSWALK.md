@@ -4,19 +4,20 @@ This document serves as the formal **Governance Crosswalk**, mapping high-level 
 
 ## Jurisdiction Separation Principle
 
-**ISO/IEC 42001:2023 is the sole universal governance baseline.** Every control, pipeline step, and audit artifact in this document that is marked *All regions* applies to every deployment regardless of geography. All other regulatory frameworks are **additive, jurisdiction-specific layers** that are activated exclusively by the `CAGE_DEPLOYMENT_REGION` environment variable and impose no obligations on other regions.
+**ISO/IEC 42001:2023 and implemented NIST AI 600-1 runtime controls (`§2.1`, `§2.2`, `§2.4`, `§2.7`, `§2.9`) apply across all deployment regions** (matching [`docs/POAM.md`](../../POAM.md)). Every control, pipeline step, and audit artifact in this document that is marked *All regions* applies to every deployment regardless of geography. Jurisdiction-specific frameworks (`NIST SP 800-53`, `SR 26-2`, `NIST RMF`, plus `US_FED` AI 600-1 OSCAL/Lula attestation packaging; `EU AI Act`/`GDPR`/`DORA`; `MAS FEAT`/`Notice 655`/`TRM`) are **additive, jurisdiction-specific layers** that are activated by `CAGE_DEPLOYMENT_REGION` and impose no obligations on other regions.
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│  UNIVERSAL BASELINE (all regions: US_FED, EU_ECB, APAC_MAS)        │
-│  • ISO/IEC 42001:2023   • CSA AARM v1.0   • FIPS 140-2/3           │
-├──────────────────┬──────────────────────┬───────────────────────────┤
-│  US_FED addendum │  EU_E¸AZZZZZZZZZZZZZCB addendum     │  APAC_MAS addendum        │
-│  SR 26-2         │  EU AI Act 2024/1689 │  MAS FEAT Principles      │
-│  NIST AI 600-1   │  GDPR Art. 22        │  MAS Notice 655           │
-│  NIST SP 800-53  │  DORA 2022/2554      │  MAS TRM §4.2             │
-│  NIST RMF        │                      │                           │
-└──────────────────┴──────────────────────┴───────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────┐
+│  UNIVERSAL BASELINE (all regions: US_FED, EU_ECB, APAC_MAS)           │
+│  • ISO/IEC 42001:2023  • CSA AARM v1.0  • FIPS 140-2/3                 │
+│  • NIST AI 600-1 runtime safety controls (§2.1, §2.2, §2.4, §2.7, §2.9)│
+├─────────────────────┬──────────────────────┬───────────────────────────┤
+│  US_FED addendum    │  EU_ECB addendum     │  APAC_MAS addendum        │
+│  SR 26-2            │  EU AI Act 2024/1689 │  MAS FEAT Principles      │
+│  NIST SP 800-53     │  GDPR Art. 22        │  MAS Notice 655           │
+│  NIST RMF           │  DORA 2022/2554      │  MAS TRM §4.2             │
+│  (AI 600-1 SSP/Lula)│                      │                           │
+└─────────────────────┴──────────────────────┴───────────────────────────┘
 ```
 
 ## Regional Applicability
@@ -26,10 +27,10 @@ Different regulatory frameworks apply to different deployment regions. The table
 | Framework | Regional Applicability | Deployment Region(s) |
 | :-------- | :--------------------- | :------------------- |
 | **ISO/IEC 42001:2023** | **Universal baseline** | `US_FED`, `EU_ECB`, `APAC_MAS` |
+| **NIST AI 600-1** *(implemented runtime controls §2.1, §2.2, §2.4, §2.7, §2.9)* | **Universal runtime controls** *(SSP/Lula manifests packaged under `US_FED`)* | `US_FED`, `EU_ECB`, `APAC_MAS` |
 | **CSA AARM v1.0** | **Universal baseline** | `US_FED`, `EU_ECB`, `APAC_MAS` |
 | **FIPS 140-2/3** | **Universal baseline** | `US_FED`, `EU_ECB`, `APAC_MAS` |
 | **SR 26-2** (Federal Reserve, April 17, 2026) | **US_FED only** | `US_FED` |
-| **NIST AI 600-1** | **US_FED only** | `US_FED` |
 | **NIST SP 800-53 Rev 5** | **US_FED only** | `US_FED` |
 | **NIST RMF (SP 800-37)** | **US_FED only** | `US_FED` |
 | **EU AI Act** (Reg. 2024/1689) | **EU_ECB only** | `EU_ECB` |
