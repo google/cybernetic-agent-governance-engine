@@ -539,6 +539,25 @@ def test_planted_ratchet_slack_fails_compare_and_cli_without_blocking_update(
     assert _check(repo, path, one) == 0
 
 
+def test_chronology_violation_cli_explains_utc_convention(
+    repo: Repo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    c1 = _s(repo.c1)
+    path = _baseline(
+        repo,
+        tmp_path,
+        f"**Status:** Closed (2026-01-05) — merged in `#12` as `{c1}`.\n",
+    )
+    capsys.readouterr()
+    rc = _check(
+        repo, path, f"**Status:** Closed (2026-01-04) — merged in `#12` as `{c1}`.\n"
+    )
+    assert rc == 1
+    err_out = capsys.readouterr().err
+    assert "[chronology_violation]" in err_out
+    assert "UTC" in err_out
+
+
 def test_detector_change_requires_recompute_with_reason(
     repo: Repo, tmp_path: Path
 ) -> None:
