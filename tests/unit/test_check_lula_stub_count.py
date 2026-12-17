@@ -195,6 +195,23 @@ class TestLiveRepositoryStubGate:
         assert "**7 Remaining Unverified / Planned (US_FED scope):**" in readme
         assert "compliance/lula/.stub-baseline" in readme
 
+    def test_live_corpus_floors_encode_decision3_all_wheels_posture(self) -> None:
+        assert gate._LIVE_CORPUS_MIN_MANIFESTS == 30
+        assert gate._LIVE_CORPUS_MIN_REGO_BODIES == 30
+        files = gate.discover_lula_manifests(REPO_ROOT)
+        in_tree = [f for f in files if f.is_relative_to(LULA_DIR)]
+        us_fed = [f for f in files if "cage_jurisdiction_us_fed" in f.parts]
+        eu_ecb = [f for f in files if "cage_jurisdiction_eu_ecb" in f.parts]
+        apac_mas = [f for f in files if "cage_jurisdiction_apac_mas" in f.parts]
+        assert len(in_tree) == 8
+        assert len(us_fed) == 18
+        assert len(eu_ecb) == 4
+        assert len(apac_mas) == 3
+        assert len(in_tree) + len(us_fed) + len(eu_ecb) + len(apac_mas) == len(files)
+        # Dropping either US_FED or EU_ECB under a future D7 build falls below 30:
+        assert len(files) - len(us_fed) < gate._LIVE_CORPUS_MIN_MANIFESTS
+        assert len(files) - len(eu_ecb) < gate._LIVE_CORPUS_MIN_MANIFESTS
+
 
 class TestNonVacuousCorpusFloor:
     """Verify vacuous corpora or unextractable OSCAL payloads fail closed."""
@@ -256,6 +273,7 @@ class TestNonVacuousCorpusFloor:
         err = capsys.readouterr().err
         assert rc == 1
         assert "below required floor 30" in err
+        assert "US_FED/EU_ECB/APAC_MAS" in err
 
     def test_rego_body_count_below_floor_fails_closed(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]

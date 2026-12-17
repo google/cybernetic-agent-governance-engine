@@ -231,4 +231,4 @@ See [GOVERNANCE_CROSSWALK.md](compliance/cross-region/GOVERNANCE_CROSSWALK.md) f
 | File | Description |
 |---|---|
 | [rfcs/README.md](rfcs/README.md) | RFC index (status and links) |
-| [0001-modularizing-jurisdictional-content.md](rfcs/0001-modularizing-jurisdictional-content.md) | **RFC 0001 (Draft)** — Modularizing jurisdictional content and external-authorship question |
+| [0001-modularizing-jurisdictional-content.md](rfcs/0001-modularizing-jurisdictional-content.md) | **RFC 0001 (Part 1 Implemented / Part 2 Draft)** — Modularizing jurisdictional content and external-authorship question |

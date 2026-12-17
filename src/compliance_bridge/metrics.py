@@ -816,7 +816,12 @@ def _parse_control_list(value: Any) -> tuple[bool, list[str]]:
 
 
 def _lula_min_manifests_floor() -> int:
-    """Return the minimum active Lula manifest floor (never below 1)."""
+    """Return the minimum active Lula manifest floor (never below 1).
+
+    Default ``26`` assumes all three first-party jurisdiction packages are present
+    (8 universal + 17 US_FED + 1 EU_ECB + 0 APAC_MAS; D7 deferred per RFC 0001).
+    Single-region D7 topologies must set ``LULA_AUDIT_MIN_MANIFESTS`` explicitly.
+    """
     raw = os.environ.get("LULA_AUDIT_MIN_MANIFESTS", "26").strip()
     try:
         return max(1, int(raw))

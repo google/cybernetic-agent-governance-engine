@@ -1,47 +1,36 @@
 # RFC 0001: Modularizing Jurisdictional Content, and a Question About External Authorship
 
-**Status:** Draft — request for comment. No decision has been made and nothing here is a
-commitment to ship.
+**Status:** Part 1 Implemented / Part 2 Draft — Part 1 (modularization) is landed on `main`; Part 2 (governance/stewardship authorization for publishing third-party external jurisdiction modules) remains a request for comment. No decision has been made to ship or authorize external publishers.
 **Target:** `google/cybernetic-agent-governance-engine`
 **Author:** @lahlfors
-**Baseline:** `main` @ `e25da407`
+**Baseline:** `main` @ `238dcbe3`
 
 ---
 
 ## Summary
 
-CAGE currently carries three jurisdictional postures in-tree: `US_FED`, `EU_ECB`, and
-`APAC_MAS`. This RFC describes modularization work already underway to make that content
-modular, and asks a separate question the project has not answered: **whether jurisdiction
-modules should ever be authorable outside this repository, and if so, under what trust model.**
+CAGE modularized all three jurisdictional postures (`US_FED`, `EU_ECB`, `APAC_MAS`) out of shared tree paths into first-party distribution packages (`cage-jurisdiction-us-fed`, `cage-jurisdiction-eu-ecb`, `cage-jurisdiction-apac-mas`) plus a shared SPI contract (`cage-jurisdiction-spi`) governed by an explicit catalog ([`config/jurisdictions.json`](../../config/jurisdictions.json)), and implemented the technical `trust_tier: "external"` (`kind: "data"` only) runtime/conformance/v0.2-warrant mechanism behind fail-closed schema gates.
 
-Part 1 is engineering that proceeds regardless. Part 2 is an open question. They are deliberately
-separated so that comment on the second does not imply the first is contingent on it.
+Part 1 is implemented on `main`. Part 2 remains an open stewardship question this project has not answered: **whether external jurisdiction modules should ever be authorable or published outside this repository, and under what governance/trust-anchor model.** They are deliberately separated so that commenting on or declining Part 2 does not reopen Part 1.
 
 ---
 
-## Background: what a "jurisdiction" is in CAGE today
+## Background: what a "jurisdiction" spans in CAGE
 
-A jurisdiction is not one artifact. Adding or changing one touches:
+A jurisdiction is not one artifact. Each jurisdictional posture spans:
 
-- `config/thresholds/{REGION}_BASELINE.json` — numeric overrides (confidence floors, CBF gamma,
-  drawdown limits, consensus thresholds)
-- `config/compliance/{REGION}_BASELINE.json` and `035a75ba:config/compliance/residency.json` — control
-  registry content, HITL citations, and residency rules
-- `config/oscal/framework_mappings/*.json` — control-to-framework mappings
-- [`compliance/oscal/system-security-plan.yaml`](../../packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/oscal/system-security-plan.yaml) (`US_FED`),
-  `compliance/oscal/system-security-plan-{region}.yaml` (`EU_ECB`, `APAC_MAS`), and regional
-  OSCAL profiles ([`sp800053-profile.yaml`](../../packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/oscal/sp800053-profile.yaml),
-  [`eu-ai-act-profile.yaml`](../../packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/data/oscal/eu-ai-act-profile.yaml),
-  [`mas-feat-profile.yaml`](../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/mas-feat-profile.yaml))
-- `compliance/lula/lula-validation-*.yaml` — regional validation manifests
+- Threshold overrides (`data/thresholds/{REGION}_BASELINE.json`) — numeric overrides (confidence floors, CBF gamma, drawdown limits, consensus thresholds)
+- Compliance baselines and runtime metadata (`data/compliance/{REGION}_BASELINE.json`, `data/jurisdictions/{REGION}_RUNTIME.json`, including `evidence.cold_store` residency rules; the shared `035a75ba:config/compliance/residency.json` was retired in `#1107` `04c43983`)
+- Control-to-framework mappings (`data/framework_mappings/*.json`)
+- Regional OSCAL System Security Plans ([`system-security-plan.yaml`](../../packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/oscal/system-security-plan.yaml) for `US_FED`, [`system-security-plan-eu-ecb.yaml`](../../packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/data/oscal/system-security-plan-eu-ecb.yaml) for `EU_ECB`, [`system-security-plan-apac-mas.yaml`](../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/system-security-plan-apac-mas.yaml) for `APAC_MAS`) and regional profiles ([`sp800053-profile.yaml`](../../packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/oscal/sp800053-profile.yaml), [`eu-ai-act-profile.yaml`](../../packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/data/oscal/eu-ai-act-profile.yaml), [`mas-feat-profile.yaml`](../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/mas-feat-profile.yaml)), alongside shared cross-region OSCAL core files that stay in-tree under `compliance/oscal/`
+- Regional Lula validation manifests (`data/lula/lula-validation-*.yaml` in packages, alongside `8` universal manifests in `compliance/lula/`)
 - Regional posture checks and workflows ([`scripts/check_eu_ecb_posture.py`](../../scripts/check_eu_ecb_posture.py),
   [`scripts/check_apac_mas_posture.py`](../../scripts/check_apac_mas_posture.py),
   [`scripts/check_ai600_lula_manifests.py`](../../scripts/check_ai600_lula_manifests.py),
   [`.github/workflows/eu-ecb-compliance.yml`](../../.github/workflows/eu-ecb-compliance.yml),
   [`.github/workflows/apac-mas-compliance.yml`](../../.github/workflows/apac-mas-compliance.yml),
   and [`.github/workflows/regional-posture.yml`](../../.github/workflows/regional-posture.yml))
-- Runtime region references and dispatch across ~34 files in `src/`
+- Runtime region references and dispatch (originally spanning ~34 files in `src/`, plus `EU_ECB`'s Python obligation logic now packaged in `packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/eu_ai_act/`)
 
 Measured at `6047cd37` (prior to `#1083` and `#1085`), naively moving the `APAC_MAS` artifacts out
 of their fixed paths broke **181 tests (60 failures, 121 errors) across 34 test files**—only 7 of
@@ -86,36 +75,83 @@ Modularization does not fix that by itself. It is a precondition for any arrange
 
 ---
 
-## Part 1 — Modularization (proceeding)
+## Part 1 — Modularization (implemented through `238dcbe3`)
 
-Goal: make a jurisdiction a discrete, addressable unit rather than content scattered across the
-tree, **without changing who authors it** (Phase 1 restricts `trust_tier` to `core` and
-`first_party_pinned` and fails closed on `external`).
+Goal: make every jurisdiction a discrete, addressable distribution unit under an explicit catalog
+without changing institutional authorship (`US_FED`, `EU_ECB`, and `APAC_MAS` run under
+`trust_tier: "first_party_pinned"`).
 
-Rollout sequence:
+Landed rollout sequence on `main`:
 
-1. **Landed (`#1083` `701e2117`):** Explicit catalog ([`config/jurisdictions.json`](../../config/jurisdictions.json)),
-   schema ([`schemas/jurisdictions.schema.json`](../../schemas/jurisdictions.schema.json),
+1. **Catalog & fail-closed loader (`#1083` `701e2117`):** Explicit catalog
+   ([`config/jurisdictions.json`](../../config/jurisdictions.json)), separated `D2` schema
+   ([`schemas/jurisdictions.schema.json`](../../schemas/jurisdictions.schema.json),
    `cage-jurisdictions/1`), fail-closed loader
    ([`src/gateway/governance/jurisdiction/catalog.py`](../../src/gateway/governance/jurisdiction/catalog.py)),
    lockstep gate ([`scripts/check_jurisdiction_registry.py`](../../scripts/check_jurisdiction_registry.py)),
    and catalog-derived `SUPPORTED_REGIONS` in
    [`src/gateway/governance/env_posture.py`](../../src/gateway/governance/env_posture.py).
-2. **Landed for artifact readers (`#1085` `e25da407`) / dispatch in progress:** Runtime artifact
-   readers (`constants.py`, `residency.py`, `normative_provider.py`, `oscal_ssp_exporter.py`,
-   `regional_overlay.py`) now resolve paths via the catalog; remaining per-region dispatch
-   (`JURISDICTIONS`, `REGIONAL_PROFILES`) is moving behind a uniform catalog/provider interface.
-3. Strict threshold overlay validation: monotonicity direction per field, superset constraints on
-   list overrides, and rejection of `NaN`/`Infinity`/`bool` coercion.
-4. Teaching the CI gates to resolve jurisdictional artifacts by logical reference rather than
-   fixed path.
-5. A `jurisdiction-v1` conformance profile in [`packages/cage-conformance`](../../packages/cage-conformance).
-6. Extracting one region (`APAC_MAS`, the least entangled) into a first-party pinned package as a
-   canary.
+2. **Runtime readers, threshold validation, & `*_RUNTIME.json` (`#1085` `e25da407`, `#1087` `cbe0ba41`, `#1089` `6b49214a`):**
+   Routed `constants.py`, `residency.py`, `normative_provider.py`, `oscal_ssp_exporter.py`, and
+   `regional_overlay.py` through `catalog.py`; enforced monotonicity direction per field,
+   superset list constraints, strict rejection of `NaN`/`Infinity`/`bool` coercion, and
+   `overridden_paths` `NormBinding` warrant verification; externalized per-region runtime dispatch
+   into `*_RUNTIME.json` (`schemas/jurisdiction_runtime.schema.json`).
+3. **D3 logical resolution & CI relocation integrity (`#1090` `2c88cb91`, `#1111` `f4c89266`, `#1112` `3f54709c`):**
+   Added `resolve_logical_artifact()` / `iter_resolved_artifacts()` across Python gates, pytest
+   suites, and Terraform `lula_cron`, keeping OSCAL claim census and the `139`-violation citation
+   baseline intact across `git mv`; promoted relocation verification into
+   [`scripts/check_relocation_dry_run.py`](../../scripts/check_relocation_dry_run.py) (`integrity`
+   across all three packaged regions plus `extension`).
+4. **`cage-conformance` `jurisdiction-v1` profile (`#1091` `edec0fdc`):** Standalone stdlib
+   `--jurisdiction` verifier (`0.5.0`) + `proof/model.py` sync enforcing `D2` fields, OSCAL/Lula
+   envelopes, non-vacuous Rego invariants, AST checks, and `content_tree_sha256` verification.
+5. **`APAC_MAS` data-only canary (`#1093` `04a17bbf`, `#1094` `1eba935f`, `#1095` `b88b9d0a`, `#1096` `195099a7`):**
+   Extracted [`packages/cage-jurisdiction-apac-mas`](../../packages/cage-jurisdiction-apac-mas)
+   (`kind: "data"`, `obligation_factory: "none"`, `8` data artifacts + `APAC_MAS_RUNTIME.json`
+   cold-store residency + strict-subset webhook narrowing) and added container `/app/packages`
+   strip + non-editable `direct_url.json` verification across shipped images.
+6. **`EU_ECB` SPI contract & relocation (`#1099` `eb04409f`, `#1103` `0c1be951`, `#1104` `61a7fd9e`):**
+   Created [`packages/cage-jurisdiction-spi`](../../packages/cage-jurisdiction-spi) (`D4`), gated
+   `load_obligation_module()` with `content_tree_sha256` + pre-import AST purity, and atomically
+   relocated `eu_ai_act/` (`kind: "spi"`, `FriaTier`) + `9` data artifacts + `EU_ECB_RUNTIME.json`
+   cold-store residency into [`packages/cage-jurisdiction-eu-ecb`](../../packages/cage-jurisdiction-eu-ecb).
+7. **`US_FED` extraction & `residency.json` retirement (`#1106` `035a75ba`, `#1107` `04c43983`, `#1123` `9821516c`):**
+   Relocated `23` `US_FED` data artifacts + `US_FED_RUNTIME.json` cold-store residency into
+   [`packages/cage-jurisdiction-us-fed`](../../packages/cage-jurisdiction-us-fed) (`kind: "data"`),
+   retired `035a75ba:config/compliance/residency.json`, retained universal OSCAL/Lula shared files
+   (`component-definition.yaml`, `sp800-53-component-definition.yaml`, `information-type-registry.yaml`,
+   `8` universal Lula manifests) in-tree, and reconciled `DEP-22` CBRN classification (`#1097`
+   `666e7b15`, `#1123` `9821516c`) with the 5-manifest `ai600-*` bundle intact in `US_FED`.
+8. **`external` (`kind: "data"`) schema, conformance, & v0.2 warrant mechanism (`#1100` `707e26e4`, `#1118` `2389d367`, `#1119` `30f788d3`):**
+   Implemented `trust_tier: "external"` restricted strictly to `kind: "data"` (`obligation_factory: "none"`,
+   `warrant_policy: "mandatory_all_overrides"` over `overridden_paths`, Ed25519 v0.2 warrants, and
+   `provenance`/`endorsement` envelope disclosure) exercised on synthetic fixtures in
+   [`tests/governor/test_external_data_jurisdiction.py`](../../tests/governor/test_external_data_jurisdiction.py)
+   while rejecting `(trust_tier: "external", kind: "spi")` fail closed.
 
-Measured blast radius for a naive relocation without steps 1–4 (at `6047cd37`): **181 tests
-across 34 files**, only 7 of which name a moved file
+Measured blast radius for a naive relocation without steps 1–3 (originally measured at `6047cd37`):
+**181 tests across 34 files**, only 7 of which named a moved file
 ([`docs/operations/JURISDICTION_RELOCATION_BASELINE.md`](../operations/JURISDICTION_RELOCATION_BASELINE.md)).
+
+### Deployment-topology assumption (`D7` deferred — all three wheels installed)
+
+Single-region image pruning (`D7`, removing unneeded region wheels per container build) was
+intentionally deferred in `#1094` (`1eba935f`) so Phase 1 could modularize ownership without
+multiplying unverified container topologies. Every environment installs all three first-party
+wheels (`us-fed`, `eu-ecb`, `apac-mas`), giving `33` Lula manifests (`8` universal in
+`compliance/lula/` + `18` `US_FED` + `4` `EU_ECB` + `3` `APAC_MAS`; `26` active + `7`
+planned/not-applicable). Four hardcoded gates plus `compliance_bridge`'s runtime default encode
+that all-wheels-installed posture:
+
+- `_LIVE_CORPUS_MIN_MANIFESTS = 30` and `_LIVE_CORPUS_MIN_REGO_BODIES = 30` in [`scripts/check_lula_stub_count.py`](../../scripts/check_lula_stub_count.py)
+- `len(manifests) >= 30` in [`tests/test_ci_gate_effectiveness.py`](../../tests/test_ci_gate_effectiveness.py)
+- `length(local.active_lula_specs) >= 20` in [`infra/modules/lula_cron/main.tf`](../../infra/modules/lula_cron/main.tf)
+- `_DEFAULT_LULA_AUDIT_MIN_MANIFESTS = 26` / `LULA_AUDIT_MIN_MANIFESTS` in [`src/compliance_bridge/main.py`](../../src/compliance_bridge/main.py) and [`src/compliance_bridge/metrics.py`](../../src/compliance_bridge/metrics.py)
+
+Omitting `US_FED` (`15` total / `9` active) or `EU_ECB` (`29` total / `25` active) under a future
+`D7` single-region build triggers these floors together; any future `D7` change must parameterize
+them by installed region set rather than relaxing them.
 
 **Nothing in Part 1 changes the wire contract, the SDK, or any partner adapter.**
 
@@ -123,22 +159,25 @@ across 34 files**, only 7 of which name a moved file
 
 ## Part 2 — The open question
 
-Should jurisdiction modules be authorable outside this repository (Phase 2: `external` modules)?
+Should third-party external jurisdiction modules actually be solicited or published in production (authorizing outside publishers to ship `trust_tier: "external"` modules)?
+
+While `#1118` (`2389d367`) landed the technical `trust_tier: "external"` (`kind: "data"`, `mandatory_all_overrides` + Ed25519 v0.2 warrants, and envelope disclosure) mechanism behind synthetic test fixtures, **the governance and stewardship decision has not been made**.
 
 Arguments for: there are far more regulatory regimes than any single maintainer set can cover
 competently, and the people who *can* author a given regime's content generally do not work on
 this repo.
 
-Arguments against, and the reason this is an RFC rather than a plan:
+Arguments against, and the reason Part 2 remains an RFC rather than an approved posture:
 
-**The trust model is incomplete.** CAGE already accepts third-party normative authority — partner
-warrant sources (`CAGE_WARRANT_SOURCE`) and normative providers (`CAGE_NORMATIVE_PROVIDER`,
-currently used on `EU_ECB`'s `eu_ai_act` path) are existing, deliberate extension points. But
-warrants cover deployer reliance on explicitly bound scalar thresholds, and today exactly one such
-binding exists (`EU_ECB`'s `domains.finance.confidence.min_trade_confidence = 0.97`). A
-jurisdiction module is mostly *not* bound scalars: it is OSCAL claims, Lula validations,
-framework mappings, and citations. For that majority there is no cryptographic mechanism, and
-there cannot be one — no signature establishes that a given clause is the correct clause.
+**The trust model covers scalars, not legal prose.** CAGE accepts third-party normative authority —
+partner warrant sources (`CAGE_WARRANT_SOURCE`) and normative providers (`CAGE_NORMATIVE_PROVIDER`,
+currently used on `EU_ECB`'s `eu_ai_act` path), plus `trust_tier: "external"`'s `mandatory_all_overrides`
+v0.2 warrant mechanism (`#1118`). Warrants bind deployer reliance on scalar thresholds (and in
+production today, `EU_ECB`'s `domains.finance.confidence.min_trade_confidence = 0.97` remains the
+sole warranted binding). A jurisdiction module is mostly *not* bound scalars: it is OSCAL claims,
+Lula validations, framework mappings, and citations. For that majority there is no cryptographic
+mechanism, and there cannot be one — no signature establishes that a given clause is the correct
+clause.
 
 **The authorizing institution mostly does not exist.** The design's answer to "why trust an
 external threshold" is an institutional warrant. No regulator issues machine-verifiable warrants
@@ -215,11 +254,11 @@ that makes it look like another adapter.
 
 ## Explicit non-commitments
 
-- No decision has been made to support external jurisdiction modules (`trust_tier: external`).
-- Even if `trust_tier: external` is enabled, external modules are restricted to `kind: "data"` (`obligation_factory: "none"`); executable `external` + `kind: "spi"` remains closed until an out-of-process capability runner exists.
-- Nothing here commits the project to a timeline, and Part 1 is not contingent on Part 2.
-- Any move to external authorship would require a separate decision with its own announcement.
-- Please do not begin work on an external jurisdiction module in reliance on this RFC.
+- No stewardship or authorization decision has been made to publish or endorse third-party `trust_tier: "external"` jurisdiction modules in production (only the fail-closed technical mechanism landed in `#1118` `2389d367`).
+- External modules are restricted to `kind: "data"` (`obligation_factory: "none"`); executable `external` + `kind: "spi"` remains rejected fail-closed until an out-of-process capability runner exists.
+- Nothing here commits the project to publish external modules or a timeline, and Part 1's implemented modularization does not depend on Part 2.
+- Any move to authorize external third-party authorship would require a separate stewardship decision with its own announcement.
+- Please do not publish or deploy third-party external jurisdiction modules assuming project endorsement based on this RFC.
 
 ---
 

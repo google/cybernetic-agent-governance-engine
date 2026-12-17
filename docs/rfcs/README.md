@@ -5,4 +5,4 @@ before commitment.
 
 | RFC | Title | Status | Author |
 |---|---|---|---|
-| [0001](0001-modularizing-jurisdictional-content.md) | Modularizing Jurisdictional Content, and a Question About External Authorship | Draft | @lahlfors |
+| [0001](0001-modularizing-jurisdictional-content.md) | Modularizing Jurisdictional Content, and a Question About External Authorship | Part 1 Implemented / Part 2 Draft | @lahlfors |

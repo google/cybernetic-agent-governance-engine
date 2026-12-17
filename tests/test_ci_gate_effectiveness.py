@@ -1530,7 +1530,15 @@ def test_retired_compliance_matrix_folded_into_staging_lifecycle_gate_w(
             repo_root=REPO_ROOT,
         )
     ]
-    assert len(manifests) >= 30, f"found only {len(manifests)} Lula manifests"
+    # Decision 3 / D7-deferred floor (see RFC 0001 & scripts/check_lula_stub_count.py):
+    # >= 30 assumes all three first-party jurisdiction wheels (18 US_FED + 4 EU_ECB
+    # + 3 APAC_MAS) plus the 8 universal in-tree specs (33 total) are installed.
+    # Omitting US_FED (15) or EU_ECB (29) under a future D7 single-region build
+    # breaks this floor and requires parameterizing by installed region set.
+    assert len(manifests) >= 30, (
+        f"found only {len(manifests)} Lula manifests (floor 30 assumes all 3 "
+        f"jurisdiction wheels US_FED/EU_ECB/APAC_MAS are installed per Decision 3 / D7 deferred)"
+    )
     for manifest in manifests:
         types = set(domain_type.findall(manifest.read_text(encoding="utf-8")))
         assert types and types <= {"kubernetes", "api"}, (manifest.name, types)
