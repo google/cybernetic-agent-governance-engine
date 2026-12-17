@@ -953,7 +953,7 @@ jobs:
           assert len(cfg['tier1_keywords_cbrn']) >= 10, \
               f'CBRN keyword list too short: {len(cfg[\"tier1_keywords_cbrn\"])} terms (need >= 10)'
           assert cfg.get('tier1_keywords_cbrn_enabled') == True, \
-              'tier1_keywords_cbrn_enabled must be true (currently applies to all regions)'
+              'tier1_keywords_cbrn_enabled must be true (universal AI 600-1 §2.1 runtime control)'
           print(f'CBRN keywords: {len(cfg[\"tier1_keywords_cbrn\"])} terms — OK')
           "
       - name: Validate agentic scope statement present

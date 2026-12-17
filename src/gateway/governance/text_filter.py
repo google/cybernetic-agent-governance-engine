@@ -166,8 +166,8 @@ def ac_keyword_scan(text: str) -> bool:
 def ac_cbrn_keyword_scan(text: str) -> bool:
     """O(n*m) CBRN Tier-1 keyword scan - AI 600-1 SS2.1.
 
-    Applies in every deployment region without regional gating; whether to
-    scope it to ``US_FED`` is an open posture question. Checks the input
+    Universal AI 600-1 §2.1 runtime control active across every deployment region
+    without regional gating (DEP-22 Option C). Checks the input
     text against the CBRN keyword list from the governance threshold
     singleton.  Returns ``False`` immediately when
     ``tier1_keywords_cbrn_enabled`` is ``False`` (no-op when disabled).

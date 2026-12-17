@@ -307,5 +307,44 @@ class TestCBRNAdopterResponsibilityClosure:
             "POAM-2026-025 must appear in Closed Findings"
         )
 
+    def test_dep22_universal_ai600_classification_and_framework_scope_parity(self):
+        """DEP-22 Option C: AI 600-1 runtime controls are universal across POAM.md and docs."""
+        no_open_scoping_files = [
+            pathlib.Path("config/governance_thresholds.json"),
+            pathlib.Path("src/gateway/governance/schemas/thresholds.py"),
+            pathlib.Path("src/gateway/governance/text_filter.py"),
+            pathlib.Path("src/integrations/nemo/README.md"),
+            pathlib.Path("COMPLIANCE.md"),
+            pathlib.Path("docs/governance/GOVERNANCE_OVERVIEW.md"),
+            pathlib.Path("compliance/lula/README.md"),
+        ]
+        for path in no_open_scoping_files:
+            content = path.read_text(encoding="utf-8")
+            assert "US_FED-scoping open" not in content, path
+            assert "open posture question" not in content, path
+
+        compliance_md = pathlib.Path("COMPLIANCE.md").read_text(encoding="utf-8")
+        assert "**AI Safety (US_FED)**" not in compliance_md
+        assert "NIST AI 600-1 controls are **not** applied to" not in compliance_md
+        cbrn_row = next(
+            line for line in compliance_md.splitlines() if "`CTRL_CBRN_011`" in line
+        )
+        assert "*All Regions*" in cbrn_row
+        assert "NIST AI 600-1 §2.1" in cbrn_row
+
+        poam_md = pathlib.Path("docs/POAM.md").read_text(encoding="utf-8")
+        assert "| NIST AI 600-1 | AI-specific risk controls (all regions) |" in poam_md
+
+        for arch_doc in (
+            pathlib.Path("docs/governance/GOVERNANCE_OVERVIEW.md"),
+            pathlib.Path("docs/compliance/cross-region/GOVERNANCE_CROSSWALK.md"),
+            pathlib.Path("docs/architecture/GATEWAY_ARCHITECTURE.md"),
+            pathlib.Path("docs/compliance/universal/SYSTEM_DESCRIPTION_ISO_42001.md"),
+            pathlib.Path("docs/compliance/universal/ISO_42001_COMPLIANCE.md"),
+        ):
+            assert "sole universal" not in arch_doc.read_text(encoding="utf-8"), (
+                arch_doc
+            )
+
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]

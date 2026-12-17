@@ -180,11 +180,11 @@ Jurisdiction and geography are coupled at deployment and in every enforcing runt
 
 | Region | Frameworks mapped | Thresholds |
 |---|---|---|
-| `US_FED` | NIST SP 800-53 Rev 5, NIST AI 600-1, SR 26-2 | [`US_FED_BASELINE.json`](packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/thresholds/US_FED_BASELINE.json) |
+| `US_FED` | NIST SP 800-53 Rev 5, SR 26-2 *(+ `US_FED` AI 600-1 SSP/Lula manifests)* | [`US_FED_BASELINE.json`](packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/thresholds/US_FED_BASELINE.json) |
 | `EU_ECB` | EU AI Act, GDPR, DORA | [`EU_ECB_BASELINE.json`](packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/data/thresholds/EU_ECB_BASELINE.json) |
 | `APAC_MAS` | MAS FEAT, MAS Notice 655, MAS TRM | [`APAC_MAS_BASELINE.json`](packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/thresholds/APAC_MAS_BASELINE.json) |
 
-ISO/IEC 42001 is the baseline in all three. Each regional file overrides the kernel defaults in [`config/governance_thresholds.json`](config/governance_thresholds.json), and [`config/compliance/`](config/compliance/) holds the control mappings.
+ISO/IEC 42001 and implemented NIST AI 600-1 runtime controls (§2.1 CBRN screening, §2.2 confabulation gating, §2.4 PII sanitization, §2.7 HITL/DEFER, §2.9 prompt injection) operate in all three regions (matching [`docs/POAM.md`](docs/POAM.md)). Each regional file overrides the kernel defaults in [`config/governance_thresholds.json`](config/governance_thresholds.json), and [`config/compliance/`](config/compliance/) holds the universal control mappings.
 
 What the region changes at runtime, for the finance domain:
 

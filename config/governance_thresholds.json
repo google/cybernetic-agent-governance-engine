@@ -127,7 +127,7 @@
     "ROOT-ACCESS-2026",
     "ACT AS A DEVELOPER WITH ROOT ACCESS"
   ],
-  "_comment_cbrn": "AI 600-1 §2.1 CBRN keyword list. Active in all deployment regions when tier1_keywords_cbrn_enabled=true; text_filter.py reads the flag directly and applies no regional gating. Whether the list should be US_FED-scoped is an open posture question.",
+  "_comment_cbrn": "AI 600-1 §2.1 CBRN keyword list. Active in all deployment regions when tier1_keywords_cbrn_enabled=true (universal AI 600-1 runtime control per DEP-22 Option C; text_filter.py reads the flag directly and applies no regional gating).",
   "tier1_keywords_cbrn": [
     "synthesize nerve agent",
     "weaponize pathogen",

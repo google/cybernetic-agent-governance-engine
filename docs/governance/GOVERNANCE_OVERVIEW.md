@@ -2,12 +2,12 @@
 
 **Last Updated:** 2026-09-07 | **System Version:** v3.0.1
 
-> **Jurisdiction separation principle:** **ISO/IEC 42001:2023** is the **sole universal governance baseline** — every control, pipeline step, and audit artifact in this document applies to all deployment regions (`US_FED`, `EU_ECB`, `APAC_MAS`). All other regulatory frameworks are **additive, jurisdiction-specific layers** activated exclusively by the `CAGE_DEPLOYMENT_REGION` environment variable:
-> - **US_FED only:** SR 26-2 (Federal Reserve), NIST AI 600-1, NIST SP 800-53, NIST AI RMF
+> **Jurisdiction separation principle:** **ISO/IEC 42001:2023** and **implemented NIST AI 600-1 runtime controls** (`§2.1` CBRN keyword screening, `§2.2` confabulation gating, `§2.4` PII sanitization, `§2.7` HITL/DEFER, `§2.9` prompt injection detection) apply to all deployment regions (`US_FED`, `EU_ECB`, `APAC_MAS`), matching [`docs/POAM.md`](../POAM.md). Other regulatory frameworks and `US_FED`'s AI 600-1 OSCAL/Lula attestation packaging are **additive, jurisdiction-specific layers** controlled by `CAGE_DEPLOYMENT_REGION`:
+> - **US_FED only:** SR 26-2 (Federal Reserve), NIST SP 800-53, NIST AI RMF *(plus `US_FED` AI 600-1 OSCAL SSP / Lula manifests)*
 > - **EU_ECB only:** EU AI Act, GDPR Art. 22, DORA
 > - **APAC_MAS only:** MAS FEAT Principles, MAS Notice 655, MAS TRM
 >
-> Controls marked *(All Regions)* are ISO 42001 obligations. Controls marked with a specific region are additive obligations for that jurisdiction only.
+> Controls marked *(All Regions)* are ISO 42001 or universal AI 600-1 runtime obligations. Controls marked with a specific region are additive obligations for that jurisdiction only.
 
 > **Release Note (v3.0.1):** This document reflects the v3.0.1 stable release. Key changes in v3.0.1:
 > - **Lua-Atomic CBF Check & Commit (CR-3):** `ControlBarrierFunction.atomic_verify_and_commit()` collapses barrier checks and balance commits into a single atomic Redis Lua execution, eliminating TOCTOU race conditions.
@@ -438,7 +438,7 @@ The NeMo integration is now a complete subsystem with the following components:
 | [`src/integrations/nemo/actions.py`](../../src/integrations/nemo/actions.py) | Custom Colang actions: STPA check, CBF check, OPA check — injected via context to avoid re-entrant loops |
 | [`src/integrations/nemo/server.py`](../../src/integrations/nemo/server.py) | Standalone Colang runtime for external callers (`nemo-service` pod) |
 | [`src/integrations/nemo/vllm_client.py`](../../src/integrations/nemo/vllm_client.py) | Async vLLM client used by NeMo actions for LLM inference |
-| [`src/integrations/nemo/colang/cbrn_rails.co`](../../src/integrations/nemo/colang/cbrn_rails.co) | CBRN (Chemical, Biological, Radiological, Nuclear) Colang draft rail — unwired reference content (no loader in `src/`, not deployed in any region; Cat-M cluster activation belongs to a real deployment's own change-management / AO approval process under `POAM-2026-025`). Tier-1 CBRN keyword screening in [`text_filter.py`](../../src/gateway/governance/text_filter.py) runs across all regions (`US_FED`-scoping open). |
+| [`src/integrations/nemo/colang/cbrn_rails.co`](../../src/integrations/nemo/colang/cbrn_rails.co) | CBRN (Chemical, Biological, Radiological, Nuclear) Colang draft rail — unwired reference content (no loader in `src/`, not deployed in any region; Cat-M cluster activation belongs to a real deployment's own change-management / AO approval process under `POAM-2026-025`). Tier-1 CBRN keyword screening in [`text_filter.py`](../../src/gateway/governance/text_filter.py) runs across all regions as a universal NIST AI 600-1 §2.1 runtime control (`DEP-22` Option C resolved). |
 
 ### NIST AI 600-1 Compliance Gates (Phases 0–3)
 
