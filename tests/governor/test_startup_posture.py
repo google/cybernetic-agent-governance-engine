@@ -92,50 +92,20 @@ class _NeedsTier(ReadOnlyTier):
         return []
 
 
-@pytest.fixture()
-def otel_tracer_provider(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
-    """Install a real SDK TracerProvider so posture tests stand alone on any worker."""
-    from opentelemetry import trace
-    from opentelemetry.sdk.trace import TracerProvider
-
-    monkeypatch.setenv("OTEL_TRACES_EXPORTER", "memory")
-    monkeypatch.setattr(trace, "_TRACER_PROVIDER", TracerProvider())
-    return monkeypatch
-
-
-@pytest.fixture()
-def healthy(
-    monkeypatch: pytest.MonkeyPatch,
-    otel_tracer_provider: pytest.MonkeyPatch,
-) -> pytest.MonkeyPatch:
-    """Every probe healthy; each test breaks exactly one."""
-    from opentelemetry import trace
-
-    assert not isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider)
-    monkeypatch.setattr(posture_mod, "_signer", lambda: _Signer())
-    monkeypatch.setattr(posture_mod, "_redis", lambda: _Redis())
-    monkeypatch.setattr(posture_mod, "_reconciler_verifier", lambda: _Verifier())
-    monkeypatch.setenv("RECONCILIATION_PROVIDER", "ledger")
-    monkeypatch.setenv("KMS_GOVERNANCE_KEY", _GATEWAY_KEY)
-    monkeypatch.setenv("RECONCILER_KMS_KEY", _RECONCILER_KEY)
-    monkeypatch.setattr(
-        "src.gateway.governance.routing_seal._USING_DEFAULT_SALT", False
-    )
-    return monkeypatch
-
-
 def _components(posture: DeploymentPosture = _PROD, **kwargs: Any) -> Any:
     return make_governor(posture=posture, **kwargs).components
 
 
-def test_healthy_production_posture_passes(healthy: pytest.MonkeyPatch) -> None:
+def test_healthy_production_posture_passes(
+    healthy_posture: pytest.MonkeyPatch,
+) -> None:
     assert_production_posture(_PROD, components=_components())
 
 
 def test_staging_posture_allows_stub_inference_backend(
-    healthy: pytest.MonkeyPatch,
+    healthy_posture: pytest.MonkeyPatch,
 ) -> None:
-    healthy.setenv("CAGE_INFERENCE_BACKEND", "stub")
+    healthy_posture.setenv("CAGE_INFERENCE_BACKEND", "stub")
     staging = DeploymentPosture.STAGING
     assert_production_posture(staging, components=_components(staging))
 
@@ -211,15 +181,15 @@ def test_staging_posture_allows_stub_inference_backend(
     ],
 )
 def test_each_violation_refuses_production(
-    healthy: pytest.MonkeyPatch, check: str, breakage: Any
+    healthy_posture: pytest.MonkeyPatch, check: str, breakage: Any
 ) -> None:
-    breakage(healthy)
+    breakage(healthy_posture)
     with pytest.raises(PostureViolation, match=check):
         assert_production_posture(_PROD, components=_components())
 
 
 def test_missing_tier_runtime_requirement_refuses_production(
-    healthy: pytest.MonkeyPatch,
+    healthy_posture: pytest.MonkeyPatch,
 ) -> None:
     with pytest.raises(
         PostureViolation,
@@ -230,9 +200,11 @@ def test_missing_tier_runtime_requirement_refuses_production(
         )
 
 
-def test_all_failures_are_reported_together(healthy: pytest.MonkeyPatch) -> None:
-    healthy.setattr(posture_mod, "_redis", lambda: _Redis(up=False))
-    healthy.setenv("RECONCILIATION_PROVIDER", "stub")
+def test_all_failures_are_reported_together(
+    healthy_posture: pytest.MonkeyPatch,
+) -> None:
+    healthy_posture.setattr(posture_mod, "_redis", lambda: _Redis(up=False))
+    healthy_posture.setenv("RECONCILIATION_PROVIDER", "stub")
     with pytest.raises(PostureViolation) as exc:
         assert_production_posture(_PROD, components=_components())
     assert "redis_ready" in str(exc.value) and "reconciliation_provider" in str(
@@ -240,16 +212,18 @@ def test_all_failures_are_reported_together(healthy: pytest.MonkeyPatch) -> None
     )
 
 
-def test_hmac_fallback_raises_in_production(healthy: pytest.MonkeyPatch) -> None:
-    healthy.setattr(posture_mod, "_signer", lambda: _Signer(kms=False))
+def test_hmac_fallback_raises_in_production(
+    healthy_posture: pytest.MonkeyPatch,
+) -> None:
+    healthy_posture.setattr(posture_mod, "_signer", lambda: _Signer(kms=False))
     with pytest.raises(PostureViolation, match="HMAC fallback"):
         assert_production_posture(_PROD, components=_components())
 
 
 def test_hmac_fallback_logs_critical_in_development(
-    healthy: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    healthy_posture: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    healthy.setattr(posture_mod, "_signer", lambda: _Signer(kms=False))
+    healthy_posture.setattr(posture_mod, "_signer", lambda: _Signer(kms=False))
     with caplog.at_level(logging.CRITICAL, logger=posture_mod.logger.name):
         assert_production_posture(_DEV, components=_components(_DEV))
     records = [
@@ -262,7 +236,7 @@ def test_hmac_fallback_logs_critical_in_development(
 
 
 def test_components_assembled_for_another_posture_are_refused(
-    healthy: pytest.MonkeyPatch,
+    healthy_posture: pytest.MonkeyPatch,
 ) -> None:
     with pytest.raises(PostureViolation, match="assembled for"):
         assert_production_posture(_PROD, components=_components(_DEV))

@@ -350,33 +350,6 @@ StackFactory = Callable[..., Awaitable[Stack]]
 
 
 @pytest.fixture
-def otel_tracer_provider(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
-    """Install a real SDK TracerProvider so e2e tests stand alone on any worker."""
-    from opentelemetry import trace
-    from opentelemetry.sdk.trace import TracerProvider
-
-    from src.gateway.governance.governor import governor as governor_module
-    from src.gateway.governance.governor.stages import (
-        domain_tiers as domain_tiers_module,
-    )
-
-    provider = TracerProvider()
-    monkeypatch.setenv("OTEL_TRACES_EXPORTER", "memory")
-    monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
-    monkeypatch.setattr(
-        governor_module,
-        "tracer",
-        provider.get_tracer(governor_module.__name__),
-    )
-    monkeypatch.setattr(
-        domain_tiers_module,
-        "tracer",
-        provider.get_tracer(domain_tiers_module.__name__),
-    )
-    return monkeypatch
-
-
-@pytest.fixture
 async def build(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Any,
