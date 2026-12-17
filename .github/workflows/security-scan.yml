@@ -317,10 +317,19 @@ jobs:
             --output-dir compliance/sbom
 
       - name: Generate filesystem SBOM with Syft
+        # CM-8 repository SBOM reproducibility (POAM-2026-316, PR #1124 c545fc02):
+        # The preceding step syncs an ephemeral ./.venv/ into the workspace so
+        # cyclonedx-bom can emit python-deps-*.cdx.json from uv.lock. Excluding
+        # ./\.venv/** keeps filesystem-*.cdx.json deterministic across runner
+        # checkouts and avoids duplicate scanning of dev/extra site-packages
+        # (such as langgraph-api's bundled yarn.lock), while preserving full
+        # coverage of python-deps-*.cdx.json and tracked repository lockfiles
+        # (e.g. third_party/agent-integrity/package-lock.json).
         env:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           syft dir:. \
+            --exclude './.venv/**' \
             -o cyclonedx-json \
             --file "compliance/sbom/filesystem-${COMMIT_SHA}.cdx.json"
 

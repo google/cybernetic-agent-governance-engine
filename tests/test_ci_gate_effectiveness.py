@@ -2757,3 +2757,38 @@ def test_poam_2026_257_dynamic_argument_assembly_staged_and_heredocs_safe() -> N
         "crude_sink",
         "var_ref",
     }
+
+
+def test_security_scan_syft_excludes_ephemeral_venv_only() -> None:
+    """POAM-2026-316 / CM-8: exclude ephemeral ./.venv/** from `syft dir:.` while
+    preserving python-deps SBOM coverage and tracked repo/third_party lockfiles."""
+    sec_yaml = yaml.safe_load(
+        (WORKFLOWS_DIR / "security-scan.yml").read_text(encoding="utf-8")
+    )
+    sbom_job = sec_yaml["jobs"]["sbom-generation"]
+    steps = {s.get("name"): s for s in sbom_job["steps"]}
+
+    py_sbom_step = steps[
+        "Generate Python SBOM (CycloneDX JSON — CM-8 / POAM-006 / POAM-2026-221)"
+    ]
+    assert "scripts/generate_sbom.py" in py_sbom_step["run"]
+    assert "--type python" in py_sbom_step["run"]
+
+    syft_step = steps["Generate filesystem SBOM with Syft"]
+    syft_run = syft_step["run"]
+    assert "--exclude './.venv/**'" in syft_run
+    for forbidden_excl in (
+        "node_modules",
+        "third_party",
+        "packages",
+        "package-lock.json",
+        "yarn.lock",
+        "uv.lock",
+    ):
+        assert forbidden_excl not in syft_run.split("syft dir:.")[-1], (
+            f"syft dir:. must not add blanket exclusion for {forbidden_excl!r}"
+        )
+
+    grype_step = steps["Check for critical CVEs with Grype (RA-5 / POAM-010)"]
+    assert "--ignore" not in grype_step["run"]
+    assert "--exclude" not in grype_step["run"]
