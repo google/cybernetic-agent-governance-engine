@@ -92,12 +92,14 @@ jobs:
         # and the results are printed before the step fails.
         run: |
           EXIT_CODE=0
-          # PYSEC-2026-4405, PYSEC-2026-4403, PYSEC-2026-4406 (orjson==3.11.9,
-          # CVE-2026-111182, no upstream fix in pip-audit as of 2026-12-11;
-          # expires 2027-01-15, POAM-2026-311): orjson is absent from
-          # gateway/compliance_bridge/inference_stub closures
-          # (scripts/check_orjson_closure.py) and remaining langgraph/langsmith
-          # callers do not pass attacker-controlled object keys to orjson.loads().
+          # PYSEC-2026-4405, PYSEC-2026-4403, PYSEC-2026-4406 (orjson==3.11.9 in
+          # root uv.lock / 3.12.0 in packages/cage-client/uv.lock; CVE-2026-111182,
+          # no upstream fix in pip-audit as of 2026-12-11;
+          # expires 2027-01-15, POAM-2026-311): orjson is absent from base install,
+          # gateway/compliance_bridge/inference_stub, and bare/[http2] cage-client
+          # (scripts/check_orjson_closure.py); surviving callers (advisor/dev and
+          # optional cage-client[langgraph]) are schema-bound LangGraph/LangSmith
+          # libraries that do not pass attacker-controlled object keys.
           uv run pip-audit \
             --ignore-vuln PYSEC-2026-4405 \
             --ignore-vuln PYSEC-2026-4403 \
