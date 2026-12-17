@@ -350,8 +350,37 @@ StackFactory = Callable[..., Awaitable[Stack]]
 
 
 @pytest.fixture
+def otel_tracer_provider(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    """Install a real SDK TracerProvider so e2e tests stand alone on any worker."""
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+
+    from src.gateway.governance.governor import governor as governor_module
+    from src.gateway.governance.governor.stages import (
+        domain_tiers as domain_tiers_module,
+    )
+
+    provider = TracerProvider()
+    monkeypatch.setenv("OTEL_TRACES_EXPORTER", "memory")
+    monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
+    monkeypatch.setattr(
+        governor_module,
+        "tracer",
+        provider.get_tracer(governor_module.__name__),
+    )
+    monkeypatch.setattr(
+        domain_tiers_module,
+        "tracer",
+        provider.get_tracer(domain_tiers_module.__name__),
+    )
+    return monkeypatch
+
+
+@pytest.fixture
 async def build(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+    otel_tracer_provider: pytest.MonkeyPatch,
 ) -> AsyncIterator[StackFactory]:
     """Build a gateway around ``bootstrap_governor`` for the pinned region."""
     from tests.fixtures.enforcing_bootstrap import (
@@ -513,6 +542,7 @@ async def test_bootstrap_wires_the_configured_source_behind_the_60s_cache(
 @pytest.mark.eu_ecb
 def test_bootstrap_alone_resolves_provider_05_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
+    otel_tracer_provider: pytest.MonkeyPatch,
 ) -> None:
     """No override: bootstrap_governor reads CAGE_WARRANT_SOURCE itself."""
     from tests.fixtures.enforcing_bootstrap import install_hermetic_enforcing_bootstrap
@@ -540,7 +570,10 @@ def test_bootstrap_alone_resolves_provider_05_from_the_environment(
     ids=["no_source", "defer_disabled"],
 )
 def test_bootstrap_refuses_an_eu_governor_that_cannot_gate_its_warranted_norm(
-    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], match: str
+    monkeypatch: pytest.MonkeyPatch,
+    otel_tracer_provider: pytest.MonkeyPatch,
+    env: dict[str, str],
+    match: str,
 ) -> None:
     monkeypatch.setenv(WARRANT_SOURCE_ENV, "provider_05")
     for key, value in env.items():
