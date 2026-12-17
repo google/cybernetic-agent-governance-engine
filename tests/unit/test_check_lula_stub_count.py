@@ -1242,9 +1242,10 @@ class TestBehaviouralOpaNonVacuity:
     def test_known_good_failure_reports_broken_fixture_not_pass(
         self,
     ) -> None:
-        # Paired known-good guard: passing a list instead of a dict for ia5
-        # cage-secrets yields False even on compliant content ("rejects both" is
-        # caught loudly rather than mistaken for rule enforcement).
+        # Paired known-good guard: ia5 uses `resource-rule.name: gateway-secrets`
+        # (a named GET in Lula v0.16.0 returning a single Secret dict, verified live in
+        # POAM-2026-283), so supplying a list yields False even on compliant content —
+        # proving paired known-good catches broken fixture shapes ("rejects both").
         manifests = {p.name: p for p in gate.discover_lula_manifests(gate._REPO_ROOT)}
         doc = gate._extract_lula_payloads(
             gate.yaml.safe_load(

@@ -1407,12 +1407,20 @@ def _compliant_bridge_deployment() -> dict[str, Any]:
     }
 
 
-def _compliant_k8s_fixture_for_kind(manifest_name: str, res_kind: str) -> Any:
-    """Return compliant Kubernetes resource payload(s) for a plural resource kind."""
+def _compliant_k8s_fixture_for_kind(
+    res_kind: str, *, single_object: bool = False
+) -> Any:
+    """Return compliant Kubernetes resource payload(s) for a plural resource kind.
+
+    When ``single_object`` is True (``resource-rule.name`` is set for a named
+    ``GET`` query in Lula v0.16.0, e.g. ``POAM-2026-283``), return the single
+    resource object rather than a list.
+    """
+    items: list[dict[str, Any]]
     if res_kind == "deployments":
-        return [_compliant_gateway_deployment(), _compliant_bridge_deployment()]
-    if res_kind == "configmaps":
-        return [
+        items = [_compliant_gateway_deployment(), _compliant_bridge_deployment()]
+    elif res_kind == "configmaps":
+        items = [
             {
                 "metadata": {
                     "name": "opa-policies",
@@ -1440,19 +1448,16 @@ def _compliant_k8s_fixture_for_kind(manifest_name: str, res_kind: str) -> Any:
                 "data": {"CAGE_DEPLOYMENT_REGION": "EU_ECB"},
             },
         ]
-    if res_kind == "secrets":
-        # Note: lula-validation-ia5.yaml checks is_object(input["cage-secrets"])
-        # rather than a list of Secrets.
-        secret_obj = {
-            "metadata": {"name": "gateway-secrets"},
-            "type": "Opaque",
-            "data": {"k": "dg=="},
-        }
-        return (
-            secret_obj if manifest_name == "lula-validation-ia5.yaml" else [secret_obj]
-        )
-    if res_kind == "serviceaccounts":
-        return [
+    elif res_kind == "secrets":
+        items = [
+            {
+                "metadata": {"name": "gateway-secrets"},
+                "type": "Opaque",
+                "data": {"k": "dg=="},
+            }
+        ]
+    elif res_kind == "serviceaccounts":
+        items = [
             {
                 "metadata": {
                     "name": "cage-gateway-sa",
@@ -1460,22 +1465,22 @@ def _compliant_k8s_fixture_for_kind(manifest_name: str, res_kind: str) -> Any:
                 }
             }
         ]
-    if res_kind == "pods":
-        return [
+    elif res_kind == "pods":
+        items = [
             {
                 "metadata": {"name": "gateway-pod"},
                 "spec": {"serviceAccountName": "cage-gateway-sa"},
             }
         ]
-    if res_kind == "daemonsets":
-        return [
+    elif res_kind == "daemonsets":
+        items = [
             {
                 "metadata": {"name": "anetd"},
                 "status": {"desiredNumberScheduled": 3, "numberReady": 3},
             }
         ]
-    if res_kind == "networkpolicies":
-        return [
+    elif res_kind == "networkpolicies":
+        items = [
             {"metadata": {"name": n}, "spec": {"policyTypes": ["Ingress", "Egress"]}}
             for n in (
                 "default-deny-ingress",
@@ -1483,15 +1488,15 @@ def _compliant_k8s_fixture_for_kind(manifest_name: str, res_kind: str) -> Any:
                 "gateway-egress-l3-l4",
             )
         ]
-    if res_kind == "servers":
-        return [
+    elif res_kind == "servers":
+        items = [
             {
                 "metadata": {"name": "gateway-http"},
                 "spec": {"podSelector": {"matchLabels": {"app": "gateway"}}},
             }
         ]
-    if res_kind == "authorizationpolicies":
-        return [
+    elif res_kind == "authorizationpolicies":
+        items = [
             {
                 "metadata": {"name": n},
                 "spec": {
@@ -1500,15 +1505,15 @@ def _compliant_k8s_fixture_for_kind(manifest_name: str, res_kind: str) -> Any:
             }
             for n in ("gateway-gated", "gateway-canary-trusted")
         ]
-    if res_kind == "validatingadmissionpolicies":
-        return [
+    elif res_kind == "validatingadmissionpolicies":
+        items = [
             {
                 "metadata": {"name": "cage-mesh-proxy-required"},
                 "spec": {"failurePolicy": "Fail"},
             }
         ]
-    if res_kind == "cronjobs":
-        return [
+    elif res_kind == "cronjobs":
+        items = [
             {
                 "metadata": {"name": "security-scanner"},
                 "spec": {
@@ -1520,15 +1525,17 @@ def _compliant_k8s_fixture_for_kind(manifest_name: str, res_kind: str) -> Any:
                 },
             }
         ]
-    return [
-        {
-            "metadata": {"name": "gateway-metrics"},
-            "spec": {
-                "selector": {"matchLabels": {"app": "gateway"}},
-                "endpoints": [{"port": "metrics", "path": "/metrics"}],
-            },
-        }
-    ]
+    else:
+        items = [
+            {
+                "metadata": {"name": "gateway-metrics"},
+                "spec": {
+                    "selector": {"matchLabels": {"app": "gateway"}},
+                    "endpoints": [{"port": "metrics", "path": "/metrics"}],
+                },
+            }
+        ]
+    return items[0] if single_object else items
 
 
 _KNOWN_GOOD_API_PAYLOADS: dict[str, dict[str, Any]] = {
@@ -1672,7 +1679,10 @@ def build_known_good_fixture(
             res_kind = str(rr.get("resource", "")) if isinstance(rr, Mapping) else ""
             if res_kind not in _SUPPORTED_K8S_RESOURCE_KINDS:
                 return None
-            fixture[rname] = _compliant_k8s_fixture_for_kind(manifest_name, res_kind)
+            single_object = isinstance(rr, Mapping) and bool(rr.get("name"))
+            fixture[rname] = _compliant_k8s_fixture_for_kind(
+                res_kind, single_object=single_object
+            )
         else:
             api_doc = _KNOWN_GOOD_API_PAYLOADS.get(manifest_name)
             if api_doc is None:
@@ -1681,49 +1691,54 @@ def build_known_good_fixture(
     return fixture or None
 
 
-def _bare_k8s_fixture_for_kind(res_kind: str) -> list[dict[str, Any]]:
+def _bare_k8s_fixture_for_kind(res_kind: str, *, single_object: bool = False) -> Any:
     """Return bare unconfigured Kubernetes resource entries keyed by plural kind."""
+    items: list[dict[str, Any]]
     if res_kind == "deployments":
-        return _bare_k8s_deployments()
-    if res_kind == "configmaps":
-        return [
+        items = _bare_k8s_deployments()
+    elif res_kind == "configmaps":
+        items = [
             {"metadata": {"name": "opa-policies", "labels": {}}, "data": {}},
             {"metadata": {"name": "opa-system-authz", "labels": {}}, "data": {}},
             {"metadata": {"name": "cage-deployment", "labels": {}}, "data": {}},
         ]
-    if res_kind == "secrets":
-        return [{"metadata": {"name": "gateway-secrets"}, "type": "Opaque", "data": {}}]
-    if res_kind == "serviceaccounts":
-        return [
+    elif res_kind == "secrets":
+        items = [
+            {"metadata": {"name": "gateway-secrets"}, "type": "Opaque", "data": {}}
+        ]
+    elif res_kind == "serviceaccounts":
+        items = [
             {
                 "metadata": {"name": "default", "labels": {}},
                 "automountServiceAccountToken": True,
             }
         ]
-    if res_kind == "pods":
-        return [
+    elif res_kind == "pods":
+        items = [
             {
                 "metadata": {"name": "gateway-pod"},
                 "spec": {"serviceAccountName": "default"},
             }
         ]
-    if res_kind == "daemonsets":
-        return [
+    elif res_kind == "daemonsets":
+        items = [
             {
                 "metadata": {"name": "anetd"},
                 "status": {"desiredNumberScheduled": 1, "numberReady": 0},
             }
         ]
-    if res_kind == "networkpolicies":
-        return [{"metadata": {"name": "default-deny-ingress"}, "spec": {}}]
-    if res_kind == "cronjobs":
-        return [
+    elif res_kind == "networkpolicies":
+        items = [{"metadata": {"name": "default-deny-ingress"}, "spec": {}}]
+    elif res_kind == "cronjobs":
+        items = [
             {
                 "metadata": {"name": "security-scanner"},
                 "spec": {"suspend": True, "schedule": ""},
             }
         ]
-    return [{"metadata": {"name": "gateway-metrics"}, "spec": {"endpoints": []}}]
+    else:
+        items = [{"metadata": {"name": "gateway-metrics"}, "spec": {"endpoints": []}}]
+    return items[0] if single_object else items
 
 
 def build_known_bad_fixture(
@@ -1776,7 +1791,10 @@ def build_known_bad_fixture(
                 res_kind = (
                     str(rr.get("resource", "")) if isinstance(rr, Mapping) else ""
                 )
-                fixture[rname] = _bare_k8s_fixture_for_kind(res_kind)
+                single_object = isinstance(rr, Mapping) and bool(rr.get("name"))
+                fixture[rname] = _bare_k8s_fixture_for_kind(
+                    res_kind, single_object=single_object
+                )
         else:
             fixture[rname] = {
                 "status": "not_satisfied",
