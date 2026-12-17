@@ -18,16 +18,16 @@ output "cron_job_name" {
 }
 
 output "config_map_name" {
-  description = "Name of the ConfigMap holding active Lula validation manifests."
+  description = "Name of the ConfigMap holding evaluated Lula validation manifests."
   value       = kubernetes_config_map_v1.lula_specs.metadata[0].name
 }
 
-output "active_spec_count" {
-  description = "Number of active (non-planned) Lula validation manifests mounted into the CronJob."
-  value       = length(local.active_lula_specs)
+output "evaluated_spec_count" {
+  description = "Number of evaluated (non-planned, non-not-applicable) Lula validation manifests mounted into the CronJob."
+  value       = length(local.evaluated_lula_specs)
 }
 
-output "active_spec_names" {
-  description = "Sorted filenames of active Lula validation manifests mounted into the CronJob."
-  value       = sort(keys(local.active_lula_specs))
+output "evaluated_spec_names" {
+  description = "Sorted filenames of evaluated Lula validation manifests mounted into the CronJob."
+  value       = sort(keys(local.evaluated_lula_specs))
 }

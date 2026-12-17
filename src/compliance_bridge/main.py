@@ -945,14 +945,14 @@ async def get_metrics_summary(
 
 _INFRA_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
-_DEFAULT_LULA_AUDIT_MIN_MANIFESTS = 26  # D7/RFC 0001: 8+17 US_FED+1 EU_ECB
+_DEFAULT_LULA_AUDIT_MIN_MANIFESTS = 26  # 0-margin evaluated floor
 LULA_AUDIT_MIN_MANIFESTS: int = int(
     os.environ.get("LULA_AUDIT_MIN_MANIFESTS", str(_DEFAULT_LULA_AUDIT_MIN_MANIFESTS))
 )
 
 
 def _resolve_lula_audit_min_manifests() -> int:
-    """Resolve active floor (`26` = all 3 wheels; D7 single-region sets env)."""
+    """Resolve authoritative evaluated-spec floor (26 = 10 README Active + 16 Stub; D7 sets env)."""
     raw_env = os.environ.get("LULA_AUDIT_MIN_MANIFESTS")
     if raw_env is not None and raw_env.strip():
         return max(1, int(raw_env.strip()))

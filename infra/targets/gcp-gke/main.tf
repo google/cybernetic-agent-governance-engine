@@ -1289,9 +1289,9 @@ module "lula_cron" {
   image                = var.lula_image != "" ? var.lula_image : var.image_digests["lula"]
   service_account_name = kubernetes_service_account.workload["lula"].metadata[0].name
   schedule             = var.lula_schedule
-  # Decision 3 / D7-deferred: feeds both universal (8 total, 8 active) and all three
-  # packaged jurisdiction Lula directories (25 total, 18 active) into module.lula_cron,
-  # matching its >= 20 active precondition and LULA_AUDIT_MIN_MANIFESTS = 26.
+  # Decision 3 / D7-deferred: feeds both universal (8 total, 8 evaluated) and all three
+  # packaged jurisdiction Lula directories (25 total, 18 evaluated) into module.lula_cron,
+  # matching its >= 20 coarse plan guard and authoritative LULA_AUDIT_MIN_MANIFESTS = 26.
   lula_manifests_dirs = concat(
     ["${path.module}/../../../compliance/lula"],
     distinct([

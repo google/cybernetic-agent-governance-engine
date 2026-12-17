@@ -23,9 +23,10 @@ locals {
     for dir in var.lula_manifests_dirs : length(fileset(dir, "lula-validation-*.yaml"))
   ])
 
-  # Exclude non-active specs explicitly marked `# cage-status: planned` or
-  # `# cage-status: not-applicable` so CronJob/lula-audit evaluates only active controls.
-  active_lula_specs = {
+  # Exclude non-evaluated specs explicitly marked `# cage-status: planned` or
+  # `# cage-status: not-applicable` so CronJob/lula-audit evaluates only non-planned specs
+  # (`10` README-rated Active + `16` evaluated Stubs = `26` evaluated).
+  evaluated_lula_specs = {
     for f, full_path in local.all_lula_entries :
     f => file(full_path)
     if !can(regex("(?m)^#[[:space:]]*cage-status:[[:space:]]*(planned|not-applicable)([[:space:]]|$)", file(full_path)))
@@ -40,14 +41,16 @@ locals {
 
 resource "kubernetes_config_map_v1" "lula_specs" {
   lifecycle {
-    # Decision 3 / D7-deferred active floor (see RFC 0001 & infra/targets/gcp-gke/main.tf):
-    # >= 20 active specs assumes the full all-three-wheels repository layout
-    # (26 active = 8 universal + 17 US_FED + 1 EU_ECB + 0 APAC_MAS; 7 non-active).
-    # Pruning US_FED under a future D7 single-region topology drops active specs to 9 (< 20)
-    # and requires parameterizing this precondition alongside LULA_AUDIT_MIN_MANIFESTS.
+    # Decision 3 / D7-deferred evaluated floor (see RFC 0001 & compliance/lula/README.md):
+    # `local.evaluated_lula_specs` mounts the 26 evaluated specs (`!planned && !not-applicable` =
+    # 8 universal + 17 US_FED + 1 EU_ECB + 0 APAC_MAS; i.e. 10 README-rated Active + 16
+    # evaluated Stubs, excluding 7 non-evaluated specs). `>= 20` is a coarse Terraform plan-time
+    # guard (6-spec margin); compliance_bridge's `LULA_AUDIT_MIN_MANIFESTS = 26` (and
+    # lula_cron.tftest.hcl's `== 26`) is the authoritative 0-margin evaluated ratchet.
+    # Pruning US_FED under a future D7 build drops evaluated specs to 9 (< 20).
     precondition {
-      condition     = length(local.active_lula_specs) >= 20
-      error_message = "CAGE Invariant (CA-7): lula-active-validations ConfigMap must contain at least 20 active Lula manifests (assumes all three jurisdiction packages incl. US_FED are present per Decision 3; check lula_manifests_dirs and `# cage-status: planned` headers)."
+      condition     = length(local.evaluated_lula_specs) >= 20
+      error_message = "CAGE Invariant (CA-7): lula-active-validations ConfigMap must contain at least 20 evaluated Lula manifests (assumes all three jurisdiction packages incl. US_FED are present per Decision 3; check lula_manifests_dirs and `# cage-status: planned` headers)."
     }
     precondition {
       condition     = local.total_lula_files_discovered == length(local.all_lula_entries)
@@ -65,7 +68,7 @@ resource "kubernetes_config_map_v1" "lula_specs" {
     }
   }
 
-  data = local.active_lula_specs
+  data = local.evaluated_lula_specs
 }
 
 # Least-privilege read-only ClusterRole for cross-namespace Kubernetes resource
@@ -229,7 +232,7 @@ resource "kubernetes_cron_job_v1" "lula_audit" {
             annotations = merge(
               {
                 "linkerd.io/inject"         = "enabled"
-                "cage.io/lula-specs-sha256" = sha256(jsonencode(local.active_lula_specs))
+                "cage.io/lula-specs-sha256" = sha256(jsonencode(local.evaluated_lula_specs))
               },
               var.network_policy_hash != "" ? {
                 "cage.io/network-policy-sha256" = var.network_policy_hash

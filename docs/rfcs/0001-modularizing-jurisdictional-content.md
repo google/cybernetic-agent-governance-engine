@@ -139,19 +139,24 @@ Measured blast radius for a naive relocation without steps 1–3 (originally mea
 Single-region image pruning (`D7`, removing unneeded region wheels per container build) was
 intentionally deferred in `#1094` (`1eba935f`) so Phase 1 could modularize ownership without
 multiplying unverified container topologies. Every environment installs all three first-party
-wheels (`us-fed`, `eu-ecb`, `apac-mas`), giving `33` Lula manifests (`8` universal in
-`compliance/lula/` + `18` `US_FED` + `4` `EU_ECB` + `3` `APAC_MAS`; `26` active + `7`
-planned/not-applicable). Four hardcoded gates plus `compliance_bridge`'s runtime default encode
-that all-wheels-installed posture:
+wheels (`us-fed`, `eu-ecb`, `apac-mas`), giving **`33` Lula manifests** (`8` universal in
+`compliance/lula/` + `18` `US_FED` + `4` `EU_ECB` + `3` `APAC_MAS`): per [`compliance/lula/README.md`](../../compliance/lula/README.md),
+**`26` are evaluated** (`10` README-rated `Active` + `16` evaluated `Stub` — i.e., omitting the `7`
+`# cage-status: planned | not-applicable` specs, split as `8` universal + `17` `US_FED` + `1`
+`EU_ECB` + `0` `APAC_MAS`), distinct from the **`10` README-rated `Active`** allowlist enforced by
+`check_poam_lula_divergence.py` for POA&M closures.
 
-- `_LIVE_CORPUS_MIN_MANIFESTS = 30` and `_LIVE_CORPUS_MIN_REGO_BODIES = 30` in [`scripts/check_lula_stub_count.py`](../../scripts/check_lula_stub_count.py)
-- `len(manifests) >= 30` in [`tests/test_ci_gate_effectiveness.py`](../../tests/test_ci_gate_effectiveness.py)
-- `length(local.active_lula_specs) >= 20` in [`infra/modules/lula_cron/main.tf`](../../infra/modules/lula_cron/main.tf)
-- `_DEFAULT_LULA_AUDIT_MIN_MANIFESTS = 26` / `LULA_AUDIT_MIN_MANIFESTS` in [`src/compliance_bridge/main.py`](../../src/compliance_bridge/main.py) and [`src/compliance_bridge/metrics.py`](../../src/compliance_bridge/metrics.py)
+Four hardcoded corpus/evaluated gates plus `compliance_bridge`'s runtime ratchet encode that
+all-wheels-installed posture:
 
-Omitting `US_FED` (`15` total / `9` active) or `EU_ECB` (`29` total / `25` active) under a future
-`D7` single-region build triggers these floors together; any future `D7` change must parameterize
-them by installed region set rather than relaxing them.
+- `_LIVE_CORPUS_MIN_MANIFESTS = 30` and `_LIVE_CORPUS_MIN_REGO_BODIES = 30` in [`scripts/check_lula_stub_count.py`](../../scripts/check_lula_stub_count.py) (whole-corpus floor across `33` manifests)
+- `len(manifests) >= 30` in [`tests/test_ci_gate_effectiveness.py`](../../tests/test_ci_gate_effectiveness.py) (whole-corpus floor)
+- `_DEFAULT_LULA_AUDIT_MIN_MANIFESTS = 26` / `LULA_AUDIT_MIN_MANIFESTS` in [`src/compliance_bridge/main.py`](../../src/compliance_bridge/main.py) and [`src/compliance_bridge/metrics.py`](../../src/compliance_bridge/metrics.py) — the **authoritative runtime floor** (an intentional `0`-margin ratchet equal to the current `26` evaluated specs; marking any single evaluated spec `planned`/`not-applicable` trips it unless overridden)
+- `length(local.evaluated_lula_specs) >= 20` in [`infra/modules/lula_cron/main.tf`](../../infra/modules/lula_cron/main.tf) — a coarser Terraform plan-time guard (`6`-spec margin over `local.evaluated_lula_specs`, which mounts the same `26` evaluated specs and is additionally asserted at `evaluated_spec_count == 26` in `lula_cron.tftest.hcl`)
+
+Omitting `US_FED` (`15` total / `9` evaluated) or `EU_ECB` (`29` total / `25` evaluated) under a future
+`D7` single-region build breaks these floors together (`< 30` corpus checks, `< 26` runtime ratchet, and `< 20` Terraform when omitting `US_FED`); any future `D7` change must parameterize them by
+installed region set rather than relaxing them.
 
 **Nothing in Part 1 changes the wire contract, the SDK, or any partner adapter.**
 
