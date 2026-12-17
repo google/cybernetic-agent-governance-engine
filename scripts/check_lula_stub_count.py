@@ -1211,8 +1211,35 @@ def load_active_manifest_names(
     return active
 
 
-def _bare_k8s_deployments() -> list[dict[str, Any]]:
+def _extract_cm_data_keys(payload: Mapping[str, Any]) -> tuple[str, ...]:
+    """Extract ``cm.data.<KEY>`` configmap keys inspected by a payload's Rego."""
+    provider = payload.get("provider")
+    rego = (
+        provider.get("opa-spec", {}).get("rego", "")
+        if isinstance(provider, Mapping)
+        else ""
+    )
+    if not isinstance(rego, str) or not rego:
+        return ()
+    seen: list[str] = []
+    for match in re.finditer(r"\bcm\.data\.([A-Z][A-Z0-9_]*)\b", rego):
+        key = match.group(1)
+        if key not in seen:
+            seen.append(key)
+    return tuple(seen)
+
+
+def _bare_k8s_deployments(
+    extra_empty_env: Sequence[str] = (),
+) -> list[dict[str, Any]]:
     """Minimal bare Deployments with real workload names but unconfigured placeholders."""
+    base_env = [
+        {"name": "REDIS_URL", "value": ""},
+        {"name": "KMS_GOVERNANCE_KEY", "value": ""},
+        {"name": "CAGE_KMS_PROVIDER", "value": ""},
+        {"name": "OPA_URL", "value": ""},
+        *({"name": key, "value": ""} for key in extra_empty_env),
+    ]
     return [
         {
             "apiVersion": "apps/v1",
@@ -1228,13 +1255,7 @@ def _bare_k8s_deployments() -> list[dict[str, Any]]:
                                 "name": name,
                                 "image": "example.com/app:latest",
                                 "imagePullPolicy": "Always",
-                                "env": [
-                                    {"name": "REDIS_URL", "value": ""},
-                                    {"name": "KMS_GOVERNANCE_KEY", "value": ""},
-                                    {"name": "CAGE_KMS_PROVIDER", "value": ""},
-                                    {"name": "OPA_URL", "value": ""},
-                                    {"name": "CAGE_DEPLOYMENT_REGION", "value": ""},
-                                ],
+                                "env": [dict(entry) for entry in base_env],
                             }
                         ],
                     },
@@ -1246,7 +1267,9 @@ def _bare_k8s_deployments() -> list[dict[str, Any]]:
     ]
 
 
-def _compliant_gateway_deployment() -> dict[str, Any]:
+def _compliant_gateway_deployment(
+    cm_data_keys: Sequence[str] = (),
+) -> dict[str, Any]:
     """Return a full compliant gateway Deployment satisfying non-stub Active controls."""
     return {
         "apiVersion": "apps/v1",
@@ -1329,12 +1352,17 @@ def _compliant_gateway_deployment() -> dict[str, Any]:
                                 },
                                 {"name": "EVIDENCE_STREAM_ENABLED", "value": "true"},
                                 {"name": "EVIDENCE_CHAIN_BLOCKING", "value": "true"},
-                                {
-                                    "name": "CAGE_DEPLOYMENT_REGION",
-                                    "valueFrom": {
-                                        "configMapKeyRef": {"name": "cage-deployment"}
-                                    },
-                                },
+                                *(
+                                    {
+                                        "name": key,
+                                        "valueFrom": {
+                                            "configMapKeyRef": {
+                                                "name": "cage-deployment"
+                                            }
+                                        },
+                                    }
+                                    for key in cm_data_keys
+                                ),
                             ],
                         }
                     ],
@@ -1408,7 +1436,10 @@ def _compliant_bridge_deployment() -> dict[str, Any]:
 
 
 def _compliant_k8s_fixture_for_kind(
-    res_kind: str, *, single_object: bool = False
+    res_kind: str,
+    *,
+    single_object: bool = False,
+    cm_data_keys: Sequence[str] = (),
 ) -> Any:
     """Return compliant Kubernetes resource payload(s) for a plural resource kind.
 
@@ -1418,7 +1449,10 @@ def _compliant_k8s_fixture_for_kind(
     """
     items: list[dict[str, Any]]
     if res_kind == "deployments":
-        items = [_compliant_gateway_deployment(), _compliant_bridge_deployment()]
+        items = [
+            _compliant_gateway_deployment(cm_data_keys=cm_data_keys),
+            _compliant_bridge_deployment(),
+        ]
     elif res_kind == "configmaps":
         items = [
             {
@@ -1445,7 +1479,7 @@ def _compliant_k8s_fixture_for_kind(
             },
             {
                 "metadata": {"name": "cage-deployment", "labels": {}},
-                "data": {"CAGE_DEPLOYMENT_REGION": "EU_ECB"},
+                "data": dict.fromkeys(cm_data_keys, "EU_ECB"),
             },
         ]
     elif res_kind == "secrets":
@@ -1667,6 +1701,7 @@ def build_known_good_fixture(
     if not isinstance(resources, list):
         return None
 
+    cm_data_keys = _extract_cm_data_keys(payload)
     fixture: dict[str, Any] = {}
     for entry in resources:
         if not isinstance(entry, Mapping):
@@ -1681,7 +1716,9 @@ def build_known_good_fixture(
                 return None
             single_object = isinstance(rr, Mapping) and bool(rr.get("name"))
             fixture[rname] = _compliant_k8s_fixture_for_kind(
-                res_kind, single_object=single_object
+                res_kind,
+                single_object=single_object,
+                cm_data_keys=cm_data_keys,
             )
         else:
             api_doc = _KNOWN_GOOD_API_PAYLOADS.get(manifest_name)
@@ -1691,11 +1728,16 @@ def build_known_good_fixture(
     return fixture or None
 
 
-def _bare_k8s_fixture_for_kind(res_kind: str, *, single_object: bool = False) -> Any:
+def _bare_k8s_fixture_for_kind(
+    res_kind: str,
+    *,
+    single_object: bool = False,
+    extra_empty_env: Sequence[str] = (),
+) -> Any:
     """Return bare unconfigured Kubernetes resource entries keyed by plural kind."""
     items: list[dict[str, Any]]
     if res_kind == "deployments":
-        items = _bare_k8s_deployments()
+        items = _bare_k8s_deployments(extra_empty_env=extra_empty_env)
     elif res_kind == "configmaps":
         items = [
             {"metadata": {"name": "opa-policies", "labels": {}}, "data": {}},
@@ -1764,6 +1806,7 @@ def build_known_bad_fixture(
     if not isinstance(resources, list):
         return {}
 
+    cm_data_keys = _extract_cm_data_keys(payload)
     fixture: dict[str, Any] = {}
     for entry in resources:
         if not isinstance(entry, Mapping):
@@ -1792,7 +1835,9 @@ def build_known_bad_fixture(
                     str(rr.get("resource", "")) if isinstance(rr, Mapping) else ""
                 )
                 fixture[rname] = _bare_k8s_fixture_for_kind(
-                    res_kind, single_object=single_object
+                    res_kind,
+                    single_object=single_object,
+                    extra_empty_env=cm_data_keys,
                 )
         else:
             fixture[rname] = {
