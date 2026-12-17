@@ -60,6 +60,7 @@ fi
 
 resolve_tool() {
   local tool="$1"
+  local install_hint="${2:-}"
   if [[ -n "${venv_bin}" ]] && [[ -x "${venv_bin}/${tool}" ]]; then
     printf '%s\n' "${venv_bin}/${tool}"
     return 0
@@ -69,12 +70,20 @@ resolve_tool() {
     return 0
   fi
   echo "❌  pre-commit: required tool '${tool}' not found in .venv or PATH." >&2
+  if [[ -n "${install_hint}" ]]; then
+    echo "    ${install_hint}" >&2
+  fi
   exit 1
 }
 
 repo_py="$(resolve_tool python)"
 repo_ruff="$(resolve_tool ruff)"
 repo_mypy="$(resolve_tool mypy)"
+repo_opa=""
+if [[ -f "${top}/scripts/check_lula_stub_count.py" ]]; then
+  repo_opa="$(resolve_tool opa "Install opa 0.70.0 (matching .github/workflows/ci.yml) on PATH; required by scripts/check_lula_stub_count.py.")"
+  export PATH="${repo_opa%/*}:${PATH}"
+fi
 
 cd "${top}"
 
@@ -633,6 +642,9 @@ echo "    commit.template        → .gitmessage"
 echo "    ${PRECOMMIT_FILE} → Ruff, mypy, and deterministic CI gates"
 echo "    ${HOOK_FILE} → Conventional Commits lint"
 echo "    ${PREPUSH_FILE}  → Protected branch guard + branch name validator"
+if ! command -v opa >/dev/null 2>&1 && [[ ! -x "${REPO_ROOT}/.venv/bin/opa" ]]; then
+  echo "⚠️   Note: 'opa' was not found in .venv or PATH; install opa 0.70.0 before committing (required by scripts/check_lula_stub_count.py)."
+fi
 echo ""
 echo "    Run 'git commit' to see the template."
 echo "    The pre-push hook refuses pushes to main and checks the name of every"
