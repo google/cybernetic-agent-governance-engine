@@ -78,6 +78,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import copy
 import fnmatch
 import json
 import re
@@ -2050,6 +2051,43 @@ def verify_rego_non_vacuity(
                         f"fixture (workload-existence/empty-env check insufficient; "
                         f"POAM-2026-313)"
                     )
+
+            if path.name == "lula-validation-eu-fria.yaml" and known_good is not None:
+                for off_region in ("US_FED", "APAC_MAS"):
+                    off_input = copy.deepcopy(known_good)
+                    cms = off_input.get("cage-deployment-configmap")
+                    if isinstance(cms, list):
+                        for cm in cms:
+                            if (
+                                isinstance(cm, dict)
+                                and cm.get("metadata", {}).get("name")
+                                == "cage-deployment"
+                            ):
+                                cm_data = cm.setdefault("data", {})
+                                if isinstance(cm_data, dict):
+                                    for key in list(cm_data):
+                                        cm_data[key] = off_region
+                    try:
+                        off_ok, off_detail = evaluate_rego_validate(
+                            rego, off_input, opa_bin=resolved_opa
+                        )
+                    except (
+                        OSError,
+                        RuntimeError,
+                        ValueError,
+                        json.JSONDecodeError,
+                    ) as exc:
+                        errors.append(
+                            f"{path.name} (payload {idx}): off-region ({off_region}) "
+                            f"OPA evaluation failed: {exc}"
+                        )
+                        continue
+                    if off_ok:
+                        errors.append(
+                            f"{path.name} (payload {idx}): EU_ECB manifest evaluated "
+                            f"data.lula.validate=true ({off_detail}) for off-region "
+                            f"deployment region {off_region!r} (POAM-2026-317)"
+                        )
 
     return evaluated_payloads, errors
 
