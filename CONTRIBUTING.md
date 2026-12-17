@@ -22,6 +22,8 @@ See also: [AGENTS.md](AGENTS.md) for AI-agent contributor standards and [GIT_WOR
 
 ## Quick Setup
 
+Prerequisites: `uv` (Python toolchain) and `opa` `0.70.0` on `PATH` (for the local pre-commit `scripts/check_lula_stub_count.py` behavioural Rego gate; see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+
 After cloning, run the hook installer to enforce commit standards locally:
 
 ```bash

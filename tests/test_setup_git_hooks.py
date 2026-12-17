@@ -459,3 +459,93 @@ def test_dataplane_v2_reconcile_hook_chart_has_kube_system_namespace_guard() -> 
     assert '{{- if ne .Release.Namespace "kube-system" }}' in content
     assert "ValidatingAdmissionPolicy/cage-mesh-proxy-required" in content
     assert "activeDeadlineSeconds: 300" in content
+
+
+def test_pre_commit_preflight_requires_opa_before_gates_and_surfaces_version_hint(
+    clone: Clone, tmp_path: Path
+) -> None:
+    import sys
+
+    venv_bin = clone.work / ".venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    (venv_bin / "python").symlink_to(sys.executable)
+    ruff_marker = tmp_path / "ruff_was_invoked"
+    (venv_bin / "ruff").write_text(
+        f"#!/bin/sh\ntouch {ruff_marker}\nexit 0\n", encoding="utf-8"
+    )
+    (venv_bin / "ruff").chmod(0o755)
+    (venv_bin / "mypy").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (venv_bin / "mypy").chmod(0o755)
+
+    scripts_dir = clone.work / "scripts"
+    scripts_dir.mkdir()
+    (scripts_dir / "check_import_boundaries.py").write_text(
+        "raise SystemExit(0)\n", encoding="utf-8"
+    )
+    (scripts_dir / "check_lula_stub_count.py").write_text(
+        "import shutil, sys\n"
+        "if shutil.which('opa') is None:\n"
+        "    sys.stderr.write('opa missing inside stub check\\n')\n"
+        "    raise SystemExit(1)\n",
+        encoding="utf-8",
+    )
+
+    src_dir = clone.work / "src"
+    src_dir.mkdir()
+    (src_dir / "sample.py").write_text(
+        "# Copyright 2026 Google LLC\n# Apache License, Version 2.0\nVALUE = 1\n",
+        encoding="utf-8",
+    )
+    clone.git(
+        "add",
+        "scripts/check_import_boundaries.py",
+        "scripts/check_lula_stub_count.py",
+        "src/sample.py",
+    )
+
+    # Strip any host-installed `opa` from PATH while preserving git/coreutils.
+    path_parts_without_opa: list[str] = []
+    for idx, raw_dir in enumerate(clone.env.get("PATH", "").split(os.pathsep)):
+        if not raw_dir:
+            continue
+        dir_path = Path(raw_dir)
+        if dir_path.is_dir() and (dir_path / "opa").exists():
+            shadow = tmp_path / f"path_no_opa_{idx}"
+            shadow.mkdir()
+            for entry in dir_path.iterdir():
+                if entry.name != "opa":
+                    (shadow / entry.name).symlink_to(entry)
+            path_parts_without_opa.append(str(shadow))
+        else:
+            path_parts_without_opa.append(raw_dir)
+
+    no_opa_env = {**clone.env, "PATH": os.pathsep.join(path_parts_without_opa)}
+    rejected = subprocess.run(
+        ["git", "commit", "-m", "feat: commit without opa"],
+        cwd=clone.work,
+        env=no_opa_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert rejected.returncode != 0
+    output = _output(rejected)
+    assert "required tool 'opa' not found" in output
+    assert "Install opa 0.70.0" in output
+    assert not ruff_marker.exists(), (
+        "resolve_tool opa preflight must fail before ruff/mypy/check_lula_stub_count.py run"
+    )
+
+    # Adding opa into .venv/bin passes resolve_tool AND exposes opa on PATH for pool scripts.
+    (venv_bin / "opa").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (venv_bin / "opa").chmod(0o755)
+    accepted = subprocess.run(
+        ["git", "commit", "-m", "feat: commit with opa present"],
+        cwd=clone.work,
+        env=no_opa_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert accepted.returncode == 0, _output(accepted)
+    assert ruff_marker.exists()
