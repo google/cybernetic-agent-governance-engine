@@ -929,7 +929,7 @@ The following POAM items are derived from the AI 600-1 gap analysis. They are nu
 | **After Phase 0** | **33%** | Risk taxonomy adopted; human oversight scope documented; model cards reviewed | ✅ **Complete** (2026-06-15) |
 | **After Phase 1** | **50%** | Model weight integrity verified; indirect injection mitigated; HITL Lula validation active | ✅ **Complete** (2026-06-15) |
 | **After Phase 2** | **67%** | Confabulation scorer live; PII audit log hardened; prompt injection detector (8 patterns); HITL escalator; provenance chain (library only: never wired into a production call path, `POAM-2026-246`) | ✅ **Complete** (2026-06-15) |
-| **After Phase 3 (partial)** | **75%** | NeMo CBRN rail deployed; CBRN keyword scanner (15 terms); recursive governance risk mitigated | ✅ **Complete** (2026-06-15) |
+| **After Phase 3 (partial)** | **75%** | NeMo CBRN Colang rail checked in as unwired reference draft (adopter activation per `POAM-2026-025`); CBRN keyword scanner active in all regions (15 terms); recursive governance risk mitigated | ✅ **Landed (`text_filter.py` active; `cbrn_rails.co` reference draft)** |
 | **After Phase 3 (full)** | **92%** | Full AI 600-1 compliance evidence package; memorization assessment; provenance tracking; all Lula stubs hardened | ⏳ Pending (Weeks 16–52) |
 
 > **Note:** 100% AI 600-1 compliance requires AO acceptance of residual risks (environmental impact, IP ownership ambiguity) that cannot be fully mitigated through technical controls alone.
@@ -952,7 +952,7 @@ The following POAM items are derived from the AI 600-1 gap analysis. They are nu
 | Lula stub — data privacy | `compliance/lula/lula-validation-ai600-data-privacy.yaml` | 0 | AI600-002 | — |
 | Lula stub — prompt injection | `compliance/lula/lula-validation-ai600-prompt-injection.yaml` | 0 | AI600-003 | — |
 | Lula stub — human-AI config | `compliance/lula/lula-validation-ai600-human-ai-config.yaml` | 0 | AI600-005 | — |
-| Lula stub — CBRN (Cat-M) | `compliance/lula/lula-validation-ai600-cbrn.yaml` | 0 | AI600-007 | `tests/test_nemo_cbrn_rails.py` (static) |
+| Lula stub — CBRN (Cat-M, adopter-activated per `POAM-2026-025`) | `compliance/lula/lula-validation-ai600-cbrn.yaml` | 0 | AI600-007, POAM-2026-025 | `tests/unit/test_check_lula_stub_count.py`, `tests/test_nemo_cbrn_rails.py` (static) |
 | CBRN keywords (15 terms) | `config/governance_thresholds.json` | 0 | AI600-007 | `tests/test_text_filter_cbrn.py` (22 tests) |
 | CBRN keyword scanner | `src/gateway/governance/text_filter.py` | 0 | AI600-007 | `tests/test_text_filter_cbrn.py` |
 | Thresholds schema (CBRN) | `src/gateway/governance/schemas/thresholds.py` | 0 | AI600-007 | `tests/test_text_filter_cbrn.py` |

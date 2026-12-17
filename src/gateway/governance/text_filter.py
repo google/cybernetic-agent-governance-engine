@@ -70,9 +70,8 @@ def _load_cbrn_keywords() -> list[str]:
     Applies in every deployment region (``regional_overlay.py`` merges
     ``domains.*`` only); whether to scope it to ``US_FED`` is an open
     posture question. Returns an empty list when
-    ``tier1_keywords_cbrn_enabled`` is False, allowing the CBRN filter to
-    be disabled without removing the keyword list (rollback per
-    .clinerules §10.1).
+    ``tier1_keywords_cbrn_enabled`` is False, allowing runtime disablement
+    without removing the keyword list.
     """
     if not THRESHOLDS.tier1_keywords_cbrn_enabled:
         return []
