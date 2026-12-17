@@ -1932,6 +1932,27 @@ async def verify_evidence_custody(
     from .evidence_verifier import EvidenceVerificationError
 
     verifier = _resolve_evidence_verifier()
+    if prefix is not None:
+        normalized_prefix = prefix.strip()
+        canonical_prefix = verifier.prefix
+        if (
+            not normalized_prefix
+            or any(ord(ch) <= 0x1F or ord(ch) == 0x7F for ch in normalized_prefix)
+            or ".." in normalized_prefix
+            or (canonical_prefix and not normalized_prefix.startswith(canonical_prefix))
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error": "INVALID_EVIDENCE_PREFIX",
+                    "message": (
+                        "Query prefix must be non-empty, free of traversal/control "
+                        "characters, and scoped within the configured evidence prefix "
+                        f"{canonical_prefix!r}."
+                    ),
+                },
+            )
+        prefix = normalized_prefix
     try:
         report = await verifier.verify_all(prefix=prefix)
     except ColdStoreError as exc:
