@@ -232,6 +232,15 @@ STATISTICAL_TRACE_LULA_SPECS: frozenset[str] = frozenset(
     }
 )
 
+# Per-region authoritative zero-margin evaluated Lula manifest floors
+# (`Universal` 7 post-tqp007 retirement + active jurisdiction's evaluated
+# manifests; see POAM-2026-317 and POAM-2026-318).
+LULA_AUDIT_MIN_MANIFESTS_BY_REGION: dict[str, int] = {
+    "US_FED": 24,
+    "EU_ECB": 8,
+    "APAC_MAS": 7,
+}
+
 
 class OscalFinding(BaseModel):
     """Immutable OSCAL assessment finding produced by the audit pipeline.
@@ -558,6 +567,7 @@ __all__ = [
     "CONTROL_SAFETY_THRESHOLDS",
     "CRITICAL_CONTROLS",
     "FRAMEWORK_CONTROLS",
+    "LULA_AUDIT_MIN_MANIFESTS_BY_REGION",
     "MIN_TOLERATED_FAILURES_FOR_RATE_STABILITY",
     "STATISTICAL_TRACE_LULA_SPECS",
     "SUPPORTED_CONTROLS",

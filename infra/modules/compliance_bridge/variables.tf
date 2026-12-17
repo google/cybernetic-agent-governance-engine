@@ -181,6 +181,17 @@ variable "lula_audit_max_age_seconds" {
   }
 }
 
+variable "lula_audit_min_manifests" {
+  description = "Per-region minimum evaluated Lula manifest floor for CronJob/lula-audit ingestion and dead-man alerting (LULA_AUDIT_MIN_MANIFESTS: 24 US_FED, 8 EU_ECB, 7 APAC_MAS; POAM-2026-317)."
+  type        = number
+  default     = 24
+
+  validation {
+    condition     = var.lula_audit_min_manifests > 0 && floor(var.lula_audit_min_manifests) == var.lula_audit_min_manifests
+    error_message = "lula_audit_min_manifests must be a positive integer."
+  }
+}
+
 # K-3 / Track 6d (§5.2): EVIDENCE_KMS_KEY for the compliance-bridge KMSBatchSigner.
 # Separate from the gateway's KMS_GOVERNANCE_KEY and the reconciler's RECONCILER_KMS_KEY.
 # There is no HMAC fallback: empty is allowed only in dev/test/ci postures, where

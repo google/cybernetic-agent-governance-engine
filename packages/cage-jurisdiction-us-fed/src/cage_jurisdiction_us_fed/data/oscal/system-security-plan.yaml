@@ -1640,14 +1640,16 @@ system-security-plan:
       description: ISO/IEC 42001 Annex A.8.4 fail-closed token quota enforcement is
         implemented in the gateway inference proxy's TokenQuotaProxy (src/gateway/governance/token_quota_proxy.py),
         whose check_and_increment() raises QuotaExceededError when Redis fails, verified
-        by tests/test_token_quota_proxy.py. No Lula manifest evidences it; compliance/lula/lula-validation-tqp007.yaml
-        checks only gateway readiness and REDIS_URL, and compliance/lula/lula-validation-flowsignal.yaml
-        checks configuration presence; both are rated Stub (POAM-2026-219).
+        by tests/test_token_quota_proxy.py. The superseded tqp007 Lula stub (60de5c2f)
+        was retired under POAM-2026-317 (POAM-2026-026); in-cluster REDIS_URL and
+        OPA quota rule configuration are checked by Active compliance/lula/lula-validation-iso001-token-quota.yaml,
+        while compliance/lula/lula-validation-flowsignal.yaml checks configuration
+        presence and remains Stub (POAM-2026-219).
       props:
       - name: implementation-status
         value: implemented
       - name: lula-validation
-        value: compliance/lula/lula-validation-tqp007.yaml
+        value: compliance/lula/lula-validation-iso001-token-quota.yaml
       responsible-roles:
       - role-id: compliance-engineer
     - uuid: g7000019-0000-4000-8000-000000000019

@@ -415,7 +415,7 @@ Lula validation update in the **same PR**. Since Phase 1 introduces the
 `flowsignal:token:*` Redis key namespace, create
 `compliance/lula/lula-validation-flowsignal.yaml` in the Phase 1 PR (not
 deferred to Phase 2/3), following the structure of
-[`lula-validation-tqp007.yaml`](../compliance/lula/lula-validation-tqp007.yaml).
+`60de5c2f:compliance/lula/lula-validation-tqp007.yaml` (historical sibling; retired under `POAM-2026-317`).
 
 **Assertions (per the roadmap's Compliance Validation section):**
 1. `CAGE_NORMATIVE_PROVIDER=provider_01` sourced via env var (not hardcoded).

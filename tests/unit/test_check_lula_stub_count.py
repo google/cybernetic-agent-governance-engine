@@ -134,25 +134,25 @@ class TestLiveRepositoryStubGate:
         rc = gate.main([])
         out = capsys.readouterr().out
         assert rc == 0, out
-        assert "Scanned 33 manifest(s)" in out
-        assert "extracted 33 Rego policy body/bodies" in out
+        assert "Scanned 32 manifest(s)" in out
+        assert "extracted 32 Rego policy body/bodies" in out
         assert "Stubs found: 5" in out
         assert "Baseline: 5  Current: 5" in out
 
-    def test_live_corpus_extracts_33_domains_and_33_rego_bodies(self) -> None:
+    def test_live_corpus_extracts_32_domains_and_32_rego_bodies(self) -> None:
         files = gate.discover_lula_manifests(REPO_ROOT)
-        assert len(files) == 33
+        assert len(files) == 32
 
         results = [gate.classify_manifest(f) for f in files]
-        assert sum(r.rego_body_count for r in results) == 33
-        assert sum(r.domain_count for r in results) == 33
+        assert sum(r.rego_body_count for r in results) == 32
+        assert sum(r.domain_count for r in results) == 32
         assert all(not r.structural_errors for r in results)
 
         stub_names = {r.name for r in results if r.is_stub}
         assert stub_names == EXPECTED_AI600_STUBS
 
         non_stub_names = {r.name for r in results if not r.is_stub}
-        assert len(non_stub_names) == 28
+        assert len(non_stub_names) == 27
         assert "lula-validation-eu-fria.yaml" in non_stub_names
         assert "lula-validation-cm6.yaml" in non_stub_names
         assert "lula-validation-gdpr-art22.yaml" in non_stub_names
@@ -203,7 +203,7 @@ class TestLiveRepositoryStubGate:
         us_fed = [f for f in files if "cage_jurisdiction_us_fed" in f.parts]
         eu_ecb = [f for f in files if "cage_jurisdiction_eu_ecb" in f.parts]
         apac_mas = [f for f in files if "cage_jurisdiction_apac_mas" in f.parts]
-        assert len(in_tree) == 8
+        assert len(in_tree) == 7
         assert len(us_fed) == 18
         assert len(eu_ecb) == 4
         assert len(apac_mas) == 3
@@ -968,13 +968,13 @@ class TestLulaSspStatusParity:
         path.write_text(header + body, encoding="utf-8")
         return path
 
-    def test_live_repository_has_2_planned_5_not_applicable_and_26_active_with_zero_parity_errors(
+    def test_live_repository_has_2_planned_5_not_applicable_and_25_active_with_zero_parity_errors(
         self,
     ) -> None:
         from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
 
         yaml_files = gate.discover_lula_manifests(REPO_ROOT)
-        assert len(yaml_files) == 33
+        assert len(yaml_files) == 32
         actual_planned = {
             p.name
             for p in yaml_files
@@ -1004,7 +1004,7 @@ class TestLulaSspStatusParity:
         )
         assert errors == []
         assert non_active_count == 7
-        assert active_count == 26
+        assert active_count == 25
 
     def test_ssp_not_applicable_with_lula_missing_not_applicable_header_fails_closed(
         self, tmp_path: Path
@@ -1236,7 +1236,7 @@ class TestBehaviouralOpaNonVacuity:
             manifests, bare_workload_names=active_names, require_known_good=True
         )
         assert errors == [], errors
-        assert evaluated == 28
+        assert evaluated == 27
         assert gate.main([]) == 0
 
     def test_known_good_failure_reports_broken_fixture_not_pass(
@@ -1508,12 +1508,12 @@ class TestBehaviouralOpaNonVacuity:
         assert rc == 1
         assert "opa binary must be installed" in capsys.readouterr().err
 
-    def test_all_33_manifests_known_good_and_eleven_stub_adjudication(
+    def test_all_32_manifests_known_good_and_ten_stub_adjudication(
         self,
     ) -> None:
         gate.resolve_opa_binary()
         manifests = {p.name: p for p in gate.discover_lula_manifests(gate._REPO_ROOT)}
-        assert len(manifests) == 33
+        assert len(manifests) == 32
         active_names = gate.load_active_manifest_names(gate._REPO_ROOT)
         assert len(active_names) == 10
 
@@ -1535,14 +1535,13 @@ class TestBehaviouralOpaNonVacuity:
                 "lula-validation-ia5.yaml",
                 "lula-validation-ir6.yaml",
                 "lula-validation-sc4.yaml",
-                "lula-validation-tqp007.yaml",
             }
         )
-        # Gate G8 keeps partner brands out of code literals; the 11th unflagged
+        # Gate G8 keeps partner brands out of code literals; the 10th unflagged
         # evaluated Stub is the provider_01 manifest identified dynamically.
         provider_01_manifests = evaluated_unflagged - named_unflagged
         assert len(provider_01_manifests) == 1
-        assert len(evaluated_unflagged) == 11
+        assert len(evaluated_unflagged) == 10
 
         def _first_payload(fname: str) -> tuple[dict[str, object], str]:
             doc = gate._extract_lula_payloads(
@@ -1550,7 +1549,7 @@ class TestBehaviouralOpaNonVacuity:
             )[0][0]
             return doc, str(doc["provider"]["opa-spec"]["rego"])
 
-        # Every manifest across the full 33-manifest corpus accepts its paired
+        # Every manifest across the full 32-manifest corpus accepts its paired
         # known-good fixture (proving fixture shape Fidelity, never rejecting both).
         for fname in sorted(manifests):
             pl, rego = _first_payload(fname)
@@ -1572,7 +1571,7 @@ class TestBehaviouralOpaNonVacuity:
                     f"Active {name} (bare={bare}) passed unexpectedly: {detail}"
                 )
 
-        # All 11 unflagged evaluated Stubs accept known-good and reject minimal known-bad;
+        # All 10 unflagged evaluated Stubs accept known-good and reject minimal known-bad;
         # ftra, ir6, and provider_01 also accept a bare unconfigured deployment fixture.
         bare_vacuous: set[str] = set()
         for name in sorted(evaluated_unflagged):
@@ -1591,8 +1590,7 @@ class TestBehaviouralOpaNonVacuity:
             | provider_01_manifests
         )
 
-        # eu-fria accepts US_FED region ConfigMap with zero FRIA check;
-        # tqp007 accepts non-empty REDIS_URL with TOKEN_QUOTA_FAIL_CLOSED="false".
+        # eu-fria accepts US_FED region ConfigMap with zero FRIA check until PR B (POAM-2026-317).
         fria_pl, fria_rego = _first_payload("lula-validation-eu-fria.yaml")
         fria_inp = gate.build_known_good_fixture(
             "lula-validation-eu-fria.yaml", fria_pl
@@ -1603,12 +1601,3 @@ class TestBehaviouralOpaNonVacuity:
         )
         ok_fria, _ = gate.evaluate_rego_validate(fria_rego, fria_inp)
         assert ok_fria is True
-
-        tqp_pl, tqp_rego = _first_payload("lula-validation-tqp007.yaml")
-        tqp_inp = gate.build_known_good_fixture("lula-validation-tqp007.yaml", tqp_pl)
-        assert tqp_inp is not None
-        tqp_inp["token-quota-proxy-deployment"][0]["spec"]["template"]["spec"][
-            "containers"
-        ][0]["env"].append({"name": "TOKEN_QUOTA_FAIL_CLOSED", "value": "false"})
-        ok_tqp, _ = gate.evaluate_rego_validate(tqp_rego, tqp_inp)
-        assert ok_tqp is True

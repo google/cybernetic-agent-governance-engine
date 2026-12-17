@@ -38,7 +38,9 @@ from src.compliance_bridge.metrics import (
     _is_passing_evidence_record,
     get_last_passing_lula_audit_age_seconds,
     invalidate_compliance_metrics_cache,
+    resolve_lula_audit_min_manifests,
 )
+from src.compliance_bridge.types import LULA_AUDIT_MIN_MANIFESTS_BY_REGION
 from src.gateway.governance.evidence.stream import verify_record
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
@@ -482,7 +484,7 @@ class TestComplianceBridgeLulaAuditConsumer:
         assert findings[0].result == "FAIL"
         assert "corpus-floor breach" in (findings[0].remarks or "")
         assert _metric_value(bridge_main.LULA_AUDIT_NOT_SATISFIED_CONTROLS) >= float(
-            26 - evaluated
+            24 - evaluated
         )
         assert (
             _metric_value(bridge_main.LULA_AUDIT_LAST_PASS_TIMESTAMP_SECONDS) == 999.0
@@ -926,4 +928,54 @@ def test_compliance_bridge_gmp_podmonitoring_and_promql_alert_policy_wiring() ->
     assert (
         base64.urlsafe_b64encode(bytes.fromhex("fe82cebc")).decode("ascii").rstrip("=")
         == "_oLOvA"
+    )
+
+
+@pytest.mark.parametrize(
+    ("region", "expected_floor"),
+    [
+        ("US_FED", 24),
+        ("EU_ECB", 8),
+        ("APAC_MAS", 7),
+    ],
+)
+def test_per_region_lula_audit_floor_resolution_and_passing_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+    region: str,
+    expected_floor: int,
+) -> None:
+    """POAM-2026-317: compliance-bridge resolves LULA_AUDIT_MIN_MANIFESTS per region when unset."""
+    monkeypatch.setenv("CAGE_DEPLOYMENT_REGION", region)
+    monkeypatch.delenv("LULA_AUDIT_MIN_MANIFESTS", raising=False)
+    assert LULA_AUDIT_MIN_MANIFESTS_BY_REGION[region] == expected_floor
+    assert resolve_lula_audit_min_manifests() == expected_floor
+
+    now = datetime.now(tz=timezone.utc)
+    at_floor = _make_lula_record(
+        now,
+        summary=f"lula_audit PASS: {expected_floor}/{expected_floor} active validations satisfied",
+        evaluated_count=expected_floor,
+        satisfied_count=expected_floor,
+    )
+    below_floor = _make_lula_record(
+        now,
+        summary=f"lula_audit PASS: {expected_floor - 1}/{expected_floor - 1} active validations satisfied",
+        evaluated_count=expected_floor - 1,
+        satisfied_count=expected_floor - 1,
+    )
+    assert _is_passing_evidence_record(at_floor) is True
+    assert _is_passing_evidence_record(below_floor) is False
+
+    monkeypatch.setenv("LULA_AUDIT_MIN_MANIFESTS", "12")
+    assert resolve_lula_audit_min_manifests() == 12
+    assert (
+        _is_passing_evidence_record(
+            _make_lula_record(
+                now,
+                summary="lula_audit PASS: 12/12 active validations satisfied",
+                evaluated_count=12,
+                satisfied_count=12,
+            )
+        )
+        is True
     )

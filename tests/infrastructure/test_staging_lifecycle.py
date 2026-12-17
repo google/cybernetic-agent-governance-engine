@@ -1014,6 +1014,73 @@ def test_staging_lifecycle_skips_api_and_planned_lula_specs_on_host_and_prints_p
 
 
 @pytest.mark.allow_hermetic_gcloud
+@pytest.mark.parametrize(
+    ("region", "expected_pkg_manifest", "excluded_pkg_manifest"),
+    [
+        ("US_FED", "lula-validation-us-only.yaml", "lula-validation-eu-only.yaml"),
+        ("EU_ECB", "lula-validation-eu-only.yaml", "lula-validation-us-only.yaml"),
+    ],
+)
+def test_staging_lifecycle_scopes_package_lula_manifests_to_deployment_region(
+    tmp_path: Path,
+    region: str,
+    expected_pkg_manifest: str,
+    excluded_pkg_manifest: str,
+) -> None:
+    """POAM-2026-317: Phase 3 scans only compliance/lula/ plus the active CAGE_DEPLOYMENT_REGION package."""
+    repo, bin_dir, log_file = _setup_fake_repo(
+        tmp_path,
+        job_logs=_make_job_logs(
+            ("lula-validation-sample", expected_pkg_manifest.removesuffix(".yaml"))
+        ),
+    )
+    us_dir = (
+        repo
+        / "packages"
+        / "cage-jurisdiction-us-fed"
+        / "src"
+        / "cage_jurisdiction_us_fed"
+        / "data"
+        / "lula"
+    )
+    eu_dir = (
+        repo
+        / "packages"
+        / "cage-jurisdiction-eu-ecb"
+        / "src"
+        / "cage_jurisdiction_eu_ecb"
+        / "data"
+        / "lula"
+    )
+    us_dir.mkdir(parents=True)
+    eu_dir.mkdir(parents=True)
+    (us_dir / "lula-validation-us-only.yaml").write_text(
+        "  type: kubernetes\n", encoding="utf-8"
+    )
+    (eu_dir / "lula-validation-eu-only.yaml").write_text(
+        "  type: kubernetes\n", encoding="utf-8"
+    )
+
+    env = _base_env(
+        bin_dir,
+        GOOGLE_CLOUD_PROJECT="demo-staging-proj",
+        CAGE_DEPLOYMENT_REGION=region,
+    )
+    proc = subprocess.run(
+        ["bash", str(repo / "scripts" / "staging_lifecycle.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    calls = log_file.read_text(encoding="utf-8")
+    assert "lula-validation-sample.yaml" in calls
+    assert expected_pkg_manifest in calls
+    assert excluded_pkg_manifest not in calls
+
+
+@pytest.mark.allow_hermetic_gcloud
 def test_archive_manifest_splits_evaluated_lula_specs_by_readme_rating(
     tmp_path: Path,
 ) -> None:

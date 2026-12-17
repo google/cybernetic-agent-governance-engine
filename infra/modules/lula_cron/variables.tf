@@ -57,6 +57,17 @@ variable "lula_manifests_dirs" {
   }
 }
 
+variable "cage_deployment_region" {
+  description = "Active deployment jurisdiction (US_FED, EU_ECB, or APAC_MAS) controlling which regional package manifests mount alongside Universal specs (POAM-2026-317)."
+  type        = string
+  default     = "US_FED"
+
+  validation {
+    condition     = contains(["US_FED", "EU_ECB", "APAC_MAS"], var.cage_deployment_region)
+    error_message = "cage_deployment_region must be one of US_FED, EU_ECB, or APAC_MAS."
+  }
+}
+
 variable "compliance_bridge_events_url" {
   description = "Internal compliance-bridge /v1/infra/events URL (defaults to port 8085 in var.namespace)."
   type        = string

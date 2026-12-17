@@ -330,12 +330,7 @@ _BEFORE_664: dict[str, _Before664] = {
             {"advisor_running", "advisor_has_redis_url", "advisor_has_quota_markers"}
         ),
     ),
-    # lula-validation-tqp007.yaml
-    "c0be590a-584c-5103-90a8-1db6bf900941": _Before664(
-        label="tqp007",
-        kept=frozenset({"tqp_running", "tqp_has_redis_url"}),
-        deleted=frozenset({"tqp_fail_closed"}),
-    ),
+    # 60de5c2f:compliance/lula/lula-validation-tqp007.yaml was retired under POAM-2026-317.
     # lula-validation-flowsignal.yaml (provider_01). #664 also kept its
     # secretKeyRef rule, flowsignal_secrets_use_secretref, which is left out of
     # ``kept`` because Gate G8 keeps partner brands out of code literals.

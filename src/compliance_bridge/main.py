@@ -115,6 +115,7 @@ from .metrics import (
     get_cm6_thresholds_posture,
     get_compliance_metrics,
     invalidate_compliance_metrics_cache,
+    resolve_lula_audit_min_manifests,
 )
 from .notifier import (
     create_notifier,
@@ -945,18 +946,12 @@ async def get_metrics_summary(
 
 _INFRA_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
-_DEFAULT_LULA_AUDIT_MIN_MANIFESTS = 26  # 0-margin evaluated floor
-LULA_AUDIT_MIN_MANIFESTS: int = int(
-    os.environ.get("LULA_AUDIT_MIN_MANIFESTS", str(_DEFAULT_LULA_AUDIT_MIN_MANIFESTS))
-)
+_DEFAULT_LULA_AUDIT_MIN_MANIFESTS = 24  # US_FED 0-margin evaluated floor
 
 
 def _resolve_lula_audit_min_manifests() -> int:
-    """Resolve authoritative evaluated-spec floor (26 = 10 README Active + 16 Stub; D7 sets env)."""
-    raw_env = os.environ.get("LULA_AUDIT_MIN_MANIFESTS")
-    if raw_env is not None and raw_env.strip():
-        return max(1, int(raw_env.strip()))
-    return max(1, int(LULA_AUDIT_MIN_MANIFESTS))
+    """Return the authoritative per-region evaluated-spec floor (POAM-2026-317)."""
+    return resolve_lula_audit_min_manifests()
 
 
 from .types import STATISTICAL_TRACE_LULA_SPECS
@@ -1674,10 +1669,10 @@ async def _handle_lula_audit_post_custody(
         LULA_AUDIT_STARTUP_GRACE_CONTROLS.set(float(effective_startup_grace_gauge))
     if not idempotent_replay and LULA_AUDIT_RUNS_TOTAL is not None:
         LULA_AUDIT_RUNS_TOTAL.labels(outcome=run_outcome).inc()
-    # Separate statistical satisfaction (strictly `26/26` `is_clean_pass`,
-    # POAM-2026-234) from auditor & structural liveness (`>= 26` evaluated,
-    # `failed_count == 0`, including statistical `insufficient_traffic` /
-    # `insufficient_sample` runs on quiet clusters).
+    # Separate statistical satisfaction (strictly full-region `is_clean_pass`,
+    # POAM-2026-234) from auditor & structural liveness (`>= min_manifests`
+    # evaluated, `failed_count == 0`, including statistical
+    # `insufficient_traffic` / `insufficient_sample` runs on quiet clusters).
     now_epoch = datetime.now(tz=timezone.utc).timestamp()
     if is_clean_pass and LULA_AUDIT_LAST_PASS_TIMESTAMP_SECONDS is not None:
         LULA_AUDIT_LAST_PASS_TIMESTAMP_SECONDS.set(now_epoch)

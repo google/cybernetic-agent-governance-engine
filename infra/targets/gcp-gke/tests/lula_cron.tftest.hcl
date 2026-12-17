@@ -78,6 +78,7 @@ variables {
   operator_jwks_uri                 = "https://idp.hitl-test.internal/.well-known/jwks.json"
   operator_webauthn_rp_id           = "console.hitl-test.internal"
   operator_webauthn_allowed_origins = ["https://console.hitl-test.internal"]
+  allow_uncommissioned_webauthn     = false
   live_test_operator_principals     = ["user:qa-operator@hitl-test.internal"]
 }
 
@@ -95,13 +96,19 @@ run "staging_plans_lula_cron_active_specs_and_dedicated_ksas" {
   }
 
   assert {
-    condition     = module.lula_cron[0].evaluated_spec_count == 26
-    error_message = "ConfigMap/lula-active-validations must include all 26 evaluated Lula specs and exclude the 7 planned/not-applicable specs"
+    condition     = module.lula_cron[0].evaluated_spec_count == 24
+    error_message = "US_FED ConfigMap/lula-active-validations must mount the 24 applicable evaluated Lula specs (7 Universal + 17 US_FED)"
+  }
+
+  assert {
+    condition     = module.compliance_bridge[0].lula_audit_min_manifests_env == "24"
+    error_message = "US_FED compliance-bridge must receive LULA_AUDIT_MIN_MANIFESTS=24 matching module.lula_cron"
   }
 
   assert {
     condition = (
       !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-ra5.yaml") &&
+      !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-eu-fria.yaml") &&
       !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-dora-art10.yaml") &&
       !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-eu-ai-act-art9.yaml") &&
       !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-gdpr-art22.yaml") &&
@@ -109,7 +116,7 @@ run "staging_plans_lula_cron_active_specs_and_dedicated_ksas" {
       !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-mas-notice655.yaml") &&
       !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-mas-trm-s6.yaml")
     )
-    error_message = "planned and not-applicable Lula specs must never be mounted into ConfigMap/lula-active-validations"
+    error_message = "planned, not-applicable, and non-US_FED regional Lula specs (including eu-fria) must not be mounted in US_FED"
   }
 
   assert {
@@ -530,6 +537,63 @@ run "insufficient_traffic_alert_policy_tracks_inference_backend_posture" {
       strcontains(google_monitoring_alert_policy.lula_audit_insufficient_traffic[0].conditions[0].condition_prometheus_query_language[0].query, "cage_lula_audit_insufficient_traffic_controls")
     )
     error_message = "lula_audit_insufficient_traffic must be planned with 21600s sustained condition whenever inference_backend != none"
+  }
+}
+
+run "eu_ecb_plans_eight_lula_specs_and_matching_bridge_floor" {
+  command = plan
+
+  variables {
+    cage_deployment_region = "EU_ECB"
+    region                 = "europe-west1"
+  }
+
+  assert {
+    condition     = module.lula_cron[0].evaluated_spec_count == 8
+    error_message = "EU_ECB ConfigMap/lula-active-validations must mount only the 8 applicable evaluated specs (7 Universal + lula-validation-eu-fria.yaml)"
+  }
+
+  assert {
+    condition     = contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-eu-fria.yaml")
+    error_message = "EU_ECB ConfigMap/lula-active-validations must include lula-validation-eu-fria.yaml"
+  }
+
+  assert {
+    condition     = !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-sc8.yaml") && !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-gdpr-art22.yaml")
+    error_message = "EU_ECB ConfigMap/lula-active-validations must exclude US_FED specs and planned gdpr-art22"
+  }
+
+  assert {
+    condition     = module.compliance_bridge[0].lula_audit_min_manifests_env == "8"
+    error_message = "EU_ECB compliance-bridge must receive LULA_AUDIT_MIN_MANIFESTS=8"
+  }
+}
+
+run "apac_mas_plans_seven_universal_lula_specs_and_matching_bridge_floor" {
+  command = plan
+
+  variables {
+    cage_deployment_region = "APAC_MAS"
+    region                 = "asia-southeast1"
+  }
+
+  assert {
+    condition     = module.lula_cron[0].evaluated_spec_count == 7
+    error_message = "APAC_MAS ConfigMap/lula-active-validations must mount only the 7 Universal evaluated specs"
+  }
+
+  assert {
+    condition = (
+      !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-eu-fria.yaml") &&
+      !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-sc8.yaml") &&
+      !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-mas-feat.yaml")
+    )
+    error_message = "APAC_MAS ConfigMap/lula-active-validations must exclude US_FED/EU_ECB specs and not-applicable MAS templates"
+  }
+
+  assert {
+    condition     = module.compliance_bridge[0].lula_audit_min_manifests_env == "7"
+    error_message = "APAC_MAS compliance-bridge must receive LULA_AUDIT_MIN_MANIFESTS=7"
   }
 }
 

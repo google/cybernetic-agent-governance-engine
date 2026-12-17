@@ -997,6 +997,7 @@ locals {
     )
   )
   lula_audit_max_age_seconds = local.lula_schedule_interval_seconds * 2
+  lula_audit_min_manifests   = lookup({ US_FED = 24, EU_ECB = 8, APAC_MAS = 7 }, var.cage_deployment_region, 24)
 }
 
 module "compliance_bridge" {
@@ -1033,6 +1034,7 @@ module "compliance_bridge" {
   cage_env                         = local.effective_cage_env
   startup_grace_hours              = var.startup_grace_hours
   lula_audit_max_age_seconds       = local.lula_audit_max_age_seconds
+  lula_audit_min_manifests         = local.lula_audit_min_manifests
   deployment_config_map_name       = module.deployment_config.config_map_name
 
   # POAM-2026-220: inject the WORM bucket's immutable GCS location rather than
@@ -1285,17 +1287,18 @@ module "lula_cron" {
   count  = var.enable_lula_cron ? 1 : 0
   source = "../../modules/lula_cron"
 
-  namespace            = module.namespace.name
-  image                = var.lula_image != "" ? var.lula_image : var.image_digests["lula"]
-  service_account_name = kubernetes_service_account.workload["lula"].metadata[0].name
-  schedule             = var.lula_schedule
-  # Decision 3 / D7-deferred: feeds both universal (8 total, 8 evaluated) and all three
-  # packaged jurisdiction Lula directories (25 total, 18 evaluated) into module.lula_cron,
-  # matching its >= 20 coarse plan guard and authoritative LULA_AUDIT_MIN_MANIFESTS = 26.
+  namespace              = module.namespace.name
+  image                  = var.lula_image != "" ? var.lula_image : var.image_digests["lula"]
+  service_account_name   = kubernetes_service_account.workload["lula"].metadata[0].name
+  schedule               = var.lula_schedule
+  cage_deployment_region = var.cage_deployment_region
+  # Regional scoping (POAM-2026-317): mounts Universal (7 post-tqp007 retirement)
+  # plus the deployed jurisdiction's package only (US_FED=24, EU_ECB=8, APAC_MAS=7),
+  # matching local.lula_audit_min_manifests and module.lula_cron preconditions.
   lula_manifests_dirs = concat(
     ["${path.module}/../../../compliance/lula"],
     distinct([
-      for rel in fileset("${path.module}/../../..", "packages/*/src/*/data/lula/lula-validation-*.yaml") :
+      for rel in fileset("${path.module}/../../..", "packages/*/src/cage_jurisdiction_${lower(var.cage_deployment_region)}/data/lula/lula-validation-*.yaml") :
       "${path.module}/../../../${dirname(rel)}"
     ])
   )

@@ -356,6 +356,47 @@ def test_corpus_floor_enforced(tmp_path: Path) -> None:
         gate.verify_lula_rbac_parity(repo, enforce_floors=True)
 
 
+@pytest.mark.parametrize(
+    ("region", "expected_min"),
+    [
+        ("ALL", 20),
+        ("US_FED", 20),
+        ("EU_ECB", 6),
+        ("APAC_MAS", 4),
+    ],
+)
+def test_live_repo_rbac_parity_passes_for_each_region(
+    region: str, expected_min: int
+) -> None:
+    gate = _load_gate()
+    assert gate.MIN_EXECUTED_K8S_RULES_BY_REGION[region] == expected_min
+    report = gate.verify_lula_rbac_parity(REPO_ROOT, enforce_floors=True, region=region)
+    assert len(report.queries_checked) >= expected_min
+    assert gate.main(["--region", region]) == 0
+
+
+def test_region_scoping_rejects_below_regional_k8s_floor(tmp_path: Path) -> None:
+    gate = _load_gate()
+    repo = _write_synthetic_tree(
+        tmp_path,
+        resources=[
+            {
+                "name": "deploys",
+                "resource-rule": {
+                    "group": "apps",
+                    "version": "v1",
+                    "resource": "deployments",
+                    "namespaces": ["governance-stack"],
+                },
+            }
+        ],
+    )
+    with pytest.raises(
+        gate.RbacParityError, match=r"Corpus floor check failed \(EU_ECB\).*min_rules=6"
+    ):
+        gate.verify_lula_rbac_parity(repo, enforce_floors=True, region="EU_ECB")
+
+
 def test_gate_wired_into_ci_and_precommit_hooks() -> None:
     ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(
         encoding="utf-8"

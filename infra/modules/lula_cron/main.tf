@@ -13,24 +13,40 @@
 # limitations under the License.
 
 locals {
+  region_package_slug = "cage_jurisdiction_${lower(var.cage_deployment_region)}"
+  applicable_lula_dirs = [
+    for dir in var.lula_manifests_dirs :
+    dir
+    if !can(regex("/packages/.*/data/lula$", replace(dir, "\\", "/"))) ||
+    can(regex("/${local.region_package_slug}/data/lula$", replace(dir, "\\", "/")))
+  ]
   all_lula_entries = merge([
-    for dir in var.lula_manifests_dirs : {
+    for dir in local.applicable_lula_dirs : {
       for f in fileset(dir, "lula-validation-*.yaml") :
       f => "${dir}/${f}"
     }
   ]...)
   total_lula_files_discovered = sum([
-    for dir in var.lula_manifests_dirs : length(fileset(dir, "lula-validation-*.yaml"))
+    for dir in local.applicable_lula_dirs : length(fileset(dir, "lula-validation-*.yaml"))
   ])
 
   # Exclude non-evaluated specs explicitly marked `# cage-status: planned` or
-  # `# cage-status: not-applicable` so CronJob/lula-audit evaluates only non-planned specs
-  # (`10` README-rated Active + `16` evaluated Stubs = `26` evaluated).
+  # `# cage-status: not-applicable` so CronJob/lula-audit evaluates only non-planned
+  # specs for `var.cage_deployment_region` (POAM-2026-317): US_FED=24, EU_ECB=8, APAC_MAS=7.
   evaluated_lula_specs = {
     for f, full_path in local.all_lula_entries :
     f => file(full_path)
     if !can(regex("(?m)^#[[:space:]]*cage-status:[[:space:]]*(planned|not-applicable)([[:space:]]|$)", file(full_path)))
   }
+
+  # Authoritative per-region evaluated-manifest floors (0-margin; see POAM-2026-318
+  # for EU_ECB=8 / APAC_MAS=7 regional runtime-validation coverage deficit).
+  evaluated_spec_floor_by_region = {
+    US_FED   = 24
+    EU_ECB   = 8
+    APAC_MAS = 7
+  }
+  evaluated_spec_floor = local.evaluated_spec_floor_by_region[var.cage_deployment_region]
 
   events_url = (
     trimspace(var.compliance_bridge_events_url) != ""
@@ -41,16 +57,12 @@ locals {
 
 resource "kubernetes_config_map_v1" "lula_specs" {
   lifecycle {
-    # Decision 3 / D7-deferred evaluated floor (see RFC 0001 & compliance/lula/README.md):
-    # `local.evaluated_lula_specs` mounts the 26 evaluated specs (`!planned && !not-applicable` =
-    # 8 universal + 17 US_FED + 1 EU_ECB + 0 APAC_MAS; i.e. 10 README-rated Active + 16
-    # evaluated Stubs, excluding 7 non-evaluated specs). `>= 20` is a coarse Terraform plan-time
-    # guard (6-spec margin); compliance_bridge's `LULA_AUDIT_MIN_MANIFESTS = 26` (and
-    # lula_cron.tftest.hcl's `== 26`) is the authoritative 0-margin evaluated ratchet.
-    # Pruning US_FED under a future D7 build drops evaluated specs to 9 (< 20).
+    # Per-region evaluated floor (POAM-2026-317): mounts Universal (7 post-tqp007
+    # retirement) + active region package only (US_FED=24, EU_ECB=8, APAC_MAS=7),
+    # preventing off-region evaluation without masking non-US_FED gaps (POAM-2026-318).
     precondition {
-      condition     = length(local.evaluated_lula_specs) >= 20
-      error_message = "CAGE Invariant (CA-7): lula-active-validations ConfigMap must contain at least 20 evaluated Lula manifests (assumes all three jurisdiction packages incl. US_FED are present per Decision 3; check lula_manifests_dirs and `# cage-status: planned` headers)."
+      condition     = length(local.evaluated_lula_specs) >= local.evaluated_spec_floor
+      error_message = "CAGE Invariant (CA-7, POAM-2026-317): lula-active-validations ConfigMap for region ${var.cage_deployment_region} must contain at least ${local.evaluated_spec_floor} evaluated Lula manifests (expected 24 US_FED, 8 EU_ECB, 7 APAC_MAS; check lula_manifests_dirs and `# cage-status: planned` headers)."
     }
     precondition {
       condition     = local.total_lula_files_discovered == length(local.all_lula_entries)

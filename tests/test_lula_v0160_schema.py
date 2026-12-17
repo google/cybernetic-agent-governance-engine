@@ -59,9 +59,9 @@ def _all_lula_files() -> list[Path]:
     ]
 
 
-def test_all_33_lula_validation_manifests_exist() -> None:
+def test_all_32_lula_validation_manifests_exist() -> None:
     files = _all_lula_files()
-    assert len(files) == 33, f"Expected 33 Lula validation files, found {len(files)}"
+    assert len(files) == 32, f"Expected 32 Lula validation files, found {len(files)}"
 
 
 @pytest.mark.parametrize(
@@ -333,4 +333,4 @@ def test_all_non_stub_lula_manifests_reject_known_bad_opa_fixtures() -> None:
         manifests, bare_workload_names=active_names, require_known_good=True
     )
     assert errors == [], errors
-    assert evaluated == 28
+    assert evaluated == 27

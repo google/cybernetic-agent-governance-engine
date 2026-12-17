@@ -247,6 +247,11 @@ resource "kubernetes_deployment" "compliance_bridge" {
           }
 
           env {
+            name  = "LULA_AUDIT_MIN_MANIFESTS"
+            value = tostring(var.lula_audit_min_manifests)
+          }
+
+          env {
             name = "LANGFUSE_PUBLIC_KEY"
             value_from {
               secret_key_ref {

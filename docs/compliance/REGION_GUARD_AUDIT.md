@@ -367,7 +367,7 @@ def _get_bucket() -> str:
 
 `upload_artifact()` and `put_oscal_artifact()` both call `_get_bucket()` which reads a single `OSCAL_S3_BUCKET` env var. This contrasts directly with `uca_logger.py`'s `_get_worm_bucket()` which correctly routes to `OSCAL_S3_BUCKET_US_FED`, `OSCAL_S3_BUCKET_EU_ECB`, or `OSCAL_S3_BUCKET_APAC_MAS`.
 
-The compliance-bridge K8s manifest (`infra/modules/compliance_bridge/main.tf` line 381) injects `OSCAL_S3_BUCKET` from `var.oscal_s3_bucket` — a single value with no regional dispatch. OSCAL compliance artifacts (assessment results, SSP patches, AARM reports) written by the compliance-bridge are therefore not guaranteed to land in the correct regional bucket.
+The compliance-bridge K8s manifest (`infra/modules/compliance_bridge/main.tf` line 386) injects `OSCAL_S3_BUCKET` from `var.oscal_s3_bucket` — a single value with no regional dispatch. OSCAL compliance artifacts (assessment results, SSP patches, AARM reports) written by the compliance-bridge are therefore not guaranteed to land in the correct regional bucket.
 
 **Required fix:** Mirror `uca_logger.py`'s pattern — implement `_get_bucket()` to read `CAGE_DEPLOYMENT_REGION` and select from `OSCAL_S3_BUCKET_US_FED`, `OSCAL_S3_BUCKET_EU_ECB`, `OSCAL_S3_BUCKET_APAC_MAS`.
 
@@ -660,7 +660,7 @@ This audit was conducted by static code analysis of the files listed in Section 
 1. Open engineering tickets for GAP-01 through GAP-14 in priority order.
 2. Re-run this audit after each remediation batch.
 3. Add a CI region-guard check (proposed; regional posture invariants are now checked via [`tests/fixtures/deployment_region.py`](../../tests/fixtures/deployment_region.py), [`scripts/check_eu_ecb_posture.py`](../../scripts/check_eu_ecb_posture.py), and [`scripts/check_apac_mas_posture.py`](../../scripts/check_apac_mas_posture.py)).
-4. Update `compliance/lula/lula-validation-tqp007.yaml` to assert `OSCAL_S3_BUCKET_EU_ECB` and `OSCAL_S3_BUCKET_APAC_MAS` are set when `CAGE_DEPLOYMENT_REGION` is EU_ECB or APAC_MAS respectively.
+4. Update `60de5c2f:compliance/lula/lula-validation-tqp007.yaml` (since retired under `POAM-2026-317`) to assert `OSCAL_S3_BUCKET_EU_ECB` and `OSCAL_S3_BUCKET_APAC_MAS` are set when `CAGE_DEPLOYMENT_REGION` is EU_ECB or APAC_MAS respectively.
 
 ---
 
