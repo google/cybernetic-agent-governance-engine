@@ -1772,26 +1772,25 @@ def build_known_bad_fixture(
         if not isinstance(rname, str) or not rname:
             continue
         if dtype == "kubernetes":
+            rr = entry.get("resource-rule")
+            single_object = isinstance(rr, Mapping) and bool(rr.get("name"))
             if not bare_workload:
-                fixture[rname] = [
-                    {
-                        "apiVersion": "v1",
-                        "kind": "Unknown",
-                        "metadata": {
-                            "name": "non-compliant-stub-fixture",
-                            "labels": {},
-                            "annotations": {},
-                        },
-                        "spec": {},
-                        "status": {},
-                    }
-                ]
+                unknown_obj = {
+                    "apiVersion": "v1",
+                    "kind": "Unknown",
+                    "metadata": {
+                        "name": "non-compliant-stub-fixture",
+                        "labels": {},
+                        "annotations": {},
+                    },
+                    "spec": {},
+                    "status": {},
+                }
+                fixture[rname] = unknown_obj if single_object else [unknown_obj]
             else:
-                rr = entry.get("resource-rule")
                 res_kind = (
                     str(rr.get("resource", "")) if isinstance(rr, Mapping) else ""
                 )
-                single_object = isinstance(rr, Mapping) and bool(rr.get("name"))
                 fixture[rname] = _bare_k8s_fixture_for_kind(
                     res_kind, single_object=single_object
                 )

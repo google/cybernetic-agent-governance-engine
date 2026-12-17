@@ -1271,6 +1271,48 @@ class TestBehaviouralOpaNonVacuity:
         )
         assert evaluated == 1 and errors == []
 
+    @pytest.mark.parametrize(
+        ("rule_name", "expected_type"),
+        [
+            ("gateway-secrets", dict),
+            (None, list),
+            ("", list),
+        ],
+        ids=["named_get_returns_object", "unnamed_list", "empty_name_list"],
+    )
+    def test_resource_rule_name_controls_object_vs_list_fixture_shape(
+        self, rule_name: str | None, expected_type: type[object]
+    ) -> None:
+        resource_rule: dict[str, object] = {
+            "group": "",
+            "version": "v1",
+            "resource": "secrets",
+            "namespaces": ["governance-stack"],
+        }
+        if rule_name is not None:
+            resource_rule["name"] = rule_name
+        payload: dict[str, object] = {
+            "domain": {
+                "type": "kubernetes",
+                "kubernetes-spec": {
+                    "resources": [
+                        {"name": "cage-secrets", "resource-rule": resource_rule}
+                    ]
+                },
+            }
+        }
+        good = gate.build_known_good_fixture(
+            "lula-validation-shape-probe.yaml", payload
+        )
+        assert good is not None
+        assert isinstance(good["cage-secrets"], expected_type)
+
+        bad_minimal = gate.build_known_bad_fixture(payload, bare_workload=False)
+        assert isinstance(bad_minimal["cage-secrets"], expected_type)
+
+        bad_bare = gate.build_known_bad_fixture(payload, bare_workload=True)
+        assert isinstance(bad_bare["cage-secrets"], expected_type)
+
     def test_broken_known_good_fixture_fails_closed_in_verifier(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
