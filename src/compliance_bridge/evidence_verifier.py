@@ -721,6 +721,11 @@ class CustodyVerifier:
         ] = {}
 
     @property
+    def prefix(self) -> str:
+        """Configured canonical archive prefix monitored by this verifier."""
+        return self._prefix
+
+    @property
     def last_report(self) -> CustodyVerificationReport | None:
         """Report from the most recent completed :meth:`verify_all` call."""
         return self._last_report
@@ -1081,6 +1086,7 @@ class CustodyVerifier:
                 outage is not a verdict about the evidence.
         """
         target_prefix = self._prefix if prefix is None else prefix
+        is_canonical_prefix = target_prefix == self._prefix
         report = CustodyVerificationReport(
             prefix=target_prefix, full_archive_scan_status="complete"
         )
@@ -1088,21 +1094,24 @@ class CustodyVerifier:
             keys = await self._cold_store.list_keys(target_prefix)
             await self._scan_keys(keys, report, use_cache=use_cache)
         except Exception:
-            if _PROM_AVAILABLE:
+            if _PROM_AVAILABLE and is_canonical_prefix:
                 VERIFICATION_RUNS_TOTAL.labels(outcome="error").inc()
             raise
 
         self._check_continuity(report)
         self._check_posture_consistency(report)
-        self._last_report = report
-        if _PROM_AVAILABLE:
-            VERIFICATION_RUNS_TOTAL.labels(
-                outcome="ok" if report.ok else "failed"
-            ).inc()
-            VERIFIED_BATCHES.set(len(report.verified))
-            VERIFICATION_FAILURES.set(len(report.failures))
-            DECLARED_GAPS.set(len(report.declared_gaps))
-            NON_EVIDENTIARY_BATCHES.set(len(report.non_evidentiary))
+        if is_canonical_prefix:
+            self._last_report = report
+            if not report.ok:
+                self._window_report_cache.clear()
+            if _PROM_AVAILABLE:
+                VERIFICATION_RUNS_TOTAL.labels(
+                    outcome="ok" if report.ok else "failed"
+                ).inc()
+                VERIFIED_BATCHES.set(len(report.verified))
+                VERIFICATION_FAILURES.set(len(report.failures))
+                DECLARED_GAPS.set(len(report.declared_gaps))
+                NON_EVIDENTIARY_BATCHES.set(len(report.non_evidentiary))
         logger.info(
             "[EvidenceVerifier] prefix=%s verified=%d failures=%d gaps=%d unsigned=%d posture=%s",
             target_prefix,

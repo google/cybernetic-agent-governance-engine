@@ -2199,3 +2199,151 @@ class TestWindowedCustodyVerificationAndDisclosure:
             get_calls == 2
         )  # 1 attestation + 1 data object shared across both callers
         assert not verifier._inflight_batches
+
+    # Regression coverage binding: POAM-2026-319
+    @pytest.mark.asyncio
+    async def test_poam_2026_319_non_canonical_prefix_does_not_clobber_last_report_or_zero_failures(
+        self, server, store, signer, provider
+    ):
+        """POAM-2026-319: Off-prefix / empty sub-prefix verify_all calls must never overwrite _last_report or zero VERIFICATION_FAILURES."""
+        from datetime import datetime, timedelta, timezone
+
+        # 1. Clean archive establishes VERIFIED_BATCHES=1.0; nonexistent prefix must leave both intact.
+        await _custody_batches(server, store, signer, [2])
+        clean_verifier = _verifier(store, provider)
+        rep_clean = await clean_verifier.verify_all(use_cache=True)
+        assert rep_clean.ok is True
+        assert ev.VERIFIED_BATCHES._value.get() == 1.0
+
+        off_clean = await clean_verifier.verify_all(prefix="nonexistent")
+        assert off_clean.ok is True
+        assert off_clean.citable is False
+        assert ev.VERIFIED_BATCHES._value.get() == 1.0
+        assert clean_verifier.last_report is rep_clean
+
+        # 2. Out-of-window tamper fails full scan and warms VERIFICATION_FAILURES (>= 1.0).
+        store2 = NullColdStore()
+        srv2 = fakeredis.FakeServer()
+        [b1, _b2] = await _custody_batches(srv2, store2, signer, [2, 2])
+        now = datetime.now(tz=timezone.utc)
+        today_seg = now.strftime("%Y/%m/%d")
+        old_day_seg = (now - timedelta(days=20)).strftime("%Y/%m/%d")
+        old_data_k = b1.data_key.replace(today_seg, old_day_seg, 1)
+        old_att_k = b1.attestation_key.replace(today_seg, old_day_seg, 1)
+        store2._entries[old_data_k] = b'{"tampered": true}\n'
+        att = json.loads(store2._entries.pop(b1.attestation_key))
+        store2._entries.pop(b1.data_key)
+        att["data_key"] = old_data_k
+        store2._entries[old_att_k] = json.dumps(att).encode()
+        await _resign(store2, signer, old_att_k, att)
+
+        ver2 = _verifier(store2, provider)
+        await ver2.verify_for_citation(window_hours=24)
+        assert ver2._window_report_cache
+
+        full_bad = await ver2.verify_all(use_cache=True)
+        assert full_bad.ok is False
+        expected_failures = float(len(full_bad.failures))
+        assert expected_failures >= 1.0
+        assert ev.VERIFICATION_FAILURES._value.get() == expected_failures
+
+        # Empty/nonexistent or empty sub-prefix verify_all must NOT clear failures or reset gauge.
+        for bad_prefix in ("nonexistent", "evidence-stream/2099/01/01/"):
+            rep_off = await ver2.verify_all(prefix=bad_prefix)
+            assert rep_off.ok is True
+            assert rep_off.citable is False
+            assert ver2.last_report is full_bad
+            assert ver2.last_report.ok is False
+            assert ev.VERIFICATION_FAILURES._value.get() == expected_failures
+            with pytest.raises(ev.EvidenceVerificationError, match="SHA-256"):
+                await ver2.verify_for_citation(window_hours=24)
+
+    def test_poam_2026_319_http_verify_endpoint_rejects_off_prefix_and_preserves_oscal_failure_gate(
+        self, server, store, signer, provider, monkeypatch
+    ):
+        """POAM-2026-319: GET /v1/evidence/verify refuses off-scope prefixes and sub-prefixes never poison /v1/oscal/assessment-results."""
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_DEPLOYMENT_REGION", "US_FED")
+        monkeypatch.setenv("EVIDENCE_STREAM_ENABLED", "false")
+        [b1, _b2] = asyncio.run(
+            _custody_batches(
+                server, store, signer, [2, 2], deployment_posture="staging"
+            )
+        )
+        now = datetime.now(tz=timezone.utc)
+        today_seg = now.strftime("%Y/%m/%d")
+        old_day_seg = (now - timedelta(days=20)).strftime("%Y/%m/%d")
+        old_data_k = b1.data_key.replace(today_seg, old_day_seg, 1)
+        old_att_k = b1.attestation_key.replace(today_seg, old_day_seg, 1)
+        store._entries[old_data_k] = b'{"tampered": true}\n'
+        att = json.loads(store._entries.pop(b1.attestation_key))
+        store._entries.pop(b1.data_key)
+        att["data_key"] = old_data_k
+        store._entries[old_att_k] = json.dumps(att).encode()
+        asyncio.run(_resign(store, signer, old_att_k, att))
+
+        verifier = _verifier(store, provider)
+
+        fake_metric = MagicMock()
+        fake_metric.model_dump.return_value = {
+            "control_id": "A.5.3",
+            "safety_rate": 1.0,
+            "total_traces": 300,
+            "min_sample_size": 150,
+            "evidence_age_seconds": 5.0,
+            "startup_grace_active": False,
+        }
+        with (
+            patch("src.compliance_bridge.main.Langfuse", return_value=MagicMock()),
+            patch(
+                "src.compliance_bridge.main.get_compliance_metrics",
+                new=AsyncMock(return_value=fake_metric),
+            ),
+            patch(
+                "src.compliance_bridge.main._resolve_evidence_verifier",
+                return_value=verifier,
+            ),
+        ):
+            with TestClient(app) as client:
+                monkeypatch.setenv("OSCAL_REQUIRE_VERIFIED_CUSTODY", "true")
+
+                # Canonical scan records out-of-window tamper failure (409) and VERIFICATION_FAILURES.
+                r_canon = client.get("/v1/evidence/verify")
+                assert r_canon.status_code == 409
+                full_bad = verifier.last_report
+                assert full_bad is not None and full_bad.ok is False
+                expected_failures = float(len(full_bad.failures))
+                assert expected_failures >= 1.0
+                assert ev.VERIFICATION_FAILURES._value.get() == expected_failures
+
+                # Off-scope, traversal, and control-char prefixes rejected cleanly with 400.
+                for bad_query in (
+                    "nonexistent",
+                    "evidence-stream/../other",
+                    "evidence-stream/%7f",
+                ):
+                    r_off = client.get(f"/v1/evidence/verify?prefix={bad_query}")
+                    assert r_off.status_code == 400
+                    assert r_off.json()["detail"]["error"] == "INVALID_EVIDENCE_PREFIX"
+
+                # Even an empty sub-prefix inside verifier.prefix leaves _last_report and VERIFICATION_FAILURES intact.
+                r_sub = client.get(
+                    "/v1/evidence/verify?prefix=evidence-stream/2099/01/01/"
+                )
+                assert r_sub.status_code == 200
+                assert r_sub.json()["citable"] is False
+                assert verifier.last_report is full_bad
+                assert ev.VERIFICATION_FAILURES._value.get() == expected_failures
+
+                # OSCAL export must still fail closed with 409.
+                r_oscal = client.get("/v1/oscal/assessment-results?window_hours=24")
+                assert r_oscal.status_code == 409
+                assert (
+                    r_oscal.json()["detail"]["error"] == "EVIDENCE_CUSTODY_UNVERIFIED"
+                )
