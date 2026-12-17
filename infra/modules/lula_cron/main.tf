@@ -40,9 +40,14 @@ locals {
 
 resource "kubernetes_config_map_v1" "lula_specs" {
   lifecycle {
+    # Decision 3 / D7-deferred active floor (see RFC 0001 & infra/targets/gcp-gke/main.tf):
+    # >= 20 active specs assumes the full all-three-wheels repository layout
+    # (26 active = 8 universal + 17 US_FED + 1 EU_ECB + 0 APAC_MAS; 7 non-active).
+    # Pruning US_FED under a future D7 single-region topology drops active specs to 9 (< 20)
+    # and requires parameterizing this precondition alongside LULA_AUDIT_MIN_MANIFESTS.
     precondition {
       condition     = length(local.active_lula_specs) >= 20
-      error_message = "CAGE Invariant (CA-7): lula-active-validations ConfigMap must contain at least 20 active Lula manifests; check lula_manifests_dirs and `# cage-status: planned` headers."
+      error_message = "CAGE Invariant (CA-7): lula-active-validations ConfigMap must contain at least 20 active Lula manifests (assumes all three jurisdiction packages incl. US_FED are present per Decision 3; check lula_manifests_dirs and `# cage-status: planned` headers)."
     }
     precondition {
       condition     = local.total_lula_files_discovered == length(local.all_lula_entries)

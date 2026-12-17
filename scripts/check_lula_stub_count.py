@@ -101,6 +101,16 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _LULA_DIR = _REPO_ROOT / "compliance" / "lula"
 _BASELINE_FILE = _LULA_DIR / ".stub-baseline"
 _MANIFEST_GLOB = "lula-validation-*.yaml"
+# Decision 3 / D7-deferred corpus assumption (see RFC 0001):
+# Both live-corpus floors assume all three first-party jurisdiction wheels
+# (cage-jurisdiction-{us-fed,eu-ecb,apac-mas}) plus in-tree compliance/lula/
+# universal specs are installed together (33 manifests = 8 universal + 18 US_FED
+# + 4 EU_ECB + 3 APAC_MAS). Any future D7 single-region build that drops region
+# wheels (e.g. omitting US_FED -> 15 manifests, EU_ECB -> 29, APAC_MAS -> 30)
+# must parameterize these floors per installed region set rather than relaxing them.
+# Sibling hardcoded floors: tests/test_ci_gate_effectiveness.py (>= 30),
+# infra/modules/lula_cron/main.tf (active_lula_specs >= 20), and
+# compliance_bridge DEFAULT_LULA_AUDIT_MIN_MANIFESTS = 26.
 _LIVE_CORPUS_MIN_MANIFESTS = 30
 _LIVE_CORPUS_MIN_REGO_BODIES = 30
 
@@ -1369,14 +1379,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         failures.append(
             f"Corpus manifest count {total_manifests} is below required floor "
             f"{min_manifests} in {_display_path(lula_dir, repo_root)} "
-            f"(non-vacuous recognition check failed)."
+            f"(non-vacuous recognition check failed; live default {min_manifests} assumes "
+            f"all three jurisdiction packages US_FED/EU_ECB/APAC_MAS are installed per Decision 3 / RFC 0001)."
         )
 
     if total_rego_bodies < min_rego_bodies:
         failures.append(
             f"Total extracted Rego bodies {total_rego_bodies} is below required floor "
             f"{min_rego_bodies} across {total_manifests} manifest(s) "
-            f"(vacuous parser / schema drift check failed)."
+            f"(vacuous parser / schema drift check failed; live default {min_rego_bodies} assumes "
+            f"all three jurisdiction packages US_FED/EU_ECB/APAC_MAS are installed per Decision 3 / RFC 0001)."
         )
 
     for bad in structural_bad:
