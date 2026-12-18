@@ -900,12 +900,21 @@ jobs:
         run: |
           uv sync --locked --all-groups --all-extras
           uv pip install cyclonedx-bom
+          UV_PROJECT_ENVIRONMENT="${RUNNER_TEMP}/client-sdk-venv" uv sync \
+            --project packages/cage-client \
+            --frozen \
+            --all-extras \
+            --no-dev
+          uv pip install --python "${RUNNER_TEMP}/client-sdk-venv/bin/python" cyclonedx-bom
       - name: Generate SBOM
-        run: uv run --no-sync python -m cyclonedx_py environment > sbom.json
+        run: |
+          uv run --no-sync python -m cyclonedx_py environment > sbom.json
+          "${RUNNER_TEMP}/client-sdk-venv/bin/python" -m cyclonedx_py environment > client-sdk-sbom.json
       - name: Validate SBOM schema and non-vacuous component inventory
         run: |
           uv run --no-sync python -c "
           import json
+          from pathlib import Path
           from scripts.generate_sbom import expected_uv_lock_component_floor
           d = json.load(open('sbom.json'))
           assert d.get('bomFormat') == 'CycloneDX', \
@@ -915,12 +924,23 @@ jobs:
           assert len(comps) >= floor, \
             f'Vacuous or partial Python SBOM (POAM-2026-221): expected >= {floor} components from uv.lock, got {len(comps)}'
           print(f'SBOM validated: {d.get(\"bomFormat\")} v{d.get(\"specVersion\")} ({len(comps)} components, uv.lock floor={floor})')
+
+          cd = json.load(open('client-sdk-sbom.json'))
+          assert cd.get('bomFormat') == 'CycloneDX', \
+            f'Unexpected client bomFormat: {cd.get(\"bomFormat\")!r}'
+          c_comps = cd.get('components', [])
+          c_floor = expected_uv_lock_component_floor(Path('packages/cage-client/uv.lock'))
+          assert len(c_comps) >= c_floor, \
+            f'Vacuous or partial client-SDK SBOM (POAM-2026-321): expected >= {c_floor} components from packages/cage-client/uv.lock, got {len(c_comps)}'
+          print(f'Client-SDK SBOM validated: {cd.get(\"bomFormat\")} v{cd.get(\"specVersion\")} ({len(c_comps)} components, client uv.lock floor={c_floor})')
           "
       - name: Upload SBOM artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-${{ github.sha }}
-          path: sbom.json
+          path: |
+            sbom.json
+            client-sdk-sbom.json
           retention-days: 90
 
   ai600-unit-tests:

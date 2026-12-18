@@ -449,4 +449,135 @@ def test_generate_summary_report_lists_matched_vulnerabilities(tmp_path: Path) -
     assert "`2.0.1`" in rendered
 
 
-# Regression coverage binding: POAM-2026-221
+def test_client_sdk_uv_lock_is_scanned_across_security_and_dependency_workflows() -> (
+    None
+):
+    """POAM-2026-321: packages/cage-client/uv.lock is lock-checked, yank-checked, pip-audited, and SBOM-scanned."""
+    dep_rev = yaml.safe_load(
+        (WORKFLOWS_DIR / "dependency-review.yml").read_text(encoding="utf-8")
+    )
+    on_block = dep_rev.get("on", dep_rev.get(True))
+    pr_paths = set(on_block["pull_request"]["paths"])
+    assert {"packages/cage-client/pyproject.toml", "packages/cage-client/uv.lock"} <= (
+        pr_paths
+    )
+    dep_runs = "\n".join(
+        str(s.get("run", ""))
+        for s in dep_rev["jobs"]["dependency-review"]["steps"]
+        if isinstance(s, dict)
+    )
+    assert "uv lock --project packages/cage-client --check" in dep_runs
+    assert "check_locked_yanks.py packages/cage-client/uv.lock" in dep_runs
+    assert "pip_audit" in dep_runs
+
+    sec_yaml = yaml.safe_load(
+        (WORKFLOWS_DIR / "security-scan.yml").read_text(encoding="utf-8")
+    )
+    sec_audit_runs = "\n".join(
+        str(s.get("run", ""))
+        for s in sec_yaml["jobs"]["python-dependency-audit"]["steps"]
+        if isinstance(s, dict)
+    )
+    assert "--project packages/cage-client" in sec_audit_runs
+    assert "pip_audit" in sec_audit_runs
+    sec_sbom_runs = "\n".join(
+        str(s.get("run", ""))
+        for s in sec_yaml["jobs"]["sbom-generation"]["steps"]
+        if isinstance(s, dict)
+    )
+    assert "--uv-lock packages/cage-client/uv.lock" in sec_sbom_runs
+    assert "--summary-name CLIENT_SDK_SBOM_SUMMARY.md" in sec_sbom_runs
+    assert "head -5" not in sec_sbom_runs
+    sec_lock_runs = "\n".join(
+        str(s.get("run", ""))
+        for s in sec_yaml["jobs"]["dependency-lockfile-check"]["steps"]
+        if isinstance(s, dict)
+    )
+    assert "uv lock --project packages/cage-client --check" in sec_lock_runs
+    assert "check_locked_yanks.py packages/cage-client/uv.lock" in sec_lock_runs
+
+    ci_yaml = yaml.safe_load((WORKFLOWS_DIR / "ci.yml").read_text(encoding="utf-8"))
+    ci_sbom_runs = "\n".join(
+        str(s.get("run", ""))
+        for s in ci_yaml["jobs"]["sbom-generate"]["steps"]
+        if isinstance(s, dict)
+    )
+    assert "packages/cage-client/uv.lock" in ci_sbom_runs
+    assert "client-sdk-sbom.json" in ci_sbom_runs
+
+
+def test_generate_python_sbom_and_grype_handle_client_lock_and_cve_2026_120505(
+    tmp_path: Path,
+) -> None:
+    """Client lockfloor, custom interpreter/summary support, and CVE-2026-120505 expiry boundary."""
+    from datetime import date
+
+    from scripts.check_orjson_closure import DEFAULT_SUPPRESSION_EXPIRY
+    from scripts.generate_sbom import generate_summary_report, run_grype_scan
+
+    client_lock = REPO_ROOT / "packages" / "cage-client" / "uv.lock"
+    client_floor = expected_uv_lock_component_floor(client_lock)
+    assert client_floor >= 35
+
+    custom_py = tmp_path / "client-venv" / "bin" / "python"
+    populated_cdx = json.dumps(
+        {
+            "bomFormat": "CycloneDX",
+            "specVersion": "1.6",
+            "components": [
+                {"name": f"pkg-{idx}", "version": "1.0.0"}
+                for idx in range(client_floor)
+            ],
+        }
+    )
+    proc = subprocess.CompletedProcess(
+        args=[str(custom_py)], returncode=0, stdout=populated_cdx, stderr=""
+    )
+    with patch("scripts.generate_sbom.subprocess.run", return_value=proc) as run_mock:
+        sbom = generate_python_sbom(
+            tmp_path,
+            dry_run=True,
+            uv_lock_path=client_lock,
+            python_bin=custom_py,
+            project_name="cage-client",
+        )
+    assert len(sbom["components"]) == client_floor
+    assert run_mock.call_args.args[0][0] == str(custom_py)
+
+    custom_summary = generate_summary_report(
+        sbom=sbom,
+        vulnerabilities=[],
+        license_violations=[],
+        output_dir=tmp_path,
+        sbom_filename="client-sdk-python-deps-2026-12-18.cdx.json",
+        summary_filename="CLIENT_SDK_SBOM_SUMMARY.md",
+    )
+    assert custom_summary.name == "CLIENT_SDK_SBOM_SUMMARY.md"
+    assert custom_summary.is_file()
+
+    sbom_file = tmp_path / "client-sdk-python-deps.cdx.json"
+    sbom_file.write_text('{"bomFormat": "CycloneDX"}', encoding="utf-8")
+    orjson_120505 = {
+        "matches": [
+            {
+                "vulnerability": {
+                    "id": "CVE-2026-120505",
+                    "severity": "Critical",
+                    "cvss": [{"metrics": {"baseScore": 9.8}}],
+                    "fix": {"state": "unknown", "versions": []},
+                },
+                "artifact": {"name": "orjson", "version": "3.12.0"},
+            }
+        ]
+    }
+    grype_proc = subprocess.CompletedProcess(
+        args=["grype"], returncode=1, stdout=json.dumps(orjson_120505), stderr=""
+    )
+    with patch("scripts.generate_sbom.subprocess.run", return_value=grype_proc):
+        _, critical_before = run_grype_scan(sbom_file, as_of=DEFAULT_SUPPRESSION_EXPIRY)
+        _, critical_after = run_grype_scan(sbom_file, as_of=date(2027, 1, 16))
+    assert critical_before is False
+    assert critical_after is True
+
+
+# Regression coverage binding: POAM-2026-221, POAM-2026-321

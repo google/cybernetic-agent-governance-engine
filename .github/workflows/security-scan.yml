@@ -93,17 +93,14 @@ jobs:
         run: |
           EXIT_CODE=0
           # PYSEC-2026-4405 (CVE-2026-111189), PYSEC-2026-4403 (CVE-2026-111182),
-          # PYSEC-2026-4406 (CVE-2026-120506 CRITICAL 9.8 orjson.dumps nested-array
-          # / NumpyF64Array overflow) and 3.12.0-only PYSEC-2026-4404 (CVE-2026-111186)
-          # — orjson==3.11.9 in root uv.lock / 3.12.0 in packages/cage-client/uv.lock,
-          # fix_versions=[] (Moderate);
-          # expires 2027-01-15, POAM-2026-311:
+          # PYSEC-2026-4406 (CVE-2026-120506 / CERT companion CVE-2026-120505 CRITICAL 9.8)
+          # — orjson==3.11.9 in root uv.lock (no upstream patch forthcoming; 3.13.0 final);
+          # expires 2027-01-15, POAM-2026-311 (hard re-decision deadline):
           # orjson is absent from base install, gateway/compliance_bridge/inference_stub,
           # and bare/[http2] cage-client (scripts/check_orjson_closure.py), advisor
           # checkpointer uses ormsgpack, AgentState has zero numpy fields, and root
           # 3.11.9 sits outside 3.12.0-3.13.0 (bounding root uv.lock CI/dev acceptance
-          # to dev/opt-in tracing only; published cage-client[langgraph] 3.12.0 dumps()
-          # / OPT_SERIALIZE_NUMPY exposure is tracked OPEN in POAM-2026-321).
+          # to dev/opt-in tracing only; published cage-client[langgraph] 3.12.0 is OPEN in POAM-2026-321).
           uv run pip-audit \
             --ignore-vuln PYSEC-2026-4405 \
             --ignore-vuln PYSEC-2026-4403 \
@@ -112,12 +109,39 @@ jobs:
           cat pip-audit-results.json
           exit $EXIT_CODE
 
+      - name: Audit packages/cage-client/uv.lock dependencies with pip-audit (POAM-2026-321)
+        run: |
+          UV_PROJECT_ENVIRONMENT="${RUNNER_TEMP}/client-sdk-venv" uv sync \
+            --project packages/cage-client \
+            --frozen \
+            --all-extras \
+            --no-dev
+          uv pip install --python "${RUNNER_TEMP}/client-sdk-venv/bin/python" "pip-audit>=2.7.0"
+          CLIENT_EXIT_CODE=0
+          # PYSEC-2026-4405 (CVE-2026-111189), PYSEC-2026-4403 (CVE-2026-111182),
+          # PYSEC-2026-4406 (CVE-2026-120506 / CERT companion CVE-2026-120505), and
+          # 3.12.0-only PYSEC-2026-4404 (CVE-2026-111186, ordinary [str, num] lists)
+          # — orjson==3.12.0 in packages/cage-client/uv.lock (no upstream patch coming);
+          # expires 2027-01-15, POAM-2026-321:
+          # Scans every dependency in packages/cage-client/uv.lock (--all-extras) and fails
+          # immediately on any new/non-orjson CVE; remediation open through 2027-01-15.
+          "${RUNNER_TEMP}/client-sdk-venv/bin/python" -m pip_audit \
+            --ignore-vuln PYSEC-2026-4405 \
+            --ignore-vuln PYSEC-2026-4403 \
+            --ignore-vuln PYSEC-2026-4406 \
+            --ignore-vuln PYSEC-2026-4404 \
+            --format json --output client-sdk-pip-audit-results.json || CLIENT_EXIT_CODE=$?
+          cat client-sdk-pip-audit-results.json
+          exit $CLIENT_EXIT_CODE
+
       - name: Upload pip-audit results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: pip-audit-results
-          path: pip-audit-results.json
+          path: |
+            pip-audit-results.json
+            client-sdk-pip-audit-results.json
 
   # ---------------------------------------------------------------------------
   # Job 2: Container Image Vulnerability Scan + SBOM
@@ -320,6 +344,23 @@ jobs:
             --type python \
             --output-dir compliance/sbom
 
+      - name: Generate Client SDK Python SBOM (packages/cage-client/uv.lock — POAM-2026-321)
+        run: |
+          UV_PROJECT_ENVIRONMENT="${RUNNER_TEMP}/client-sdk-venv" uv sync \
+            --project packages/cage-client \
+            --frozen \
+            --all-extras \
+            --no-dev
+          uv pip install --python "${RUNNER_TEMP}/client-sdk-venv/bin/python" cyclonedx-bom
+          uv run --no-sync python scripts/generate_sbom.py \
+            --type python \
+            --uv-lock packages/cage-client/uv.lock \
+            --python-bin "${RUNNER_TEMP}/client-sdk-venv/bin/python" \
+            --project-name cage-client \
+            --target-name client-sdk-python-deps \
+            --summary-name CLIENT_SDK_SBOM_SUMMARY.md \
+            --output-dir compliance/sbom
+
       - name: Generate filesystem SBOM with Syft
         # CM-8 repository SBOM reproducibility (POAM-2026-316, PR #1124 c545fc02):
         # The preceding step syncs an ephemeral ./.venv/ into the workspace so
@@ -347,7 +388,7 @@ jobs:
 
       - name: Check for critical CVEs with Grype (RA-5 / POAM-010)
         run: |
-          SBOM_FILES=$(find compliance/sbom -name "*.json" -not -name "SBOM_SUMMARY*" 2>/dev/null | head -5)
+          SBOM_FILES=$(find compliance/sbom -name "*.json" -not -name "SBOM_SUMMARY*" 2>/dev/null | sort)
           if [ -z "$SBOM_FILES" ]; then
             echo "::error::No SBOM JSON files found — failing Grype CVE scan"
             exit 1
@@ -397,12 +438,18 @@ jobs:
             echo "::error::uv.lock is out of sync with pyproject.toml. Run 'uv lock' locally and commit the result."
             exit 1
           }
+          uv lock --project packages/cage-client --check || {
+            echo "::error::packages/cage-client/uv.lock is out of sync with packages/cage-client/pyproject.toml."
+            exit 1
+          }
 
       # `uv lock --check` does not report yanked releases, and a release yanked
       # after it was locked stays pinned until upgraded (scs 3.3.0 sat in the
       # lock that way). The daily schedule catches yanks that happen later.
-      - name: Refuse yanked releases in uv.lock
-        run: python scripts/check_locked_yanks.py uv.lock
+      - name: Refuse yanked releases in uv.lock and packages/cage-client/uv.lock
+        run: |
+          python scripts/check_locked_yanks.py uv.lock
+          python scripts/check_locked_yanks.py packages/cage-client/uv.lock
 
       - name: Check for dependency lockfile
         run: |

@@ -161,6 +161,8 @@ def generate_python_sbom(
     *,
     allow_minimal: bool = False,
     uv_lock_path: Path = DEFAULT_UV_LOCK_PATH,
+    python_bin: Path | None = None,
+    project_name: str = "governed-financial-advisor",
 ) -> dict[str, Any]:
     """
     Generate a CycloneDX JSON SBOM for Python dependencies.
@@ -170,17 +172,21 @@ def generate_python_sbom(
     ``expected_uv_lock_component_floor(uv_lock_path)`` packages are present,
     preventing both vacuous and partial/half-rendered SBOMs.
     """
-    logger.info("Generating Python dependency SBOM (CM-8 / POAM-006)...")
+    logger.info(
+        "Generating Python dependency SBOM (CM-8 / POAM-006; lock=%s)...",
+        uv_lock_path,
+    )
     min_components = (
         0 if allow_minimal else expected_uv_lock_component_floor(uv_lock_path)
     )
+    interpreter = str(python_bin) if python_bin is not None else sys.executable
 
     # Try cyclonedx-bom first (preferred — produces standards-compliant output)
     try:
         logger.info("Attempting SBOM generation via cyclonedx-bom...")
         result = subprocess.run(
             [
-                sys.executable,
+                interpreter,
                 "-m",
                 "cyclonedx_py",
                 "environment",
@@ -213,7 +219,7 @@ def generate_python_sbom(
     # Fallback: build CycloneDX from `pip list --format=json`
     logger.info("Building CycloneDX SBOM from pip list (fallback)...")
     pip_result = subprocess.run(
-        [sys.executable, "-m", "pip", "list", "--format=json"],
+        [interpreter, "-m", "pip", "list", "--format=json"],
         capture_output=True,
         text=True,
         timeout=60,
@@ -239,10 +245,10 @@ def generate_python_sbom(
     sbom = _build_cyclonedx_envelope(
         metadata_component={
             "type": "application",
-            "name": "governed-financial-advisor",
+            "name": project_name,
             "version": "0.1.0",
-            "description": "CAGE Governed Financial Advisor — Python dependencies",
-            "purl": "pkg:pypi/governed-financial-advisor@0.1.0",
+            "description": f"CAGE {project_name} — Python dependencies",
+            "purl": f"pkg:pypi/{project_name}@0.1.0",
         },
         components=components,
         tool_name="generate_sbom.py/pip-fallback",
@@ -724,6 +730,8 @@ def generate_summary_report(
     output_dir: Path,
     sbom_filename: str,
     dry_run: bool = False,
+    *,
+    summary_filename: str = "SBOM_SUMMARY.md",
 ) -> Path:
     """
     Generate a Markdown summary report of the SBOM at compliance/sbom/SBOM_SUMMARY.md.
@@ -887,7 +895,7 @@ def generate_summary_report(
         "Do not edit manually. See `compliance/sbom/README.md` for pipeline documentation._",
     ]
 
-    summary_path = output_dir / "SBOM_SUMMARY.md"
+    summary_path = output_dir / summary_filename
 
     if not dry_run:
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -949,6 +957,33 @@ def parse_args() -> argparse.Namespace:
         help="GCP project ID (default: $GCP_PROJECT_ID).",
     )
     parser.add_argument(
+        "--uv-lock",
+        type=Path,
+        default=DEFAULT_UV_LOCK_PATH,
+        help="Path to uv.lock used for --type python component floor checks (default: uv.lock).",
+    )
+    parser.add_argument(
+        "--python-bin",
+        type=Path,
+        default=None,
+        help="Optional Python interpreter for --type python (e.g., an isolated client-SDK venv).",
+    )
+    parser.add_argument(
+        "--project-name",
+        default="governed-financial-advisor",
+        help="Metadata component name for --type python SBOM fallback (default: governed-financial-advisor).",
+    )
+    parser.add_argument(
+        "--target-name",
+        default=None,
+        help="Optional SBOM filename prefix overriding the default target name (e.g., client-sdk-python-deps).",
+    )
+    parser.add_argument(
+        "--summary-name",
+        default="SBOM_SUMMARY.md",
+        help="Markdown summary filename inside --output-dir (default: SBOM_SUMMARY.md).",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         default=False,
@@ -967,18 +1002,24 @@ def main() -> int:
     # ------------------------------------------------------------------
     sbom: dict[str, Any]
     if args.type == "python":
-        sbom = generate_python_sbom(output_dir, dry_run=args.dry_run)
-        target_name = "python-deps"
+        sbom = generate_python_sbom(
+            output_dir,
+            dry_run=args.dry_run,
+            uv_lock_path=args.uv_lock,
+            python_bin=args.python_bin,
+            project_name=args.project_name,
+        )
+        target_name = args.target_name or "python-deps"
     elif args.type == "docker":
         if not args.image:
             logger.error("--image is required for --type docker")
             return 1
         sbom = generate_docker_sbom(args.image, output_dir, dry_run=args.dry_run)
-        target_name = args.image.replace("/", "_").replace(":", "-")
+        target_name = args.target_name or args.image.replace("/", "_").replace(":", "-")
     else:  # dir
         scan_path = args.image or "."
         sbom = generate_dir_sbom(scan_path, output_dir, dry_run=args.dry_run)
-        target_name = "filesystem"
+        target_name = args.target_name or "filesystem"
 
     # ------------------------------------------------------------------
     # Step 2: Write SBOM JSON
@@ -1033,6 +1074,7 @@ def main() -> int:
         output_dir=output_dir,
         sbom_filename=sbom_filename,
         dry_run=args.dry_run,
+        summary_filename=args.summary_name,
     )
 
     # ------------------------------------------------------------------
