@@ -26,7 +26,7 @@ and no organisation ruleset does:
 | Ruleset | Rules | Parameters | Bypass actors |
 |---|---|---|---|
 | 19769096 "Protect main branch" | `pull_request` | One approving review; stale approvals dismissed on push; code-owner review off; review-thread resolution off | Repository admin role, mode `always` |
-| 25966171 "Require status checks on main" | `required_status_checks` | The eleven checks in §3 (`Approved review or recorded bypass` added 2026-11-15; `Apache 2.0 License Headers` split from `license-check` and `Client SDK Built-Wheel Smoke (Bare + [langgraph])` added 2026-11-27), each pinned to GitHub Actions (`integration_id` 15368); branches must be up to date (`strict_required_status_checks_policy: true`) | None |
+| 25966171 "Require status checks on main" | `required_status_checks` | The eleven checks in §3 (`Approved review or recorded bypass` added 2026-11-15; `Apache 2.0 License Headers` split from `license-check` and `Client SDK Built-Wheel Smoke (Bare + [langgraph])` added 2026-11-27, migrated to `Client SDK Built-Wheel Smoke (Bare + [http2])` 2026-12-18 under POAM-2026-321), each pinned to GitHub Actions (`integration_id` 15368); branches must be up to date (`strict_required_status_checks_policy: true`) | None |
 | 26377312 "Protect main history" | `non_fast_forward`, `deletion` | — | None |
 
 What that enforces:
@@ -100,7 +100,7 @@ release branch needs a ruleset before it is created.
 
 ---
 
-## 3. Required Status Checks on `main` (ruleset 25966171, verified 2026-11-27)
+## 3. Required Status Checks on `main` (ruleset 25966171, verified 2026-12-18)
 
 Ruleset `25966171` (`Require status checks on main`, `enforcement: active`, no bypass actors,
 `strict_required_status_checks_policy: true`) requires the following **eleven** checks on
@@ -108,7 +108,7 @@ Ruleset `25966171` (`Require status checks on main`, `enforcement: active`, no b
 of the same name from any other source does not satisfy it, and each context is reported by
 exactly one workflow job (`POAM-2026-172` separated `ci.yml`'s Apache 2.0 header check from
 `license_guard.yml`'s dependency-license audit on 2026-11-27;
-`Client SDK Built-Wheel Smoke (Bare + [langgraph])` was promoted to required the same day).
+`Client SDK Built-Wheel Smoke (Bare + [langgraph])` was promoted to required the same day and replaced by `Client SDK Built-Wheel Smoke (Bare + [http2])` on 2026-12-18 under `POAM-2026-321`).
 The check context must match what GitHub Actions reports exactly:
 
 | Check context (exact) | Workflow files | Integration pin |
@@ -122,7 +122,7 @@ The check context must match what GitHub Actions reports exactly:
 | `Pytest Logic Tests` | `ci.yml` | `integration_id: 15368` (GitHub Actions) |
 | `Terraform Tests (gcp-gke, mock providers)` | `ci.yml` | `integration_id: 15368` (GitHub Actions) |
 | `Quickstart Bootstrap & First-DENY Smoke Gate` | `ci.yml` | `integration_id: 15368` (GitHub Actions) |
-| `Client SDK Built-Wheel Smoke (Bare + [langgraph])` | `ci.yml` | `integration_id: 15368` (GitHub Actions) |
+| `Client SDK Built-Wheel Smoke (Bare + [http2])` | `ci.yml` | `integration_id: 15368` (GitHub Actions) |
 | `Approved review or recorded bypass` | `review-bypass-attestation.yml` | `integration_id: 15368` (GitHub Actions) |
 
 `tests/test_check_repo_rules.py` fails unless the workflow column names exactly the
@@ -281,7 +281,7 @@ After any ruleset change:
 | Code-level enforcement | Server-side setting that activates it |
 |---|---|
 | `.github/CODEOWNERS` | None while the project has one maintainer: code-owner review is off (§1), so the file is advisory (POAM-2026-115) |
-| `ci.yml` (`Lint`, `AI 600-1 Unit Tests`, `Apache 2.0 License Headers`, `Pytest Logic Tests`, `Terraform Tests (gcp-gke, mock providers)`, `Quickstart Bootstrap & First-DENY Smoke Gate`, `Client SDK Built-Wheel Smoke (Bare + [langgraph])`) | §3 → ruleset `25966171` |
+| `ci.yml` (`Lint`, `AI 600-1 Unit Tests`, `Apache 2.0 License Headers`, `Pytest Logic Tests`, `Terraform Tests (gcp-gke, mock providers)`, `Quickstart Bootstrap & First-DENY Smoke Gate`, `Client SDK Built-Wheel Smoke (Bare + [http2])`) | §3 → ruleset `25966171` |
 | `security-scan.yml` `secret-scan` and `rego-policy-lint` jobs | §3 → ruleset `25966171`: `Secret Scanning (Gitleaks)`, `OPA Rego Policy Lint and Test ...` |
 | `license_guard.yml` `license-check` job (dependency licences) | §3 → ruleset `25966171`: `license-check` |
 | `review-bypass-attestation.yml` | §3 → ruleset `25966171`: `Approved review or recorded bypass` (§3.1) |

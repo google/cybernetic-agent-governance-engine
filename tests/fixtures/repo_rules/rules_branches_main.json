@@ -82,7 +82,7 @@
           "integration_id": 15368
         },
         {
-          "context": "Client SDK Built-Wheel Smoke (Bare + [langgraph])",
+          "context": "Client SDK Built-Wheel Smoke (Bare + [http2])",
           "integration_id": 15368
         },
         {

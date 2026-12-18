@@ -107,7 +107,7 @@ EXPECTED_REQUIRED_CHECKS: Mapping[str, int] = {
     "Pytest Logic Tests": GITHUB_ACTIONS_APP_ID,
     "Terraform Tests (gcp-gke, mock providers)": GITHUB_ACTIONS_APP_ID,
     "Quickstart Bootstrap & First-DENY Smoke Gate": GITHUB_ACTIONS_APP_ID,
-    "Client SDK Built-Wheel Smoke (Bare + [langgraph])": GITHUB_ACTIONS_APP_ID,
+    "Client SDK Built-Wheel Smoke (Bare + [http2])": GITHUB_ACTIONS_APP_ID,
     REVIEW_BYPASS_CHECK: GITHUB_ACTIONS_APP_ID,
 }
 
