@@ -505,6 +505,13 @@ def test_client_sdk_uv_lock_is_scanned_across_security_and_dependency_workflows(
     assert "packages/cage-client/uv.lock" in ci_sbom_runs
     assert "client-sdk-sbom.json" in ci_sbom_runs
 
+    smoke_bare = ci_yaml["jobs"]["client-sdk-wheel-smoke-bare"]
+    assert smoke_bare["name"] == "Client SDK Built-Wheel Smoke (Bare + [http2])"
+    smoke_bare_runs = "\n".join(
+        str(s.get("run", "")) for s in smoke_bare["steps"] if isinstance(s, dict)
+    )
+    assert "scripts/smoke_test_client_wheel.sh --mode bare-http2" in smoke_bare_runs
+
 
 def test_generate_python_sbom_and_grype_handle_client_lock_and_cve_2026_120505(
     tmp_path: Path,
