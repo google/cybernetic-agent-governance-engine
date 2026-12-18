@@ -86,10 +86,14 @@ spec:
       kind: Server
       name: compliance-bridge-http
   rules:
+    # Gateway fetches Langfuse prompt templates over /v1/prompts/{name} (langfuse_utils.py).
+    # Unauthenticated read/export/stream endpoints and /v1/defer/* / /v1/audit/ingest are
+    # intentionally omitted (POAM-2026-320 Workstream 1).
     - matches:
-        - path:
+        - method: GET
+          path:
             type: PathPrefix
-            value: /
+            value: /v1/prompts/
 ---
 apiVersion: policy.linkerd.io/v1alpha1
 kind: NetworkAuthentication
@@ -127,21 +131,6 @@ spec:
 {{- range .Values.trustedIdentities }}
     - {{ . | quote }}
 {{- end }}
----
-apiVersion: policy.linkerd.io/v1alpha1
-kind: AuthorizationPolicy
-metadata:
-  name: compliance-bridge-infra-events
-  namespace: {{ .Release.Namespace }}
-spec:
-  targetRef:
-    group: policy.linkerd.io
-    kind: HTTPRoute
-    name: compliance-bridge-infra-events
-  requiredAuthenticationRefs:
-    - group: policy.linkerd.io
-      kind: MeshTLSAuthentication
-      name: compliance-bridge-trusted
 ---
 apiVersion: policy.linkerd.io/v1alpha1
 kind: AuthorizationPolicy

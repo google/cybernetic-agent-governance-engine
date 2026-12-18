@@ -1067,6 +1067,7 @@ jobs:
               src/gateway/ \
               deployment/docker/ \
               infra/modules/gateway/ \
+              infra/modules/compliance_bridge/ \
               infra/modules/service_mesh/ \
               infra/targets/gcp-gke/ \
               scripts/install_pinned_helm.sh \
