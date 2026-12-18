@@ -549,3 +549,27 @@ def test_poam_2026_277_nonholding_oscal_claims_restated() -> None:
         oscal_text = extracted[cid]["text"]
         for phrase in stale_phrases:
             assert phrase not in oscal_text, f"{cid} retains stale phrase: {phrase}"
+
+
+def test_poam_2026_299_oscal_readme_parity_passes_and_rejects_drift(
+    tmp_path: Path,
+) -> None:
+    """POAM-2026-299: compliance/oscal/README.md matches OSCAL sources and drift fails."""
+    repo_root = Path(__file__).resolve().parents[1]
+    oscal_dir = repo_root / "compliance" / "oscal"
+    assert (
+        census_mod.validate_oscal_readme_parity(oscal_dir / "README.md", oscal_dir)
+        == []
+    )
+
+    drifted_readme = tmp_path / "README.md"
+    original = (oscal_dir / "README.md").read_text(encoding="utf-8")
+    drifted = original.replace(
+        "| AC-3    | Access Enforcement                         | Governance Gateway + OPA Policy Engine           | partial            |",
+        "| AC-3    | Access Enforcement                         | Governance Gateway + OPA Policy Engine           | implemented        |",
+    )
+    assert drifted != original
+    drifted_readme.write_text(drifted, encoding="utf-8")
+
+    errs = census_mod.validate_oscal_readme_parity(drifted_readme, oscal_dir)
+    assert any("AC-3" in e and "'implemented'" in e for e in errs), errs
