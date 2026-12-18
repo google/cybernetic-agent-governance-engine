@@ -246,6 +246,112 @@ def test_generate_summary_report_supports_cyclonedx_16_tools_object(
     assert "| **Format** | CycloneDX 1.6 |" in rendered
 
 
+def test_run_grype_scan_suppresses_only_unfixed_bounded_orjson_cves(
+    tmp_path: Path,
+) -> None:
+    """POAM-2026-311: unfixed pinned orjson CVEs suppress before expiry, fail closed otherwise."""
+    from datetime import date
+
+    from scripts.check_orjson_closure import DEFAULT_SUPPRESSION_EXPIRY
+    from scripts.generate_sbom import run_grype_scan
+
+    sbom_file = tmp_path / "python-deps.cdx.json"
+    sbom_file.write_text(
+        '{"bomFormat": "CycloneDX", "components": []}', encoding="utf-8"
+    )
+
+    unfixed_orjson = {
+        "matches": [
+            {
+                "vulnerability": {
+                    "id": "CVE-2026-120506",
+                    "severity": "Critical",
+                    "cvss": [{"metrics": {"baseScore": 9.8}}],
+                    "fix": {"state": "unknown", "versions": []},
+                },
+                "artifact": {"name": "orjson", "version": "3.11.9"},
+            },
+            {
+                "vulnerability": {
+                    "id": "CVE-2026-111182",
+                    "severity": "High",
+                    "cvss": [{"metrics": {"baseScore": 8.2}}],
+                    "fix": {"state": "unknown", "versions": []},
+                },
+                "artifact": {"name": "orjson", "version": "3.11.9"},
+            },
+            {
+                "vulnerability": {
+                    "id": "CVE-2026-111189",
+                    "severity": "Medium",
+                    "cvss": [{"metrics": {"baseScore": 6.8}}],
+                    "fix": {"state": "unknown", "versions": []},
+                },
+                "artifact": {"name": "orjson", "version": "3.11.9"},
+            },
+        ]
+    }
+    proc = subprocess.CompletedProcess(
+        args=["grype"], returncode=1, stdout=json.dumps(unfixed_orjson), stderr=""
+    )
+    with patch("scripts.generate_sbom.subprocess.run", return_value=proc):
+        matches, has_critical = run_grype_scan(
+            sbom_file, as_of=DEFAULT_SUPPRESSION_EXPIRY
+        )
+        assert len(matches) == 3
+        assert has_critical is False
+
+        # One day after 2027-01-15 fails closed.
+        _, has_critical_expired = run_grype_scan(sbom_file, as_of=date(2027, 1, 16))
+        assert has_critical_expired is True
+
+    # Once a patched release appears in fix_versions, fail closed even before expiry.
+    fixed_orjson = {
+        "matches": [
+            {
+                "vulnerability": {
+                    "id": "CVE-2026-120506",
+                    "severity": "Critical",
+                    "cvss": [{"metrics": {"baseScore": 9.8}}],
+                    "fix": {"state": "fixed", "versions": ["3.14.0"]},
+                },
+                "artifact": {"name": "orjson", "version": "3.11.9"},
+            }
+        ]
+    }
+    fixed_proc = subprocess.CompletedProcess(
+        args=["grype"], returncode=1, stdout=json.dumps(fixed_orjson), stderr=""
+    )
+    with patch("scripts.generate_sbom.subprocess.run", return_value=fixed_proc):
+        _, has_critical_fixed = run_grype_scan(
+            sbom_file, as_of=DEFAULT_SUPPRESSION_EXPIRY
+        )
+        assert has_critical_fixed is True
+
+    # Unpinned orjson version (3.13.0) or non-orjson CRITICAL fails closed.
+    other_ver = {
+        "matches": [
+            {
+                "vulnerability": {
+                    "id": "CVE-2026-120506",
+                    "severity": "Critical",
+                    "cvss": [{"metrics": {"baseScore": 9.8}}],
+                    "fix": {"state": "unknown", "versions": []},
+                },
+                "artifact": {"name": "orjson", "version": "3.13.0"},
+            }
+        ]
+    }
+    other_proc = subprocess.CompletedProcess(
+        args=["grype"], returncode=1, stdout=json.dumps(other_ver), stderr=""
+    )
+    with patch("scripts.generate_sbom.subprocess.run", return_value=other_proc):
+        _, has_critical_ver = run_grype_scan(
+            sbom_file, as_of=DEFAULT_SUPPRESSION_EXPIRY
+        )
+        assert has_critical_ver is True
+
+
 def test_run_grype_scan_logs_matched_cve_package_and_fix_details(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

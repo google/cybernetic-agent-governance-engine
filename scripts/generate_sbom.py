@@ -84,7 +84,22 @@ BLOCKLISTED_LICENSES = {
 }
 CRITICAL_CVSS_THRESHOLD = 9.0
 MIN_PYTHON_SBOM_COMPONENTS = 20
-DEFAULT_UV_LOCK_PATH = Path(__file__).resolve().parent.parent / "uv.lock"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from scripts.check_orjson_closure import (  # noqa: E402
+    DEFAULT_SUPPRESSION_EXPIRY,
+    GATE_FINDING,
+    SUPPRESSED_ORJSON_CVES,
+    UNPATCHED_CLIENT_SDK_ORJSON_VERSION,
+    UNPATCHED_ORJSON_VERSION,
+)
+
+SUPPRESSED_ORJSON_VERSIONS = frozenset(
+    {UNPATCHED_ORJSON_VERSION, UNPATCHED_CLIENT_SDK_ORJSON_VERSION}
+)
+DEFAULT_UV_LOCK_PATH = REPO_ROOT / "uv.lock"
 UV_LOCK_FLOOR_RATIO = 0.90
 
 
@@ -512,12 +527,33 @@ def _summarize_grype_match(match: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def run_grype_scan(sbom_path: Path) -> tuple[list[dict[str, Any]], bool]:
+def _is_suppressed_orjson_match(
+    item: dict[str, Any],
+    *,
+    as_of: datetime.date | None = None,
+) -> bool:
+    """Return True iff a Grype match is an active, unfixed POAM-2026-311 orjson entry."""
+    check_date = as_of or datetime.datetime.now(datetime.UTC).date()
+    return (
+        check_date <= DEFAULT_SUPPRESSION_EXPIRY
+        and item["package"] == "orjson"
+        and item["version"] in SUPPRESSED_ORJSON_VERSIONS
+        and item["id"] in SUPPRESSED_ORJSON_CVES
+        and not item["fix_versions"]
+    )
+
+
+def run_grype_scan(
+    sbom_path: Path,
+    *,
+    as_of: datetime.date | None = None,
+) -> tuple[list[dict[str, Any]], bool]:
     """
     Run Grype vulnerability scan against the SBOM file.
 
     Returns:
-        (matches, has_critical) — list of Grype matches and flag for CVSS >= 9.0.
+        (matches, has_critical) — list of Grype matches and flag for
+        unsuppressed CVSS >= 9.0 / CRITICAL findings.
         Returns ([], False) gracefully if Grype is not installed.
     """
     try:
@@ -537,19 +573,41 @@ def run_grype_scan(sbom_path: Path) -> tuple[list[dict[str, Any]], bool]:
         grype_output = json.loads(result.stdout)
         matches = grype_output.get("matches", [])
         summarized = [_summarize_grype_match(m) for m in matches if isinstance(m, dict)]
-        has_critical = any(item["is_critical"] for item in summarized)
+        suppressed_count = 0
+        has_critical = False
+        for item in summarized:
+            suppressed = _is_suppressed_orjson_match(item, as_of=as_of)
+            if suppressed:
+                suppressed_count += 1
+            elif item["is_critical"]:
+                has_critical = True
+
         logger.info(
-            "Grype scan complete: %d vulnerabilities found, critical=%s",
+            "Grype scan complete: %d vulnerabilities found (%d suppressed per %s until %s), critical=%s",
             len(matches),
+            suppressed_count,
+            GATE_FINDING,
+            DEFAULT_SUPPRESSION_EXPIRY.isoformat(),
             has_critical,
         )
         for item in summarized:
             fix_desc = (
                 ", ".join(item["fix_versions"]) if item["fix_versions"] else "none"
             )
-            log_fn = logger.error if item["is_critical"] else logger.warning
+            suppressed = _is_suppressed_orjson_match(item, as_of=as_of)
+            tag = (
+                f" [SUPPRESSED until {DEFAULT_SUPPRESSION_EXPIRY.isoformat()} per {GATE_FINDING}]"
+                if suppressed
+                else ""
+            )
+            log_fn = (
+                logger.error
+                if (item["is_critical"] and not suppressed)
+                else logger.warning
+            )
             log_fn(
-                "  Grype match: id=%s severity=%s max_cvss=%.1f package=%s==%s fix_state=%s fix_versions=[%s]",
+                "  Grype match%s: id=%s severity=%s max_cvss=%.1f package=%s==%s fix_state=%s fix_versions=[%s]",
+                tag,
                 item["id"],
                 item["severity"],
                 item["max_cvss"],
@@ -737,8 +795,8 @@ def generate_summary_report(
         lines += [
             "### Matched Vulnerabilities",
             "",
-            "| Vulnerability | Severity | Max CVSS | Package | Version | Fix State | Fix Versions |",
-            "|---------------|----------|----------|---------|---------|-----------|--------------|",
+            "| Vulnerability | Severity | Max CVSS | Package | Version | Fix State | Fix Versions | Disposition |",
+            "|---------------|----------|----------|---------|---------|-----------|--------------|-------------|",
         ]
         for match in vulnerabilities:
             if not isinstance(match, dict):
@@ -747,9 +805,15 @@ def generate_summary_report(
             fix_desc = (
                 ", ".join(item["fix_versions"]) if item["fix_versions"] else "none"
             )
+            disposition = (
+                f"Suppressed until {DEFAULT_SUPPRESSION_EXPIRY.isoformat()} ({GATE_FINDING})"
+                if _is_suppressed_orjson_match(item)
+                else "Active"
+            )
             lines.append(
                 f"| `{item['id']}` | {item['severity']} | {item['max_cvss']:.1f} "
-                f"| `{item['package']}` | {item['version']} | {item['fix_state']} | `{fix_desc}` |"
+                f"| `{item['package']}` | {item['version']} | {item['fix_state']} "
+                f"| `{fix_desc}` | {disposition} |"
             )
         lines.append("")
 

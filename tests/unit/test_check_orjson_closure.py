@@ -160,6 +160,14 @@ def test_cluster_membership_and_surface_sets_are_pinned() -> None:
         "src/compliance_bridge/Dockerfile",
         "src/integrations/inference_stub/Dockerfile",
     )
+    assert gate.SUPPRESSED_ORJSON_CVES == frozenset(
+        {
+            "CVE-2026-120506",
+            "CVE-2026-111182",
+            "CVE-2026-111189",
+            "CVE-2026-111186",
+        }
+    )
 
 
 @pytest.mark.parametrize(

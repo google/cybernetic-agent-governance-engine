@@ -21,7 +21,7 @@ and bundled JS lockfile advisories in `langgraph-api==0.16.9`'s
 `langgraph_api/js/yarn.lock` (`GHSA-p4f5-76q4-ffq7` `vite@6.4.5`/`8.1.6`;
 `POAM-2026-316`) strictly because:
 
-1. `orjson` AND the entire schema-bound LangGraph/LangSmith cluster
+1. `orjson` AND the entire LangGraph/LangSmith cluster
    (`langgraph-api`, `langgraph-checkpoint-redis`, `langgraph-sdk`, `langsmith`)
    are absent from the base install, every shipped production container
    closure (`src/gateway/Dockerfile`, `src/compliance_bridge/Dockerfile`,
@@ -31,17 +31,18 @@ and bundled JS lockfile advisories in `langgraph-api==0.16.9`'s
    `[langgraph]` / `[all]`), `langgraph-api` and `langgraph-checkpoint-redis`
    remain absent (no `langgraph_api/js/yarn.lock` surface enters the SDK),
    while `[langgraph]` by design resolves upstream `langgraph-sdk` and
-   `langsmith` (plus transitive `orjson`) confined strictly to `langgraph-sdk`
-   and `langsmith` as direct `orjson` parents.
-3. In root `uv.lock`, only `ALLOWED_ORJSON_DIRECT_PARENTS` (`langgraph-api`,
-   `langgraph-checkpoint-redis`, `langgraph-sdk`, `langsmith`) depend directly on
-   `orjson`, so attacker-controlled JSON object keys do not reach `orjson.loads()`.
-4. Workflow `--ignore-vuln` suppressions for the three PYSEC IDs in
-   `.github/workflows/dependency-review.yml` and `.github/workflows/security-scan.yml`
-   remain bounded to `DEFAULT_SUPPRESSION_EXPIRY` (`2027-01-15`) and must be
-   removed or re-evaluated once `orjson` leaves either lockfile or moves off
-   its pinned unpatched version (`3.11.9` in root `uv.lock`, `3.12.0` in
-   `packages/cage-client/uv.lock`).
+   `langsmith` (plus transitive `orjson==3.12.0`, confined strictly to
+   `langgraph-sdk` and `langsmith` as direct `orjson` parents).
+3. Neither `src/` nor `packages/cage-client/src/` imports `orjson` directly,
+   and `src/governed_financial_advisor/` uses `GatewayCheckpointSaver`
+   (`ormsgpack`) rather than `langgraph-checkpoint-redis`; temporary acceptance
+   for `advisor`/`dev` (`3.11.9`) and optional `cage-client[langgraph]` (`3.12.0`,
+   where `langgraph-sdk`/`langsmith` invoke `orjson.dumps(..., OPT_SERIALIZE_NUMPY)`)
+   is elevated to `Moderate` in `POAM-2026-311` while upstream `fix_versions: []`.
+4. Workflow `pip-audit` (`--ignore-vuln`) suppressions and `scripts/generate_sbom.py`
+   `run_grype_scan()` unfixed-only `orjson` CVE suppressions remain bounded to
+   `DEFAULT_SUPPRESSION_EXPIRY` (`2027-01-15`) and fail closed if `orjson` moves
+   off its pinned versions (`3.11.9` / `3.12.0`) or ships an upstream fix.
 
 If a dependency change pulls `orjson` or any member of the LangGraph/LangSmith
 cluster into the base install, a production image closure, or `cage-client`
@@ -89,6 +90,14 @@ SUPPRESSED_ORJSON_VULNS = frozenset(
         "PYSEC-2026-4405",
         "PYSEC-2026-4403",
         "PYSEC-2026-4406",
+    }
+)
+SUPPRESSED_ORJSON_CVES = frozenset(
+    {
+        "CVE-2026-120506",
+        "CVE-2026-111182",
+        "CVE-2026-111189",
+        "CVE-2026-111186",
     }
 )
 PRODUCTION_IMAGE_DOCKERFILES: tuple[str, ...] = (
