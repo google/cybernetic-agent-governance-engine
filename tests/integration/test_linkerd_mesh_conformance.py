@@ -67,6 +67,9 @@ pytestmark = [pytest.mark.integration]
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 MESH_POLICY_CHART_DIR = REPO_ROOT / "infra" / "modules" / "gateway" / "mesh-policy"
+COMPLIANCE_BRIDGE_MESH_CHART_DIR = (
+    REPO_ROOT / "infra" / "modules" / "compliance_bridge" / "mesh-policy"
+)
 FINANCE_REGO_PATH = REPO_ROOT / "src" / "cage_finance" / "opa" / "trade_governance.rego"
 SYSTEM_AUTHZ_REGO_PATH = REPO_ROOT / "config" / "opa" / "system_authz.rego"
 
@@ -74,6 +77,12 @@ NAMESPACE = "governance-stack"
 VLLM_NAMESPACE = "vllm-inference"
 ADVISOR_SPIFFE_ID = (
     "cage-advisor-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local"
+)
+GATEWAY_SPIFFE_ID = (
+    "cage-gateway-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local"
+)
+LULA_SPIFFE_ID = (
+    "cage-lula-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local"
 )
 VLLM_SPIFFE_ID = (
     "cage-vllm-sa.governance-stack.serviceaccount.identity.linkerd.cluster.local"
@@ -124,6 +133,42 @@ def render_mesh_policy_chart(
             "template",
             "mesh-policy",
             str(MESH_POLICY_CHART_DIR),
+            "--namespace",
+            namespace,
+            *set_args,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    return res.stdout
+
+
+def render_compliance_bridge_mesh_policy_chart(
+    namespace: str = NAMESPACE,
+    trusted_identities: list[str] | None = None,
+    auditor_identity: str | None = None,
+) -> str:
+    """Render ``infra/modules/compliance_bridge/mesh-policy`` for the given identities."""
+    helm_bin = shutil.which("helm")
+    assert helm_bin is not None, (
+        "helm binary must be installed on PATH to render infra/modules/compliance_bridge/mesh-policy"
+    )
+    identities = (
+        [GATEWAY_SPIFFE_ID] if trusted_identities is None else list(trusted_identities)
+    )
+    auditor = LULA_SPIFFE_ID if auditor_identity is None else auditor_identity
+    set_args: list[str] = []
+    for idx, identity in enumerate(identities):
+        set_args.extend(["--set-string", f"trustedIdentities[{idx}]={identity}"])
+    set_args.extend(["--set-string", f"auditorIdentity={auditor}"])
+    res = subprocess.run(
+        [
+            helm_bin,
+            "template",
+            "compliance-bridge-mesh-policy",
+            str(COMPLIANCE_BRIDGE_MESH_CHART_DIR),
             "--namespace",
             namespace,
             *set_args,
@@ -228,7 +273,13 @@ def linkerd_mesh_fixture():
     # GKE clusters, Terraform manages KSA Workload Identity annotations and
     # Linkerd policy resources via infra/targets/gcp-gke/iam.tf and
     # infra/modules/gateway/mesh-policy.
-    for sa_name in ("cage-gateway-sa", "cage-advisor-sa", "cage-vllm-sa"):
+    for sa_name in (
+        "cage-gateway-sa",
+        "cage-advisor-sa",
+        "cage-vllm-sa",
+        "cage-lula-sa",
+        "cage-compliance-bridge-sa",
+    ):
         if _kubectl("get", "sa", sa_name, "-n", NAMESPACE, check=False).returncode != 0:
             sa_yaml = textwrap.dedent(
                 f"""\
@@ -246,6 +297,13 @@ def linkerd_mesh_fixture():
         trusted_identities=[ADVISOR_SPIFFE_ID],
     )
     _kubectl("apply", "-f", "-", input_text=rendered_policy)
+
+    rendered_cb_policy = render_compliance_bridge_mesh_policy_chart(
+        namespace=NAMESPACE,
+        trusted_identities=[GATEWAY_SPIFFE_ID],
+        auditor_identity=LULA_SPIFFE_ID,
+    )
+    _kubectl("apply", "-f", "-", input_text=rendered_cb_policy)
 
     suffix = f"{NAMESPACE}.serviceaccount.identity.linkerd.cluster.local"
     wl_tpl = (
@@ -307,6 +365,24 @@ def linkerd_mesh_fixture():
         "    def log_message(self, *a):\n"
         "        pass\n"
         "HTTPServer(('0.0.0.0', 8099), H).serve_forever()\n"
+    )
+    cb_echo_server_script = (
+        "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+        "class H(BaseHTTPRequestHandler):\n"
+        "    def _ok(self):\n"
+        "        n = int(self.headers.get('Content-Length', '0') or '0')\n"
+        "        if n > 0:\n"
+        "            self.rfile.read(n)\n"
+        "        self.send_response(200)\n"
+        "        self.end_headers()\n"
+        "        self.wfile.write(f'ok:{self.command}:{self.path}'.encode())\n"
+        "    def do_GET(self):\n"
+        "        self._ok()\n"
+        "    def do_POST(self):\n"
+        "        self._ok()\n"
+        "    def log_message(self, *a):\n"
+        "        pass\n"
+        "HTTPServer(('0.0.0.0', 3001), H).serve_forever()\n"
     )
 
     probe_workloads_yaml = textwrap.dedent(
@@ -605,6 +681,126 @@ def linkerd_mesh_fixture():
             - name: http
               port: 8099
               targetPort: 8099
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: gateway-mesh-client
+          namespace: {NAMESPACE}
+          annotations:
+            linkerd.io/inject: enabled
+        spec:
+          serviceAccountName: cage-gateway-sa
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: client
+              image: {gateway_image}
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                privileged: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                runAsUser: 1000
+                seccompProfile:
+                  type: RuntimeDefault
+              command: ["python", "-c", "import time; time.sleep(3600)"]
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: lula-mesh-client
+          namespace: {NAMESPACE}
+          annotations:
+            linkerd.io/inject: enabled
+        spec:
+          serviceAccountName: cage-lula-sa
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: client
+              image: {gateway_image}
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                privileged: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                runAsUser: 1000
+                seccompProfile:
+                  type: RuntimeDefault
+              command: ["python", "-c", "import time; time.sleep(3600)"]
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: compliance-bridge-mesh-target
+          namespace: {NAMESPACE}
+          labels:
+            app: compliance-bridge
+            probe: linkerd-compliance-bridge-conformance
+          annotations:
+            linkerd.io/inject: enabled
+        spec:
+          serviceAccountName: cage-compliance-bridge-sa
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: server
+              image: {gateway_image}
+              imagePullPolicy: IfNotPresent
+              ports:
+                - name: http
+                  containerPort: 3001
+              readinessProbe:
+                httpGet:
+                  path: /health
+                  port: 3001
+                initialDelaySeconds: 1
+                periodSeconds: 2
+                failureThreshold: 30
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                privileged: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                runAsUser: 1000
+                seccompProfile:
+                  type: RuntimeDefault
+              command: ["python", "-c", {json.dumps(cb_echo_server_script)}]
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: compliance-bridge-mesh-probe
+          namespace: {NAMESPACE}
+        spec:
+          selector:
+            app: compliance-bridge
+            probe: linkerd-compliance-bridge-conformance
+          ports:
+            - name: http
+              port: 3001
+              targetPort: 3001
         """
     )
     try:
@@ -651,6 +847,9 @@ def linkerd_mesh_fixture():
             "--for=condition=Ready",
             "pod/advisor-mesh-client",
             "pod/vllm-mesh-client",
+            "pod/gateway-mesh-client",
+            "pod/lula-mesh-client",
+            "pod/compliance-bridge-mesh-target",
             "pod/unmeshed-gmp-scraper",
             "pod/uncharted-mesh-target",
             "-n",
@@ -668,6 +867,10 @@ def linkerd_mesh_fixture():
             "configmap/gateway-mesh-probe-opa-policy",
             "pod/advisor-mesh-client",
             "pod/vllm-mesh-client",
+            "pod/gateway-mesh-client",
+            "pod/lula-mesh-client",
+            "pod/compliance-bridge-mesh-target",
+            "service/compliance-bridge-mesh-probe",
             "pod/unmeshed-gmp-scraper",
             "pod/uncharted-mesh-target",
             "service/uncharted-mesh-target",
@@ -1015,14 +1218,20 @@ def _exec_http_url(
     pod_name: str,
     url: str,
     method: str = "GET",
+    json_body: dict[str, object] | None = None,
 ) -> tuple[int, str]:
     """Execute an HTTP request from inside a probe pod to an arbitrary cluster URL."""
+    body_arg = (
+        f"data={json.dumps(json.dumps(json_body))}.encode('utf-8'), headers={{'Content-Type': 'application/json'}}, "
+        if json_body is not None
+        else ""
+    )
     script = textwrap.dedent(
         f"""\
         import http.client, json, urllib.request, urllib.error
         url = {json.dumps(url)}
         assert url.startswith(("http://", "https://"))
-        req = urllib.request.Request(url, method={json.dumps(method)})
+        req = urllib.request.Request(url, {body_arg}method={json.dumps(method)})
         try:
             with urllib.request.urlopen(req, timeout=10) as resp:
                 print(json.dumps({{"status": resp.status, "body": resp.read().decode("utf-8", "replace")}}))
@@ -1162,3 +1371,122 @@ def test_metrics_port_9090_enforces_get_metrics_only_and_default_inbound_all_aut
         f"expected unmeshed caller to be denied by defaultInboundPolicy=all-authenticated, got {unmeshed_status}: {unmeshed_body}"
     )
     assert unmeshed_body.strip() != "ok"
+
+
+def test_compliance_bridge_mesh_policy_enforces_per_identity_routes(
+    linkerd_mesh_fixture,
+) -> None:
+    """Verify Linkerd narrows compliance-bridge:3001 per identity and blocks removed PathPrefix:/ routes (POAM-2026-320)."""
+    for resource in (
+        "server.policy.linkerd.io/compliance-bridge-http",
+        "httproute.policy.linkerd.io/compliance-bridge-probe",
+        "httproute.policy.linkerd.io/compliance-bridge-internal",
+        "httproute.policy.linkerd.io/compliance-bridge-infra-events",
+        "authorizationpolicy.policy.linkerd.io/compliance-bridge-probe",
+        "authorizationpolicy.policy.linkerd.io/compliance-bridge-internal",
+        "authorizationpolicy.policy.linkerd.io/compliance-bridge-infra-events-auditor",
+    ):
+        assert _kubectl("get", resource, "-n", NAMESPACE).returncode == 0
+
+    legacy_broad_authz = _kubectl(
+        "get",
+        "authorizationpolicy.policy.linkerd.io/compliance-bridge-infra-events",
+        "-n",
+        NAMESPACE,
+        check=False,
+    )
+    assert legacy_broad_authz.returncode != 0, (
+        "Legacy compliance-bridge-infra-events AuthorizationPolicy for trustedIdentities must not exist"
+    )
+
+    cb_base = f"http://compliance-bridge-mesh-probe.{NAMESPACE}.svc.cluster.local:3001"
+    removed_routes: tuple[tuple[str, str], ...] = (
+        ("GET", "/v1/events/stream"),
+        ("GET", "/v1/controls"),
+        ("GET", "/v1/evidence/verify"),
+        ("GET", "/v1/oscal/assessment-results"),
+        ("GET", "/v1/audit/status/a1"),
+        ("GET", "/v1/config/cm6"),
+        ("GET", "/v1/telemetry/history"),
+        ("POST", "/v1/audit/ingest"),
+        ("GET", "/v1/defer/pending"),
+        ("POST", "/v1/defer/d1/inject"),
+        ("POST", "/v1/defer/d1/escalate"),
+        ("POST", "/v1/prompts/system-default"),
+    )
+    lula_routes: tuple[tuple[str, str], ...] = (
+        ("POST", "/v1/infra/events"),
+        ("GET", "/v1/metrics/A.5.2"),
+        ("GET", "/v1/metrics/summary"),
+        ("GET", "/v1/compliance/cm6"),
+        ("GET", "/v1/aarm/conformance-report"),
+    )
+    gateway_routes: tuple[tuple[str, str], ...] = (
+        ("GET", "/v1/prompts/system-default"),
+    )
+
+    identity_matrix: tuple[
+        tuple[
+            str,
+            tuple[tuple[str, str], ...],
+            tuple[tuple[str, str], ...],
+            tuple[tuple[str, str], ...],
+        ],
+        ...,
+    ] = (
+        (
+            "gateway-mesh-client",
+            (("GET", "/health"), *gateway_routes),
+            lula_routes,
+            removed_routes,
+        ),
+        (
+            "lula-mesh-client",
+            (
+                ("GET", "/health"),
+                ("POST", "/v1/infra/events"),
+                ("GET", "/v1/metrics/A.5.2"),
+                ("GET", "/v1/compliance/cm6"),
+                ("GET", "/v1/aarm/conformance-report"),
+            ),
+            gateway_routes,
+            removed_routes,
+        ),
+        (
+            "advisor-mesh-client",
+            (("GET", "/health"),),
+            (*gateway_routes, *lula_routes),
+            (("GET", "/v1/evidence/verify"), ("GET", "/v1/oscal/assessment-results")),
+        ),
+    )
+
+    for pod_name, allowed, forbidden_403, removed in identity_matrix:
+        for method, path in allowed:
+            body_arg = {"probe": True} if method == "POST" else None
+            st, body = _exec_http_url(
+                pod_name, f"{cb_base}{path}", method=method, json_body=body_arg
+            )
+            assert st == 200, (
+                f"{pod_name} expected 200 on allowed {method} {path}, got {st}: {body}"
+            )
+            assert body == f"ok:{method}:{path}"
+
+        for method, path in forbidden_403:
+            body_arg = {"probe": True} if method == "POST" else None
+            st, body = _exec_http_url(
+                pod_name, f"{cb_base}{path}", method=method, json_body=body_arg
+            )
+            assert st == 403, (
+                f"{pod_name} expected 403 on cross-identity {method} {path}, got {st}: {body}"
+            )
+            assert not body.startswith("ok:")
+
+        for method, path in removed:
+            body_arg = {"probe": True} if method == "POST" else None
+            st, body = _exec_http_url(
+                pod_name, f"{cb_base}{path}", method=method, json_body=body_arg
+            )
+            assert st in (403, 404), (
+                f"{pod_name} expected Linkerd 403/404 on removed {method} {path}, got {st}: {body}"
+            )
+            assert not body.startswith("ok:")

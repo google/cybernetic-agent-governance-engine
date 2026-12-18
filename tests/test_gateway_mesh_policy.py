@@ -653,12 +653,22 @@ def test_all_three_mesh_charts_obey_linkerd_policy_webhook_invariants() -> None:
         auditor_identity=lula_id,
     )
     _assert_linkerd_webhook_invariants(cb_docs)
-    assert (
-        _by(cb_docs, "AuthorizationPolicy", "compliance-bridge-infra-events")["spec"][
-            "targetRef"
-        ]["name"]
-        == "compliance-bridge-infra-events"
-    )
+    cb_internal_route = _by(cb_docs, "HTTPRoute", "compliance-bridge-internal")
+    assert cb_internal_route["spec"]["rules"] == [
+        {
+            "matches": [
+                {
+                    "method": "GET",
+                    "path": {"type": "PathPrefix", "value": "/v1/prompts/"},
+                }
+            ]
+        }
+    ]
+    assert not any(
+        d["kind"] == "AuthorizationPolicy"
+        and d["metadata"]["name"] == "compliance-bridge-infra-events"
+        for d in cb_docs
+    ), "trustedIdentities must not bind compliance-bridge-infra-events (POAM-2026-320)"
     assert (
         _by(cb_docs, "AuthorizationPolicy", "compliance-bridge-infra-events-auditor")[
             "spec"
