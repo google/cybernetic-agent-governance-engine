@@ -593,8 +593,16 @@ class TestOscalExport:
 
         import requests as _req
 
+        token = os.environ.get("COMPLIANCE_BRIDGE_INTERNAL_TOKEN") or os.environ.get(
+            "CAGE_INTERNAL_TOKEN", ""
+        )
+        req_headers = {"Authorization": f"Bearer {token}"} if token else {}
         try:
-            resp = _req.get(f"{BASE_URL}/v1/oscal/assessment-results", timeout=120)
+            resp = _req.get(
+                f"{BASE_URL}/v1/oscal/assessment-results",
+                headers=req_headers,
+                timeout=120,
+            )
             if resp.status_code == 409 and "EVIDENCE_CUSTODY_UNVERIFIED" in resp.text:
                 _sp.run(
                     [
@@ -650,7 +658,11 @@ class TestOscalExport:
                     check=False,
                     timeout=30,
                 )
-                _req.get(f"{BASE_URL}/v1/oscal/assessment-results", timeout=120)
+                _req.get(
+                    f"{BASE_URL}/v1/oscal/assessment-results",
+                    headers=req_headers,
+                    timeout=120,
+                )
         except Exception:
             pass  # warm-up best-effort; individual tests will surface real failures
 

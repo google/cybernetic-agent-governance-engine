@@ -1220,10 +1220,15 @@ class TestComplianceBridgeEndpoints:
             ),
         ):
             with TestClient(app) as client:
+                monkeypatch.setenv(
+                    "COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "test-oscal-token"
+                )
+                oscal_headers = {"Authorization": "Bearer test-oscal-token"}
                 # 1. Verified chain passes and attaches custody provenance
                 app.state.evidence_verifier = verifier
                 resp = client.get(
-                    "/v1/oscal/assessment-results?verify_custody=true&audit_id=test-ok"
+                    "/v1/oscal/assessment-results?verify_custody=true&audit_id=test-ok",
+                    headers=oscal_headers,
                 )
                 assert resp.status_code == 200
                 result_entry = resp.json()["document"]["assessment-results"]["results"][
@@ -1237,7 +1242,8 @@ class TestComplianceBridgeEndpoints:
                 # 2. Empty archive fails closed with 409
                 app.state.evidence_verifier = _verifier(NullColdStore(), provider)
                 resp_empty = client.get(
-                    "/v1/oscal/assessment-results?verify_custody=true"
+                    "/v1/oscal/assessment-results?verify_custody=true",
+                    headers=oscal_headers,
                 )
                 assert resp_empty.status_code == 409
                 assert (
@@ -1247,7 +1253,10 @@ class TestComplianceBridgeEndpoints:
 
                 # 3. OSCAL_REQUIRE_VERIFIED_CUSTODY=true enforces gate even without query param
                 monkeypatch.setenv("OSCAL_REQUIRE_VERIFIED_CUSTODY", "true")
-                resp_env = client.get("/v1/oscal/assessment-results")
+                resp_env = client.get(
+                    "/v1/oscal/assessment-results",
+                    headers=oscal_headers,
+                )
                 assert resp_env.status_code == 409
                 assert (
                     resp_env.json()["detail"]["error"] == "EVIDENCE_CUSTODY_UNVERIFIED"
@@ -1256,7 +1265,8 @@ class TestComplianceBridgeEndpoints:
                 # 4. ColdStoreError fails closed with 503
                 app.state.evidence_verifier = _verifier(_BrokenStore(), provider)
                 resp_503 = client.get(
-                    "/v1/oscal/assessment-results?verify_custody=true"
+                    "/v1/oscal/assessment-results?verify_custody=true",
+                    headers=oscal_headers,
                 )
                 assert resp_503.status_code == 503
                 assert (
@@ -1854,8 +1864,12 @@ class TestPostureStampingAndV1Qualification:
                 assert r_unqual.status_code == 409
                 assert "unstamped_v1_posture" in r_unqual.json()["citation_error"]
 
+                monkeypatch.setenv(
+                    "COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "test-oscal-token"
+                )
                 r_oscal = client.get(
-                    "/v1/oscal/assessment-results?verify_custody=true&audit_id=v1-qual"
+                    "/v1/oscal/assessment-results?verify_custody=true&audit_id=v1-qual",
+                    headers={"Authorization": "Bearer test-oscal-token"},
                 )
                 assert r_oscal.status_code == 200
                 result_props = r_oscal.json()["document"]["assessment-results"][
@@ -2054,7 +2068,13 @@ class TestWindowedCustodyVerificationAndDisclosure:
                 assert disc["declared_gaps_outside_window"] == 0
                 assert disc["full_archive_scan_status"] == "complete"
 
-                r_oscal = client.get("/v1/oscal/assessment-results?window_hours=24")
+                monkeypatch.setenv(
+                    "COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "test-oscal-token"
+                )
+                r_oscal = client.get(
+                    "/v1/oscal/assessment-results?window_hours=24",
+                    headers={"Authorization": "Bearer test-oscal-token"},
+                )
                 assert r_oscal.status_code == 200
                 props = {
                     p["name"]: p["value"]
@@ -2144,7 +2164,13 @@ class TestWindowedCustodyVerificationAndDisclosure:
                 assert "SHA-256" in r_aarm_409.json()["detail"]["message"]
                 assert not verifier._window_report_cache
 
-                r_oscal_409 = client.get("/v1/oscal/assessment-results?window_hours=24")
+                monkeypatch.setenv(
+                    "COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "test-oscal-token"
+                )
+                r_oscal_409 = client.get(
+                    "/v1/oscal/assessment-results?window_hours=24",
+                    headers={"Authorization": "Bearer test-oscal-token"},
+                )
                 assert r_oscal_409.status_code == 409
                 assert (
                     r_oscal_409.json()["detail"]["error"]
@@ -2342,7 +2368,13 @@ class TestWindowedCustodyVerificationAndDisclosure:
                 assert ev.VERIFICATION_FAILURES._value.get() == expected_failures
 
                 # OSCAL export must still fail closed with 409.
-                r_oscal = client.get("/v1/oscal/assessment-results?window_hours=24")
+                monkeypatch.setenv(
+                    "COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "test-oscal-token"
+                )
+                r_oscal = client.get(
+                    "/v1/oscal/assessment-results?window_hours=24",
+                    headers={"Authorization": "Bearer test-oscal-token"},
+                )
                 assert r_oscal.status_code == 409
                 assert (
                     r_oscal.json()["detail"]["error"] == "EVIDENCE_CUSTODY_UNVERIFIED"

@@ -206,24 +206,30 @@ class TestPoam2026215FalseNotApplicableClaimRemediation:
         async def _idle_metrics(control_id: str, window_hours: int = 24):
             return _zero_trace_metrics(control_id)
 
+        from src.compliance_bridge.auth import require_internal_token
+
         client = TestClient(
             app,
             client=(POD_IP, 50000),
             base_url=f"http://{POD_IP}:3001",
         )
-        with (
-            patch("src.compliance_bridge.main.Langfuse", return_value=MagicMock()),
-            patch(
-                "src.compliance_bridge.main.get_compliance_metrics",
-                new=AsyncMock(side_effect=_idle_metrics),
-            ),
-            client as c,
-        ):
-            json_resp = c.get("/v1/oscal/assessment-results?audit_id=poam-215-idle")
-            yaml_resp = c.get(
-                "/v1/oscal/assessment-results?format=yaml&audit_id=poam-215-idle"
-            )
-            aarm_resp = c.get("/v1/aarm/conformance-report?audit_id=poam-215-idle")
+        app.dependency_overrides[require_internal_token] = lambda: "test-token"
+        try:
+            with (
+                patch("src.compliance_bridge.main.Langfuse", return_value=MagicMock()),
+                patch(
+                    "src.compliance_bridge.main.get_compliance_metrics",
+                    new=AsyncMock(side_effect=_idle_metrics),
+                ),
+                client as c,
+            ):
+                json_resp = c.get("/v1/oscal/assessment-results?audit_id=poam-215-idle")
+                yaml_resp = c.get(
+                    "/v1/oscal/assessment-results?format=yaml&audit_id=poam-215-idle"
+                )
+                aarm_resp = c.get("/v1/aarm/conformance-report?audit_id=poam-215-idle")
+        finally:
+            app.dependency_overrides.pop(require_internal_token, None)
 
         assert json_resp.status_code == 200, json_resp.text
         oscal_findings = json_resp.json()["document"]["assessment-results"]["results"][
