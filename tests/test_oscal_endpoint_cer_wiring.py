@@ -41,8 +41,7 @@ def authed_oscal_client():
 
     app.dependency_overrides[require_internal_token] = lambda: "test-token"
     try:
-        with TestClient(app) as client:
-            yield client
+        yield TestClient(app)
     finally:
         app.dependency_overrides.pop(require_internal_token, None)
 
