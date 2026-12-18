@@ -107,18 +107,21 @@ no trusted identity and are refused.
 
 ---
 
-### 2.2 `Authorization: Bearer <token>` — Compliance Artifact Service
+### 2.2 Compliance Artifact Service (`compliance-bridge`) — Descriptive Current Posture
 
-Bearer token validated using constant-time comparison against the configured
-service credential.
+Implementation in [`src/compliance_bridge/auth.py`](../src/compliance_bridge/auth.py) and [`src/compliance_bridge/main.py`](../src/compliance_bridge/main.py) currently enforces application-layer authentication on six routes across three mechanisms:
 
-**Required on:**
-- `POST /v1/audit/ingest`
+- **Internal token ([`require_internal_token()`](../src/compliance_bridge/auth.py)):** Constant-time `hmac.compare_digest` check over `X-Cage-Internal-Token` or `Authorization: Bearer <token>` against `CAGE_INTERNAL_TOKEN` or `COMPLIANCE_BRIDGE_INTERNAL_TOKEN` (fails closed by default; unauthenticated dev opt-out requires both `CAGE_ENV` in `("dev", "development")` and `CAGE_ALLOW_DEV_UNAUTHENTICATED=true`). Enforced on `POST /v1/defer/{defer_id}/inject`, and accepted alongside operator/workload identity by [`require_defer_read_caller()`](../src/compliance_bridge/auth.py) on `GET /v1/defer/pending` and `GET /v1/defer/{defer_id}`.
+- **Mesh producer workload identity (`l5d-client-id` from pod-local Linkerd proxy):** Enforced via [`require_infra_event_producer()`](../src/compliance_bridge/auth.py) on `POST /v1/infra/events` and [`require_audit_ingest_producer()`](../src/compliance_bridge/auth.py) on `POST /v1/audit/ingest`. *(Note: `POST /v1/audit/ingest` authenticates via Linkerd mTLS workload identity rather than a Bearer header.)*
+- **Human operator identity ([`require_human_operator_identity()`](../src/compliance_bridge/auth.py)):** Enforced on `POST /v1/defer/{defer_id}/escalate` (workload SVIDs rejected with HTTP `403`; W3C WebAuthn assertion mandatory in enforcing postures).
 
-**Header format:**
+**Header formats (token-gated routes):**
 ```
 Authorization: Bearer <token>
+X-Cage-Internal-Token: <token>
 ```
+
+> **Current unauthenticated read/stream routes (`POAM-2026-320`):** The read and SSE routes documented in Section 4 and Section 6 (`GET /v1/events/stream`, `GET /v1/controls`, `GET /v1/metrics/summary`, `GET /v1/metrics/{control_id}`, `GET /v1/oscal/assessment-results`, `GET /v1/aarm/conformance-report`, and `GET /v1/telemetry/history`, plus `GET /v1/prompts/{name}`, `GET /v1/evidence/verify`, `GET /v1/audit/status/{audit_id}`, `GET /v1/compliance/cm6`, and alias `GET /v1/config/cm6`) currently enforce **no** FastAPI application-layer authentication in [`src/compliance_bridge/main.py`](../src/compliance_bridge/main.py). In CAGE's GKE topology they are mediated only by Linkerd L7 `Server`/`AuthorizationPolicy` narrowing (`#1137`); unmeshed or standalone `uvicorn` deployments expose them without app-layer auth until remediated or retired under `POAM-2026-320` (prioritizing `GET /v1/oscal/assessment-results`).
 
 ---
 
@@ -1536,13 +1539,13 @@ The optional `message` string is surfaced in the finding. On `REFUSE` and
 | Gateway Service | `GET` | `/health` | None | MCP tool server health probe |
 | Gateway Service | `POST` | `/tools/execute` | Mesh identity | Execute named tool with governance (MCP tool server) |
 | Compliance Artifact Service | `GET` | `/health` | None | Service health probe |
-| Compliance Artifact Service | `GET` | `/v1/events/stream` | None | SSE governance event stream |
-| Compliance Artifact Service | `GET` | `/v1/controls` | None | List compliance controls registry |
-| Compliance Artifact Service | `GET` | `/v1/metrics/summary` | None | Aggregate compliance posture snapshot |
-| Compliance Artifact Service | `GET` | `/v1/metrics/{control_id}` | None | Per-control compliance metrics |
-| Compliance Artifact Service | `GET` | `/v1/oscal/assessment-results` | `Bearer` | OSCAL 1.1.2 Assessment Results export |
-| Compliance Artifact Service | `GET` | `/v1/aarm/conformance-report` | `Bearer` | CSA AARM Conformance Report Card |
-| Compliance Artifact Service | `GET` | `/v1/telemetry/history` | None | Paginated compliance telemetry history |
+| Compliance Artifact Service | `GET` | `/v1/events/stream` | `None` *(planned: auth or retirement under `POAM-2026-320`)* | SSE governance event stream |
+| Compliance Artifact Service | `GET` | `/v1/controls` | `None` *(planned: `Bearer` under `POAM-2026-320`)* | List compliance controls registry |
+| Compliance Artifact Service | `GET` | `/v1/metrics/summary` | `None` *(planned: `Bearer` under `POAM-2026-320`)* | Aggregate compliance posture snapshot |
+| Compliance Artifact Service | `GET` | `/v1/metrics/{control_id}` | `None` *(planned: Lula CLI auth check under `POAM-2026-320`)* | Per-control compliance metrics |
+| Compliance Artifact Service | `GET` | `/v1/oscal/assessment-results` | `None` *(planned: `Bearer` under `POAM-2026-320`)* | OSCAL 1.1.2 Assessment Results export |
+| Compliance Artifact Service | `GET` | `/v1/aarm/conformance-report` | `None` *(planned: Lula CLI auth check under `POAM-2026-320`)* | CSA AARM Conformance Report Card |
+| Compliance Artifact Service | `GET` | `/v1/telemetry/history` | `None` *(planned: auth or retirement under `POAM-2026-320`)* | Paginated compliance telemetry history |
 | Financial Advisory Service | `GET` | `/` | None | Service root |
 | Financial Advisory Service | `GET` | `/health` | None | Service health probe |
 | Financial Advisory Service | `POST` | `/agent/query` | `Bearer` (`CAGE_API_KEY` or user OIDC JWT) | Main multi-agent orchestration query |
