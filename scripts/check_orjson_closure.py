@@ -34,11 +34,15 @@ and bundled JS lockfile advisories in `langgraph-api==0.16.9`'s
    `langsmith` (plus transitive `orjson==3.12.0`, confined strictly to
    `langgraph-sdk` and `langsmith` as direct `orjson` parents).
 3. Neither `src/` nor `packages/cage-client/src/` imports `orjson` directly,
-   and `src/governed_financial_advisor/` uses `GatewayCheckpointSaver`
-   (`ormsgpack`) rather than `langgraph-checkpoint-redis`; temporary acceptance
-   for `advisor`/`dev` (`3.11.9`) and optional `cage-client[langgraph]` (`3.12.0`,
-   where `langgraph-sdk`/`langsmith` invoke `orjson.dumps(..., OPT_SERIALIZE_NUMPY)`)
-   is elevated to `Moderate` in `POAM-2026-311` while upstream `fix_versions: []`.
+   `src/governed_financial_advisor/` uses `GatewayCheckpointSaver` (`ormsgpack`)
+   rather than `langgraph-checkpoint-redis`, `AgentState` holds zero `numpy`
+   fields, and root `uv.lock` (`3.11.9`) is outside the `3.12.0`-`3.13.0`
+   `CVE-2026-111186` / `NumpyF64Array::write` window — bounding `POAM-2026-311`
+   CI/dev acceptance (`expires 2027-01-15`) to root `3.11.9` local-dev/opt-in
+   tracing only, while published `cage-client[langgraph]` (`3.12.0`, where
+   `langgraph-sdk`/`langsmith` invoke `orjson.dumps(..., OPT_SERIALIZE_NUMPY)`
+   on adopter payloads) is tracked separately as open remediation in
+   `POAM-2026-321` (not accepted as safe).
 4. Workflow `pip-audit` (`--ignore-vuln`) suppressions and `scripts/generate_sbom.py`
    `run_grype_scan()` unfixed-only `orjson` CVE suppressions remain bounded to
    `DEFAULT_SUPPRESSION_EXPIRY` (`2027-01-15`) and fail closed if `orjson` moves
