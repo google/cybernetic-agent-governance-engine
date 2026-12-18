@@ -75,11 +75,11 @@ jobs:
           # — orjson==3.11.9 in root uv.lock (no upstream patch forthcoming; 3.13.0 final);
           # expires 2027-01-15, POAM-2026-311 (hard re-decision deadline):
           # orjson is absent from base install, production images
-          # (gateway/compliance_bridge/inference_stub), and bare/[http2]
-          # cage-client (scripts/check_orjson_closure.py), advisor checkpointer
-          # uses ormsgpack, AgentState has zero numpy fields, and root 3.11.9 sits
-          # outside 3.12.0-3.13.0 (bounding root uv.lock acceptance to dev/tracing
-          # only; published cage-client[langgraph] 3.12.0 is OPEN in POAM-2026-321).
+          # (gateway/compliance_bridge/inference_stub), and ALL of
+          # packages/cage-client/uv.lock (scripts/check_orjson_closure.py; POAM-2026-321
+          # closed via cage-client 0.7.0), advisor checkpointer uses ormsgpack,
+          # AgentState has zero numpy fields, and root 3.11.9 sits outside
+          # 3.12.0-3.13.0 (bounding root uv.lock acceptance to dev/tracing only).
           uv run pip-audit \
             --ignore-vuln PYSEC-2026-4405 \
             --ignore-vuln PYSEC-2026-4403 \
@@ -93,15 +93,6 @@ jobs:
             --all-extras \
             --no-dev
           uv pip install --python "${RUNNER_TEMP}/client-sdk-venv/bin/python" "pip-audit>=2.7.0"
-          # PYSEC-2026-4405 (CVE-2026-111189), PYSEC-2026-4403 (CVE-2026-111182),
-          # PYSEC-2026-4406 (CVE-2026-120506 / CERT companion CVE-2026-120505), and
-          # 3.12.0-only PYSEC-2026-4404 (CVE-2026-111186, ordinary [str, num] lists)
-          # — orjson==3.12.0 in packages/cage-client/uv.lock (no upstream patch coming);
-          # expires 2027-01-15, POAM-2026-321:
-          # Fail immediately on any non-orjson advisory across packages/cage-client/uv.lock
-          # while tracking open remediation ([langgraph] removal / fork decision) by 2027-01-15.
-          "${RUNNER_TEMP}/client-sdk-venv/bin/python" -m pip_audit \
-            --ignore-vuln PYSEC-2026-4405 \
-            --ignore-vuln PYSEC-2026-4403 \
-            --ignore-vuln PYSEC-2026-4406 \
-            --ignore-vuln PYSEC-2026-4404
+          # Zero suppressions permitted on packages/cage-client/uv.lock (POAM-2026-321):
+          # cage-client 0.7.0 dropped [langgraph]/[all], resolving zero orjson.
+          "${RUNNER_TEMP}/client-sdk-venv/bin/python" -m pip_audit

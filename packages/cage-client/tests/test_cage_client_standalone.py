@@ -336,7 +336,7 @@ def _standalone_test_posture(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_standalone_exports() -> None:
     """Verify all top-level symbols export correctly and retired @cage_guard is absent."""
-    assert cage_client.__version__ == "0.6.0"
+    assert cage_client.__version__ == "0.7.0"
     assert cage_client.CageClient is CageClient
     assert cage_client.GovernanceEnvelope is GovernanceEnvelope
     assert cage_client.JwksKeyResolver is JwksKeyResolver
@@ -372,10 +372,13 @@ def test_standalone_base_import_does_not_pull_optional_extras() -> None:
         )
 
     probe = (
-        "import sys, cage_client\n"
-        "assert cage_client.__version__ == '0.6.0', cage_client.__version__\n"
-        "for mod in ('langgraph', 'langchain_core', 'cage_client.langgraph'):\n"
+        "import importlib, sys, cage_client\n"
+        "assert cage_client.__version__ == '0.7.0', cage_client.__version__\n"
+        "for mod in ('langgraph', 'langchain_core', 'orjson', 'cage_client.langgraph'):\n"
         "    assert mod not in sys.modules, f'import cage_client loaded {mod}'\n"
+        "importlib.import_module('cage_client.langgraph')\n"
+        "for mod in ('langgraph', 'langchain_core', 'orjson'):\n"
+        "    assert mod not in sys.modules, f'import cage_client.langgraph loaded {mod}'\n"
     )
     flags = ["-I", "-c", probe] if from_site_packages else ["-c", probe]
     subprocess.run(
@@ -424,7 +427,8 @@ def test_pyproject_declares_cryptography_and_docs_describe_envelope_verification
     pyproject_data = tomllib.loads(
         (subpackage_root / "pyproject.toml").read_text(encoding="utf-8")
     )
-    assert pyproject_data["project"]["version"] == "0.6.0"
+    assert pyproject_data["project"]["version"] == "0.7.0"
+    assert set(pyproject_data["project"]["optional-dependencies"]) == {"http2"}
     runtime_deps = pyproject_data["project"]["dependencies"]
     assert any(dep.startswith("cryptography>=41.0.0") for dep in runtime_deps), (
         f"cryptography>=41.0.0 must be declared in pyproject.toml: {runtime_deps}"
@@ -1504,7 +1508,7 @@ def test_validate_action_policy_version_id_headers_and_fail_closed_validation() 
             body_pinned, hdrs_pinned = seen_requests[0]
             assert body_pinned["policy_version_id"] == "sha256:pin-v1"
             assert hdrs_pinned.get("x-cage-principal") == "trader-9"
-            assert hdrs_pinned.get("user-agent") == "CageClient/0.6.0"
+            assert hdrs_pinned.get("user-agent") == "CageClient/0.7.0"
 
             await client.validate_action("query_resource", params, "agent-01")
             body_unpinned, _ = seen_requests[1]

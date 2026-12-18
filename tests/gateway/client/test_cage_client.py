@@ -2094,5 +2094,5 @@ def test_standalone_sdk_tests_collected_in_pytest_and_ci() -> None:
         encoding="utf-8"
     )
     assert '"$SMOKE_VENV/bin/pytest" tests/test_cage_client_standalone.py' in smoke_sh
-    assert "[langgraph]" in smoke_sh
-    assert '"$SMOKE_VENV/bin/pytest" tests/' in smoke_sh
+    assert "[http2]" in smoke_sh
+    assert "cage_client.langgraph" in smoke_sh

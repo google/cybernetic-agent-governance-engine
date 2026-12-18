@@ -84,6 +84,7 @@ BLOCKLISTED_LICENSES = {
 }
 CRITICAL_CVSS_THRESHOLD = 9.0
 MIN_PYTHON_SBOM_COMPONENTS = 20
+MIN_CLIENT_SDK_SBOM_COMPONENTS = 15
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -92,13 +93,10 @@ from scripts.check_orjson_closure import (  # noqa: E402
     DEFAULT_SUPPRESSION_EXPIRY,
     GATE_FINDING,
     SUPPRESSED_ORJSON_CVES,
-    UNPATCHED_CLIENT_SDK_ORJSON_VERSION,
     UNPATCHED_ORJSON_VERSION,
 )
 
-SUPPRESSED_ORJSON_VERSIONS = frozenset(
-    {UNPATCHED_ORJSON_VERSION, UNPATCHED_CLIENT_SDK_ORJSON_VERSION}
-)
+SUPPRESSED_ORJSON_VERSIONS = frozenset({UNPATCHED_ORJSON_VERSION})
 DEFAULT_UV_LOCK_PATH = REPO_ROOT / "uv.lock"
 UV_LOCK_FLOOR_RATIO = 0.90
 
@@ -107,6 +105,7 @@ def expected_uv_lock_component_floor(
     lock_path: Path = DEFAULT_UV_LOCK_PATH,
     *,
     ratio: float = UV_LOCK_FLOOR_RATIO,
+    min_components: int | None = None,
 ) -> int:
     """Compute the minimum expected Python SBOM component count from ``uv.lock``.
 
@@ -142,10 +141,20 @@ def expected_uv_lock_component_floor(
         if any("none-any" in fn or plat_tag in fn for fn in filenames):
             applicable += 1
     floor = int(applicable * ratio)
-    if floor < MIN_PYTHON_SBOM_COMPONENTS:
+    effective_min = (
+        min_components
+        if min_components is not None
+        else (
+            MIN_CLIENT_SDK_SBOM_COMPONENTS
+            if lock_path.resolve()
+            == (REPO_ROOT / "packages" / "cage-client" / "uv.lock").resolve()
+            else MIN_PYTHON_SBOM_COMPONENTS
+        )
+    )
+    if floor < effective_min:
         raise RuntimeError(
             f"uv.lock at {lock_path} resolved too few packages "
-            f"({applicable} -> floor {floor} < {MIN_PYTHON_SBOM_COMPONENTS})"
+            f"({applicable} -> floor {floor} < {effective_min})"
         )
     return floor
 

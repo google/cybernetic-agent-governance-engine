@@ -469,6 +469,12 @@ def test_client_sdk_uv_lock_is_scanned_across_security_and_dependency_workflows(
     assert "uv lock --project packages/cage-client --check" in dep_runs
     assert "check_locked_yanks.py packages/cage-client/uv.lock" in dep_runs
     assert "pip_audit" in dep_runs
+    client_dep_step = next(
+        str(s.get("run", ""))
+        for s in dep_rev["jobs"]["dependency-review"]["steps"]
+        if isinstance(s, dict) and "packages/cage-client" in str(s.get("run", ""))
+    )
+    assert "--ignore-vuln" not in client_dep_step
 
     sec_yaml = yaml.safe_load(
         (WORKFLOWS_DIR / "security-scan.yml").read_text(encoding="utf-8")
@@ -480,6 +486,13 @@ def test_client_sdk_uv_lock_is_scanned_across_security_and_dependency_workflows(
     )
     assert "--project packages/cage-client" in sec_audit_runs
     assert "pip_audit" in sec_audit_runs
+    client_sec_step = next(
+        str(s.get("run", ""))
+        for s in sec_yaml["jobs"]["python-dependency-audit"]["steps"]
+        if isinstance(s, dict)
+        and "--project packages/cage-client" in str(s.get("run", ""))
+    )
+    assert "--ignore-vuln" not in client_sec_step
     sec_sbom_runs = "\n".join(
         str(s.get("run", ""))
         for s in sec_yaml["jobs"]["sbom-generation"]["steps"]
@@ -505,12 +518,14 @@ def test_client_sdk_uv_lock_is_scanned_across_security_and_dependency_workflows(
     assert "packages/cage-client/uv.lock" in ci_sbom_runs
     assert "client-sdk-sbom.json" in ci_sbom_runs
 
+    assert "client-sdk-wheel-smoke" not in ci_yaml["jobs"]
     smoke_bare = ci_yaml["jobs"]["client-sdk-wheel-smoke-bare"]
     assert smoke_bare["name"] == "Client SDK Built-Wheel Smoke (Bare + [http2])"
     smoke_bare_runs = "\n".join(
         str(s.get("run", "")) for s in smoke_bare["steps"] if isinstance(s, dict)
     )
-    assert "scripts/smoke_test_client_wheel.sh --mode bare-http2" in smoke_bare_runs
+    assert "scripts/smoke_test_client_wheel.sh" in smoke_bare_runs
+    assert "--mode" not in smoke_bare_runs
 
 
 def test_generate_python_sbom_and_grype_handle_client_lock_and_cve_2026_120505(
@@ -524,7 +539,7 @@ def test_generate_python_sbom_and_grype_handle_client_lock_and_cve_2026_120505(
 
     client_lock = REPO_ROOT / "packages" / "cage-client" / "uv.lock"
     client_floor = expected_uv_lock_component_floor(client_lock)
-    assert client_floor >= 35
+    assert 15 <= client_floor <= 25, client_floor
 
     custom_py = tmp_path / "client-venv" / "bin" / "python"
     populated_cdx = json.dumps(
@@ -573,6 +588,14 @@ def test_generate_python_sbom_and_grype_handle_client_lock_and_cve_2026_120505(
                     "cvss": [{"metrics": {"baseScore": 9.8}}],
                     "fix": {"state": "unknown", "versions": []},
                 },
+                "artifact": {"name": "orjson", "version": "3.11.9"},
+            }
+        ]
+    }
+    orjson_120505_client_312 = {
+        "matches": [
+            {
+                **orjson_120505["matches"][0],
                 "artifact": {"name": "orjson", "version": "3.12.0"},
             }
         ]
@@ -580,11 +603,22 @@ def test_generate_python_sbom_and_grype_handle_client_lock_and_cve_2026_120505(
     grype_proc = subprocess.CompletedProcess(
         args=["grype"], returncode=1, stdout=json.dumps(orjson_120505), stderr=""
     )
+    grype_312_proc = subprocess.CompletedProcess(
+        args=["grype"],
+        returncode=1,
+        stdout=json.dumps(orjson_120505_client_312),
+        stderr="",
+    )
     with patch("scripts.generate_sbom.subprocess.run", return_value=grype_proc):
         _, critical_before = run_grype_scan(sbom_file, as_of=DEFAULT_SUPPRESSION_EXPIRY)
         _, critical_after = run_grype_scan(sbom_file, as_of=date(2027, 1, 16))
     assert critical_before is False
     assert critical_after is True
+    with patch("scripts.generate_sbom.subprocess.run", return_value=grype_312_proc):
+        _, critical_312_before = run_grype_scan(
+            sbom_file, as_of=DEFAULT_SUPPRESSION_EXPIRY
+        )
+    assert critical_312_before is True
 
 
 # Regression coverage binding: POAM-2026-221, POAM-2026-321

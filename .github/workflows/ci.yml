@@ -280,15 +280,14 @@ jobs:
         # kernel import check cannot be narrowed without failing here.
         run: |
           uv run python scripts/check_model_free_install.py
-      - name: LangGraph/LangSmith & orjson resolved-closure gate (POAM-2026-311 / POAM-2026-316)
-        # Self-enforcing gate backing the POAM-2026-311 and POAM-2026-316 risk
-        # acceptances: orjson and the entire LangGraph/LangSmith cluster
+      - name: LangGraph/LangSmith & orjson resolved-closure gate (POAM-2026-311 / POAM-2026-316 / POAM-2026-321)
+        # Self-enforcing gate backing POAM-2026-311 / POAM-2026-316 and enforcing
+        # POAM-2026-321 closure: orjson and the entire LangGraph/LangSmith cluster
         # (langgraph-api, langgraph-checkpoint-redis, langgraph-sdk, langsmith)
-        # must stay absent from the base install, production image closures
-        # (gateway, compliance_bridge, inference_stub), and cage-client
-        # base/[http2]; cage-client[langgraph] excludes langgraph-api and
-        # langgraph-checkpoint-redis while confining orjson parents; and
-        # suppressions remain bounded before the 2027-01-15 expiry.
+        # stay absent from the base install, production image closures
+        # (gateway, compliance_bridge, inference_stub), and ALL of
+        # packages/cage-client/uv.lock (zero suppressions on client-sdk); and
+        # root uv.lock suppressions remain bounded before 2027-01-15.
         run: |
           uv run python scripts/check_orjson_closure.py
       - name: Conformance package sync check (W4)
@@ -1665,58 +1664,9 @@ jobs:
           grep -q "conformant=True" <<<"${VERIFY_OUT}"
           grep -q "posture=AUTHOR_SELF_TEST" <<<"${VERIFY_OUT}"
 
-  client-sdk-wheel-smoke:
-    name: "Client SDK Built-Wheel Smoke (Bare + [langgraph])"
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Check whether client SDK or release smoke path changed
-        id: changed
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ "$EVENT_NAME" != "pull_request" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            changed=$(git diff --name-only "$BASE_SHA"...HEAD -- \
-              pyproject.toml \
-              uv.lock \
-              src/governed_financial_advisor/ \
-              packages/cage-client/ \
-              scripts/smoke_test_client_wheel.sh \
-              .github/workflows/publish-client-sdk.yml \
-              .github/workflows/ci.yml)
-            if [ -n "$changed" ]; then
-              echo "run=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "run=false" >> "$GITHUB_OUTPUT"
-              echo "No cage-client / dependency / advisor / wheel-smoke changes in PR; skipping built-wheel smoke."
-            fi
-          fi
-      - name: Install uv
-        if: steps.changed.outputs.run == 'true'
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: true
-      - name: Set up Python
-        if: steps.changed.outputs.run == 'true'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version-file: "pyproject.toml"
-      - name: Build & Two-Phase Smoke-Test cage-client Wheel
-        if: steps.changed.outputs.run == 'true'
-        run: bash scripts/smoke_test_client_wheel.sh
-
   client-sdk-wheel-smoke-bare:
-    # POAM-2026-321 Stage 1/2 (add-new + run-green): replacement required-check
-    # candidate before flipping ruleset 25966171 off `(Bare + [langgraph])`.
+    # POAM-2026-321 Stage 4 (delete-old): sole built-wheel smoke gate covering
+    # Bare + [http2] and optional lazy LangGraph imports after dropping [langgraph]/[all].
     name: "Client SDK Built-Wheel Smoke (Bare + [http2])"
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1763,7 +1713,7 @@ jobs:
           python-version-file: "pyproject.toml"
       - name: Build & Bare+[http2] Smoke-Test cage-client Wheel
         if: steps.changed.outputs.run == 'true'
-        run: bash scripts/smoke_test_client_wheel.sh --mode bare-http2
+        run: bash scripts/smoke_test_client_wheel.sh
 
   conformance-wheel-smoke:
     name: "Conformance Built-Wheel & Container Smoke"

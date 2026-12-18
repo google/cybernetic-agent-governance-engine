@@ -22,9 +22,11 @@ Lightweight Python Policy Enforcement Point (PEP) client for the **Cybernetic AI
 
 ```bash
 pip install "git+https://github.com/google/cybernetic-agent-governance-engine.git#subdirectory=packages/cage-client"
-# With LangGraph (>=1.0.0) node factories:
-pip install "cage-client[langgraph] @ git+https://github.com/google/cybernetic-agent-governance-engine.git#subdirectory=packages/cage-client"
+# Optional HTTP/2 transport support:
+pip install "cage-client[http2] @ git+https://github.com/google/cybernetic-agent-governance-engine.git#subdirectory=packages/cage-client"
 ```
+
+> **LangGraph peer dependencies (`0.7.0+`):** `cage_client.langgraph` (`governed_node`, `approval_park_node`, `governed_tool_node`) imports `langgraph` and `langchain_core` lazily when invoked. Adopters using the LangGraph node factories should install `langgraph>=1.0.0` and `langchain-core>=1.0.0` directly in their application environment (`cage-client` removed its `[langgraph]`/`[all]` extras in `0.7.0` under `POAM-2026-321` so bare and `[http2]` installs resolve zero `orjson`).
 
 Or with `uv`:
 
