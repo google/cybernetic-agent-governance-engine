@@ -66,14 +66,18 @@ jobs:
         run: |
           uv sync --frozen --all-groups --all-extras
           uv pip install "pip-audit>=2.7.0"
-          # PYSEC-2026-4405, PYSEC-2026-4403, PYSEC-2026-4406 (orjson==3.11.9 in
-          # root uv.lock / 3.12.0 in packages/cage-client/uv.lock; CVE-2026-111182,
-          # no upstream fix in pip-audit as of 2026-12-11; expires 2027-01-15,
-          # POAM-2026-311): orjson is absent from base install, production images
+          # PYSEC-2026-4405 (CVE-2026-111189), PYSEC-2026-4403 (CVE-2026-111182),
+          # PYSEC-2026-4406 (CVE-2026-120506 CRITICAL 9.8 orjson.dumps nested-array
+          # / NumpyF64Array overflow) and 3.12.0-only PYSEC-2026-4404 (CVE-2026-111186)
+          # — orjson==3.11.9 in root uv.lock / 3.12.0 in packages/cage-client/uv.lock,
+          # fix_versions=[] (Moderate);
+          # expires 2027-01-15, POAM-2026-311:
+          # orjson is absent from base install, production images
           # (gateway/compliance_bridge/inference_stub), and bare/[http2]
-          # cage-client (scripts/check_orjson_closure.py); surviving callers
-          # (advisor/dev and optional cage-client[langgraph]) are schema-bound
-          # LangGraph/LangSmith libraries without attacker-controlled object keys.
+          # cage-client (scripts/check_orjson_closure.py), advisor checkpointer
+          # uses ormsgpack, AgentState has zero numpy fields, and root 3.11.9 sits
+          # outside 3.12.0-3.13.0 (bounding root uv.lock acceptance to dev/tracing
+          # only; published cage-client[langgraph] 3.12.0 is OPEN in POAM-2026-321).
           uv run pip-audit \
             --ignore-vuln PYSEC-2026-4405 \
             --ignore-vuln PYSEC-2026-4403 \
