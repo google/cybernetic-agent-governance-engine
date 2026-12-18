@@ -1714,6 +1714,57 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         run: bash scripts/smoke_test_client_wheel.sh
 
+  client-sdk-wheel-smoke-bare:
+    # POAM-2026-321 Stage 1/2 (add-new + run-green): replacement required-check
+    # candidate before flipping ruleset 25966171 off `(Bare + [langgraph])`.
+    name: "Client SDK Built-Wheel Smoke (Bare + [http2])"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check whether client SDK or release smoke path changed
+        id: changed
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            changed=$(git diff --name-only "$BASE_SHA"...HEAD -- \
+              pyproject.toml \
+              uv.lock \
+              src/governed_financial_advisor/ \
+              packages/cage-client/ \
+              scripts/smoke_test_client_wheel.sh \
+              .github/workflows/publish-client-sdk.yml \
+              .github/workflows/ci.yml)
+            if [ -n "$changed" ]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "No cage-client / dependency / advisor / wheel-smoke changes in PR; skipping bare+[http2] built-wheel smoke."
+            fi
+          fi
+      - name: Install uv
+        if: steps.changed.outputs.run == 'true'
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Set up Python
+        if: steps.changed.outputs.run == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: "pyproject.toml"
+      - name: Build & Bare+[http2] Smoke-Test cage-client Wheel
+        if: steps.changed.outputs.run == 'true'
+        run: bash scripts/smoke_test_client_wheel.sh --mode bare-http2
+
   conformance-wheel-smoke:
     name: "Conformance Built-Wheel & Container Smoke"
     runs-on: ubuntu-latest
