@@ -162,6 +162,7 @@ def test_cluster_membership_and_surface_sets_are_pinned() -> None:
     )
     assert gate.SUPPRESSED_ORJSON_CVES == frozenset(
         {
+            "CVE-2026-120505",
             "CVE-2026-120506",
             "CVE-2026-111182",
             "CVE-2026-111189",
@@ -385,4 +386,31 @@ def test_workflow_suppression_drift_or_missing_expiry_comment_fails(
         ".github/workflows/security-scan.yml: --ignore-vuln comment must record expiry 2027-01-15"
         in v
         for v in violations_no_expiry
+    )
+
+
+def test_client_sdk_workflow_suppression_drift_or_missing_finding_fails(
+    copy: Path,
+) -> None:
+    _edit(
+        copy / ".github/workflows/dependency-review.yml",
+        "            --ignore-vuln PYSEC-2026-4404",
+        "",
+    )
+    violations = gate.check(copy, as_of=_BEFORE_EXPIRY)
+    assert any(
+        ".github/workflows/dependency-review.yml: expected exact suppression set" in v
+        for v in violations
+    )
+
+    _edit(
+        copy / ".github/workflows/security-scan.yml",
+        "# expires 2027-01-15, POAM-2026-321:",
+        "# expires 2027-01-15, unlinked:",
+    )
+    violations_unlinked = gate.check(copy, as_of=_BEFORE_EXPIRY)
+    assert any(
+        ".github/workflows/security-scan.yml: --ignore-vuln comment must cite POAM-2026-321"
+        in v
+        for v in violations_unlinked
     )
