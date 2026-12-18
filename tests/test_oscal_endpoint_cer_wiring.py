@@ -28,9 +28,22 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from src.compliance_bridge.auth import require_internal_token
 from src.compliance_bridge.disclosure import Disclosure
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
+
+
+@pytest.fixture()
+def authed_oscal_client():
+    """Yield TestClient with `require_internal_token` overridden and restored."""
+    from src.compliance_bridge.main import app
+
+    app.dependency_overrides[require_internal_token] = lambda: "test-token"
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.pop(require_internal_token, None)
 
 
 # ---------------------------------------------------------------------------
@@ -48,6 +61,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.local]
 def test_endpoint_emits_cer_links_when_resolver_configured(
     _mock_custody: MagicMock,
     mock_get_metrics: MagicMock,
+    authed_oscal_client: TestClient,
 ) -> None:
     """When PROVIDER_02_RESOLVER_URL is set, the endpoint injects a CER index
     and emits link[rel='evidence'] entries.
@@ -78,10 +92,7 @@ def test_endpoint_emits_cer_links_when_resolver_configured(
         MockIndex.return_value = mock_index_instance
 
         # Act: Call the endpoint
-        from src.compliance_bridge.main import app
-
-        client = TestClient(app)
-        response = client.get(
+        response = authed_oscal_client.get(
             "/v1/oscal/assessment-results?window_hours=24&format=json"
         )
 
@@ -120,6 +131,7 @@ def test_endpoint_emits_cer_links_when_resolver_configured(
 @patch("src.compliance_bridge.main.get_compliance_metrics")
 def test_endpoint_no_cer_links_without_resolver_configured(
     mock_get_metrics: MagicMock,
+    authed_oscal_client: TestClient,
 ) -> None:
     """When PROVIDER_02_RESOLVER_URL is not set, _build_cer_index() returns None
     and the output is byte-identical to the original behavior (no CER links).
@@ -138,10 +150,9 @@ def test_endpoint_no_cer_links_without_resolver_configured(
     mock_get_metrics.return_value = mock_metrics
 
     # Act: Call the endpoint
-    from src.compliance_bridge.main import app
-
-    client = TestClient(app)
-    response = client.get("/v1/oscal/assessment-results?window_hours=24&format=json")
+    response = authed_oscal_client.get(
+        "/v1/oscal/assessment-results?window_hours=24&format=json"
+    )
 
     # Assert: Response is successful
     assert response.status_code == 200
@@ -176,6 +187,7 @@ def test_endpoint_degrades_safely_on_index_construction_failure(
     mock_logger: MagicMock,
     _mock_custody: MagicMock,
     mock_get_metrics: MagicMock,
+    authed_oscal_client: TestClient,
 ) -> None:
     """If Provider02CERIndex construction raises, _build_cer_index() logs a warning
     and returns None. The endpoint continues and exports a valid OSCAL document
@@ -201,10 +213,7 @@ def test_endpoint_degrades_safely_on_index_construction_failure(
         MockIndex.side_effect = RuntimeError("CER index construction failed")
 
         # Act: Call the endpoint
-        from src.compliance_bridge.main import app
-
-        client = TestClient(app)
-        response = client.get(
+        response = authed_oscal_client.get(
             "/v1/oscal/assessment-results?window_hours=24&format=json"
         )
 
@@ -232,3 +241,139 @@ def test_endpoint_degrades_safely_on_index_construction_failure(
         assert "links" not in a53_finding, (
             "links[] must NOT be present when index construction fails"
         )
+
+
+# ---------------------------------------------------------------------------
+# Test 4: Internal token auth (POAM-2026-320 Workstream 2A)
+# ---------------------------------------------------------------------------
+
+
+class TestOscalAssessmentResultsAuth:
+    """Verify GET /v1/oscal/assessment-results enforces require_internal_token."""
+
+    @staticmethod
+    def _mock_metrics():
+        m = MagicMock()
+        m.model_dump.return_value = {
+            "control_id": "A.5.3",
+            "safety_rate": 0.99,
+            "evidence_age_seconds": 5,
+            "status": "PASS",
+        }
+        return m
+
+    @pytest.mark.parametrize(
+        ("cage_env", "allow_unauth"),
+        [
+            ("production", "false"),
+            ("staging", "false"),
+            ("dev", "false"),
+            ("development", "false"),
+        ],
+    )
+    def test_unauthenticated_requests_rejected_401(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        cage_env: str,
+        allow_unauth: str,
+    ) -> None:
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_ENV", cage_env)
+        monkeypatch.setenv("CAGE_ALLOW_DEV_UNAUTHENTICATED", allow_unauth)
+        monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "expected-secret-token")
+        client = TestClient(app)
+        resp = client.get("/v1/oscal/assessment-results?window_hours=24")
+        assert resp.status_code == 401
+
+    def test_invalid_bearer_and_internal_token_rejected_401(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_ENV", "production")
+        monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "expected-secret-token")
+        client = TestClient(app)
+        r_bearer = client.get(
+            "/v1/oscal/assessment-results?window_hours=24",
+            headers={"Authorization": "Bearer wrong-token"},
+        )
+        r_header = client.get(
+            "/v1/oscal/assessment-results?window_hours=24",
+            headers={"X-Cage-Internal-Token": "wrong-token"},
+        )
+        assert r_bearer.status_code == 401
+        assert r_header.status_code == 401
+
+    def test_missing_server_token_fails_closed_500(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_ENV", "production")
+        monkeypatch.delenv("CAGE_INTERNAL_TOKEN", raising=False)
+        monkeypatch.delenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", raising=False)
+        client = TestClient(app)
+        resp = client.get(
+            "/v1/oscal/assessment-results?window_hours=24",
+            headers={"Authorization": "Bearer caller-supplied"},
+        )
+        assert resp.status_code == 500
+
+    @pytest.mark.parametrize(
+        "header_name,header_value",
+        [
+            ("Authorization", "Bearer expected-secret-token"),
+            ("X-Cage-Internal-Token", "expected-secret-token"),
+        ],
+    )
+    def test_valid_internal_token_returns_200(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        header_name: str,
+        header_value: str,
+    ) -> None:
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_ENV", "production")
+        monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "expected-secret-token")
+        monkeypatch.delenv("CAGE_ALLOW_DEV_UNAUTHENTICATED", raising=False)
+        with (
+            patch(
+                "src.compliance_bridge.main.get_compliance_metrics",
+                return_value=self._mock_metrics(),
+            ),
+            patch(
+                "src.compliance_bridge.main._verify_report_custody_if_required",
+                return_value=None,
+            ),
+        ):
+            client = TestClient(app)
+            resp = client.get(
+                "/v1/oscal/assessment-results?window_hours=24",
+                headers={header_name: header_value},
+            )
+        assert resp.status_code == 200
+        assert "document" in resp.json()
+
+    def test_dual_condition_dev_opt_out_allows_200(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_ENV", "dev")
+        monkeypatch.setenv("CAGE_ALLOW_DEV_UNAUTHENTICATED", "true")
+        with (
+            patch(
+                "src.compliance_bridge.main.get_compliance_metrics",
+                return_value=self._mock_metrics(),
+            ),
+            patch(
+                "src.compliance_bridge.main._verify_report_custody_if_required",
+                return_value=None,
+            ),
+        ):
+            client = TestClient(app)
+            resp = client.get("/v1/oscal/assessment-results?window_hours=24")
+        assert resp.status_code == 200
+        assert "document" in resp.json()

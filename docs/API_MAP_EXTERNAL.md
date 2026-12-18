@@ -269,6 +269,8 @@ concurrency limit (see `get_compliance_metrics()`).
 
 Generate an OSCAL 1.1.2 Assessment Results document from live metrics.
 
+**Auth:** `require_internal_token()` (`Authorization: Bearer <token>` or `X-Cage-Internal-Token: <token>` matched against `CAGE_INTERNAL_TOKEN` or `COMPLIANCE_BRIDGE_INTERNAL_TOKEN`; HTTP `401` on missing/invalid token unless dual dev opt-out holds).
+
 **Query params:**
 
 | Param | Type | Default | Description |
@@ -777,12 +779,12 @@ it inside the gateway with the evaluated params it commits to.
 
 ### Compliance Bridge Auth Posture ([`src/compliance_bridge/auth.py`](../src/compliance_bridge/auth.py))
 
-Currently enforced across six routes in [`src/compliance_bridge/main.py`](../src/compliance_bridge/main.py):
+Currently enforced across seven routes in [`src/compliance_bridge/main.py`](../src/compliance_bridge/main.py):
 
-- **Internal token ([`require_internal_token()`](../src/compliance_bridge/auth.py)):** Constant-time `hmac.compare_digest` check over `X-Cage-Internal-Token` or `Authorization: Bearer <token>` against `CAGE_INTERNAL_TOKEN` or `COMPLIANCE_BRIDGE_INTERNAL_TOKEN`. Fails closed by default (`CAGE_ENV` defaults to `production`); unauthenticated dev access requires a dual-condition opt-in (`CAGE_ENV` in `("dev", "development")` **and** `CAGE_ALLOW_DEV_UNAUTHENTICATED=true`). Required on `POST /v1/defer/{defer_id}/inject`, and accepted alongside operator/workload identity by [`require_defer_read_caller()`](../src/compliance_bridge/auth.py) on `GET /v1/defer/pending` and `GET /v1/defer/{defer_id}`.
+- **Internal token ([`require_internal_token()`](../src/compliance_bridge/auth.py)):** Constant-time `hmac.compare_digest` check over `X-Cage-Internal-Token` or `Authorization: Bearer <token>` against `CAGE_INTERNAL_TOKEN` or `COMPLIANCE_BRIDGE_INTERNAL_TOKEN`. Fails closed by default (`CAGE_ENV` defaults to `production`); unauthenticated dev access requires a dual-condition opt-in (`CAGE_ENV` in `("dev", "development")` **and** `CAGE_ALLOW_DEV_UNAUTHENTICATED=true`). Required on `GET /v1/oscal/assessment-results` and `POST /v1/defer/{defer_id}/inject`, and accepted alongside operator/workload identity by [`require_defer_read_caller()`](../src/compliance_bridge/auth.py) on `GET /v1/defer/pending` and `GET /v1/defer/{defer_id}`.
 - **Mesh producer workload identity (`l5d-client-id` from pod-local proxy):** Enforced by [`require_infra_event_producer()`](../src/compliance_bridge/auth.py) on `POST /v1/infra/events` and [`require_audit_ingest_producer()`](../src/compliance_bridge/auth.py) on `POST /v1/audit/ingest`.
 - **Human operator identity ([`require_human_operator_identity()`](../src/compliance_bridge/auth.py)):** Enforced on `POST /v1/defer/{defer_id}/escalate` (WebAuthn mandatory in enforcing postures).
-- **Current unauthenticated read/stream routes (`POAM-2026-320`):** The Compliance Bridge `GET` and SSE routes listed in Section 2 and `GET /v1/telemetry/history` currently enforce **no** FastAPI application-layer authentication; GKE deployments restrict intra-mesh callers via Linkerd `AuthorizationPolicy`, while standalone/unmeshed deployments expose them without app-layer auth until remediated or retired under [`POAM-2026-320`](POAM.md) (starting with `GET /v1/oscal/assessment-results`).
+- **Current unauthenticated read/stream routes (`POAM-2026-320`):** Eleven remaining Compliance Bridge `GET`/SSE route paths (`10` distinct endpoints: Section 2's remaining unauthenticated read/stream routes plus `GET /v1/telemetry/history`, `GET /v1/prompts/{name}`, `GET /v1/evidence/verify`, `GET /v1/audit/status/{audit_id}`, `GET /v1/compliance/cm6`, and alias `GET /v1/config/cm6`) currently enforce **no** FastAPI application-layer authentication; GKE deployments restrict intra-mesh callers via Linkerd `AuthorizationPolicy`, while standalone/unmeshed deployments expose them without app-layer auth until remediated or retired under [`POAM-2026-320`](POAM.md) (`GET /v1/oscal/assessment-results` now enforces `require_internal_token()`, with `GET /v1/prompts/{name}` and `GET /v1/evidence/verify` queued next).
 
 ---
 

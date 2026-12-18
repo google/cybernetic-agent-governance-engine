@@ -2045,6 +2045,7 @@ async def export_oscal_assessment_results(
             "one signed batch verifies with zero failures and zero declared gaps"
         ),
     ),
+    _token: str = Depends(require_internal_token),
 ) -> JSONResponse:
     """Generate an OSCAL Assessment Results document from live metrics.
 
