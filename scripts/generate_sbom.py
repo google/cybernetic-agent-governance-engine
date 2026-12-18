@@ -466,6 +466,52 @@ def validate_licenses(sbom: dict[str, Any]) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def _summarize_grype_match(match: dict[str, Any]) -> dict[str, Any]:
+    """Extract normalized vulnerability, package, score, and fix metadata from a Grype match."""
+    vuln = match.get("vulnerability")
+    vuln_dict = vuln if isinstance(vuln, dict) else {}
+    artifact = match.get("artifact")
+    artifact_dict = artifact if isinstance(artifact, dict) else {}
+
+    cvss_entries = vuln_dict.get("cvss")
+    scores: list[float] = []
+    if isinstance(cvss_entries, list):
+        for entry in cvss_entries:
+            if not isinstance(entry, dict):
+                continue
+            metrics = entry.get("metrics")
+            if not isinstance(metrics, dict):
+                continue
+            base_score = metrics.get("baseScore")
+            if base_score is None:
+                continue
+            try:
+                scores.append(float(base_score))
+            except (TypeError, ValueError):
+                continue
+
+    max_cvss = max(scores, default=0.0)
+    severity = str(vuln_dict.get("severity") or "UNKNOWN").upper()
+    fix = vuln_dict.get("fix")
+    fix_dict = fix if isinstance(fix, dict) else {}
+    raw_versions = fix_dict.get("versions")
+    fix_versions = (
+        [str(v) for v in raw_versions] if isinstance(raw_versions, list) else []
+    )
+    fix_state = str(fix_dict.get("state") or "unknown")
+    is_critical = max_cvss >= CRITICAL_CVSS_THRESHOLD or severity == "CRITICAL"
+    return {
+        "id": str(vuln_dict.get("id") or "unknown"),
+        "severity": severity,
+        "max_cvss": max_cvss,
+        "package": str(artifact_dict.get("name") or "unknown"),
+        "version": str(artifact_dict.get("version") or "?"),
+        "fix_versions": fix_versions,
+        "fix_state": fix_state,
+        "is_critical": is_critical,
+    }
+
+
 def run_grype_scan(sbom_path: Path) -> tuple[list[dict[str, Any]], bool]:
     """
     Run Grype vulnerability scan against the SBOM file.
@@ -490,24 +536,28 @@ def run_grype_scan(sbom_path: Path) -> tuple[list[dict[str, Any]], bool]:
 
         grype_output = json.loads(result.stdout)
         matches = grype_output.get("matches", [])
-        has_critical = any(
-            float(
-                m.get("vulnerability", {})
-                .get("cvss", [{}])[0]
-                .get("metrics", {})
-                .get("baseScore", 0)
-            )
-            >= CRITICAL_CVSS_THRESHOLD
-            or m.get("vulnerability", {}).get("severity", "").upper() == "CRITICAL"
-            for m in matches
-            if m.get("vulnerability", {}).get("cvss")
-            or m.get("vulnerability", {}).get("severity", "").upper() == "CRITICAL"
-        )
+        summarized = [_summarize_grype_match(m) for m in matches if isinstance(m, dict)]
+        has_critical = any(item["is_critical"] for item in summarized)
         logger.info(
             "Grype scan complete: %d vulnerabilities found, critical=%s",
             len(matches),
             has_critical,
         )
+        for item in summarized:
+            fix_desc = (
+                ", ".join(item["fix_versions"]) if item["fix_versions"] else "none"
+            )
+            log_fn = logger.error if item["is_critical"] else logger.warning
+            log_fn(
+                "  Grype match: id=%s severity=%s max_cvss=%.1f package=%s==%s fix_state=%s fix_versions=[%s]",
+                item["id"],
+                item["severity"],
+                item["max_cvss"],
+                item["package"],
+                item["version"],
+                item["fix_state"],
+                fix_desc,
+            )
         return matches, has_critical
 
     except FileNotFoundError:
@@ -682,6 +732,25 @@ def generate_summary_report(
         lines.append(
             "✅ **No vulnerabilities detected** (or Grype not available — see POAM-010)."
         )
+        lines.append("")
+    else:
+        lines += [
+            "### Matched Vulnerabilities",
+            "",
+            "| Vulnerability | Severity | Max CVSS | Package | Version | Fix State | Fix Versions |",
+            "|---------------|----------|----------|---------|---------|-----------|--------------|",
+        ]
+        for match in vulnerabilities:
+            if not isinstance(match, dict):
+                continue
+            item = _summarize_grype_match(match)
+            fix_desc = (
+                ", ".join(item["fix_versions"]) if item["fix_versions"] else "none"
+            )
+            lines.append(
+                f"| `{item['id']}` | {item['severity']} | {item['max_cvss']:.1f} "
+                f"| `{item['package']}` | {item['version']} | {item['fix_state']} | `{fix_desc}` |"
+            )
         lines.append("")
 
     if license_violations:

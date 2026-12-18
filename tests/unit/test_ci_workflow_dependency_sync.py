@@ -246,4 +246,101 @@ def test_generate_summary_report_supports_cyclonedx_16_tools_object(
     assert "| **Format** | CycloneDX 1.6 |" in rendered
 
 
+def test_run_grype_scan_logs_matched_cve_package_and_fix_details(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`run_grype_scan` logs matched CVE/package/fix details and handles empty CVSS lists."""
+    import logging
+
+    from scripts.generate_sbom import run_grype_scan
+
+    sbom_file = tmp_path / "python-deps.cdx.json"
+    sbom_file.write_text(
+        '{"bomFormat": "CycloneDX", "components": []}', encoding="utf-8"
+    )
+
+    grype_payload = {
+        "matches": [
+            {
+                "vulnerability": {
+                    "id": "CVE-2026-99999",
+                    "severity": "Critical",
+                    "cvss": [],
+                    "fix": {"state": "fixed", "versions": ["2.0.1"]},
+                },
+                "artifact": {"name": "example-pkg", "version": "1.2.3"},
+            },
+            {
+                "vulnerability": {
+                    "id": "GHSA-xxxx-yyyy-zzzz",
+                    "severity": "High",
+                    "cvss": [{"metrics": {"baseScore": 7.5}}],
+                    "fix": {"state": "not-fixed", "versions": []},
+                },
+                "artifact": {"name": "other-pkg", "version": "0.9.0"},
+            },
+        ]
+    }
+    proc = subprocess.CompletedProcess(
+        args=["grype"],
+        returncode=1,
+        stdout=json.dumps(grype_payload),
+        stderr="",
+    )
+    with (
+        caplog.at_level(logging.INFO, logger="CAGE.SBOM"),
+        patch("scripts.generate_sbom.subprocess.run", return_value=proc),
+    ):
+        matches, has_critical = run_grype_scan(sbom_file)
+
+    assert len(matches) == 2
+    assert has_critical is True
+    assert "CVE-2026-99999" in caplog.text
+    assert "example-pkg==1.2.3" in caplog.text
+    assert "fix_state=fixed fix_versions=[2.0.1]" in caplog.text
+    assert "GHSA-xxxx-yyyy-zzzz" in caplog.text
+    assert "other-pkg==0.9.0" in caplog.text
+    assert "fix_state=not-fixed fix_versions=[none]" in caplog.text
+
+
+def test_generate_summary_report_lists_matched_vulnerabilities(tmp_path: Path) -> None:
+    """`generate_summary_report` renders matched CVEs, packages, and fix state in Markdown."""
+    from scripts.generate_sbom import generate_summary_report
+
+    cdx = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "metadata": {
+            "component": {"name": "cage"},
+            "timestamp": "2026-12-18T15:00:00Z",
+        },
+        "components": [{"name": "example-pkg", "version": "1.2.3", "type": "library"}],
+    }
+    vulns = [
+        {
+            "vulnerability": {
+                "id": "CVE-2026-99999",
+                "severity": "Critical",
+                "cvss": [{"metrics": {"baseScore": 9.8}}],
+                "fix": {"state": "fixed", "versions": ["2.0.1"]},
+            },
+            "artifact": {"name": "example-pkg", "version": "1.2.3"},
+        }
+    ]
+    summary = generate_summary_report(
+        sbom=cdx,
+        vulnerabilities=vulns,
+        license_violations=[],
+        output_dir=tmp_path,
+        sbom_filename="python-deps-2026-12-18.cdx.json",
+        dry_run=False,
+    )
+    rendered = summary.read_text(encoding="utf-8")
+    assert "### Matched Vulnerabilities" in rendered
+    assert "`CVE-2026-99999`" in rendered
+    assert "`example-pkg`" in rendered
+    assert "9.8" in rendered
+    assert "`2.0.1`" in rendered
+
+
 # Regression coverage binding: POAM-2026-221
