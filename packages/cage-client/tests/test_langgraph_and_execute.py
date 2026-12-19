@@ -1513,3 +1513,19 @@ def test_lazy_langgraph_loader_raises_actionable_import_error_when_missing(
     with pytest.raises(ImportError, match="langgraph>=1.0.0") as exc_info:
         lg_mod._load_langgraph_symbol("langgraph.types", "Command")
     assert "langchain-core>=1.0.0" in str(exc_info.value)
+
+
+def test_lazy_langgraph_exports_support_attribute_lookup_and_monkeypatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """POAM-2026-321: PEP 562 __getattr__ lets callers inspect/monkeypatch lazy symbols."""
+    from cage_client import langgraph as lg_mod
+
+    assert lg_mod.Command is Command
+    assert lg_mod.ToolMessage is ToolMessage
+    monkeypatch.setattr(
+        lg_mod,
+        "get_config",
+        lambda: {"configurable": {"thread_id": "thread-pep562"}},
+    )
+    assert lg_mod._thread_id_from_langgraph() == "thread-pep562"

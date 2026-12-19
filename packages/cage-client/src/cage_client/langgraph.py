@@ -45,6 +45,14 @@ if TYPE_CHECKING:
     from langgraph.types import Command
 
 
+_LAZY_LANGGRAPH_EXPORTS: dict[str, tuple[str, str]] = {
+    "ToolMessage": ("langchain_core.messages", "ToolMessage"),
+    "get_config": ("langgraph.config", "get_config"),
+    "Command": ("langgraph.types", "Command"),
+    "interrupt": ("langgraph.types", "interrupt"),
+}
+
+
 def _load_langgraph_symbol(module_name: str, attr_name: str) -> Any:
     """Lazily import a peer LangGraph/LangChain symbol (POAM-2026-321)."""
     try:
@@ -57,8 +65,24 @@ def _load_langgraph_symbol(module_name: str, attr_name: str) -> Any:
     return getattr(module, attr_name)
 
 
+def _resolve_langgraph_symbol(attr_name: str) -> Any:
+    """Return patched module attribute if present, else lazy-load from peer package."""
+    if attr_name in globals():
+        return globals()[attr_name]
+    module_name, symbol_name = _LAZY_LANGGRAPH_EXPORTS[attr_name]
+    return _load_langgraph_symbol(module_name, symbol_name)
+
+
+def __getattr__(name: str) -> Any:
+    """Expose lazy LangGraph symbols (PEP 562) without eager import at module load."""
+    target = _LAZY_LANGGRAPH_EXPORTS.get(name)
+    if target is not None:
+        return _load_langgraph_symbol(*target)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 def _command(**kwargs: Any) -> Command[Any]:
-    return _load_langgraph_symbol("langgraph.types", "Command")(**kwargs)
+    return _resolve_langgraph_symbol("Command")(**kwargs)
 
 
 class SyncStateNode(Protocol):
@@ -240,7 +264,7 @@ def _approved_token_from_state(
 
 def _thread_id_from_langgraph() -> str | None:
     try:
-        cfg = _load_langgraph_symbol("langgraph.config", "get_config")()
+        cfg = _resolve_langgraph_symbol("get_config")()
     except RuntimeError:
         return None
     thread_id = (cfg.get("configurable") or {}).get("thread_id")
@@ -688,7 +712,7 @@ def approval_park_node(
         active_interrupt = (
             interrupt_fn
             if interrupt_fn is not None
-            else _load_langgraph_symbol("langgraph.types", "interrupt")
+            else _resolve_langgraph_symbol("interrupt")
         )
         resumed = active_interrupt(payload)
 
@@ -781,7 +805,7 @@ def _make_tool_message(*, content: str, tool_call_id: str, name: str) -> ToolMes
     }
     if tool_call_id:
         kwargs["id"] = f"cage-tool:{tool_call_id}"
-    return _load_langgraph_symbol("langchain_core.messages", "ToolMessage")(**kwargs)
+    return _resolve_langgraph_symbol("ToolMessage")(**kwargs)
 
 
 def _paired_tool_messages(
@@ -814,7 +838,7 @@ def _find_target_tool_calls(
         return None, []
     trailing_call_ids: set[str] = set()
     idx = len(messages) - 1
-    tool_msg_cls = _load_langgraph_symbol("langchain_core.messages", "ToolMessage")
+    tool_msg_cls = _resolve_langgraph_symbol("ToolMessage")
     while idx >= 0 and isinstance(messages[idx], tool_msg_cls):
         tcid = _non_blank_str(getattr(messages[idx], "tool_call_id", None))
         if tcid is not None:
