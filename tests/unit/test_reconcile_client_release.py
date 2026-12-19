@@ -194,17 +194,17 @@ def test_lagging_latest_within_grace_records_status_without_failing(
             "latest": "sha256:060",
         },
     )
-    # 24h lag < 168h grace
+    # 600h lag < 672h default grace (still inside 28-day migration window)
     findings, report = rec.reconcile_client_release(
         repo_root=repo,
-        latest_grace_hours=168.0,
-        now_epoch=tag_epoch + 24 * 3600,
+        latest_grace_hours=rec.DEFAULT_LATEST_GRACE_HOURS,
+        now_epoch=tag_epoch + 600 * 3600,
         http_client=client,
     )
     assert findings == []
     assert report["ghcr"]["latest_status"] == "lagging"
     assert report["ghcr"]["latest_resolved_tag"] == "client-v0.6.0"
-    assert report["ghcr"]["lag_hours"] == 24.0
+    assert report["ghcr"]["lag_hours"] == 600.0
     assert "promote_client_latest=true" in report["ghcr"]["promote_command"]
 
 
@@ -226,11 +226,11 @@ def test_lagging_latest_past_grace_fails_and_opens_tracking_issue(
             "latest": "sha256:060",
         },
     )
-    # 170h lag >= 168h grace -> emits finding + opens issue
+    # 674h lag >= 672h default grace -> emits finding + opens issue
     findings, report = rec.reconcile_client_release(
         repo_root=repo,
-        latest_grace_hours=168.0,
-        now_epoch=tag_epoch + 170 * 3600,
+        latest_grace_hours=rec.DEFAULT_LATEST_GRACE_HOURS,
+        now_epoch=tag_epoch + 674 * 3600,
         http_client=client,
     )
     assert [f.code for f in findings] == ["GHCR_CLIENT_LATEST_LAGGING"]
@@ -326,6 +326,11 @@ def test_client_reconciler_workflow_follows_security_invariants() -> None:
     assert rec_wf["permissions"] == {}
     assert rec_wf["concurrency"]["cancel-in-progress"] is False
     job = rec_wf["jobs"]["reconcile-client-release"]
+    assert (
+        on_block["workflow_dispatch"]["inputs"]["latest_grace_hours"]["default"]
+        == "672"
+    )
+    assert rec.DEFAULT_LATEST_GRACE_HOURS == 672.0
     assert job["permissions"] == {
         "contents": "read",
         "packages": "read",

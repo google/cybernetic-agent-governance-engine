@@ -32,7 +32,8 @@ unnoticed silently:
    ``:latest`` points to an older manifest digest, identifies which released
    ``client-v*`` tag ``:latest`` matches, records the lag duration against the
    latest ``client-v*`` tag timestamp, and emits ``GHCR_CLIENT_LATEST_LAGGING``
-   once the lag reaches ``--latest-grace-hours`` (default ``168`` = 7 days).
+   once the lag reaches ``--latest-grace-hours`` (default ``672`` = 28 days, aligning
+   with multi-week breaking-release migration windows such as ``SDK-06``).
 3. **Durable GitHub issue sink (``--sync-github-issue``):** Opens/updates a
    trusted-actor issue labeled ``client-release-drift`` with the exact
    promotion command when findings exist and closes it once ``:latest`` is
@@ -65,7 +66,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_REPO = "google/cybernetic-agent-governance-engine"
-DEFAULT_LATEST_GRACE_HOURS = 168.0
+DEFAULT_LATEST_GRACE_HOURS = 672.0
 DEFAULT_ISSUE_LABEL = "client-release-drift"
 DEFAULT_ISSUE_LABEL_COLOR = "d93f0b"
 DEFAULT_ISSUE_LABEL_DESCRIPTION = (
