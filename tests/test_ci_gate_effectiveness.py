@@ -2135,7 +2135,14 @@ def test_publish_client_sdk_tag_version_guard_and_per_tag_scoping(
             f"got {proc.returncode}: {proc.stdout} {proc.stderr}"
         )
 
-    # GHCR push steps scoped per package + workflow_dispatch
+    # Build & GHCR push steps scoped per package + workflow_dispatch and suppressed during promote_client_latest runs
+    build_client_if = str(
+        by_name["Build CAGE Client SDK Wheel & Sdist (Two-Phase Smoke)"]["if"]
+    )
+    assert "refs/tags/client-v" in build_client_if
+    assert "workflow_dispatch" in build_client_if
+    assert "!inputs.promote_client_latest" in build_client_if
+
     ghcr_client = by_name["Publish CAGE Client SDK to GitHub Packages (GHCR)"]
     ghcr_client_if = str(ghcr_client["if"])
     assert "workflow_dispatch" in ghcr_client_if
@@ -2245,11 +2252,12 @@ def test_publish_client_sdk_tag_version_guard_and_per_tag_scoping(
     assert 'docker push "${CONF_IMAGE}:${CONF_VERSION}"' in ghcr_conf_run
     assert 'docker push "${CONF_IMAGE}:latest"' in ghcr_conf_run
 
-    # PyPI publish steps scoped strictly to their own release tag (never cross-published or dispatched)
+    # PyPI publish steps scoped strictly to tag push events (never cross-published or dispatched)
     pypi_client_if = str(
         by_name["Publish cage-client to PyPI (OIDC Trusted Publishing)"]["if"]
     )
     assert "vars.PYPI_TRUSTED_PUBLISHING_ENABLED == 'true'" in pypi_client_if
+    assert "github.event_name == 'push'" in pypi_client_if
     assert "startsWith(github.ref, 'refs/tags/client-v')" in pypi_client_if
     assert "conformance-v" not in pypi_client_if
     assert "workflow_dispatch" not in pypi_client_if
@@ -2258,24 +2266,217 @@ def test_publish_client_sdk_tag_version_guard_and_per_tag_scoping(
         by_name["Publish cage-conformance to PyPI (OIDC Trusted Publishing)"]["if"]
     )
     assert "vars.PYPI_TRUSTED_PUBLISHING_ENABLED == 'true'" in pypi_conf_if
+    assert "github.event_name == 'push'" in pypi_conf_if
     assert "startsWith(github.ref, 'refs/tags/conformance-v')" in pypi_conf_if
     assert "client-v" not in pypi_conf_if
     assert "workflow_dispatch" not in pypi_conf_if
 
-    # GitHub Release attachment scoped strictly to matching tag's dist/* via gh release
+    # GitHub Release attachment scoped strictly to tag push events without `--clobber`
+    # so workflow_dispatch (with promote_client_latest=true OR false) cannot clobber assets.
     rel_client = by_name["Attach cage-client Wheels to GitHub Release"]
-    assert rel_client["if"] == "startsWith(github.ref, 'refs/tags/client-v')"
+    rel_client_if = str(rel_client["if"])
+    assert "github.event_name == 'push'" in rel_client_if
+    assert "startsWith(github.ref, 'refs/tags/client-v')" in rel_client_if
     assert "gh release " in rel_client["run"]
+    assert "--clobber" not in rel_client["run"]
     assert "packages/cage-client/dist/*" in rel_client["run"]
     assert "cage-conformance" not in rel_client["run"]
     assert "${{" not in rel_client["run"]
 
     rel_conf = by_name["Attach cage-conformance Wheels to GitHub Release"]
-    assert rel_conf["if"] == "startsWith(github.ref, 'refs/tags/conformance-v')"
+    rel_conf_if = str(rel_conf["if"])
+    assert "github.event_name == 'push'" in rel_conf_if
+    assert "startsWith(github.ref, 'refs/tags/conformance-v')" in rel_conf_if
     assert "gh release " in rel_conf["run"]
+    assert "--clobber" not in rel_conf["run"]
     assert "packages/cage-conformance/dist/*" in rel_conf["run"]
     assert "cage-client" not in rel_conf["run"]
     assert "${{" not in rel_conf["run"]
+
+    # Behavioral check of the real `if:` expressions across push vs. tag-ref dispatch.
+    # Forbid `== false` / `== 'false'` on `inputs.promote_client_latest` (where unset
+    # push coercion differs from negation) and evaluate every gated step directly.
+    import ast as _ast
+
+    for step_name, step in by_name.items():
+        if "if" not in step:
+            continue
+        cond_raw = str(step["if"])
+        assert "promote_client_latest ==" not in cond_raw, (
+            f"{step_name!r} compares promote_client_latest directly instead of negating: {cond_raw}"
+        )
+
+    def _eval_gha_if(
+        expr: str,
+        *,
+        event_name: str,
+        git_ref: str,
+        promote: bool | None,
+        pypi_enabled: str = "",
+    ) -> bool:
+        py_src = (
+            expr.replace("&&", " and ")
+            .replace("||", " or ")
+            .replace("!startsWith(", "not startsWith(")
+            .replace("!inputs.", "not inputs.")
+            .replace("true", "True")
+            .replace("false", "False")
+        )
+        tree = _ast.parse(py_src, mode="eval")
+        ctx: dict[str, Any] = {
+            "github": type("_GH", (), {"event_name": event_name, "ref": git_ref})(),
+            "inputs": type("_IN", (), {"promote_client_latest": promote})(),
+            "vars": type(
+                "_VA", (), {"PYPI_TRUSTED_PUBLISHING_ENABLED": pypi_enabled}
+            )(),
+            "startsWith": lambda s, p: str(s).startswith(str(p)),
+        }
+
+        def _walk(node: _ast.AST) -> Any:
+            if isinstance(node, _ast.Expression):
+                return _walk(node.body)
+            if isinstance(node, _ast.Constant):
+                return node.value
+            if isinstance(node, _ast.Name):
+                return ctx[node.id]
+            if isinstance(node, _ast.Attribute):
+                return getattr(_walk(node.value), node.attr)
+            if isinstance(node, _ast.Call):
+                fn = _walk(node.func)
+                return fn(*[_walk(a) for a in node.args])
+            if isinstance(node, _ast.UnaryOp) and isinstance(node.op, _ast.Not):
+                return not bool(_walk(node.operand))
+            if isinstance(node, _ast.BoolOp):
+                if isinstance(node.op, _ast.And):
+                    return all(bool(_walk(v)) for v in node.values)
+                if isinstance(node.op, _ast.Or):
+                    return any(bool(_walk(v)) for v in node.values)
+            if isinstance(node, _ast.Compare) and len(node.ops) == 1:
+                left = _walk(node.left)
+                right = _walk(node.comparators[0])
+                if isinstance(node.ops[0], _ast.Eq):
+                    return bool(left == right)
+            raise AssertionError(f"Unsupported GHA AST node in {expr!r}: {node!r}")
+
+        return bool(_walk(tree))
+
+    client_tag_steps = (
+        "Build CAGE Client SDK Wheel & Sdist (Two-Phase Smoke)",
+        "Publish CAGE Client SDK to GitHub Packages (GHCR)",
+        "Attach cage-client Wheels to GitHub Release",
+    )
+    conformance_tag_steps = (
+        "Build CAGE Conformance Verifier Wheel & Sdist (Two-Phase Smoke)",
+        "Publish CAGE Conformance Verifier to GitHub Packages (GHCR)",
+        "Upload cage-conformance SBOM artifact",
+        "Attach cage-conformance Wheels to GitHub Release",
+    )
+    all_gated_build_release_steps = (
+        *client_tag_steps,
+        *conformance_tag_steps,
+        "Publish cage-client to PyPI (OIDC Trusted Publishing)",
+        "Publish cage-conformance to PyPI (OIDC Trusted Publishing)",
+    )
+
+    # 1. Tag push `client-v0.7.0` (inputs unset -> None): all client steps run, promote skipped
+    for s in client_tag_steps:
+        assert _eval_gha_if(
+            str(by_name[s]["if"]),
+            event_name="push",
+            git_ref="refs/tags/client-v0.7.0",
+            promote=None,
+        ), s
+    for s in conformance_tag_steps:
+        assert not _eval_gha_if(
+            str(by_name[s]["if"]),
+            event_name="push",
+            git_ref="refs/tags/client-v0.7.0",
+            promote=None,
+        ), s
+    assert not _eval_gha_if(
+        promote_if,
+        event_name="push",
+        git_ref="refs/tags/client-v0.7.0",
+        promote=None,
+    )
+
+    # 2. Tag push `conformance-v0.5.0`: all conformance steps run, promote skipped
+    for s in conformance_tag_steps:
+        assert _eval_gha_if(
+            str(by_name[s]["if"]),
+            event_name="push",
+            git_ref="refs/tags/conformance-v0.5.0",
+            promote=None,
+        ), s
+
+    # 3. workflow_dispatch with promote_client_latest=True (branch or tag ref):
+    # ONLY Promote runs; ALL build/push/SBOM/PyPI/Attach steps are skipped.
+    for ref in (
+        "refs/heads/main",
+        "refs/tags/client-v0.7.0",
+        "refs/tags/conformance-v0.5.0",
+    ):
+        for s in all_gated_build_release_steps:
+            assert not _eval_gha_if(
+                str(by_name[s]["if"]),
+                event_name="workflow_dispatch",
+                git_ref=ref,
+                promote=True,
+                pypi_enabled="true",
+            ), f"{s} unexpectedly enabled on promote dispatch at {ref}"
+        assert _eval_gha_if(
+            promote_if,
+            event_name="workflow_dispatch",
+            git_ref=ref,
+            promote=True,
+        )
+
+    # 4. workflow_dispatch on a tag ref with promote_client_latest=False:
+    # NEVER rebuilds, re-pushes, or clobbers released assets (guaranteed no-op).
+    for tag_ref in ("refs/tags/client-v0.7.0", "refs/tags/conformance-v0.5.0"):
+        for s in all_gated_build_release_steps:
+            assert not _eval_gha_if(
+                str(by_name[s]["if"]),
+                event_name="workflow_dispatch",
+                git_ref=tag_ref,
+                promote=False,
+                pypi_enabled="true",
+            ), f"{s} unexpectedly enabled on non-promote tag dispatch at {tag_ref}"
+        assert not _eval_gha_if(
+            promote_if,
+            event_name="workflow_dispatch",
+            git_ref=tag_ref,
+            promote=False,
+        )
+
+    # 5. workflow_dispatch on main with promote_client_latest=False builds & pushes
+    # GHCR `:${VERSION}` only, never touching Release Attach / PyPI / Promote `:latest`.
+    for s in (
+        "Build CAGE Client SDK Wheel & Sdist (Two-Phase Smoke)",
+        "Publish CAGE Client SDK to GitHub Packages (GHCR)",
+        "Build CAGE Conformance Verifier Wheel & Sdist (Two-Phase Smoke)",
+        "Publish CAGE Conformance Verifier to GitHub Packages (GHCR)",
+        "Upload cage-conformance SBOM artifact",
+    ):
+        assert _eval_gha_if(
+            str(by_name[s]["if"]),
+            event_name="workflow_dispatch",
+            git_ref="refs/heads/main",
+            promote=False,
+        ), s
+    for s in (
+        "Attach cage-client Wheels to GitHub Release",
+        "Attach cage-conformance Wheels to GitHub Release",
+        "Publish cage-client to PyPI (OIDC Trusted Publishing)",
+        "Publish cage-conformance to PyPI (OIDC Trusted Publishing)",
+    ):
+        assert not _eval_gha_if(
+            str(by_name[s]["if"]),
+            event_name="workflow_dispatch",
+            git_ref="refs/heads/main",
+            promote=False,
+            pypi_enabled="true",
+        ), s
 
 
 def test_ci_conformance_oidc_attest_smoke_job_is_enforcing_and_fork_safe() -> None:

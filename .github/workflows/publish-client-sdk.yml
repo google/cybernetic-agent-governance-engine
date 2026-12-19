@@ -141,14 +141,14 @@ jobs:
 
       - name: Build CAGE Client SDK Wheel & Sdist (Two-Phase Smoke)
         if: >-
-          startsWith(github.ref, 'refs/tags/client-v') ||
-          (github.event_name == 'workflow_dispatch' && !inputs.promote_client_latest)
+          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/client-v')) ||
+          (github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') && !inputs.promote_client_latest)
         run: bash scripts/smoke_test_client_wheel.sh
 
       - name: Build CAGE Conformance Verifier Wheel & Sdist (Two-Phase Smoke)
         if: >-
-          startsWith(github.ref, 'refs/tags/conformance-v') ||
-          (github.event_name == 'workflow_dispatch' && !inputs.promote_client_latest)
+          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/conformance-v')) ||
+          (github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') && !inputs.promote_client_latest)
         env:
           COMMIT_SHA: ${{ github.sha }}
         run: bash scripts/smoke_test_conformance_wheel.sh
@@ -169,8 +169,8 @@ jobs:
       # `:latest` promotion runs only via the opt-in workflow_dispatch step below.
       - name: Publish CAGE Client SDK to GitHub Packages (GHCR)
         if: >-
-          startsWith(github.ref, 'refs/tags/client-v') ||
-          (github.event_name == 'workflow_dispatch' && !inputs.promote_client_latest)
+          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/client-v')) ||
+          (github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') && !inputs.promote_client_latest)
         env:
           COMMIT_SHA: ${{ github.sha }}
         run: |
@@ -250,8 +250,8 @@ jobs:
 
       - name: Publish CAGE Conformance Verifier to GitHub Packages (GHCR)
         if: >-
-          startsWith(github.ref, 'refs/tags/conformance-v') ||
-          (github.event_name == 'workflow_dispatch' && !inputs.promote_client_latest)
+          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/conformance-v')) ||
+          (github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') && !inputs.promote_client_latest)
         env:
           COMMIT_SHA: ${{ github.sha }}
         run: |
@@ -301,8 +301,8 @@ jobs:
 
       - name: Upload cage-conformance SBOM artifact
         if: >-
-          startsWith(github.ref, 'refs/tags/conformance-v') ||
-          (github.event_name == 'workflow_dispatch' && !inputs.promote_client_latest)
+          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/conformance-v')) ||
+          (github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') && !inputs.promote_client_latest)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-cage-conformance-${{ github.sha }}
@@ -312,39 +312,39 @@ jobs:
       # Intentionally disabled: PYPI_TRUSTED_PUBLISHING_ENABLED is left unset by policy
       # (see SECURITY.md § Package Distribution Channels — GitHub Releases & GHCR only).
       - name: Publish cage-client to PyPI (OIDC Trusted Publishing)
-        if: vars.PYPI_TRUSTED_PUBLISHING_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/client-v')
+        if: vars.PYPI_TRUSTED_PUBLISHING_ENABLED == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/client-v')
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: packages/cage-client/dist/
           skip-existing: true
 
       - name: Publish cage-conformance to PyPI (OIDC Trusted Publishing)
-        if: vars.PYPI_TRUSTED_PUBLISHING_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/conformance-v')
+        if: vars.PYPI_TRUSTED_PUBLISHING_ENABLED == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/conformance-v')
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: packages/cage-conformance/dist/
           skip-existing: true
 
       - name: Attach cage-client Wheels to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/client-v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/client-v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" packages/cage-client/dist/* --clobber
+            gh release upload "$RELEASE_TAG" packages/cage-client/dist/*
           else
             gh release create "$RELEASE_TAG" packages/cage-client/dist/* --generate-notes
           fi
 
       - name: Attach cage-conformance Wheels to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/conformance-v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/conformance-v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" packages/cage-conformance/dist/* --clobber
+            gh release upload "$RELEASE_TAG" packages/cage-conformance/dist/*
           else
             gh release create "$RELEASE_TAG" packages/cage-conformance/dist/* --generate-notes
           fi
