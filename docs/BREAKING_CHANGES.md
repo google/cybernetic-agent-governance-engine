@@ -1542,4 +1542,14 @@ Retires dormant AgentSight frontend, compose, Terraform, IAM, mesh, and infrastr
 
 ---
 
-**Last updated:** December 3, 2026
+## Unreleased — `cage-client` `0.7.0`: `[langgraph]` & `[all]` Extras Retired (`POAM-2026-321`)
+
+[`packages/cage-client/`](../packages/cage-client/) `0.7.0` (`#1146` `2898755a`, pending `client-v0.7.0` release tag cut) removes the `[langgraph]` and `[all]` optional dependency declarations from [`packages/cage-client/pyproject.toml`](../packages/cage-client/pyproject.toml) while keeping [`cage_client/langgraph.py`](../packages/cage-client/src/cage_client/langgraph.py) operational through lazy runtime imports when deployers bring their own `langgraph>=1.0.0` and `langchain-core>=1.0.0`.
+
+| Item | Area | Clean Break Description | Architectural Rationale | Failure Mode on Stale Caller |
+|---|---|---|---|---|
+| **SDK-06** | `cage-client` `0.7.0` `[langgraph]` & `[all]` extras removal and lazy LangGraph imports ([`pyproject.toml`](../packages/cage-client/pyproject.toml), [`langgraph.py`](../packages/cage-client/src/cage_client/langgraph.py)) | Drops `langgraph` (`["langgraph>=1.0.0", "langchain-core>=1.0.0"]`) and `all` (`["cage-client[langgraph,http2]"]`) from `[project.optional-dependencies]`, leaving bare runtime dependencies (`httpx`, `pydantic`, `cryptography`) and `[http2]` (`h2`). Converts `ToolMessage`, `get_config`, `Command`, and `interrupt` in [`cage_client/langgraph.py`](../packages/cage-client/src/cage_client/langgraph.py) to lazy PEP 562 module resolution (`_load_langgraph_symbol()`, `_resolve_langgraph_symbol()`, `__getattr__`). | Published `cage-client[langgraph]` locked unpatched `orjson==3.12.0` (`CVE-2026-111186`, `CVE-2026-120506` Critical `9.8`, `CVE-2026-120505`, `CVE-2026-111182`, `CVE-2026-111189`) with upstream maintainer activity ended (CERT/CC VU#691395). Removing both extras removes `orjson` from `cage-client`'s published closure while preserving `cage_client.langgraph` for deployers who manage LangGraph directly. | 1. **Resolving `cage-client[langgraph]` or `cage-client[all]`:** upgrading to `0.7.0` fails extra resolution or drops/warns on nonexistent extras (`package 'cage-client' does not have an extra named 'langgraph'` / `'all'`), leaving `langgraph` and `h2` uninstalled under `[all]`. Replace `cage-client[all]` / `cage-client[langgraph]` with `cage-client` (or `cage-client[http2]`) plus explicit `langgraph>=1.0.0` and `langchain-core>=1.0.0` in the application's own dependencies. 2. **Invoking `cage_client.langgraph` without peer LangGraph:** `import cage_client.langgraph` succeeds cleanly, while resolving `Command` / `ToolMessage` / `get_config` / `interrupt` or executing node factories raises `ImportError` (`cage_client.langgraph requires peer dependency ... (install 'langgraph>=1.0.0' and 'langchain-core>=1.0.0' in your environment)`). |
+
+---
+
+**Last updated:** December 19, 2026
