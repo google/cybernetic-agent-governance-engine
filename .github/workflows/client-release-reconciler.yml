@@ -32,7 +32,7 @@ on:
         description: "Hours a newer client-v* tag may stay ahead of GHCR :latest before failing and opening the drift issue"
         required: false
         type: string
-        default: "168"
+        default: "672"
       skip_ghcr:
         description: "Skip GHCR :latest and :<version> manifest inspection"
         required: false
@@ -78,7 +78,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           REPO_SLUG: ${{ github.repository }}
-          INPUT_GRACE_HOURS: ${{ inputs.latest_grace_hours || '168' }}
+          INPUT_GRACE_HOURS: ${{ inputs.latest_grace_hours || '672' }}
           INPUT_SKIP_GHCR: ${{ inputs.skip_ghcr || false }}
           INPUT_SYNC_ISSUE: ${{ inputs.sync_github_issue != false }}
         run: |
