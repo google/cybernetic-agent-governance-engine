@@ -157,7 +157,7 @@ def test_nemo_freshness_ci_step_detects_non_actions_drift_and_missing_key(
 def test_wheel_smoke_triggers_and_lockfile_constraints() -> None:
     """Wheel smoke CI triggers must cover pyproject.toml, uv.lock, and advisor; scripts use uv constraints."""
     ci_data = yaml.safe_load(CI_YML_PATH.read_text(encoding="utf-8"))
-    client_diff_run = ci_data["jobs"]["client-sdk-wheel-smoke"]["steps"][1]["run"]
+    client_diff_run = ci_data["jobs"]["client-sdk-wheel-smoke-bare"]["steps"][1]["run"]
     for needle in ("pyproject.toml", "uv.lock", "src/governed_financial_advisor/"):
         assert needle in client_diff_run
 

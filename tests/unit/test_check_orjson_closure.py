@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-# Regression coverage binding: POAM-2026-311, POAM-2026-316
+# Regression coverage binding: POAM-2026-311, POAM-2026-316, POAM-2026-321
 
 """Self-enforcing closure & expiry gate tests for POAM-2026-311 and POAM-2026-316.
 
@@ -149,11 +149,14 @@ def test_cluster_membership_and_surface_sets_are_pinned() -> None:
             "langsmith",
         }
     )
-    assert gate.CLIENT_SDK_EXCLUDED_PACKAGES == frozenset(
-        {"langgraph-api", "langgraph-checkpoint-redis"}
-    )
-    assert gate.CLIENT_SDK_ALLOWED_ORJSON_PARENTS == frozenset(
-        {"langgraph-sdk", "langsmith"}
+    assert gate.CLIENT_SDK_EXCLUDED_PACKAGES == gate.EXCLUDED_CLUSTER_PACKAGES
+    assert gate.FORBIDDEN_CLIENT_SDK_SUPPRESSIONS == frozenset(
+        {
+            "PYSEC-2026-4405",
+            "PYSEC-2026-4403",
+            "PYSEC-2026-4406",
+            "PYSEC-2026-4404",
+        }
     )
     assert gate.PRODUCTION_IMAGE_DOCKERFILES == (
         "src/gateway/Dockerfile",
@@ -166,7 +169,6 @@ def test_cluster_membership_and_surface_sets_are_pinned() -> None:
             "CVE-2026-120506",
             "CVE-2026-111182",
             "CVE-2026-111189",
-            "CVE-2026-111186",
         }
     )
 
@@ -233,7 +235,13 @@ def test_pip_install_cluster_package_in_inference_stub_fails(copy: Path) -> None
 
 @pytest.mark.parametrize(
     "excluded_pkg",
-    ("langgraph-api", "langgraph-checkpoint-redis"),
+    (
+        "orjson",
+        "langgraph-api",
+        "langgraph-checkpoint-redis",
+        "langgraph-sdk",
+        "langsmith",
+    ),
 )
 def test_client_sdk_lockfile_pulling_excluded_pkg_fails(
     copy: Path, excluded_pkg: str
@@ -250,14 +258,18 @@ def test_client_sdk_lockfile_pulling_excluded_pkg_fails(
     )
 
 
-def test_client_sdk_base_install_pulling_langsmith_or_orjson_fails(copy: Path) -> None:
+def test_client_sdk_base_or_extra_pulling_langsmith_or_orjson_fails(copy: Path) -> None:
     client_lock = copy / "packages" / "cage-client" / "uv.lock"
     text = client_lock.read_text(encoding="utf-8")
     root = re.search(r'\[\[package\]\]\nname = "cage-client"\n', text)
     assert root is not None
     deps = text.index("dependencies = [\n", root.end()) + len("dependencies = [\n")
     client_lock.write_text(
-        text[:deps] + '    { name = "langsmith" },\n' + text[deps:],
+        text[:deps]
+        + '    { name = "langsmith" },\n'
+        + text[deps:]
+        + '\n[[package]]\nname = "langsmith"\nversion = "0.13.0"\ndependencies = [\n    { name = "orjson" },\n]\n'
+        + '\n[[package]]\nname = "orjson"\nversion = "3.12.0"\n',
         encoding="utf-8",
     )
     violations = gate.check(copy, as_of=_BEFORE_EXPIRY)
@@ -269,19 +281,29 @@ def test_client_sdk_base_install_pulling_langsmith_or_orjson_fails(copy: Path) -
     )
 
 
-def test_client_sdk_lockfile_new_direct_orjson_parent_fails(copy: Path) -> None:
+@pytest.mark.parametrize("parent_pkg", ("httpx", "langgraph-sdk"))
+def test_client_sdk_lockfile_any_direct_orjson_parent_fails(
+    copy: Path, parent_pkg: str
+) -> None:
     client_lock = copy / "packages" / "cage-client" / "uv.lock"
     text = client_lock.read_text(encoding="utf-8")
-    httpx_pkg = re.search(r'\[\[package\]\]\nname = "httpx"\n', text)
-    assert httpx_pkg is not None
-    deps = text.index("dependencies = [\n", httpx_pkg.end()) + len("dependencies = [\n")
+    if f'name = "{parent_pkg}"' in text:
+        pkg = re.search(rf'\[\[package\]\]\nname = "{parent_pkg}"\n', text)
+        assert pkg is not None
+        deps = text.index("dependencies = [\n", pkg.end()) + len("dependencies = [\n")
+        new_text = text[:deps] + '    { name = "orjson" },\n' + text[deps:]
+    else:
+        new_text = (
+            text
+            + f'\n[[package]]\nname = "{parent_pkg}"\nversion = "0.4.6"\ndependencies = [\n    {{ name = "orjson" }},\n]\n'
+        )
     client_lock.write_text(
-        text[:deps] + '    { name = "orjson" },\n' + text[deps:],
+        new_text + '\n[[package]]\nname = "orjson"\nversion = "3.12.0"\n',
         encoding="utf-8",
     )
     violations = gate.check(copy, as_of=_BEFORE_EXPIRY)
     assert any(
-        "packages/cage-client/uv.lock: httpx depends directly on orjson" in v
+        f"packages/cage-client/uv.lock: {parent_pkg} depends directly on orjson" in v
         for v in violations
     )
 
@@ -347,18 +369,30 @@ def test_stale_suppression_after_orjson_upgrade_fails_closed(copy: Path) -> None
     assert any("stale orjson suppression" in v for v in violations)
 
 
-def test_stale_suppression_after_client_sdk_orjson_upgrade_fails_closed(
+def test_reintroducing_client_sdk_orjson_suppression_fails_closed(
     copy: Path,
 ) -> None:
     _edit(
-        copy / "packages/cage-client/uv.lock",
-        'name = "orjson"\nversion = "3.12.0"',
-        'name = "orjson"\nversion = "3.13.1"',
+        copy / ".github/workflows/dependency-review.yml",
+        '"${RUNNER_TEMP}/client-sdk-venv/bin/python" -m pip_audit',
+        '"${RUNNER_TEMP}/client-sdk-venv/bin/python" -m pip_audit --ignore-vuln PYSEC-2026-4404',
     )
     violations = gate.check(copy, as_of=_BEFORE_EXPIRY)
     assert any(
-        "stale orjson suppression" in v and "packages/cage-client/uv.lock" in v
+        "stale client-sdk orjson suppression(s)" in v and "PYSEC-2026-4404" in v
         for v in violations
+    )
+
+    _edit(
+        copy / ".github/workflows/security-scan.yml",
+        '"${RUNNER_TEMP}/client-sdk-venv/bin/python" -m pip_audit \\\n',
+        '"${RUNNER_TEMP}/client-sdk-venv/bin/python" -m pip_audit \\\n            --ignore-vuln PYSEC-2026-4406 \\\n',
+    )
+    violations_sec = gate.check(copy, as_of=_BEFORE_EXPIRY)
+    assert any(
+        ".github/workflows/security-scan.yml: stale client-sdk orjson suppression(s)"
+        in v
+        for v in violations_sec
     )
 
 
@@ -386,31 +420,4 @@ def test_workflow_suppression_drift_or_missing_expiry_comment_fails(
         ".github/workflows/security-scan.yml: --ignore-vuln comment must record expiry 2027-01-15"
         in v
         for v in violations_no_expiry
-    )
-
-
-def test_client_sdk_workflow_suppression_drift_or_missing_finding_fails(
-    copy: Path,
-) -> None:
-    _edit(
-        copy / ".github/workflows/dependency-review.yml",
-        "            --ignore-vuln PYSEC-2026-4404",
-        "",
-    )
-    violations = gate.check(copy, as_of=_BEFORE_EXPIRY)
-    assert any(
-        ".github/workflows/dependency-review.yml: expected exact suppression set" in v
-        for v in violations
-    )
-
-    _edit(
-        copy / ".github/workflows/security-scan.yml",
-        "# expires 2027-01-15, POAM-2026-321:",
-        "# expires 2027-01-15, unlinked:",
-    )
-    violations_unlinked = gate.check(copy, as_of=_BEFORE_EXPIRY)
-    assert any(
-        ".github/workflows/security-scan.yml: --ignore-vuln comment must cite POAM-2026-321"
-        in v
-        for v in violations_unlinked
     )

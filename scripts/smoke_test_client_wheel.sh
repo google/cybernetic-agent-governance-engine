@@ -13,44 +13,22 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Built-wheel smoke gate for packages/cage-client:
-#   --mode bare-http2:
-#     Phase 1 (bare wheel, zero optional extras): proves `import cage_client` and
-#     the core standalone suite succeed with zero `langgraph`, `langchain_core`,
-#     `h2`, or `orjson`.
-#     Phase 2 (`[http2]` extra): proves `${WHEEL_PATH}[http2]` resolves `h2`
-#     with zero `langgraph`, `langchain_core`, or `orjson`, and passes the
-#     standalone suite against the built wheel.
-#   --mode full (default during POAM-2026-321 Stages 1-3 transition):
-#     Runs Phase 1 bare wheel plus legacy `[langgraph]` extra full suite.
+# Built-wheel smoke gate for packages/cage-client (POAM-2026-321):
+#   Phase 1 (bare wheel, zero optional extras): proves `import cage_client`,
+#   `import cage_client.langgraph`, and `tests/test_cage_client_standalone.py`
+#   succeed with zero `langgraph`, `langchain_core`, `h2`, or `orjson`, and that
+#   invoking lazy LangGraph runtime resolution without peer `langgraph` raises
+#   an explicit ImportError naming `langgraph>=1.0.0` / `langchain-core>=1.0.0`.
+#   Phase 2 (`[http2]` extra): proves `${WHEEL_PATH}[http2]` resolves `h2`
+#   with zero `langgraph`, `langchain_core`, or `orjson`, and passes the
+#   standalone suite against the built wheel.
 
 set -euo pipefail
 
-MODE="full"
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --mode)
-      MODE="${2:-}"
-      shift 2
-      ;;
-    --mode=*)
-      MODE="${1#*=}"
-      shift
-      ;;
-    *)
-      echo "Unknown argument: $1" >&2
-      exit 2
-      ;;
-  esac
-done
-
-case "$MODE" in
-  full|bare-http2) ;;
-  *)
-    echo "Unsupported --mode: $MODE (expected full or bare-http2)" >&2
-    exit 2
-    ;;
-esac
+if [[ $# -gt 0 ]]; then
+  echo "Unexpected arguments: $* (smoke_test_client_wheel.sh runs Bare + [http2] only)" >&2
+  exit 2
+fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT/packages/cage-client"
@@ -76,7 +54,8 @@ trap cleanup EXIT
 echo "=== Phase 1: bare wheel smoke (${WHEEL_PATH}, zero optional extras) ==="
 uv venv "$SMOKE_VENV"
 uv pip install --python "$SMOKE_VENV/bin/python" --constraint "$LOCK_CONSTRAINTS" "$WHEEL_PATH" pytest
-SMOKE_VENV="$SMOKE_VENV" CLIENT_VERSION="$CLIENT_VERSION" CHECK_NO_H2="$MODE" "$SMOKE_VENV/bin/python" -I - <<'EOF'
+SMOKE_VENV="$SMOKE_VENV" CLIENT_VERSION="$CLIENT_VERSION" "$SMOKE_VENV/bin/python" -I - <<'EOF'
+import importlib
 import importlib.util
 import os
 import pathlib
@@ -92,10 +71,7 @@ assert cage_client.__version__ == expected_version, cage_client.__version__
 assert smoke_venv in pkg_file.parents, (
     f"cage_client loaded from {pkg_file}, expected inside {smoke_venv}"
 )
-forbidden = ["langgraph", "langchain_core", "orjson"]
-if os.environ.get("CHECK_NO_H2") == "bare-http2":
-    forbidden.append("h2")
-for optional_mod in forbidden:
+for optional_mod in ("langgraph", "langchain_core", "h2", "orjson"):
     assert importlib.util.find_spec(optional_mod) is None, (
         f"bare wheel environment unexpectedly resolved optional dependency {optional_mod!r}"
     )
@@ -105,14 +81,25 @@ for optional_mod in forbidden:
 assert "cage_client.langgraph" not in sys.modules, (
     "import cage_client unexpectedly loaded cage_client.langgraph at top level"
 )
+
+# POAM-2026-321: cage_client.langgraph stays importable without langgraph installed,
+# while invoking its lazy runtime helper without peer dependencies fails cleanly.
+lg_mod = importlib.import_module("cage_client.langgraph")
+try:
+    lg_mod._load_langgraph_symbol("langgraph.types", "Command")
+except ImportError as exc:
+    msg = str(exc)
+    assert "langgraph>=1.0.0" in msg and "langchain-core>=1.0.0" in msg, msg
+else:
+    raise AssertionError("Expected ImportError when invoking lazy LangGraph loader without langgraph")
+
 print(f"Verified bare wheel: {pkg_file} version={cage_client.__version__}")
 EOF
 "$SMOKE_VENV/bin/pytest" tests/test_cage_client_standalone.py -v -o addopts="" -W ignore::pytest.PytestUnknownMarkWarning
 
-if [[ "$MODE" == "bare-http2" ]]; then
-  echo "=== Phase 2: [http2] extra smoke (${WHEEL_PATH}[http2], zero orjson/langgraph) ==="
-  uv pip install --python "$SMOKE_VENV/bin/python" --constraint "$LOCK_CONSTRAINTS" "${WHEEL_PATH}[http2]"
-  "$SMOKE_VENV/bin/python" -I - <<'EOF'
+echo "=== Phase 2: [http2] extra smoke (${WHEEL_PATH}[http2], zero orjson/langgraph) ==="
+uv pip install --python "$SMOKE_VENV/bin/python" --constraint "$LOCK_CONSTRAINTS" "${WHEEL_PATH}[http2]"
+"$SMOKE_VENV/bin/python" -I - <<'EOF'
 import importlib.util
 
 import h2
@@ -124,9 +111,4 @@ for excluded_mod in ("langgraph", "langchain_core", "orjson"):
     )
 print("Verified [http2] wheel: h2 present and langgraph/orjson absent")
 EOF
-  "$SMOKE_VENV/bin/pytest" tests/test_cage_client_standalone.py -v -o addopts="" -W ignore::pytest.PytestUnknownMarkWarning
-else
-  echo "=== Phase 2: [langgraph] extra smoke (${WHEEL_PATH}[langgraph]) ==="
-  uv pip install --python "$SMOKE_VENV/bin/python" --constraint "$LOCK_CONSTRAINTS" "${WHEEL_PATH}[langgraph]"
-  "$SMOKE_VENV/bin/pytest" tests/ -v -o addopts="" -W ignore::pytest.PytestUnknownMarkWarning
-fi
+"$SMOKE_VENV/bin/pytest" tests/test_cage_client_standalone.py -v -o addopts="" -W ignore::pytest.PytestUnknownMarkWarning

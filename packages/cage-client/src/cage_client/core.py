@@ -97,7 +97,7 @@ from .outcomes import (
 # Check for optional HTTP/2 support (h2 package)
 _HTTP2_AVAILABLE = importlib.util.find_spec("h2") is not None
 
-_USER_AGENT = "CageClient/0.6.0"
+_USER_AGENT = "CageClient/0.7.0"
 _DEFAULT_DEFER_TTL_S = 14400
 _BRACKETED_CODE_RE = re.compile(r"^\[([A-Za-z0-9_.:-]+)\]\s+")
 _DEV_POSTURES: frozenset[str] = frozenset({"dev", "development", "test", "testing"})

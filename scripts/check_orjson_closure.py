@@ -18,50 +18,40 @@
 CAGE bounds unpatched `orjson==3.11.9` advisories (`PYSEC-2026-4405` /
 `CVE-2026-111189`, `PYSEC-2026-4403` / `CVE-2026-111182`, `PYSEC-2026-4406` /
 `CVE-2026-120506`, plus CERT/CC VU#691395 companion `CVE-2026-120505`;
-`POAM-2026-311`, expiring `2027-01-15`), `packages/cage-client/uv.lock`
-`orjson==3.12.0` exposure (including `3.12.0`-only `PYSEC-2026-4404` /
-`CVE-2026-111186`; open remediation `POAM-2026-321`), and bundled JS lockfile
-advisories in `langgraph-api==0.16.9`'s `langgraph_api/js/yarn.lock`
-(`GHSA-p4f5-76q4-ffq7` `vite@6.4.5`/`8.1.6`; `POAM-2026-316`) via:
+`POAM-2026-311`, expiring `2027-01-15`), bundled JS lockfile advisories in
+`langgraph-api==0.16.9`'s `langgraph_api/js/yarn.lock` (`GHSA-p4f5-76q4-ffq7`
+`vite@6.4.5`/`8.1.6`; `POAM-2026-316`), and verifies `POAM-2026-321` closure
+for `packages/cage-client` via:
 
 1. `orjson` AND the entire LangGraph/LangSmith cluster
    (`langgraph-api`, `langgraph-checkpoint-redis`, `langgraph-sdk`, `langsmith`)
    are absent from the base install, every shipped production container
    closure (`src/gateway/Dockerfile`, `src/compliance_bridge/Dockerfile`,
-   `src/integrations/inference_stub/Dockerfile`), AND the bare / `[http2]`
-   closures of `packages/cage-client/uv.lock`.
-2. In `packages/cage-client/uv.lock` across all extras (including optional
-   `[langgraph]` / `[all]`), `langgraph-api` and `langgraph-checkpoint-redis`
-   remain absent (no `langgraph_api/js/yarn.lock` surface enters the SDK),
-   while `[langgraph]` by design resolves upstream `langgraph-sdk` and
-   `langsmith` (plus transitive `orjson==3.12.0`, confined strictly to
-   `langgraph-sdk` and `langsmith` as direct `orjson` parents).
+   `src/integrations/inference_stub/Dockerfile`), AND ALL closures/packages of
+   `packages/cage-client/uv.lock` (`0.7.0` retired `[langgraph]`/`[all]` extras).
+2. Zero `orjson` suppressions are permitted for `packages/cage-client` across
+   any GitHub workflow.
 3. Neither `src/` nor `packages/cage-client/src/` imports `orjson` directly,
    `src/governed_financial_advisor/` uses `GatewayCheckpointSaver` (`ormsgpack`)
    rather than `langgraph-checkpoint-redis`, `AgentState` holds zero `numpy`
-   fields, and root `uv.lock` (`3.11.9`) is outside the `3.12.0`-`3.13.0`
+   fields, and root `uv.lock` (`3.11.9`) sits outside the `3.12.0`-`3.13.0`
    `CVE-2026-111186` / `NumpyF64Array::write` window - bounding `POAM-2026-311`
    CI/dev acceptance (`expires 2027-01-15`) to root `3.11.9` local-dev/opt-in
-   tracing only, while published `cage-client[langgraph]` (`3.12.0`, where
-   `langgraph-sdk`/`langsmith` invoke `orjson.dumps(..., OPT_SERIALIZE_NUMPY)`
-   on adopter payloads) is tracked separately as open remediation in
-   `POAM-2026-321` (not accepted as safe).
+   tracing only.
 4. Upstream `orjson 3.13.0` (`2026-10-07`) shipped unfixed, maintainer
    engagement ceased after `2026-08-26`, and CERT/CC confirmed no patches were
    produced. Therefore `DEFAULT_SUPPRESSION_EXPIRY` (`2027-01-15`) is a hard
    re-decision / remediation deadline (failing closed inside required `Lint` on
-   `2027-01-16`): workflow `pip-audit` (`--ignore-vuln` across BOTH root
-   `uv.lock` and `packages/cage-client/uv.lock`) and `scripts/generate_sbom.py`
-   `run_grype_scan()` fail closed on expiry, version drift (`3.11.9` /
-   `3.12.0`), or any upstream fix.
+   `2027-01-16`): workflow `pip-audit` (`--ignore-vuln` on root `uv.lock`) and
+   `scripts/generate_sbom.py` `run_grype_scan()` fail closed on expiry, version
+   drift (`3.11.9`), or any upstream fix.
 
 If a dependency change pulls `orjson` or any member of the LangGraph/LangSmith
-cluster into the base install, a production image closure, or `cage-client`
-bare/`[http2]` (even without `orjson`), introduces a new direct `orjson`
-dependent in either lockfile, pulls `langgraph-api` or
-`langgraph-checkpoint-redis` into `packages/cage-client/uv.lock`, drifts or
-omits `pip-audit` suppressions for either lockfile, or lets the suppression
-pass `2027-01-15`, this gate fails closed.
+cluster into the base install, a production image closure, or
+`packages/cage-client/uv.lock`, introduces a new direct `orjson` dependent in
+either lockfile, adds a suppression to `packages/cage-client`, drifts or omits
+root `uv.lock` `pip-audit` suppressions, or lets the suppression pass
+`2027-01-15`, this gate fails closed.
 """
 
 from __future__ import annotations
@@ -97,7 +87,6 @@ CLIENT_SDK_FINDING = "POAM-2026-321"
 DEFAULT_SUPPRESSION_EXPIRY = date(2027, 1, 15)
 DEFAULT_WARNING_WINDOW_DAYS = 14
 UNPATCHED_ORJSON_VERSION = "3.11.9"
-UNPATCHED_CLIENT_SDK_ORJSON_VERSION = "3.12.0"
 SUPPRESSED_ORJSON_VULNS = frozenset(
     {
         "PYSEC-2026-4405",
@@ -105,9 +94,8 @@ SUPPRESSED_ORJSON_VULNS = frozenset(
         "PYSEC-2026-4406",
     }
 )
-CLIENT_SDK_ONLY_ORJSON_VULNS = frozenset({"PYSEC-2026-4404"})
-CLIENT_SDK_SUPPRESSED_ORJSON_VULNS = (
-    SUPPRESSED_ORJSON_VULNS | CLIENT_SDK_ONLY_ORJSON_VULNS
+FORBIDDEN_CLIENT_SDK_SUPPRESSIONS = SUPPRESSED_ORJSON_VULNS | frozenset(
+    {"PYSEC-2026-4404"}
 )
 SUPPRESSED_ORJSON_CVES = frozenset(
     {
@@ -115,7 +103,6 @@ SUPPRESSED_ORJSON_CVES = frozenset(
         "CVE-2026-120506",
         "CVE-2026-111182",
         "CVE-2026-111189",
-        "CVE-2026-111186",
     }
 )
 PRODUCTION_IMAGE_DOCKERFILES: tuple[str, ...] = (
@@ -134,10 +121,7 @@ ALLOWED_ORJSON_DIRECT_PARENTS = frozenset(
 EXCLUDED_CLUSTER_PACKAGES = frozenset({"orjson"}) | ALLOWED_ORJSON_DIRECT_PARENTS
 CLIENT_SDK_PROJECT = "cage-client"
 CLIENT_SDK_CLEAN_EXTRAS: tuple[tuple[str, ...], ...] = ((), ("http2",))
-CLIENT_SDK_EXCLUDED_PACKAGES = frozenset(
-    {"langgraph-api", "langgraph-checkpoint-redis"}
-)
-CLIENT_SDK_ALLOWED_ORJSON_PARENTS = frozenset({"langgraph-sdk", "langsmith"})
+CLIENT_SDK_EXCLUDED_PACKAGES = EXCLUDED_CLUSTER_PACKAGES
 SUPPRESSION_WORKFLOWS: tuple[str, ...] = (
     ".github/workflows/dependency-review.yml",
     ".github/workflows/security-scan.yml",
@@ -296,18 +280,24 @@ def evaluate(
         )
 
     client_lock_path = root / "packages" / "cage-client" / "uv.lock"
-    client_locked_orjson: list[str] = []
     if client_lock_path.is_file():
         client_by_name = _load_lock(client_lock_path)
-        client_locked_orjson = [
-            str(pkg["version"]) for pkg in client_by_name.get("orjson", [])
-        ]
         if CLIENT_SDK_PROJECT not in client_by_name:
             violations.append(
                 f"packages/cage-client/uv.lock has no entry for {CLIENT_SDK_PROJECT}"
             )
         else:
-            for client_extras in CLIENT_SDK_CLEAN_EXTRAS:
+            client_declared_extras = {
+                normalize(extra)
+                for package in client_by_name[CLIENT_SDK_PROJECT]
+                for extra in package.get("optional-dependencies", {})
+            }
+            extras_to_check = list(CLIENT_SDK_CLEAN_EXTRAS) + [
+                (extra,)
+                for extra in sorted(client_declared_extras)
+                if (extra,) not in CLIENT_SDK_CLEAN_EXTRAS
+            ]
+            for client_extras in extras_to_check:
                 extra_suffix = (
                     f"[{','.join(client_extras)}]" if client_extras else " base install"
                 )
@@ -324,16 +314,12 @@ def evaluate(
             if pkg in client_by_name:
                 violations.append(
                     f"packages/cage-client/uv.lock resolves {pkg} "
-                    f"(forbidden bundled JS lockfile / cluster surface in {CLUSTER_FINDING})"
+                    f"(excluded under {CLIENT_SDK_FINDING}/{CLUSTER_FINDING})"
                 )
-        client_unexpected_parents = sorted(
-            _orjson_direct_parents(client_by_name) - CLIENT_SDK_ALLOWED_ORJSON_PARENTS
-        )
-        for parent in client_unexpected_parents:
+        for parent in sorted(_orjson_direct_parents(client_by_name)):
             violations.append(
                 f"packages/cage-client/uv.lock: {parent} depends directly on orjson "
-                f"outside allowlisted [langgraph] callers "
-                f"{sorted(CLIENT_SDK_ALLOWED_ORJSON_PARENTS)}"
+                f"(forbidden after {CLIENT_SDK_FINDING})"
             )
 
     locked_orjson = [str(pkg["version"]) for pkg in by_name.get("orjson", [])]
@@ -346,7 +332,6 @@ def evaluate(
         return violations, warnings
 
     suppressed_by_workflow: dict[str, set[str]] = {}
-    client_suppressed_by_workflow: dict[str, set[str]] = {}
     for wf_path in workflow_files:
         rel_wf = wf_path.relative_to(root).as_posix()
         parsed = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
@@ -355,75 +340,54 @@ def evaluate(
             run_ids = {
                 match.group(1).strip("'\"") for match in _IGNORE_VULN_RE.finditer(code)
             }
-            scoped_ids = run_ids & CLIENT_SDK_SUPPRESSED_ORJSON_VULNS
+            scoped_ids = run_ids & FORBIDDEN_CLIENT_SDK_SUPPRESSIONS
             if not scoped_ids:
                 continue
             is_client_step = "packages/cage-client" in code or "client-sdk" in code
-            expected_finding = CLIENT_SDK_FINDING if is_client_step else GATE_FINDING
-            expected_step_ids = (
-                CLIENT_SDK_SUPPRESSED_ORJSON_VULNS
-                if is_client_step
-                else SUPPRESSED_ORJSON_VULNS
-            )
-            target_map = (
-                client_suppressed_by_workflow
-                if is_client_step
-                else suppressed_by_workflow
-            )
-            target_map.setdefault(rel_wf, set()).update(scoped_ids)
-            if scoped_ids != expected_step_ids:
+            if is_client_step:
+                violations.append(
+                    f"{rel_wf}: stale client-sdk orjson suppression(s) {sorted(scoped_ids)}; "
+                    f"packages/cage-client resolves zero orjson ({CLIENT_SDK_FINDING})"
+                )
+                continue
+            suppressed_by_workflow.setdefault(rel_wf, set()).update(scoped_ids)
+            if scoped_ids != SUPPRESSED_ORJSON_VULNS:
                 violations.append(
                     f"{rel_wf}: expected exact suppression set "
-                    f"{sorted(expected_step_ids)}, got {sorted(scoped_ids)}"
+                    f"{sorted(SUPPRESSED_ORJSON_VULNS)}, got {sorted(scoped_ids)}"
                 )
             comment_blob = "\n".join(comments)
-            if expected_finding not in comment_blob:
+            if GATE_FINDING not in comment_blob:
                 violations.append(
-                    f"{rel_wf}: --ignore-vuln comment must cite {expected_finding}"
+                    f"{rel_wf}: --ignore-vuln comment must cite {GATE_FINDING}"
                 )
             if expiry.isoformat() not in comment_blob:
                 violations.append(
                     f"{rel_wf}: --ignore-vuln comment must record expiry {expiry.isoformat()}"
                 )
 
-    if suppressed_by_workflow or client_suppressed_by_workflow:
+    if suppressed_by_workflow:
         days_remaining = (expiry - check_date).days
         if check_date > expiry:
             violations.append(
                 f"orjson pip-audit suppression expired on {expiry.isoformat()} "
                 f"(checked as-of {check_date.isoformat()}); remove orjson "
-                f"or re-authorize {GATE_FINDING}/{CLIENT_SDK_FINDING}"
+                f"or re-authorize {GATE_FINDING}"
             )
         elif days_remaining <= warning_window_days:
             hard_stop = (expiry + timedelta(days=1)).isoformat()
             warnings.append(
                 f"orjson pip-audit suppression ({GATE_FINDING}) expires in "
                 f"{days_remaining} day(s) on {expiry.isoformat()} and will fail "
-                f"closed on {hard_stop}; remove orjson or renew "
-                f"{GATE_FINDING}/{CLIENT_SDK_FINDING}"
+                f"closed on {hard_stop}; remove orjson or renew {GATE_FINDING}"
             )
-        if suppressed_by_workflow and locked_orjson != [UNPATCHED_ORJSON_VERSION]:
+        if locked_orjson != [UNPATCHED_ORJSON_VERSION]:
             violations.append(
                 f"stale orjson suppression in {sorted(suppressed_by_workflow)}: "
                 f"uv.lock has orjson={locked_orjson or ['absent']} instead of "
                 f"[{UNPATCHED_ORJSON_VERSION!r}]"
             )
-        if client_lock_path.is_file() and client_locked_orjson != [
-            UNPATCHED_CLIENT_SDK_ORJSON_VERSION
-        ]:
-            violations.append(
-                "stale orjson suppression in "
-                f"{sorted(suppressed_by_workflow | client_suppressed_by_workflow)}: "
-                "packages/cage-client/uv.lock has orjson="
-                f"{client_locked_orjson or ['absent']} instead of "
-                f"[{UNPATCHED_CLIENT_SDK_ORJSON_VERSION!r}]"
-            )
         for rel_wf, ids in sorted(suppressed_by_workflow.items()):
-            if rel_wf not in SUPPRESSION_WORKFLOWS:
-                violations.append(
-                    f"{rel_wf}: unexpected workflow suppressing {sorted(ids)}"
-                )
-        for rel_wf, ids in sorted(client_suppressed_by_workflow.items()):
             if rel_wf not in SUPPRESSION_WORKFLOWS:
                 violations.append(
                     f"{rel_wf}: unexpected workflow suppressing {sorted(ids)}"
@@ -435,16 +399,6 @@ def evaluate(
                     f"{expected_wf}: expected exact suppression set "
                     f"{sorted(SUPPRESSED_ORJSON_VULNS)}, got {sorted(actual)}"
                 )
-            if client_lock_path.is_file() and client_locked_orjson == [
-                UNPATCHED_CLIENT_SDK_ORJSON_VERSION
-            ]:
-                client_actual = client_suppressed_by_workflow.get(expected_wf, set())
-                if client_actual != CLIENT_SDK_SUPPRESSED_ORJSON_VULNS:
-                    violations.append(
-                        f"{expected_wf}: expected exact client-sdk suppression set "
-                        f"{sorted(CLIENT_SDK_SUPPRESSED_ORJSON_VULNS)}, got "
-                        f"{sorted(client_actual)}"
-                    )
 
     return violations, warnings
 
@@ -489,11 +443,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"   • {violation}")
         return 1
     print(
-        f"✅ LangGraph/LangSmith & orjson closure gate ({GATE_FINDING}, {CLUSTER_FINDING}): "
+        f"✅ LangGraph/LangSmith & orjson closure gate ({GATE_FINDING}, {CLUSTER_FINDING}, {CLIENT_SDK_FINDING}): "
         f"base install, all {len(PRODUCTION_IMAGE_DOCKERFILES)} production images, and "
-        f"cage-client base/[http2] exclude {sorted(EXCLUDED_CLUSTER_PACKAGES)}; "
-        f"cage-client[langgraph] excludes {sorted(CLIENT_SDK_EXCLUDED_PACKAGES)}; "
-        f"suppression bounded through {DEFAULT_SUPPRESSION_EXPIRY.isoformat()}."
+        f"packages/cage-client/uv.lock exclude all {sorted(EXCLUDED_CLUSTER_PACKAGES)}; "
+        f"root uv.lock 3.11.9 suppression bounded through {DEFAULT_SUPPRESSION_EXPIRY.isoformat()}."
     )
     return 0
 

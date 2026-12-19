@@ -33,15 +33,56 @@ Provides three composable node factories built over ``CageClient.preview()`` and
 
 from __future__ import annotations
 
+import importlib
 import inspect
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime, timezone
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
-from langchain_core.messages import ToolMessage
-from langgraph.config import get_config
-from langgraph.types import Command, interrupt
+if TYPE_CHECKING:
+    from langchain_core.messages import ToolMessage
+    from langgraph.types import Command
+
+
+_LAZY_LANGGRAPH_EXPORTS: dict[str, tuple[str, str]] = {
+    "ToolMessage": ("langchain_core.messages", "ToolMessage"),
+    "get_config": ("langgraph.config", "get_config"),
+    "Command": ("langgraph.types", "Command"),
+    "interrupt": ("langgraph.types", "interrupt"),
+}
+
+
+def _load_langgraph_symbol(module_name: str, attr_name: str) -> Any:
+    """Lazily import a peer LangGraph/LangChain symbol (POAM-2026-321)."""
+    try:
+        module = importlib.import_module(module_name)
+    except ImportError as exc:
+        raise ImportError(
+            f"cage_client.langgraph requires peer dependency {module_name!r} "
+            "(install 'langgraph>=1.0.0' and 'langchain-core>=1.0.0' in your environment)"
+        ) from exc
+    return getattr(module, attr_name)
+
+
+def _resolve_langgraph_symbol(attr_name: str) -> Any:
+    """Return patched module attribute if present, else lazy-load from peer package."""
+    if attr_name in globals():
+        return globals()[attr_name]
+    module_name, symbol_name = _LAZY_LANGGRAPH_EXPORTS[attr_name]
+    return _load_langgraph_symbol(module_name, symbol_name)
+
+
+def __getattr__(name: str) -> Any:
+    """Expose lazy LangGraph symbols (PEP 562) without eager import at module load."""
+    target = _LAZY_LANGGRAPH_EXPORTS.get(name)
+    if target is not None:
+        return _load_langgraph_symbol(*target)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _command(**kwargs: Any) -> Command[Any]:
+    return _resolve_langgraph_symbol("Command")(**kwargs)
 
 
 class SyncStateNode(Protocol):
@@ -223,7 +264,7 @@ def _approved_token_from_state(
 
 def _thread_id_from_langgraph() -> str | None:
     try:
-        cfg = get_config()
+        cfg = _resolve_langgraph_symbol("get_config")()
     except RuntimeError:
         return None
     thread_id = (cfg.get("configurable") or {}).get("thread_id")
@@ -245,7 +286,7 @@ def _route_commit_outcome(
 ) -> Command[Any]:
     serialized_outcome = outcome.to_dict()
     if outcome.is_completed:
-        return Command(
+        return _command(
             goto=on_allow,
             update={
                 "governance_status": GovernanceDecision.ALLOWED.value,
@@ -262,7 +303,7 @@ def _route_commit_outcome(
     if outcome.awaits_same_ticket:
         ticket_id = outcome.deferred_id or submitted_approval_token
         target = on_approval_required or on_defer or on_deny
-        return Command(
+        return _command(
             goto=target,
             update={
                 "governance_status": "REQUIRE_APPROVAL"
@@ -282,7 +323,7 @@ def _route_commit_outcome(
 
     if outcome.status is CommitStatus.DEFERRED:
         if outcome.deferred_id and on_approval_required is not None:
-            return Command(
+            return _command(
                 goto=on_approval_required,
                 update={
                     "governance_status": "REQUIRE_APPROVAL",
@@ -293,7 +334,7 @@ def _route_commit_outcome(
                     "redemption_refusal": None,
                 },
             )
-        return Command(
+        return _command(
             goto=on_defer or on_deny,
             update={
                 "governance_status": GovernanceDecision.DEFERRED.value,
@@ -307,7 +348,7 @@ def _route_commit_outcome(
         )
 
     if outcome.is_indeterminate:
-        return Command(
+        return _command(
             goto=on_indeterminate or on_deny,
             update={
                 "governance_status": CommitStatus.INDETERMINATE.value,
@@ -321,7 +362,7 @@ def _route_commit_outcome(
             },
         )
 
-    return Command(
+    return _command(
         goto=on_deny,
         update={
             "governance_status": GovernanceDecision.DENIED.value,
@@ -381,7 +422,7 @@ def governed_node(
     async def _node(state: Mapping[str, Any]) -> Command[Any]:
         principal, principal_err = _safe_extract_principal(principal_extractor, state)
         if principal_err is not None or principal is None:
-            return Command(
+            return _command(
                 goto=on_deny,
                 update={
                     "governance_status": GovernanceDecision.DENIED.value,
@@ -397,7 +438,7 @@ def governed_node(
             action_extractor, state
         )
         if action_err is not None or action_name is None or clean_params is None:
-            return Command(
+            return _command(
                 goto=on_deny,
                 update={
                     "governance_status": GovernanceDecision.DENIED.value,
@@ -429,7 +470,7 @@ def governed_node(
                 agent_id=principal,
             )
             if preview_res.decision is GovernanceDecision.UNAVAILABLE:
-                return Command(
+                return _command(
                     goto=on_unavailable or on_deny,
                     update={
                         "governance_status": GovernanceDecision.UNAVAILABLE.value,
@@ -437,7 +478,7 @@ def governed_node(
                     },
                 )
             if preview_res.decision is GovernanceDecision.DENIED:
-                return Command(
+                return _command(
                     goto=on_deny,
                     update={
                         "governance_status": GovernanceDecision.DENIED.value,
@@ -460,7 +501,7 @@ def governed_node(
                     else None
                 )
                 if preview_res.requires_approval and preview_res.deferred_id:
-                    return Command(
+                    return _command(
                         goto=on_approval_required or on_defer or on_deny,
                         update={
                             "governance_status": "REQUIRE_APPROVAL",
@@ -470,7 +511,7 @@ def governed_node(
                             "approval_required": True,
                         },
                     )
-                return Command(
+                return _command(
                     goto=on_defer or on_deny,
                     update={
                         "governance_status": GovernanceDecision.DEFERRED.value,
@@ -487,7 +528,7 @@ def governed_node(
                     else None
                 )
                 if tool_name_extractor is None or on_narrow is not None:
-                    return Command(
+                    return _command(
                         goto=on_narrow or on_allow,
                         update={
                             "governance_status": GovernanceDecision.NARROWED.value,
@@ -508,7 +549,7 @@ def governed_node(
                     if preview_res.envelope is not None
                     else None
                 )
-                return Command(
+                return _command(
                     goto=on_allow,
                     update={
                         "governance_status": GovernanceDecision.ALLOWED.value,
@@ -517,7 +558,7 @@ def governed_node(
                 )
 
         if tool_name_extractor is None:
-            return Command(
+            return _command(
                 goto=on_deny,
                 update={
                     "governance_status": GovernanceDecision.DENIED.value,
@@ -528,7 +569,7 @@ def governed_node(
         raw_tool_name = tool_name_extractor(state)
         tool_name = _non_blank_str(raw_tool_name)
         if tool_name is None:
-            return Command(
+            return _command(
                 goto=on_deny,
                 update={
                     "governance_status": GovernanceDecision.DENIED.value,
@@ -552,7 +593,7 @@ def governed_node(
                 headers={"x-cage-principal": principal},
             )
         except GatewayUnavailableError as exc:
-            return Command(
+            return _command(
                 goto=on_unavailable or on_deny,
                 update={
                     "governance_status": GovernanceDecision.UNAVAILABLE.value,
@@ -572,7 +613,7 @@ def governed_node(
                 verified=False,
                 may_have_executed=True,
             )
-            return Command(
+            return _command(
                 goto=on_indeterminate or on_deny,
                 update={
                     "governance_status": CommitStatus.INDETERMINATE.value,
@@ -586,7 +627,7 @@ def governed_node(
                 },
             )
         except CageGatewayError as exc:
-            return Command(
+            return _command(
                 goto=on_deny,
                 update={
                     "governance_status": GovernanceDecision.DENIED.value,
@@ -668,12 +709,16 @@ def approval_park_node(
         if payload_builder is not None:
             payload.update(dict(payload_builder(state, primary_ticket, deferred_ids)))
 
-        active_interrupt = interrupt_fn if interrupt_fn is not None else interrupt
+        active_interrupt = (
+            interrupt_fn
+            if interrupt_fn is not None
+            else _resolve_langgraph_symbol("interrupt")
+        )
         resumed = active_interrupt(payload)
 
         if decision_validator is not None:
             if not isinstance(resumed, Mapping):
-                return Command(
+                return _command(
                     goto=rejected_target,
                     update={
                         "governance_status": GovernanceDecision.DENIED.value,
@@ -691,7 +736,7 @@ def approval_park_node(
             if not isinstance(resumed, Mapping) or not isinstance(
                 resumed.get("approved"), bool
             ):
-                return Command(
+                return _command(
                     goto=rejected_target,
                     update={
                         "governance_status": GovernanceDecision.DENIED.value,
@@ -708,7 +753,7 @@ def approval_park_node(
             reviewer = _non_blank_str(resumed.get("reviewer"))
             rationale = _non_blank_str(resumed.get("rationale"))
             if require_rationale and (reviewer is None or rationale is None):
-                return Command(
+                return _command(
                     goto=rejected_target,
                     update={
                         "governance_status": GovernanceDecision.DENIED.value,
@@ -729,7 +774,7 @@ def approval_park_node(
             }
 
         if approved:
-            return Command(
+            return _command(
                 goto=approved_target,
                 update={
                     approval_decision_key: decision_record,
@@ -737,7 +782,7 @@ def approval_park_node(
                 },
             )
 
-        return Command(
+        return _command(
             goto=rejected_target,
             update={
                 "governance_status": GovernanceDecision.DENIED.value,
@@ -760,7 +805,7 @@ def _make_tool_message(*, content: str, tool_call_id: str, name: str) -> ToolMes
     }
     if tool_call_id:
         kwargs["id"] = f"cage-tool:{tool_call_id}"
-    return ToolMessage(**kwargs)
+    return _resolve_langgraph_symbol("ToolMessage")(**kwargs)
 
 
 def _paired_tool_messages(
@@ -793,7 +838,8 @@ def _find_target_tool_calls(
         return None, []
     trailing_call_ids: set[str] = set()
     idx = len(messages) - 1
-    while idx >= 0 and isinstance(messages[idx], ToolMessage):
+    tool_msg_cls = _resolve_langgraph_symbol("ToolMessage")
+    while idx >= 0 and isinstance(messages[idx], tool_msg_cls):
         tcid = _non_blank_str(getattr(messages[idx], "tool_call_id", None))
         if tcid is not None:
             trailing_call_ids.add(tcid)
@@ -1064,7 +1110,7 @@ def governed_tool_node(
     async def _node(state: Mapping[str, Any]) -> Command[Any]:
         messages = list(state.get(messages_key) or [])
         if not messages:
-            return Command(goto=on_complete, update={messages_key: []})
+            return _command(goto=on_complete, update={messages_key: []})
 
         has_step_ids, step_tokens = (
             _parse_approved_step_tokens(
@@ -1089,13 +1135,13 @@ def governed_tool_node(
             allow_trailing_tool_messages=(approved_token is not None or has_step_ids),
         )
         if not raw_calls:
-            return Command(goto=on_complete, update={messages_key: []})
+            return _command(goto=on_complete, update={messages_key: []})
 
         calls: list[dict[str, Any]] = [dict(c) for c in raw_calls]
 
         principal, principal_err = _safe_extract_principal(principal_extractor, state)
         if principal_err is not None or principal is None:
-            return Command(
+            return _command(
                 goto=on_deny,
                 update={
                     messages_key: _paired_tool_messages(
@@ -1158,7 +1204,7 @@ def governed_tool_node(
             cleaned_calls.append((call, tname, clean_args, idem_key))
 
         if invalid_msgs:
-            return Command(
+            return _command(
                 goto=on_deny,
                 update={
                     messages_key: _paired_tool_messages(
@@ -1180,7 +1226,7 @@ def governed_tool_node(
         if has_step_ids and (
             step_tokens is None or len(step_tokens) != len(cleaned_calls)
         ):
-            return Command(
+            return _command(
                 goto=on_deny,
                 update={
                     messages_key: _paired_tool_messages(
@@ -1200,7 +1246,7 @@ def governed_tool_node(
             )
 
         if approved_token is not None and len(cleaned_calls) > 1:
-            return Command(
+            return _command(
                 goto=on_deny,
                 update={
                     messages_key: _paired_tool_messages(
@@ -1363,7 +1409,7 @@ def governed_tool_node(
                     target = on_deny
                     status = GovernanceDecision.DENIED.value
                     fallback = "Governance refused this batch: another tool call in the batch was refused."
-                return Command(
+                return _command(
                     goto=target,
                     update={
                         messages_key: _paired_tool_messages(calls, per_call, fallback),
@@ -1398,7 +1444,7 @@ def governed_tool_node(
                 park_clears = {
                     k: v for k, v in extra_clears.items() if k != deferred_step_ids_key
                 }
-                return Command(
+                return _command(
                     goto=on_approval_required or on_defer or on_deny,
                     update={
                         messages_key: waiting_msgs,
@@ -1430,7 +1476,7 @@ def governed_tool_node(
                 preview_update[messages_key] = [
                     last_msg.model_copy(update={"tool_calls": sanitized_calls})
                 ]
-            return Command(goto=on_complete, update=preview_update)
+            return _command(goto=on_complete, update=preview_update)
 
         # Execution phase across 1..N calls on POST /tools/execute.
         tool_messages: list[ToolMessage] = []
@@ -1596,7 +1642,7 @@ def governed_tool_node(
                 if halt_status == "REQUIRE_APPROVAL"
                 else non_park_clears
             )
-            return Command(
+            return _command(
                 goto=halt_target,
                 update={
                     messages_key: tool_messages,
@@ -1621,7 +1667,7 @@ def governed_tool_node(
             ),
         }
         complete_update["governance_envelope"] = last_preview_envelope
-        return Command(
+        return _command(
             goto=on_complete,
             update=complete_update,
         )
