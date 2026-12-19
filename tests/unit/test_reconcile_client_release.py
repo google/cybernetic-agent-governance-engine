@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -151,6 +152,8 @@ def test_select_latest_client_tag_picks_highest_semver() -> None:
 
 def test_aligned_latest_digest_passes_cleanly(tmp_path: Path) -> None:
     repo = _init_repo_with_client_tags(tmp_path, versions=("0.6.0", "0.7.0"))
+    d_060 = rec.EXPECTED_RELEASE_DIGESTS["client-v0.6.0"]
+    d_070 = rec.EXPECTED_RELEASE_DIGESTS["client-v0.7.0"]
     client = _FakeGitHubGhcrClient(
         tag_assets={
             "client-v0.7.0": [
@@ -159,9 +162,9 @@ def test_aligned_latest_digest_passes_cleanly(tmp_path: Path) -> None:
             ]
         },
         ghcr_digests={
-            "0.7.0": "sha256:070",
-            "latest": "sha256:070",
-            "0.6.0": "sha256:060",
+            "0.7.0": d_070,
+            "latest": d_070,
+            "0.6.0": d_060,
         },
     )
     findings, report = rec.reconcile_client_release(
@@ -174,12 +177,16 @@ def test_aligned_latest_digest_passes_cleanly(tmp_path: Path) -> None:
     assert report["latest_tag"] == "client-v0.7.0"
     assert report["ghcr"]["latest_status"] == "aligned"
     assert report["ghcr"]["lag_hours"] == 0.0
+    assert report["ghcr"]["expected_digests_checked"] == 2
+    assert report["ghcr"]["expected_digests_verified"] is True
 
 
 def test_lagging_latest_within_grace_records_status_without_failing(
     tmp_path: Path,
 ) -> None:
     repo = _init_repo_with_client_tags(tmp_path, versions=("0.6.0", "0.7.0"))
+    d_060 = rec.EXPECTED_RELEASE_DIGESTS["client-v0.6.0"]
+    d_070 = rec.EXPECTED_RELEASE_DIGESTS["client-v0.7.0"]
     tag_epoch = rec.get_tag_epoch(rec._make_git_runner(repo), tag="client-v0.7.0")
     client = _FakeGitHubGhcrClient(
         tag_assets={
@@ -189,9 +196,9 @@ def test_lagging_latest_within_grace_records_status_without_failing(
             ]
         },
         ghcr_digests={
-            "0.7.0": "sha256:070",
-            "0.6.0": "sha256:060",
-            "latest": "sha256:060",
+            "0.7.0": d_070,
+            "0.6.0": d_060,
+            "latest": d_060,
         },
     )
     # 600h lag < 672h default grace (still inside 28-day migration window)
@@ -205,6 +212,7 @@ def test_lagging_latest_within_grace_records_status_without_failing(
     assert report["ghcr"]["latest_status"] == "lagging"
     assert report["ghcr"]["latest_resolved_tag"] == "client-v0.6.0"
     assert report["ghcr"]["lag_hours"] == 600.0
+    assert report["ghcr"]["expected_digests_verified"] is True
     assert "promote_client_latest=true" in report["ghcr"]["promote_command"]
 
 
@@ -212,6 +220,8 @@ def test_lagging_latest_past_grace_fails_and_opens_tracking_issue(
     tmp_path: Path,
 ) -> None:
     repo = _init_repo_with_client_tags(tmp_path, versions=("0.6.0", "0.7.0"))
+    d_060 = rec.EXPECTED_RELEASE_DIGESTS["client-v0.6.0"]
+    d_070 = rec.EXPECTED_RELEASE_DIGESTS["client-v0.7.0"]
     tag_epoch = rec.get_tag_epoch(rec._make_git_runner(repo), tag="client-v0.7.0")
     client = _FakeGitHubGhcrClient(
         tag_assets={
@@ -221,9 +231,9 @@ def test_lagging_latest_past_grace_fails_and_opens_tracking_issue(
             ]
         },
         ghcr_digests={
-            "0.7.0": "sha256:070",
-            "0.6.0": "sha256:060",
-            "latest": "sha256:060",
+            "0.7.0": d_070,
+            "0.6.0": d_060,
+            "latest": d_060,
         },
     )
     # 674h lag >= 672h default grace -> emits finding + opens issue
@@ -251,6 +261,8 @@ def test_lagging_latest_past_grace_fails_and_opens_tracking_issue(
 
 def test_promoting_latest_closes_existing_drift_issue(tmp_path: Path) -> None:
     repo = _init_repo_with_client_tags(tmp_path, versions=("0.6.0", "0.7.0"))
+    d_060 = rec.EXPECTED_RELEASE_DIGESTS["client-v0.6.0"]
+    d_070 = rec.EXPECTED_RELEASE_DIGESTS["client-v0.7.0"]
     client = _FakeGitHubGhcrClient(
         tag_assets={
             "client-v0.7.0": [
@@ -258,7 +270,7 @@ def test_promoting_latest_closes_existing_drift_issue(tmp_path: Path) -> None:
                 "cage_client-0.7.0.tar.gz",
             ]
         },
-        ghcr_digests={"0.7.0": "sha256:070", "latest": "sha256:070"},
+        ghcr_digests={"0.7.0": d_070, "0.6.0": d_060, "latest": d_070},
         existing_issues=[
             {
                 "number": 99,
@@ -297,7 +309,7 @@ def test_missing_latest_or_assets_fail_closed(tmp_path: Path) -> None:
     repo = _init_repo_with_client_tags(tmp_path, versions=("0.7.0",))
     client = _FakeGitHubGhcrClient(
         tag_assets={"client-v0.7.0": ["cage_client-0.7.0-py3-none-any.whl"]},
-        ghcr_digests={"0.7.0": "sha256:070"},
+        ghcr_digests={"0.7.0": rec.EXPECTED_RELEASE_DIGESTS["client-v0.7.0"]},
     )
     findings, _ = rec.reconcile_client_release(
         repo_root=repo,
@@ -308,6 +320,146 @@ def test_missing_latest_or_assets_fail_closed(tmp_path: Path) -> None:
         "MISSING_RELEASE_ASSETS",
         "MISSING_GHCR_LATEST_TAG",
     ]
+
+
+def test_expected_release_digests_are_pinned_against_repo_tags() -> None:
+    sha256_re = re.compile(r"^sha256:[0-9a-f]{64}$")
+    repo_tags = set(_git(REPO_ROOT, "tag", "-l", "client-v*").splitlines())
+    assert "client-v0.7.0" in rec.EXPECTED_RELEASE_DIGESTS
+    assert (
+        rec.EXPECTED_RELEASE_DIGESTS["client-v0.7.0"]
+        == "sha256:deee53e2f1064c5a7d293dd615291936c55b6fb9d6ad2da9f8a2dc6f353249fa"
+    )
+    for tag, digest in rec.EXPECTED_RELEASE_DIGESTS.items():
+        assert tag in repo_tags, f"Pinned tag {tag!r} missing from git tags"
+        assert sha256_re.fullmatch(digest), (
+            f"Malformed sha256 digest for {tag}: {digest!r}"
+        )
+
+
+def test_latest_resolving_to_tampered_known_version_fails_within_grace(
+    tmp_path: Path,
+) -> None:
+    repo = _init_repo_with_client_tags(tmp_path, versions=("0.6.0", "0.7.0"))
+    d_060 = rec.EXPECTED_RELEASE_DIGESTS["client-v0.6.0"]
+    tag_epoch = rec.get_tag_epoch(rec._make_git_runner(repo), tag="client-v0.7.0")
+    rogue_digest = "sha256:" + "a" * 64
+    client = _FakeGitHubGhcrClient(
+        tag_assets={
+            "client-v0.7.0": [
+                "cage_client-0.7.0-py3-none-any.whl",
+                "cage_client-0.7.0.tar.gz",
+            ]
+        },
+        ghcr_digests={
+            "0.7.0": rogue_digest,
+            "0.6.0": d_060,
+            "latest": rogue_digest,
+        },
+    )
+    findings, report = rec.reconcile_client_release(
+        repo_root=repo,
+        latest_grace_hours=rec.DEFAULT_LATEST_GRACE_HOURS,
+        now_epoch=tag_epoch + 3600,
+        http_client=client,
+    )
+    assert [f.code for f in findings] == [
+        "GHCR_RELEASE_DIGEST_MISMATCH",
+        "GHCR_LATEST_DIGEST_MISMATCH",
+    ]
+    assert report["ghcr"]["latest_resolved_tag"] == "client-v0.7.0"
+    assert report["ghcr"]["expected_digests_verified"] is False
+
+
+def test_overwritten_prior_published_tag_fails_even_when_latest_aligned(
+    tmp_path: Path,
+) -> None:
+    repo = _init_repo_with_client_tags(tmp_path, versions=("0.6.0", "0.7.0"))
+    d_070 = rec.EXPECTED_RELEASE_DIGESTS["client-v0.7.0"]
+    rogue_digest = "sha256:" + "b" * 64
+    client = _FakeGitHubGhcrClient(
+        tag_assets={
+            "client-v0.7.0": [
+                "cage_client-0.7.0-py3-none-any.whl",
+                "cage_client-0.7.0.tar.gz",
+            ]
+        },
+        ghcr_digests={
+            "0.7.0": d_070,
+            "0.6.0": rogue_digest,
+            "latest": d_070,
+        },
+    )
+    findings, report = rec.reconcile_client_release(
+        repo_root=repo,
+        latest_grace_hours=rec.DEFAULT_LATEST_GRACE_HOURS,
+        http_client=client,
+    )
+    assert [f.code for f in findings] == ["GHCR_RELEASE_DIGEST_MISMATCH"]
+    assert "client-v0.6.0" in findings[0].detail
+    assert report["ghcr"]["expected_digests_verified"] is False
+
+
+def test_unmatched_latest_digest_fails_even_within_grace(tmp_path: Path) -> None:
+    repo = _init_repo_with_client_tags(tmp_path, versions=("0.6.0", "0.7.0"))
+    d_060 = rec.EXPECTED_RELEASE_DIGESTS["client-v0.6.0"]
+    d_070 = rec.EXPECTED_RELEASE_DIGESTS["client-v0.7.0"]
+    tag_epoch = rec.get_tag_epoch(rec._make_git_runner(repo), tag="client-v0.7.0")
+    rogue_latest = "sha256:" + "c" * 64
+    client = _FakeGitHubGhcrClient(
+        tag_assets={
+            "client-v0.7.0": [
+                "cage_client-0.7.0-py3-none-any.whl",
+                "cage_client-0.7.0.tar.gz",
+            ]
+        },
+        ghcr_digests={
+            "0.7.0": d_070,
+            "0.6.0": d_060,
+            "latest": rogue_latest,
+        },
+    )
+    findings, report = rec.reconcile_client_release(
+        repo_root=repo,
+        latest_grace_hours=rec.DEFAULT_LATEST_GRACE_HOURS,
+        now_epoch=tag_epoch + 3600,
+        http_client=client,
+    )
+    assert [f.code for f in findings] == ["GHCR_CLIENT_LATEST_UNMATCHED"]
+    assert report["ghcr"]["latest_resolved_tag"] == "<unmatched>"
+    assert report["ghcr"]["expected_digests_verified"] is False
+
+
+def test_future_unpinned_release_passes_while_prior_pins_remain_enforced(
+    tmp_path: Path,
+) -> None:
+    repo = _init_repo_with_client_tags(tmp_path, versions=("0.6.0", "0.7.0", "0.8.0"))
+    d_060 = rec.EXPECTED_RELEASE_DIGESTS["client-v0.6.0"]
+    d_070 = rec.EXPECTED_RELEASE_DIGESTS["client-v0.7.0"]
+    d_080 = "sha256:" + "8" * 64
+    client = _FakeGitHubGhcrClient(
+        tag_assets={
+            "client-v0.8.0": [
+                "cage_client-0.8.0-py3-none-any.whl",
+                "cage_client-0.8.0.tar.gz",
+            ]
+        },
+        ghcr_digests={
+            "0.8.0": d_080,
+            "0.7.0": d_070,
+            "0.6.0": d_060,
+            "latest": d_080,
+        },
+    )
+    findings, report = rec.reconcile_client_release(
+        repo_root=repo,
+        latest_grace_hours=0.0,
+        http_client=client,
+    )
+    assert findings == []
+    assert report["ghcr"]["latest_status"] == "aligned"
+    assert report["ghcr"]["expected_digests_checked"] == 2
+    assert report["ghcr"]["expected_digests_verified"] is True
 
 
 def test_rejects_non_allowlisted_urls() -> None:

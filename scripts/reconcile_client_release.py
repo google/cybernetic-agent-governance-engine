@@ -63,6 +63,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 DEFAULT_REPO = "google/cybernetic-agent-governance-engine"
@@ -79,6 +80,22 @@ ALLOWED_HTTPS_HOSTS: frozenset[str] = frozenset({GITHUB_API_HOST, GHCR_HOST})
 HTTP_TIMEOUT_SECONDS = 30.0
 GIT_TIMEOUT_SECONDS = 20.0
 MAX_TAG_SCAN_FOR_LATEST_MATCH = 10
+
+# Recorded immutable GHCR manifest digests for released client-v* tags.
+# Catches out-of-band overwrites on any published version tag or `:latest`
+# resolving to a known version with an unexpected digest (including pre-POAM-2026-322
+# releases prior to build-provenance attestation enforcement from 0.8.0 onward):
+# - client-v0.7.0: commit 62f280e69a1ecc10ca88189d7803b2a0b30fab9a, run 50507562951
+EXPECTED_RELEASE_DIGESTS: Mapping[str, str] = MappingProxyType(
+    {
+        "client-v0.2.0": "sha256:1cff4ec87833f1d51f20399fad23a6830c2ca6a0973b4fc18be2cd9df7f15554",
+        "client-v0.3.0": "sha256:5e1157f8d2bc6e1964a869e4ccffd199e98ffac5184b2ef8f2969c571d41c778",
+        "client-v0.4.0": "sha256:124240a586bd6c4ca28a9c0563001c4d31c1684c19c1f060bf93c594d3647f0c",
+        "client-v0.5.0": "sha256:50f72e658945fee2e4686f4d88c3831d1e4f04976f1f9847addb0ab85c59ea29",
+        "client-v0.6.0": "sha256:cfd40e97793900001e2ae87986d8888515f7a69d58fb0ace56d83916d57feaea",
+        "client-v0.7.0": "sha256:deee53e2f1064c5a7d293dd615291936c55b6fb9d6ad2da9f8a2dc6f353249fa",
+    }
+)
 
 TRUSTED_ISSUE_BOT_LOGINS: frozenset[str] = frozenset({"github-actions[bot]"})
 TRUSTED_ISSUE_ASSOCIATIONS: frozenset[str] = frozenset(
@@ -366,22 +383,84 @@ def _resolve_latest_matching_tag(
     bearer_token: str,
     latest_digest: str,
     prior_candidates: Sequence[tuple[tuple[int, int, int], str]],
+    digest_cache: dict[str, str | None] | None = None,
 ) -> str | None:
     """Return the ``client-v*`` tag whose GHCR manifest digest equals ``latest_digest``."""
+    cache = digest_cache if digest_cache is not None else {}
     for _, candidate_tag in prior_candidates[:MAX_TAG_SCAN_FOR_LATEST_MATCH]:
-        cand_version = candidate_tag.removeprefix(CLIENT_TAG_PREFIX)
-        try:
-            cand_digest, _ = _fetch_ghcr_manifest(
-                http_client,
-                repo_lower=repo_lower,
-                reference=cand_version,
-                bearer_token=bearer_token,
-            )
-        except KeyError:
-            continue
-        if cand_digest == latest_digest:
+        if candidate_tag in cache:
+            cand_digest = cache[candidate_tag]
+        else:
+            cand_version = candidate_tag.removeprefix(CLIENT_TAG_PREFIX)
+            try:
+                cand_digest, _ = _fetch_ghcr_manifest(
+                    http_client,
+                    repo_lower=repo_lower,
+                    reference=cand_version,
+                    bearer_token=bearer_token,
+                )
+            except KeyError:
+                cand_digest = None
+            cache[candidate_tag] = cand_digest
+        if cand_digest is not None and cand_digest == latest_digest:
             return candidate_tag
     return None
+
+
+def _check_expected_release_digests(
+    http_client: HttpClient,
+    *,
+    repo_lower: str,
+    bearer_token: str,
+    latest_tag: str,
+    known_tags: set[str],
+    expected_release_digests: Mapping[str, str],
+    digest_cache: dict[str, str | None],
+) -> tuple[list[DriftFinding], int]:
+    """Verify every pinned published tag present in ``known_tags`` against its expected digest."""
+    findings: list[DriftFinding] = []
+    checked = 0
+    for pinned_tag, expected_digest in sorted(expected_release_digests.items()):
+        if not expected_digest.startswith("sha256:") or len(expected_digest) <= 7:
+            raise ClientReconcilerOperationalError(
+                f"Invalid expected digest {expected_digest!r} for {pinned_tag!r}"
+            )
+        if pinned_tag not in known_tags:
+            continue
+        checked += 1
+        pinned_version = pinned_tag.removeprefix(CLIENT_TAG_PREFIX)
+        if pinned_tag in digest_cache:
+            actual_digest = digest_cache[pinned_tag]
+        else:
+            try:
+                actual_digest, _ = _fetch_ghcr_manifest(
+                    http_client,
+                    repo_lower=repo_lower,
+                    reference=pinned_version,
+                    bearer_token=bearer_token,
+                )
+            except KeyError:
+                actual_digest = None
+            digest_cache[pinned_tag] = actual_digest
+        if actual_digest is None:
+            if pinned_tag != latest_tag:
+                findings.append(
+                    DriftFinding(
+                        "MISSING_PINNED_GHCR_VERSION_TAG",
+                        f"Pinned GHCR image ghcr.io/{repo_lower}/cage-client:{pinned_version} "
+                        f"({pinned_tag}) does not exist (expected {expected_digest})",
+                    )
+                )
+            continue
+        if actual_digest != expected_digest:
+            findings.append(
+                DriftFinding(
+                    "GHCR_RELEASE_DIGEST_MISMATCH",
+                    f"GHCR ghcr.io/{repo_lower}/cage-client:{pinned_version} ({pinned_tag}) "
+                    f"has digest {actual_digest}, expected {expected_digest}",
+                )
+            )
+    return findings, checked
 
 
 def check_client_ghcr_state(
@@ -394,8 +473,9 @@ def check_client_ghcr_state(
     lag_hours: float,
     latest_grace_hours: float,
     github_token: str | None,
+    expected_release_digests: Mapping[str, str] | None = None,
 ) -> tuple[list[DriftFinding], dict[str, Any]]:
-    """Verify ``cage-client:<version>`` exists and surface ``:latest`` lag."""
+    """Verify ``cage-client:<version>`` exists, validate pinned digests, and surface ``:latest`` lag."""
     repo_lower = repo.lower()
     bearer = _fetch_ghcr_pull_token(
         http_client, repo_lower=repo_lower, github_token=github_token
@@ -405,6 +485,13 @@ def check_client_ghcr_state(
         "latest_grace_hours": round(latest_grace_hours, 2),
         "lag_hours": round(lag_hours, 2),
     }
+    effective_expected = (
+        EXPECTED_RELEASE_DIGESTS
+        if expected_release_digests is None
+        else expected_release_digests
+    )
+    digest_cache: dict[str, str | None] = {}
+    known_tags = {latest_tag} | {tag for _, tag in prior_candidates}
 
     try:
         version_digest, _ = _fetch_ghcr_manifest(
@@ -414,15 +501,43 @@ def check_client_ghcr_state(
             bearer_token=bearer,
         )
         meta["version_digest"] = version_digest
+        digest_cache[latest_tag] = version_digest
     except KeyError:
+        digest_cache[latest_tag] = None
         findings.append(
             DriftFinding(
                 "MISSING_GHCR_VERSION_TAG",
                 f"GHCR image ghcr.io/{repo_lower}/cage-client:{version} does not exist",
             )
         )
+        digest_findings, checked_count = _check_expected_release_digests(
+            http_client,
+            repo_lower=repo_lower,
+            bearer_token=bearer,
+            latest_tag=latest_tag,
+            known_tags=known_tags,
+            expected_release_digests=effective_expected,
+            digest_cache=digest_cache,
+        )
+        findings.extend(digest_findings)
+        meta["expected_digests_checked"] = checked_count
+        meta["expected_digests_verified"] = (
+            not digest_findings and latest_tag not in effective_expected
+        )
         meta["latest_status"] = "missing_version_tag"
         return findings, meta
+
+    digest_findings, checked_count = _check_expected_release_digests(
+        http_client,
+        repo_lower=repo_lower,
+        bearer_token=bearer,
+        latest_tag=latest_tag,
+        known_tags=known_tags,
+        expected_release_digests=effective_expected,
+        digest_cache=digest_cache,
+    )
+    findings.extend(digest_findings)
+    meta["expected_digests_checked"] = checked_count
 
     try:
         latest_digest, _ = _fetch_ghcr_manifest(
@@ -439,13 +554,31 @@ def check_client_ghcr_state(
                 f"GHCR image ghcr.io/{repo_lower}/cage-client:latest does not exist",
             )
         )
+        meta["expected_digests_verified"] = not digest_findings
         meta["latest_status"] = "missing_latest_tag"
         return findings, meta
 
+    latest_digest_failed = False
     if latest_digest == version_digest:
         meta["latest_status"] = "aligned"
         meta["latest_resolved_tag"] = latest_tag
         meta["lag_hours"] = 0.0
+        if (
+            latest_tag in effective_expected
+            and latest_digest != effective_expected[latest_tag]
+        ):
+            latest_digest_failed = True
+            findings.append(
+                DriftFinding(
+                    "GHCR_LATEST_DIGEST_MISMATCH",
+                    f"GHCR ghcr.io/{repo_lower}/cage-client:latest resolved to "
+                    f"{latest_tag} with digest {latest_digest}, expected "
+                    f"{effective_expected[latest_tag]}",
+                )
+            )
+        meta["expected_digests_verified"] = not (
+            digest_findings or latest_digest_failed
+        )
         return findings, meta
 
     matched_tag = _resolve_latest_matching_tag(
@@ -454,9 +587,34 @@ def check_client_ghcr_state(
         bearer_token=bearer,
         latest_digest=latest_digest,
         prior_candidates=prior_candidates,
+        digest_cache=digest_cache,
     )
     meta["latest_status"] = "lagging"
     meta["latest_resolved_tag"] = matched_tag or "<unmatched>"
+    if matched_tag is None:
+        latest_digest_failed = True
+        findings.append(
+            DriftFinding(
+                "GHCR_CLIENT_LATEST_UNMATCHED",
+                f"GHCR ghcr.io/{repo_lower}/cage-client:latest digest "
+                f"{latest_digest} does not match any released {CLIENT_TAG_PREFIX}* tag manifest",
+            )
+        )
+    elif (
+        matched_tag in effective_expected
+        and latest_digest != effective_expected[matched_tag]
+    ):
+        latest_digest_failed = True
+        findings.append(
+            DriftFinding(
+                "GHCR_LATEST_DIGEST_MISMATCH",
+                f"GHCR ghcr.io/{repo_lower}/cage-client:latest resolved to "
+                f"{matched_tag} with digest {latest_digest}, expected "
+                f"{effective_expected[matched_tag]}",
+            )
+        )
+    meta["expected_digests_verified"] = not (digest_findings or latest_digest_failed)
+
     resolved_desc = (
         f"matches {matched_tag}" if matched_tag else "unmatched prior manifest"
     )
@@ -637,6 +795,7 @@ def reconcile_client_release(
     now_epoch: int | None = None,
     git_run: GitRunner | None = None,
     http_client: HttpClient | None = None,
+    expected_release_digests: Mapping[str, str] | None = None,
 ) -> tuple[list[DriftFinding], dict[str, Any]]:
     """Run ``client-v*`` GitHub Release and GHCR ``:latest`` lag checks."""
     if not _REPO_SLUG_RE.fullmatch(repo):
@@ -689,6 +848,7 @@ def reconcile_client_release(
             lag_hours=lag_hours,
             latest_grace_hours=latest_grace_hours,
             github_token=github_token,
+            expected_release_digests=expected_release_digests,
         )
         findings.extend(ghcr_findings)
 
