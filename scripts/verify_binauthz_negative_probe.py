@@ -44,7 +44,7 @@ from typing import Any
 
 DEFAULT_UNATTESTED_IMAGE = (
     "cgr.dev/chainguard/wolfi-base@"
-    "sha256:37b0731176b66bf79b928f00b7f0c650d18c633a862ac6b131eef58d2072e709"
+    "sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5"
 )
 DEFAULT_PROBE_NAMESPACE = "default"
 DEFAULT_POD_NAME = "cage-binauthz-unattested-probe"

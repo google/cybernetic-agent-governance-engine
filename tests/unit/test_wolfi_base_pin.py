@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.local]
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 EXPECTED_WOLFI_DIGEST = (
-    "sha256:37b0731176b66bf79b928f00b7f0c650d18c633a862ac6b131eef58d2072e709"
+    "sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5"
 )
 
 WOLFI_DOCKERFILES: tuple[Path, ...] = (
