@@ -14,7 +14,7 @@
 
 """Meta-check regression suite ensuring every CI and Makefile gate actually enforces.
 
-Covers all 23 workflows in ``.github/workflows/*.yml`` (22 gate workflows + 1 release
+Covers all 25 workflows in ``.github/workflows/*.yml`` (24 gate workflows + 1 release
 workflow ``publish-client-sdk.yml``) plus ``Makefile`` and ``scripts/staging_lifecycle.sh``:
 
 1. Complete workflow inventory & classification (fails if a new workflow is added
@@ -74,7 +74,7 @@ MAKEFILE_PATH = REPO_ROOT / "Makefile"
 GITLEAKS_TOML_PATH = REPO_ROOT / ".gitleaks.toml"
 STAGING_LIFECYCLE_PATH = REPO_ROOT / "scripts" / "staging_lifecycle.sh"
 
-# Complete classification of all 24 workflows in .github/workflows/
+# Complete classification of all 25 workflows in .github/workflows/
 NON_GATE_WORKFLOWS: frozenset[str] = frozenset(
     {
         "publish-client-sdk.yml",  # Tag/manual release workflow building & pushing cage-client wheel/GHCR package
@@ -91,6 +91,9 @@ GATE_WORKFLOWS: frozenset[str] = frozenset(
         "ci-integration.yml",
         "ci-partner-integration.yml",
         "ci.yml",
+        # Scheduled client-v* release asset & GHCR :latest lag reconciler
+        # (POAM-2026-321); planted-defect tests in tests/unit/test_reconcile_client_release.py.
+        "client-release-reconciler.yml",
         # Scheduled conformance-v* tag, GitHub Release, and GHCR freshness
         # reconciler; planted-defect tests in tests/unit/test_reconcile_conformance_release.py.
         "conformance-release-reconciler.yml",
@@ -172,7 +175,7 @@ def test_workflow_inventory_is_complete_and_classified() -> None:
         "Register new workflows in GATE_WORKFLOWS and add adversarial gate tests."
     )
     assert not missing, f"Classified workflow(s) missing from disk: {missing}"
-    assert len(on_disk) == 24, f"Expected 24 workflows, found {len(on_disk)}"
+    assert len(on_disk) == 25, f"Expected 25 workflows, found {len(on_disk)}"
 
     # Verify publish-client-sdk.yml is genuinely a release workflow, not a disguised test gate
     pub_data = yaml.safe_load(
@@ -2133,12 +2136,34 @@ def test_publish_client_sdk_tag_version_guard_and_per_tag_scoping(
         )
 
     # GHCR push steps scoped per package + workflow_dispatch
-    ghcr_client_if = str(
-        by_name["Publish CAGE Client SDK to GitHub Packages (GHCR)"]["if"]
-    )
+    ghcr_client = by_name["Publish CAGE Client SDK to GitHub Packages (GHCR)"]
+    ghcr_client_if = str(ghcr_client["if"])
     assert "workflow_dispatch" in ghcr_client_if
     assert "refs/tags/client-v" in ghcr_client_if
     assert "refs/tags/conformance-v" not in ghcr_client_if
+    assert "!inputs.promote_client_latest" in ghcr_client_if
+    ghcr_client_run = str(ghcr_client["run"])
+    assert "${{" not in ghcr_client_run
+    assert 'docker push "${IMAGE}:${VERSION}"' in ghcr_client_run
+    assert ":latest" not in ghcr_client_run, (
+        "Publish CAGE Client SDK must not auto-push :latest on tag cut (SDK-06 safeguard)"
+    )
+
+    # Dedicated opt-in :latest promotion promotes an existing tagged manifest digest
+    promote_client = by_name[
+        "Promote CAGE Client SDK :latest on GitHub Packages (GHCR)"
+    ]
+    promote_if = str(promote_client["if"])
+    assert "workflow_dispatch" in promote_if
+    assert "inputs.promote_client_latest" in promote_if
+    assert "refs/tags/" not in promote_if
+    promote_run = str(promote_client["run"])
+    assert "${{" not in promote_run
+    assert "docker build " not in promote_run
+    assert "git rev-parse --verify" in promote_run
+    assert "docker buildx imagetools create" in promote_run
+    assert '"${IMAGE}@${SOURCE_DIGEST}"' in promote_run
+    assert 'LATEST_DIGEST" != "$SOURCE_DIGEST' in promote_run
 
     ver_proc = subprocess.run(
         [sys.executable, "-m", "cage_conformance.cli", "--version"],
@@ -2215,6 +2240,10 @@ def test_publish_client_sdk_tag_version_guard_and_per_tag_scoping(
         < ghcr_conf_run.index("trivy image")
         < ghcr_conf_run.index("docker push")
     )
+    assert '-t "${CONF_IMAGE}:${CONF_VERSION}"' in ghcr_conf_run
+    assert '-t "${CONF_IMAGE}:latest"' in ghcr_conf_run
+    assert 'docker push "${CONF_IMAGE}:${CONF_VERSION}"' in ghcr_conf_run
+    assert 'docker push "${CONF_IMAGE}:latest"' in ghcr_conf_run
 
     # PyPI publish steps scoped strictly to their own release tag (never cross-published or dispatched)
     pypi_client_if = str(

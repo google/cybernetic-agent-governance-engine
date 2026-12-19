@@ -20,6 +20,17 @@ on:
       - 'client-v*'
       - 'conformance-v*'
   workflow_dispatch:
+    inputs:
+      promote_client_latest:
+        description: "Promote an existing released GHCR cage-client:<version> manifest to :latest (leave false until consumers migrate off breaking releases)"
+        required: false
+        type: boolean
+        default: false
+      client_latest_version:
+        description: "Target client-v<X.Y.Z> semver (X.Y.Z) whose published GHCR manifest to promote to :latest (defaults to packages/cage-client/pyproject.toml version when empty)"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -36,6 +47,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          fetch-tags: true
 
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -128,11 +140,15 @@ jobs:
           fi
 
       - name: Build CAGE Client SDK Wheel & Sdist (Two-Phase Smoke)
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/client-v')
+        if: >-
+          startsWith(github.ref, 'refs/tags/client-v') ||
+          (github.event_name == 'workflow_dispatch' && !inputs.promote_client_latest)
         run: bash scripts/smoke_test_client_wheel.sh
 
       - name: Build CAGE Conformance Verifier Wheel & Sdist (Two-Phase Smoke)
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/conformance-v')
+        if: >-
+          startsWith(github.ref, 'refs/tags/conformance-v') ||
+          (github.event_name == 'workflow_dispatch' && !inputs.promote_client_latest)
         env:
           COMMIT_SHA: ${{ github.sha }}
         run: bash scripts/smoke_test_conformance_wheel.sh
@@ -148,8 +164,15 @@ jobs:
         run: |
           printf '%s\n' "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
 
+      # Client SDK GHCR push intentionally publishes only `:<version>` so breaking
+      # releases (e.g. 0.7.0 / SDK-06) do not overwrite `:latest` until consumers migrate.
+      # `:latest` promotion runs only via the opt-in workflow_dispatch step below.
       - name: Publish CAGE Client SDK to GitHub Packages (GHCR)
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/client-v')
+        if: >-
+          startsWith(github.ref, 'refs/tags/client-v') ||
+          (github.event_name == 'workflow_dispatch' && !inputs.promote_client_latest)
+        env:
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("packages/cage-client/pyproject.toml", "rb"))["project"]["version"])')
           IMAGE="ghcr.io/google/cybernetic-agent-governance-engine/cage-client"
@@ -161,13 +184,74 @@ jobs:
           LABEL org.opencontainers.image.licenses="Apache-2.0"
           COPY dist/ /dist/
           EOF
-          docker build -f packages/cage-client/Dockerfile.pkg -t "${IMAGE}:${VERSION}" -t "${IMAGE}:latest" packages/cage-client
+          docker build \
+            -f packages/cage-client/Dockerfile.pkg \
+            --label "org.opencontainers.image.version=${VERSION}" \
+            --label "org.opencontainers.image.revision=${COMMIT_SHA}" \
+            -t "${IMAGE}:${VERSION}" \
+            packages/cage-client
           docker push "${IMAGE}:${VERSION}"
-          docker push "${IMAGE}:latest"
           rm -f packages/cage-client/Dockerfile.pkg
 
+      - name: Promote CAGE Client SDK :latest on GitHub Packages (GHCR)
+        if: github.event_name == 'workflow_dispatch' && inputs.promote_client_latest
+        env:
+          INPUT_CLIENT_LATEST_VERSION: ${{ inputs.client_latest_version }}
+          IMAGE: ghcr.io/google/cybernetic-agent-governance-engine/cage-client
+        run: |
+          set -euo pipefail
+          TARGET_VERSION=$(python3 - <<'EOF'
+          import os
+          import pathlib
+          import re
+          import sys
+          import tomllib
+
+          requested = os.environ.get("INPUT_CLIENT_LATEST_VERSION", "").strip()
+          if not requested:
+              data = tomllib.loads(
+                  pathlib.Path("packages/cage-client/pyproject.toml").read_text(encoding="utf-8")
+              )
+              requested = str(data["project"]["version"]).strip()
+
+          if not re.fullmatch(r"\d+\.\d+\.\d+", requested):
+              print(
+                  f"::error::client_latest_version {requested!r} must match strict MAJOR.MINOR.PATCH semver",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          print(requested)
+          EOF
+          )
+          TARGET_TAG="client-v${TARGET_VERSION}"
+          if ! git rev-parse --verify --quiet "refs/tags/${TARGET_TAG}^{commit}" >/dev/null; then
+            echo "::error::Cannot promote ${IMAGE}:${TARGET_VERSION} to :latest because git tag ${TARGET_TAG} does not exist" >&2
+            exit 1
+          fi
+
+          SOURCE_REF="${IMAGE}:${TARGET_VERSION}"
+          TARGET_REF="${IMAGE}:latest"
+          SOURCE_INSPECT="$(docker buildx imagetools inspect "$SOURCE_REF")"
+          SOURCE_DIGEST="$(printf '%s\n' "$SOURCE_INSPECT" | awk '/^Digest:[[:space:]]+/ {print $2; exit}')"
+          if [[ -z "$SOURCE_DIGEST" ]]; then
+            echo "::error::Unable to resolve manifest digest for ${SOURCE_REF}" >&2
+            exit 1
+          fi
+
+          docker buildx imagetools create --tag "$TARGET_REF" "${IMAGE}@${SOURCE_DIGEST}"
+          LATEST_INSPECT="$(docker buildx imagetools inspect "$TARGET_REF")"
+          LATEST_DIGEST="$(printf '%s\n' "$LATEST_INSPECT" | awk '/^Digest:[[:space:]]+/ {print $2; exit}')"
+          if [[ "$LATEST_DIGEST" != "$SOURCE_DIGEST" ]]; then
+            echo "::error::Post-promotion digest mismatch: ${TARGET_REF} (${LATEST_DIGEST}) != ${SOURCE_REF} (${SOURCE_DIGEST})" >&2
+            exit 1
+          fi
+          echo "Promoted ${TARGET_REF} -> ${IMAGE}@${SOURCE_DIGEST} (tag ${TARGET_TAG})"
+
       - name: Publish CAGE Conformance Verifier to GitHub Packages (GHCR)
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/conformance-v')
+        if: >-
+          startsWith(github.ref, 'refs/tags/conformance-v') ||
+          (github.event_name == 'workflow_dispatch' && !inputs.promote_client_latest)
         env:
           COMMIT_SHA: ${{ github.sha }}
         run: |
@@ -216,7 +300,9 @@ jobs:
           docker push "${CONF_IMAGE}:latest"
 
       - name: Upload cage-conformance SBOM artifact
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/conformance-v')
+        if: >-
+          startsWith(github.ref, 'refs/tags/conformance-v') ||
+          (github.event_name == 'workflow_dispatch' && !inputs.promote_client_latest)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-cage-conformance-${{ github.sha }}

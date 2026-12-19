@@ -1,0 +1,96 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Scheduled `cage-client` release & GHCR `:latest` lag reconciler.
+#
+# Because `publish-client-sdk.yml` deliberately promotes `cage-client:latest`
+# via an explicit opt-in `workflow_dispatch` step (leaving `:latest` on the
+# prior compatible release during breaking-change migration windows such as
+# `SDK-06`), this workflow watches for missing release assets or a `:latest`
+# tag that lags the newest published `client-v*` release past the grace window
+# and manages the durable `client-release-drift` GitHub tracking issue.
+
+name: client-release-reconciler
+
+on:
+  schedule:
+    - cron: "41 7 * * *"
+  workflow_dispatch:
+    inputs:
+      latest_grace_hours:
+        description: "Hours a newer client-v* tag may stay ahead of GHCR :latest before failing and opening the drift issue"
+        required: false
+        type: string
+        default: "168"
+      skip_ghcr:
+        description: "Skip GHCR :latest and :<version> manifest inspection"
+        required: false
+        type: boolean
+        default: false
+      sync_github_issue:
+        description: "Open/update/close the durable client-release-drift GitHub issue"
+        required: false
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: client-release-reconciler
+  cancel-in-progress: false
+
+jobs:
+  reconcile-client-release:
+    name: "Reconcile client-v* release assets and GHCR :latest lag"
+    if: github.repository == 'google/cybernetic-agent-governance-engine' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+      issues: write
+
+    steps:
+      - name: Checkout repository with tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: "pyproject.toml"
+
+      - name: Check client SDK release assets and GHCR :latest lag
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO_SLUG: ${{ github.repository }}
+          INPUT_GRACE_HOURS: ${{ inputs.latest_grace_hours || '168' }}
+          INPUT_SKIP_GHCR: ${{ inputs.skip_ghcr || false }}
+          INPUT_SYNC_ISSUE: ${{ inputs.sync_github_issue != false }}
+        run: |
+          set -euo pipefail
+          extra_args=()
+          if [[ "${INPUT_SKIP_GHCR}" == "true" ]]; then
+            extra_args+=(--skip-ghcr)
+          fi
+          if [[ "${INPUT_SYNC_ISSUE}" == "true" ]]; then
+            extra_args+=(--sync-github-issue)
+          fi
+          python3 scripts/reconcile_client_release.py \
+            --repo "${REPO_SLUG}" \
+            --latest-grace-hours "${INPUT_GRACE_HOURS}" \
+            "${extra_args[@]}"
