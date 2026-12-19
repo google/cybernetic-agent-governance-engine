@@ -1542,9 +1542,9 @@ Retires dormant AgentSight frontend, compose, Terraform, IAM, mesh, and infrastr
 
 ---
 
-## Unreleased — `cage-client` `0.7.0`: `[langgraph]` & `[all]` Extras Retired (`POAM-2026-321`)
+## Released — `cage-client` `0.7.0`: `[langgraph]` & `[all]` Extras Retired (`POAM-2026-321`)
 
-[`packages/cage-client/`](../packages/cage-client/) `0.7.0` (`#1146` `2898755a`, pending `client-v0.7.0` release tag cut) removes the `[langgraph]` and `[all]` optional dependency declarations from [`packages/cage-client/pyproject.toml`](../packages/cage-client/pyproject.toml) while keeping [`cage_client/langgraph.py`](../packages/cage-client/src/cage_client/langgraph.py) operational through lazy runtime imports when deployers bring their own `langgraph>=1.0.0` and `langchain-core>=1.0.0`.
+[`packages/cage-client/`](../packages/cage-client/) `0.7.0` (`#1146` `2898755a`, published at tag [`client-v0.7.0`](https://github.com/google/cybernetic-agent-governance-engine/releases/tag/client-v0.7.0) on `62f280e6`) removes the `[langgraph]` and `[all]` optional dependency declarations from [`packages/cage-client/pyproject.toml`](../packages/cage-client/pyproject.toml) while keeping [`cage_client/langgraph.py`](../packages/cage-client/src/cage_client/langgraph.py) operational through lazy runtime imports when deployers bring their own `langgraph>=1.0.0` and `langchain-core>=1.0.0`.
 
 | Item | Area | Clean Break Description | Architectural Rationale | Failure Mode on Stale Caller |
 |---|---|---|---|---|
