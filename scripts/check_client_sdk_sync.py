@@ -50,16 +50,41 @@ from __future__ import annotations
 import argparse
 import ast
 import hashlib
+import importlib.util
 import re
 import shutil
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 import tomllib
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load_reconcile_client_module() -> Any:
+    for mod_name in ("scripts.reconcile_client_release", "reconcile_client_release"):
+        existing = sys.modules.get(mod_name)
+        if existing is not None:
+            return existing
+    target = Path(__file__).resolve().with_name("reconcile_client_release.py")
+    spec = importlib.util.spec_from_file_location("reconcile_client_release", target)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load shared pins from {target}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["reconcile_client_release"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_RECONCILE_CLIENT = _load_reconcile_client_module()
+EXPECTED_RELEASE_DIGESTS: Mapping[str, str] = _RECONCILE_CLIENT.EXPECTED_RELEASE_DIGESTS
+client_tag_digest_parity_violations = (
+    _RECONCILE_CLIENT.client_tag_digest_parity_violations
+)
+
 RETIRED_MIRROR_REL = Path("src/gateway/client")
 PACKAGE_REL = Path("packages/cage-client/src/cage_client")
 PACKAGE_SRC = REPO_ROOT / PACKAGE_REL
@@ -271,6 +296,7 @@ def release_state_violations(
     cutting_release_tag: str | None = None,
     git_tags: Sequence[str] | None = None,
     tagged_tree_files: Mapping[Path, bytes] | None = None,
+    expected_release_digests: Mapping[str, str] | None = None,
 ) -> list[str]:
     """Verify ``packages/cage-client/pyproject.toml`` ``[tool.cage.release]`` honesty.
 
@@ -325,6 +351,14 @@ def release_state_violations(
             if parsed is not None:
                 tag_semvers.append((parsed, tag))
 
+    effective_digests: Mapping[str, str] | None
+    if expected_release_digests is not None:
+        effective_digests = expected_release_digests
+    elif repo_root.resolve() == REPO_ROOT.resolve() and git_tags is None:
+        effective_digests = EXPECTED_RELEASE_DIGESTS
+    else:
+        effective_digests = None
+
     if cutting_release_tag is not None:
         if cutting_release_tag != expected_tag:
             return [
@@ -339,6 +373,13 @@ def release_state_violations(
                     f"Cannot cut unreleased cage-client {pkg_version!r}: version must be "
                     f"strictly greater than existing release {highest_ver!r}"
                 ]
+            if effective_digests is not None:
+                return client_tag_digest_parity_violations(
+                    tags,
+                    expected_release_digests=effective_digests,
+                    exempt_tags={expected_tag},
+                    check_missing_tags_for_pins=False,
+                )
             return []
         # status == "published" on an existing tag falls through to full tag+tree check
 
@@ -384,6 +425,15 @@ def release_state_violations(
                     f"published tag {expected_tag!r} ({tag_sha[:12]}) "
                     "(bump version and set [tool.cage.release].status = 'unreleased')"
                 )
+        if effective_digests is not None:
+            errors.extend(
+                client_tag_digest_parity_violations(
+                    tags,
+                    expected_release_digests=effective_digests,
+                    exempt_tags=frozenset(),
+                    check_missing_tags_for_pins=(git_tags is not None),
+                )
+            )
         return errors
 
     # status == "unreleased"
@@ -391,7 +441,7 @@ def release_state_violations(
         errors.append(
             f"packages/cage-client/pyproject.toml still marks version {pkg_version!r} as "
             f"status='unreleased', but git tag {expected_tag!r} already exists "
-            "(update [tool.cage.release].status = 'published')"
+            "(update [tool.cage.release].status = 'published' and pin its GHCR digest)"
         )
     if tag_semvers:
         highest_semver, highest_tag = max(tag_semvers)
@@ -400,6 +450,15 @@ def release_state_violations(
                 f"Unreleased cage-client version {pkg_version!r} must be strictly greater "
                 f"than latest published tag {highest_tag!r}"
             )
+    if effective_digests is not None:
+        errors.extend(
+            client_tag_digest_parity_violations(
+                tags,
+                expected_release_digests=effective_digests,
+                exempt_tags={expected_tag},
+                check_missing_tags_for_pins=False,
+            )
+        )
     return errors
 
 

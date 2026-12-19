@@ -323,18 +323,49 @@ def test_missing_latest_or_assets_fail_closed(tmp_path: Path) -> None:
 
 
 def test_expected_release_digests_are_pinned_against_repo_tags() -> None:
+    import tomllib
+
     sha256_re = re.compile(r"^sha256:[0-9a-f]{64}$")
     repo_tags = set(_git(REPO_ROOT, "tag", "-l", "client-v*").splitlines())
+    merged_tags = set(
+        _git(REPO_ROOT, "tag", "--merged", "HEAD", "-l", "client-v*").splitlines()
+    )
+    pkg_cfg = tomllib.loads(
+        (REPO_ROOT / "packages" / "cage-client" / "pyproject.toml").read_text(
+            encoding="utf-8"
+        )
+    )
+    pkg_version = str(pkg_cfg["project"]["version"]).strip()
+    release_status = str(pkg_cfg["tool"]["cage"]["release"]["status"]).strip()
+    exempt = {f"client-v{pkg_version}"} if release_status == "unreleased" else set()
+
     assert "client-v0.7.0" in rec.EXPECTED_RELEASE_DIGESTS
     assert (
         rec.EXPECTED_RELEASE_DIGESTS["client-v0.7.0"]
         == "sha256:deee53e2f1064c5a7d293dd615291936c55b6fb9d6ad2da9f8a2dc6f353249fa"
     )
+    # 1. pinned <= repo_tags and well-formed digests
     for tag, digest in rec.EXPECTED_RELEASE_DIGESTS.items():
         assert tag in repo_tags, f"Pinned tag {tag!r} missing from git tags"
         assert sha256_re.fullmatch(digest), (
             f"Malformed sha256 digest for {tag}: {digest!r}"
         )
+    # 2. (merged_tags - PRE_GHCR_CLIENT_TAGS - exempt) <= pinned
+    assert (
+        rec.client_tag_digest_parity_violations(
+            sorted(merged_tags),
+            expected_release_digests=rec.EXPECTED_RELEASE_DIGESTS,
+            exempt_tags=exempt,
+            check_missing_tags_for_pins=False,
+        )
+        == []
+    )
+    # Synthesizing an unpinned 0.8.0 published tag must fail (tags <= pinned).
+    errs = rec.client_tag_digest_parity_violations(
+        [*sorted(merged_tags), "client-v0.8.0"],
+        expected_release_digests=rec.EXPECTED_RELEASE_DIGESTS,
+    )
+    assert any("client-v0.8.0" in err for err in errs)
 
 
 def test_latest_resolving_to_tampered_known_version_fails_within_grace(

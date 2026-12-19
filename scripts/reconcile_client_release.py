@@ -60,6 +60,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -96,6 +97,11 @@ EXPECTED_RELEASE_DIGESTS: Mapping[str, str] = MappingProxyType(
         "client-v0.7.0": "sha256:deee53e2f1064c5a7d293dd615291936c55b6fb9d6ad2da9f8a2dc6f353249fa",
     }
 )
+
+# client-v0.1.0 predates GHCR packaging (HTTP 404); every client-v0.2.0+
+# release publishes a GHCR manifest and must appear in EXPECTED_RELEASE_DIGESTS
+# once marked status = "published" in packages/cage-client/pyproject.toml.
+PRE_GHCR_CLIENT_TAGS: frozenset[str] = frozenset({"client-v0.1.0"})
 
 TRUSTED_ISSUE_BOT_LOGINS: frozenset[str] = frozenset({"github-actions[bot]"})
 TRUSTED_ISSUE_ASSOCIATIONS: frozenset[str] = frozenset(
@@ -247,6 +253,41 @@ def select_latest_client_tag(
     candidates.sort(reverse=True)
     best_semver, best_tag = candidates[0]
     return best_tag, best_semver, candidates
+
+
+def client_tag_digest_parity_violations(
+    tags: Sequence[str],
+    *,
+    expected_release_digests: Mapping[str, str] = EXPECTED_RELEASE_DIGESTS,
+    exempt_tags: AbstractSet[str] = frozenset(),
+    check_missing_tags_for_pins: bool = True,
+) -> list[str]:
+    """Return parity violations between released ``client-v*`` tags and pinned GHCR digests."""
+    semver_tags = {
+        raw.strip()
+        for raw in tags
+        if raw.strip().startswith(CLIENT_TAG_PREFIX)
+        and _parse_semver(raw.strip().removeprefix(CLIENT_TAG_PREFIX)) is not None
+    }
+    errors: list[str] = []
+    missing_pins = sorted(
+        semver_tags
+        - PRE_GHCR_CLIENT_TAGS
+        - set(exempt_tags)
+        - set(expected_release_digests)
+    )
+    for tag in missing_pins:
+        errors.append(
+            f"Published client tag {tag!r} missing from "
+            "scripts/reconcile_client_release.py EXPECTED_RELEASE_DIGESTS "
+            "(pin the published GHCR manifest sha256 when setting status = 'published')"
+        )
+    if check_missing_tags_for_pins:
+        for pinned_tag in sorted(set(expected_release_digests) - semver_tags):
+            errors.append(
+                f"EXPECTED_RELEASE_DIGESTS entry {pinned_tag!r} has no matching git tag"
+            )
+    return errors
 
 
 def get_tag_epoch(git_run: GitRunner, *, tag: str) -> int:
