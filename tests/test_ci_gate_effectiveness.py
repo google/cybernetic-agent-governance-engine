@@ -1535,8 +1535,8 @@ def test_retired_compliance_matrix_folded_into_staging_lifecycle_gate_w(
     ]
     # Decision 3 / D7-deferred floor (see RFC 0001 & scripts/check_lula_stub_count.py):
     # >= 30 assumes all three first-party jurisdiction wheels (18 US_FED + 4 EU_ECB
-    # + 3 APAC_MAS) plus the 8 universal in-tree specs (33 total) are installed.
-    # Omitting US_FED (15) or EU_ECB (29) under a future D7 single-region build
+    # + 3 APAC_MAS) plus the 7 universal in-tree specs (32 total) are installed.
+    # Omitting US_FED (14) or EU_ECB (28) under a future D7 single-region build
     # breaks this floor and requires parameterizing by installed region set.
     assert len(manifests) >= 30, (
         f"found only {len(manifests)} Lula manifests (floor 30 assumes all 3 "
