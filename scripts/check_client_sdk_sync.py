@@ -50,22 +50,39 @@ from __future__ import annotations
 import argparse
 import ast
 import hashlib
+import importlib.util
 import re
 import shutil
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 import tomllib
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.reconcile_client_release import (  # noqa: E402
-    EXPECTED_RELEASE_DIGESTS,
-    client_tag_digest_parity_violations,
+
+def _load_reconcile_client_module() -> Any:
+    for mod_name in ("scripts.reconcile_client_release", "reconcile_client_release"):
+        existing = sys.modules.get(mod_name)
+        if existing is not None:
+            return existing
+    target = Path(__file__).resolve().with_name("reconcile_client_release.py")
+    spec = importlib.util.spec_from_file_location("reconcile_client_release", target)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load shared pins from {target}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["reconcile_client_release"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_RECONCILE_CLIENT = _load_reconcile_client_module()
+EXPECTED_RELEASE_DIGESTS: Mapping[str, str] = _RECONCILE_CLIENT.EXPECTED_RELEASE_DIGESTS
+client_tag_digest_parity_violations = (
+    _RECONCILE_CLIENT.client_tag_digest_parity_violations
 )
 
 RETIRED_MIRROR_REL = Path("src/gateway/client")
