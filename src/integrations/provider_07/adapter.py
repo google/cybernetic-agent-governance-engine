@@ -150,7 +150,8 @@ class Provider07NormativeProvider:
                 posture.value,
             )
 
-        # Shared key-manifest client for out-of-band key resolution (HTTP/HTTPS only)
+        # Shared key-manifest client for out-of-band key resolution: HTTP/HTTPS,
+        # and HTTPS alone once the posture enforces.
         if jwks_client is not None:
             self._jwks_client: Ed25519KeyResolver = jwks_client
         else:
