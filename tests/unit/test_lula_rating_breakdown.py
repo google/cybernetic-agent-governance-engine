@@ -157,6 +157,78 @@ def test_lula_readme_two_counts_section_matches_the_tree() -> None:
     assert row(r"Adopter-operated, `not-applicable`") == not_applicable
 
 
+def test_rfc_0001_deployment_topology_counts_match_the_tree() -> None:
+    """RFC 0001 Deployment-topology counts stay locked to the live manifest tree."""
+    from src.compliance_bridge.types import LULA_AUDIT_MIN_MANIFESTS_BY_REGION
+
+    evaluated, skipped = _committed_split()
+    counts = breakdown_mod.build_breakdown(LULA_DIR, evaluated, skipped)["counts"]
+    manifests = stub_count.discover_lula_manifests(REPO_ROOT)
+
+    def _bucket_count(region_marker: str | None) -> tuple[int, int]:
+        bucket = [
+            p
+            for p in manifests
+            if (
+                (region_marker is None and "cage_jurisdiction_" not in p.as_posix())
+                or (region_marker is not None and region_marker in p.as_posix())
+            )
+        ]
+        ev = [
+            p
+            for p in bucket
+            if stub_count.extract_cage_status(p.read_text(encoding="utf-8")) == "active"
+        ]
+        return len(bucket), len(ev)
+
+    univ_total, univ_ev = _bucket_count(None)
+    us_total, us_ev = _bucket_count("cage_jurisdiction_us_fed")
+    eu_total, eu_ev = _bucket_count("cage_jurisdiction_eu_ecb")
+    apac_total, apac_ev = _bucket_count("cage_jurisdiction_apac_mas")
+    total_all = len(manifests)
+    assert univ_total + us_total + eu_total + apac_total == total_all
+
+    rfc_text = (
+        REPO_ROOT / "docs" / "rfcs" / "0001-modularizing-jurisdictional-content.md"
+    ).read_text(encoding="utf-8")
+
+    bg_match = re.search(
+        r"alongside `(\d+)` universal manifests in `compliance/lula/`", rfc_text
+    )
+    assert bg_match and int(bg_match[1]) == univ_total
+
+    m = re.search(
+        r"giving \*\*`(\d+)` Lula manifests\*\* \(`(\d+)` universal in\s+"
+        r"`compliance/lula/` \+ `(\d+)` `US_FED` \+ `(\d+)` `EU_ECB` \+ `(\d+)` `APAC_MAS`\):.*?"
+        r"\*\*`(\d+)` are evaluated\*\* \(`(\d+)` README-rated `Active` \+ `(\d+)` evaluated `Stub` — "
+        r"i\.e\., omitting the `(\d+)`\s+`# cage-status: planned \| not-applicable` specs, "
+        r"split across the corpus as `(\d+)` universal \+ `(\d+)` `US_FED` \+ `(\d+)`\s+`EU_ECB` \+ `(\d+)` `APAC_MAS`",
+        rfc_text,
+        re.S,
+    )
+    assert m, "RFC 0001 deployment-topology manifest summary not found or malformed"
+    assert [int(m[i]) for i in range(1, 14)] == [
+        total_all,
+        univ_total,
+        us_total,
+        eu_total,
+        apac_total,
+        counts["evaluated"],
+        counts["evaluated_rated_active"],
+        counts["evaluated_not_rated_active"],
+        len(skipped),
+        univ_ev,
+        us_ev,
+        eu_ev,
+        apac_ev,
+    ]
+    assert LULA_AUDIT_MIN_MANIFESTS_BY_REGION == {
+        "US_FED": univ_ev + us_ev,
+        "EU_ECB": univ_ev + eu_ev,
+        "APAC_MAS": univ_ev + apac_ev,
+    }
+
+
 def test_skipped_manifest_without_a_header_fails_closed(tmp_path: Path) -> None:
     (tmp_path / "README.md").write_text("", encoding="utf-8")
     (tmp_path / "lula-validation-x.yaml").write_text("kind: x\n", encoding="utf-8")

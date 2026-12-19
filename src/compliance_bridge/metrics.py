@@ -845,7 +845,7 @@ def _is_insufficient_traffic_lula_audit(
     """Return True iff `record` is a healthy `lula_audit` run whose sole non-satisfied specs are statistical `insufficient_traffic` controls (`a52`/`a53`/`a92`).
 
     Enforces server-authoritative invariants:
-      - `evaluated_count >= LULA_AUDIT_MIN_MANIFESTS` (`26` default),
+      - `evaluated_count >= LULA_AUDIT_MIN_MANIFESTS` (`LULA_AUDIT_MIN_MANIFESTS_BY_REGION` per region; `24` fallback),
       - `failed_count` and `not_satisfied_count` are absent or `0`,
       - `failed_controls` is empty,
       - `insufficient_traffic_controls` is a non-empty subset of

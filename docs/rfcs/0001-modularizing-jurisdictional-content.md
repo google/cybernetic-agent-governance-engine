@@ -23,7 +23,7 @@ A jurisdiction is not one artifact. Each jurisdictional posture spans:
 - Compliance baselines and runtime metadata (`data/compliance/{REGION}_BASELINE.json`, `data/jurisdictions/{REGION}_RUNTIME.json`, including `evidence.cold_store` residency rules; the shared `035a75ba:config/compliance/residency.json` was retired in `#1107` `04c43983`)
 - Control-to-framework mappings (`data/framework_mappings/*.json`)
 - Regional OSCAL System Security Plans ([`system-security-plan.yaml`](../../packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/oscal/system-security-plan.yaml) for `US_FED`, [`system-security-plan-eu-ecb.yaml`](../../packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/data/oscal/system-security-plan-eu-ecb.yaml) for `EU_ECB`, [`system-security-plan-apac-mas.yaml`](../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/system-security-plan-apac-mas.yaml) for `APAC_MAS`) and regional profiles ([`sp800053-profile.yaml`](../../packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/oscal/sp800053-profile.yaml), [`eu-ai-act-profile.yaml`](../../packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/data/oscal/eu-ai-act-profile.yaml), [`mas-feat-profile.yaml`](../../packages/cage-jurisdiction-apac-mas/src/cage_jurisdiction_apac_mas/data/oscal/mas-feat-profile.yaml)), alongside shared cross-region OSCAL core files that stay in-tree under `compliance/oscal/`
-- Regional Lula validation manifests (`data/lula/lula-validation-*.yaml` in packages, alongside `8` universal manifests in `compliance/lula/`)
+- Regional Lula validation manifests (`data/lula/lula-validation-*.yaml` in packages, alongside `7` universal manifests in `compliance/lula/`)
 - Regional posture checks and workflows ([`scripts/check_eu_ecb_posture.py`](../../scripts/check_eu_ecb_posture.py),
   [`scripts/check_apac_mas_posture.py`](../../scripts/check_apac_mas_posture.py),
   [`scripts/check_ai600_lula_manifests.py`](../../scripts/check_ai600_lula_manifests.py),
@@ -139,12 +139,12 @@ Measured blast radius for a naive relocation without steps 1–3 (originally mea
 Single-region image pruning (`D7`, removing unneeded region wheels per container build) was
 intentionally deferred in `#1094` (`1eba935f`) so Phase 1 could modularize ownership without
 multiplying unverified container topologies. Every environment installs all three first-party
-wheels (`us-fed`, `eu-ecb`, `apac-mas`), giving **`33` Lula manifests** (`8` universal in
+wheels (`us-fed`, `eu-ecb`, `apac-mas`), giving **`32` Lula manifests** (`7` universal in
 `compliance/lula/` + `18` `US_FED` + `4` `EU_ECB` + `3` `APAC_MAS`): per [`compliance/lula/README.md`](../../compliance/lula/README.md),
-**`26` are evaluated** (`10` README-rated `Active` + `16` evaluated `Stub` — i.e., omitting the `7`
+**`25` are evaluated** (`10` README-rated `Active` + `15` evaluated `Stub` — i.e., omitting the `7`
 `# cage-status: planned | not-applicable` specs, split across the corpus as `7` universal + `17` `US_FED` + `1`
 `EU_ECB` + `0` `APAC_MAS` after `tqp007` retirement and regional scoping under `POAM-2026-317`, distinct from the **`10` README-rated `Active`** allowlist enforced by
-`check_poam_lula_divergence.py` for POA&M closures.
+`check_poam_lula_divergence.py` for POA&M closures).
 
 Four corpus/evaluated gates plus `compliance_bridge`'s runtime ratchet encode that
 all-wheels-installed posture:
