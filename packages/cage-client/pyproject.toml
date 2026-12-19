@@ -48,6 +48,7 @@ cage_client = ["py.typed"]
 # Enforced by scripts/check_client_sdk_sync.py:
 #   - "unreleased": version must be strictly newer than the latest client-v* tag,
 #     and tag client-v<version> must not yet exist.
-#   - "published": tag client-v<version> must exist and match packages/cage-client/src/cage_client/
-#     byte-for-byte (zero post-tag drift).
+#   - "published": tag client-v<version> must exist, match packages/cage-client/src/cage_client/
+#     byte-for-byte (zero post-tag drift), and have its GHCR manifest sha256 pinned in
+#     scripts/reconcile_client_release.py (EXPECTED_RELEASE_DIGESTS).
 status = "published"

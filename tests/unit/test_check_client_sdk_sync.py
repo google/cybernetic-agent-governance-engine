@@ -250,16 +250,43 @@ def test_release_state_contract_prevents_vacuous_unreleased_window(
     )
     assert any("does not exist" in e for e in errs_no_tag)
 
-    # 6. status="published" with matching tag + byte-identical tree -> PASS
+    # 6. status="published" with matching tag + byte-identical tree + digest pinned -> PASS
     pkg_dir = repo_pub / "packages" / "cage-client" / "src" / "cage_client"
     matching_tree = {
         rel: full.read_bytes() for rel, full in sdk_gate.collect_files(pkg_dir).items()
+    }
+    sample_pins = {
+        "client-v0.3.0": "sha256:" + "3" * 64,
+        "client-v0.4.0": "sha256:" + "4" * 64,
     }
     assert (
         sdk_gate.release_state_violations(
             repo_pub,
             git_tags=["client-v0.3.0", "client-v0.4.0"],
             tagged_tree_files=matching_tree,
+            expected_release_digests=sample_pins,
+        )
+        == []
+    )
+
+    # 6b. status="published" omitting newly released tag from expected_release_digests -> FAIL
+    errs_unpinned = sdk_gate.release_state_violations(
+        repo_pub,
+        git_tags=["client-v0.3.0", "client-v0.4.0"],
+        tagged_tree_files=matching_tree,
+        expected_release_digests={"client-v0.3.0": "sha256:" + "3" * 64},
+    )
+    assert any(
+        "client-v0.4.0" in e and "EXPECTED_RELEASE_DIGESTS" in e for e in errs_unpinned
+    )
+
+    # 6c. --cutting-release-tag client-v0.4.0 exempts client-v0.4.0 before GHCR push while checking prior tags
+    assert (
+        sdk_gate.release_state_violations(
+            repo,
+            cutting_release_tag="client-v0.4.0",
+            git_tags=["client-v0.3.0", "client-v0.4.0"],
+            expected_release_digests={"client-v0.3.0": "sha256:" + "3" * 64},
         )
         == []
     )
