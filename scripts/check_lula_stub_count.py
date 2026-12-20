@@ -1576,7 +1576,7 @@ def _compliant_k8s_fixture_for_kind(
 
 
 def _apac_mas_overlay_domains() -> dict[str, Any]:
-    """Load merged APAC_MAS threshold domains without hardcoding domain literals."""
+    """Load merged APAC_MAS threshold domains cleanly without domain literals."""
     if str(_REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(_REPO_ROOT))
     from src.gateway.governance.schemas.regional_overlay import (
@@ -1585,7 +1585,13 @@ def _apac_mas_overlay_domains() -> dict[str, Any]:
         overlay_domains,
     )
 
-    return overlay_domains(load_global_domains(), load_regional_domains("APAC_MAS"))
+    thresholds_dir = _resolve_repo_path(
+        _REPO_ROOT, "config/thresholds/APAC_MAS_BASELINE.json"
+    ).parent
+    return overlay_domains(
+        load_global_domains(),
+        load_regional_domains("APAC_MAS", directory=thresholds_dir),
+    )
 
 
 _KNOWN_GOOD_API_PAYLOADS: dict[str, dict[str, Any]] = {
