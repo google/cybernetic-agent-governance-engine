@@ -40,8 +40,15 @@ run "distinct_gateway_and_advisor_secrets_plan_and_omit_internal_token_from_advi
   command = plan
 
   assert {
-    condition     = !contains(keys(nonsensitive(kubernetes_secret.advisor_secrets.data)), "CAGE_INTERNAL_TOKEN")
-    error_message = "advisor-secrets must never contain CAGE_INTERNAL_TOKEN (F-43)"
+    condition = (
+      !contains(keys(nonsensitive(kubernetes_secret.advisor_secrets.data)), "CAGE_INTERNAL_TOKEN") &&
+      !contains(keys(nonsensitive(kubernetes_secret.advisor_secrets.data)), "COMPLIANCE_BRIDGE_INTERNAL_TOKEN")
+    )
+    error_message = "advisor-secrets must never contain CAGE_INTERNAL_TOKEN or COMPLIANCE_BRIDGE_INTERNAL_TOKEN (F-43)"
+  }
+  assert {
+    condition     = nonsensitive(kubernetes_secret.gateway_secrets.data["COMPLIANCE_BRIDGE_INTERNAL_TOKEN"]) == var.cage_internal_token
+    error_message = "gateway-secrets must bind COMPLIANCE_BRIDGE_INTERNAL_TOKEN for PromptRegistry auth (POAM-2026-320)"
   }
   assert {
     condition     = nonsensitive(kubernetes_secret.gateway_secrets.data["TELEMETRY_PUBLIC_KEY"]) == "fake-gateway-telemetry-public"

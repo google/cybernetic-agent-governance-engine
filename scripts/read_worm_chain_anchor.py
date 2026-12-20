@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -130,7 +131,15 @@ def fetch_verify_report_http(
     """Fetch ``GET /v1/evidence/verify?require_citable=true`` over HTTP/HTTPS."""
     base = bridge_url.rstrip("/")
     url = _validate_http_url(f"{base}/v1/evidence/verify?require_citable=true")
-    req = Request(url, headers={"Accept": "application/json"}, method="GET")
+    token = (
+        os.environ.get("COMPLIANCE_BRIDGE_INTERNAL_TOKEN")
+        or os.environ.get("CAGE_INTERNAL_TOKEN")
+        or ""
+    ).strip()
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["X-Cage-Internal-Token"] = token
+    req = Request(url, headers=headers, method="GET")
     with urlopen(req, timeout=timeout_s) as resp:  # nosec B310  # scheme validated to http/https above
         if resp.status != 200:
             raise WormAnchorError(f"HTTP {resp.status} from {url}")
@@ -155,8 +164,6 @@ def fetch_verify_report_gcs(
     timeout_s: int = DEFAULT_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
     """Run ``src.compliance_bridge.evidence_verifier --json`` directly against GCS + Cloud KMS."""
-    import os
-
     bucket = gcs_bucket.strip()
     project = gcs_project.strip()
     key = kms_key.strip()
@@ -238,8 +245,11 @@ def fetch_verify_report_kubectl(
 ) -> dict[str, Any]:
     """Fetch ``GET /v1/evidence/verify?require_citable=true`` via in-cluster compliance-bridge pod."""
     inline_py = (
-        "import sys, urllib.request; "
-        f"resp = urllib.request.urlopen('http://127.0.0.1:3001/v1/evidence/verify?require_citable=true', timeout={int(timeout_s)}); "
+        "import os, sys, urllib.request; "
+        "tok = (os.environ.get('COMPLIANCE_BRIDGE_INTERNAL_TOKEN') or os.environ.get('CAGE_INTERNAL_TOKEN') or '').strip(); "
+        "req = urllib.request.Request('http://127.0.0.1:3001/v1/evidence/verify?require_citable=true', "
+        "headers={'X-Cage-Internal-Token': tok} if tok else {}); "
+        f"resp = urllib.request.urlopen(req, timeout={int(timeout_s)}); "
         "sys.exit(1) if resp.status != 200 else sys.stdout.write(resp.read().decode('utf-8'))"
     )
     proc = subprocess.run(

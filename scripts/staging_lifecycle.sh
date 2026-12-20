@@ -991,16 +991,26 @@ verify_worm_evidence_chain() {
     set +e
     if [[ -n "${COMPLIANCE_BRIDGE_URL:-}" ]]; then
       verify_raw="$(python3 - "${COMPLIANCE_BRIDGE_URL}" "${verify_timeout}" <<'PY'
+import os
 import sys
 from urllib.parse import urlparse
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 base = sys.argv[1].rstrip("/")
 timeout_s = int(sys.argv[2])
 url = f"{base}/v1/evidence/verify?require_citable=true"
 if urlparse(url).scheme not in {"http", "https"}:
     raise SystemExit(f"Invalid COMPLIANCE_BRIDGE_URL scheme: {url!r}")
-with urlopen(url, timeout=timeout_s) as resp:  # nosec B310  # scheme validated to http/https above
+token = (
+    os.environ.get("COMPLIANCE_BRIDGE_INTERNAL_TOKEN")
+    or os.environ.get("CAGE_INTERNAL_TOKEN")
+    or ""
+).strip()
+headers = {"Accept": "application/json"}
+if token:
+    headers["X-Cage-Internal-Token"] = token
+req = Request(url, headers=headers, method="GET")
+with urlopen(req, timeout=timeout_s) as resp:  # nosec B310  # scheme validated to http/https above
     if resp.status != 200:
         raise SystemExit(f"HTTP {resp.status} from {url}")
     sys.stdout.write(resp.read().decode("utf-8"))
@@ -1009,7 +1019,7 @@ PY
       fetch_rc=$?
     else
       verify_raw="$(kubectl exec -n "$NAMESPACE" deploy/compliance-bridge -- \
-        python3 -c "import sys, urllib.request; resp = urllib.request.urlopen('http://127.0.0.1:3001/v1/evidence/verify?require_citable=true', timeout=${verify_timeout}); sys.exit(1) if resp.status != 200 else sys.stdout.write(resp.read().decode('utf-8'))")"
+        python3 -c "import os, sys, urllib.request; tok = (os.environ.get('COMPLIANCE_BRIDGE_INTERNAL_TOKEN') or os.environ.get('CAGE_INTERNAL_TOKEN') or '').strip(); req = urllib.request.Request('http://127.0.0.1:3001/v1/evidence/verify?require_citable=true', headers={'X-Cage-Internal-Token': tok} if tok else {}); resp = urllib.request.urlopen(req, timeout=${verify_timeout}); sys.exit(1) if resp.status != 200 else sys.stdout.write(resp.read().decode('utf-8'))")"
       fetch_rc=$?
     fi
 

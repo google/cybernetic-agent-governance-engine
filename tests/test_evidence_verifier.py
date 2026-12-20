@@ -1155,8 +1155,15 @@ class TestComplianceBridgeEndpoints:
 
         with patch("src.compliance_bridge.main.Langfuse", return_value=MagicMock()):
             with TestClient(app) as client:
+                monkeypatch.setenv(
+                    "COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "test-verify-token"
+                )
+                verify_headers = {"Authorization": "Bearer test-verify-token"}
                 app.state.evidence_verifier = verifier
-                resp = client.get("/v1/evidence/verify?require_citable=true")
+                resp = client.get(
+                    "/v1/evidence/verify?require_citable=true",
+                    headers=verify_headers,
+                )
                 assert resp.status_code == 200
                 body = resp.json()
                 assert body["ok"] is True
@@ -1165,14 +1172,17 @@ class TestComplianceBridgeEndpoints:
 
                 # Tamper with data object -> 409
                 store._entries[outcome.data_key] = b'{"forged": 1}\n'
-                resp_bad = client.get("/v1/evidence/verify")
+                resp_bad = client.get("/v1/evidence/verify", headers=verify_headers)
                 assert resp_bad.status_code == 409
                 assert resp_bad.json()["ok"] is False
 
                 # Empty archive with require_citable=true -> 409
                 empty_verifier = _verifier(NullColdStore(), provider)
                 app.state.evidence_verifier = empty_verifier
-                resp_empty = client.get("/v1/evidence/verify?require_citable=true")
+                resp_empty = client.get(
+                    "/v1/evidence/verify?require_citable=true",
+                    headers=verify_headers,
+                )
                 assert resp_empty.status_code == 409
                 assert resp_empty.json()["ok"] is True
                 assert resp_empty.json()["citable"] is False
@@ -1183,7 +1193,7 @@ class TestComplianceBridgeEndpoints:
 
                 # ColdStoreError -> 503
                 app.state.evidence_verifier = _verifier(_BrokenStore(), provider)
-                resp_503 = client.get("/v1/evidence/verify")
+                resp_503 = client.get("/v1/evidence/verify", headers=verify_headers)
                 assert resp_503.status_code == 503
                 assert (
                     resp_503.json()["detail"]["error"] == "EVIDENCE_STORE_UNAVAILABLE"
@@ -1851,22 +1861,29 @@ class TestPostureStampingAndV1Qualification:
             ),
         ):
             with TestClient(app) as client:
+                monkeypatch.setenv(
+                    "COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "test-oscal-token"
+                )
+                verify_headers = {"Authorization": "Bearer test-oscal-token"}
                 app.state.evidence_verifier = verifier
 
-                r_default = client.get("/v1/evidence/verify?require_citable=true")
+                r_default = client.get(
+                    "/v1/evidence/verify?require_citable=true",
+                    headers=verify_headers,
+                )
                 assert r_default.status_code == 200
                 assert r_default.json()["posture_status"] == "unstamped_v1"
                 assert r_default.json()["citable_qualifications"] == [
                     "unstamped_v1_posture"
                 ]
 
-                r_unqual = client.get("/v1/evidence/verify?require_unqualified=true")
+                r_unqual = client.get(
+                    "/v1/evidence/verify?require_unqualified=true",
+                    headers=verify_headers,
+                )
                 assert r_unqual.status_code == 409
                 assert "unstamped_v1_posture" in r_unqual.json()["citation_error"]
 
-                monkeypatch.setenv(
-                    "COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "test-oscal-token"
-                )
                 r_oscal = client.get(
                     "/v1/oscal/assessment-results?verify_custody=true&audit_id=v1-qual",
                     headers={"Authorization": "Bearer test-oscal-token"},
@@ -2338,9 +2355,13 @@ class TestWindowedCustodyVerificationAndDisclosure:
         ):
             with TestClient(app) as client:
                 monkeypatch.setenv("OSCAL_REQUIRE_VERIFIED_CUSTODY", "true")
+                monkeypatch.setenv(
+                    "COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "test-oscal-token"
+                )
+                auth_headers = {"Authorization": "Bearer test-oscal-token"}
 
                 # Canonical scan records out-of-window tamper failure (409) and VERIFICATION_FAILURES.
-                r_canon = client.get("/v1/evidence/verify")
+                r_canon = client.get("/v1/evidence/verify", headers=auth_headers)
                 assert r_canon.status_code == 409
                 full_bad = verifier.last_report
                 assert full_bad is not None and full_bad.ok is False
@@ -2354,13 +2375,17 @@ class TestWindowedCustodyVerificationAndDisclosure:
                     "evidence-stream/../other",
                     "evidence-stream/%7f",
                 ):
-                    r_off = client.get(f"/v1/evidence/verify?prefix={bad_query}")
+                    r_off = client.get(
+                        f"/v1/evidence/verify?prefix={bad_query}",
+                        headers=auth_headers,
+                    )
                     assert r_off.status_code == 400
                     assert r_off.json()["detail"]["error"] == "INVALID_EVIDENCE_PREFIX"
 
                 # Even an empty sub-prefix inside verifier.prefix leaves _last_report and VERIFICATION_FAILURES intact.
                 r_sub = client.get(
-                    "/v1/evidence/verify?prefix=evidence-stream/2099/01/01/"
+                    "/v1/evidence/verify?prefix=evidence-stream/2099/01/01/",
+                    headers=auth_headers,
                 )
                 assert r_sub.status_code == 200
                 assert r_sub.json()["citable"] is False
@@ -2368,14 +2393,175 @@ class TestWindowedCustodyVerificationAndDisclosure:
                 assert ev.VERIFICATION_FAILURES._value.get() == expected_failures
 
                 # OSCAL export must still fail closed with 409.
-                monkeypatch.setenv(
-                    "COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "test-oscal-token"
-                )
                 r_oscal = client.get(
                     "/v1/oscal/assessment-results?window_hours=24",
-                    headers={"Authorization": "Bearer test-oscal-token"},
+                    headers=auth_headers,
                 )
                 assert r_oscal.status_code == 409
                 assert (
                     r_oscal.json()["detail"]["error"] == "EVIDENCE_CUSTODY_UNVERIFIED"
                 )
+
+
+class TestEvidenceVerifyAuth:
+    """POAM-2026-320: Verify GET /v1/evidence/verify enforces require_internal_token."""
+
+    @pytest.mark.parametrize(
+        ("cage_env", "allow_unauth"),
+        [
+            ("production", "false"),
+            ("staging", "false"),
+            ("dev", "false"),
+            ("development", "false"),
+        ],
+    )
+    def test_unauthenticated_requests_rejected_401(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        cage_env: str,
+        allow_unauth: str,
+    ) -> None:
+        from fastapi.testclient import TestClient
+
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_ENV", cage_env)
+        monkeypatch.setenv("CAGE_ALLOW_DEV_UNAUTHENTICATED", allow_unauth)
+        monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "expected-secret-token")
+        client = TestClient(app)
+        resp = client.get("/v1/evidence/verify")
+        assert resp.status_code == 401
+
+    @pytest.mark.parametrize(
+        "bad_prefix",
+        ("nonexistent", "evidence-stream/../other", "evidence-stream/%7f"),
+    )
+    def test_unauthenticated_malformed_prefix_returns_401_before_validation(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        bad_prefix: str,
+    ) -> None:
+        from fastapi.testclient import TestClient
+
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_ENV", "production")
+        monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "expected-secret-token")
+        monkeypatch.delenv("CAGE_ALLOW_DEV_UNAUTHENTICATED", raising=False)
+        client = TestClient(app)
+        resp = client.get(f"/v1/evidence/verify?prefix={bad_prefix}")
+        assert resp.status_code == 401
+
+    def test_invalid_bearer_and_internal_token_rejected_401(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fastapi.testclient import TestClient
+
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_ENV", "production")
+        monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "expected-secret-token")
+        client = TestClient(app)
+        r_bearer = client.get(
+            "/v1/evidence/verify",
+            headers={"Authorization": "Bearer wrong-token"},
+        )
+        r_header = client.get(
+            "/v1/evidence/verify",
+            headers={"X-Cage-Internal-Token": "wrong-token"},
+        )
+        assert r_bearer.status_code == 401
+        assert r_header.status_code == 401
+
+    @pytest.mark.covers(
+        "src.compliance_bridge.auth:require_internal_token#CAGE_INTERNAL_TOKEN or COMPLIANCE_BRIDGE_INTERNAL_TOKEN not configured",
+    )
+    def test_missing_server_token_fails_closed_500(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from fastapi.testclient import TestClient
+
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_ENV", "production")
+        monkeypatch.delenv("CAGE_INTERNAL_TOKEN", raising=False)
+        monkeypatch.delenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", raising=False)
+        client = TestClient(app)
+        resp = client.get(
+            "/v1/evidence/verify",
+            headers={"X-Cage-Internal-Token": "caller-supplied"},
+        )
+        assert resp.status_code == 500
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "header_name,header_value",
+        [
+            ("Authorization", "Bearer expected-secret-token"),
+            ("X-Cage-Internal-Token", "expected-secret-token"),
+        ],
+    )
+    async def test_valid_internal_token_returns_200(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        header_name: str,
+        header_value: str,
+    ) -> None:
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from src.compliance_bridge.main import app
+
+        report = MagicMock(
+            ok=True,
+            citable=True,
+            citable_qualifications=[],
+            to_dict=lambda: {"ok": True, "citable": True, "verified": []},
+        )
+        verifier = MagicMock(prefix="evidence-stream/")
+        verifier.verify_all = AsyncMock(return_value=report)
+        monkeypatch.setenv("CAGE_ENV", "production")
+        monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "expected-secret-token")
+        monkeypatch.delenv("CAGE_ALLOW_DEV_UNAUTHENTICATED", raising=False)
+        with patch(
+            "src.compliance_bridge.main._resolve_evidence_verifier",
+            return_value=verifier,
+        ):
+            client = TestClient(app)
+            resp = client.get(
+                "/v1/evidence/verify?require_citable=true",
+                headers={header_name: header_value},
+            )
+        assert resp.status_code == 200
+        assert resp.json()["ok"] is True
+
+    @pytest.mark.asyncio
+    async def test_dual_condition_dev_opt_out_allows_200(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from src.compliance_bridge.main import app
+
+        report = MagicMock(
+            ok=True,
+            citable=True,
+            citable_qualifications=[],
+            to_dict=lambda: {"ok": True, "citable": True, "verified": []},
+        )
+        verifier = MagicMock(prefix="evidence-stream/")
+        verifier.verify_all = AsyncMock(return_value=report)
+        monkeypatch.setenv("CAGE_ENV", "dev")
+        monkeypatch.setenv("CAGE_ALLOW_DEV_UNAUTHENTICATED", "true")
+        with patch(
+            "src.compliance_bridge.main._resolve_evidence_verifier",
+            return_value=verifier,
+        ):
+            client = TestClient(app)
+            resp = client.get("/v1/evidence/verify?require_citable=true")
+        assert resp.status_code == 200
+        assert resp.json()["ok"] is True

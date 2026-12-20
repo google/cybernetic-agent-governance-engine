@@ -435,3 +435,53 @@ def test_fetch_verify_report_gcs_injects_bucket_location(
     verifier_env = calls[1][1]
     assert verifier_env is not None
     assert verifier_env["EVIDENCE_COLD_STORE_LOCATION"] == "us-central1"
+
+
+def test_fetch_verify_report_http_and_kubectl_propagate_internal_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess as sp
+    from unittest.mock import MagicMock
+
+    import scripts.read_worm_chain_anchor as mod
+
+    seen_requests: list[Any] = []
+
+    class _FakeResp:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self) -> bytes:
+            return b'{"ok": true, "citable": true}'
+
+    def _fake_urlopen(req, timeout=0):
+        seen_requests.append((req, timeout))
+        return _FakeResp()
+
+    monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "worm-secret-token")
+    monkeypatch.setattr(mod, "urlopen", _fake_urlopen)
+    doc = mod.fetch_verify_report_http("http://localhost:3002", timeout_s=15)
+    assert doc["ok"] is True
+    req, timeout_s = seen_requests[0]
+    assert timeout_s == 15
+    assert req.get_header("X-cage-internal-token") == "worm-secret-token"
+
+    calls: list[list[str]] = []
+
+    def _fake_run(cmd, **_kwargs):
+        calls.append(list(cmd))
+        return sp.CompletedProcess(cmd, 0, stdout='{"ok": true}', stderr="")
+
+    monkeypatch.setattr(sp, "run", _fake_run)
+    doc_k8s = mod.fetch_verify_report_kubectl(
+        namespace="governance-stack", timeout_s=12
+    )
+    assert doc_k8s == {"ok": True}
+    inline_code = calls[0][-1]
+    assert "COMPLIANCE_BRIDGE_INTERNAL_TOKEN" in inline_code
+    assert "X-Cage-Internal-Token" in inline_code

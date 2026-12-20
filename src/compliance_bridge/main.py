@@ -1918,6 +1918,7 @@ async def verify_evidence_custody(
             "citable_qualifications (rejecting pre-stamping v1 archives)"
         ),
     ),
+    _token: str = Depends(require_internal_token),
 ) -> JSONResponse:
     """Independently verify WORM archive batches against out-of-band trust anchors.
 
@@ -3511,6 +3512,7 @@ async def get_prompt(
     cache_ttl_seconds: int = Query(
         default=300, ge=0, description="Cache TTL in seconds"
     ),
+    _token: str = Depends(require_internal_token),
 ) -> dict:
     langfuse = _get_app_langfuse()
 

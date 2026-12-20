@@ -130,9 +130,15 @@ class PromptRegistry:
         ).rstrip("/")
         encoded_name = urllib.parse.quote(cleaned_name, safe="")
         url = f"{bridge_url}/v1/prompts/{encoded_name}"
+        token = (
+            os.environ.get("COMPLIANCE_BRIDGE_INTERNAL_TOKEN")
+            or os.environ.get("CAGE_INTERNAL_TOKEN")
+            or ""
+        ).strip()
+        headers = {"X-Cage-Internal-Token": token} if token else {}
         client = self._ensure_client()
         try:
-            response = await client.get(url, params={"label": label})
+            response = await client.get(url, params={"label": label}, headers=headers)
             if response.status_code == 200:
                 text = response.json()["text"]
                 self.set(cleaned_name, text, label=label)
