@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "detector_sha256": "e8940518835a922bef1e2dc194f4a8fdd39d8e501179f6de66d23a6397283b75",
-  "baseline": 137,
+  "detector_sha256": "dce1c74712f162ed14e93e634b8f9c572e34b4429b8ecbaddc6d9325910c2d26",
+  "baseline": 151,
   "standing_debt_policy": "Non-regression ratchet over standing standards-citation debt (POAM-2026-247). New violation identities fail immediately. Corrections are a follow-up, ordered: generated sources (config/oscal/framework_mappings, iso_control.py maps) first, then OSCAL/Lula/census, then prose and tests; each correction lowers the baseline with --update-baseline.",
   "counts": {
     "dora": {
@@ -11,7 +11,7 @@
     },
     "eu-ai-act": {
       "EXACT_TITLE_MISMATCH": 14,
-      "WRONG_TITLE": 3
+      "WRONG_TITLE": 4
     },
     "gdpr": {
       "EXACT_TITLE_MISMATCH": 2,
@@ -20,7 +20,7 @@
     "iso-iec-42001-2023": {
       "EXACT_TITLE_MISMATCH": 7,
       "NONEXISTENT": 3,
-      "WRONG_TITLE": 53
+      "WRONG_TITLE": 54
     },
     "mas-feat": {
       "EXACT_TITLE_MISMATCH": 3
@@ -34,7 +34,7 @@
       "WRONG_TITLE": 4
     },
     "nist-ai-600-1": {
-      "NONEXISTENT": 7,
+      "NONEXISTENT": 17,
       "WRONG_TITLE": 1
     },
     "nist-ai-rmf-1.0": {
@@ -44,7 +44,8 @@
       "EXACT_TITLE_MISMATCH": 2,
       "ID_COLLISION": 6,
       "NONEXISTENT": 1,
-      "WITHDRAWN": 8
+      "WITHDRAWN": 8,
+      "WRONG_TITLE": 2
     }
   },
   "violations": {
@@ -72,6 +73,7 @@
     "eu-ai-act|14|EXACT_TITLE_MISMATCH|3d0bbf09cd2496e7": 1,
     "eu-ai-act|17|EXACT_TITLE_MISMATCH|fc83de5d5b8c3477": 1,
     "eu-ai-act|27|WRONG_TITLE|a4ad65f5a5496db3": 1,
+    "eu-ai-act|61|WRONG_TITLE|afe3e1e5f424b459": 1,
     "eu-ai-act|61|WRONG_TITLE|ccabf40418efad19": 1,
     "eu-ai-act|61|WRONG_TITLE|e186b3ab93654c96": 1,
     "eu-ai-act|9(2)(b)|EXACT_TITLE_MISMATCH|6b147c5d1b37f278": 1,
@@ -92,6 +94,7 @@
     "iso-iec-42001-2023|A.4|WRONG_TITLE|b6148b59847b7c97": 1,
     "iso-iec-42001-2023|A.5.2|EXACT_TITLE_MISMATCH|43445968db13e802": 1,
     "iso-iec-42001-2023|A.5.2|WRONG_TITLE|5046403d7a5d35d2": 1,
+    "iso-iec-42001-2023|A.5.2|WRONG_TITLE|8464f671c0e81765": 1,
     "iso-iec-42001-2023|A.5.2|WRONG_TITLE|bb2540f288de8212": 1,
     "iso-iec-42001-2023|A.5.2|WRONG_TITLE|eac9d059b405155a": 1,
     "iso-iec-42001-2023|A.5.3 §b|NONEXISTENT|801e79892a4d10d5": 1,
@@ -157,15 +160,26 @@
     "mas-trm|4.2|WRONG_TITLE|90117daeaf7368b1": 1,
     "mas-trm|6.3|EXACT_TITLE_MISMATCH|026a09d6344a4681": 1,
     "nist-ai-600-1|2.7|WRONG_TITLE|82b64ef156f5f1fe": 1,
+    "nist-ai-600-1|4.12|NONEXISTENT|ac9677e0416427a6": 1,
+    "nist-ai-600-1|4.2|NONEXISTENT|55c92748f1f30c33": 1,
     "nist-ai-600-1|4.2|NONEXISTENT|d1f110e5f309d053": 1,
+    "nist-ai-600-1|4.4|NONEXISTENT|55c92748f1f30c33": 1,
     "nist-ai-600-1|4.4|NONEXISTENT|d1f110e5f309d053": 1,
     "nist-ai-600-1|4.6|NONEXISTENT|d1f110e5f309d053": 1,
+    "nist-ai-600-1|4.7|NONEXISTENT|55c92748f1f30c33": 1,
     "nist-ai-600-1|4.9|NONEXISTENT|d1f110e5f309d053": 1,
+    "nist-ai-600-1|4|NONEXISTENT|0be1b20a17622b91": 1,
+    "nist-ai-600-1|4|NONEXISTENT|305c38889c019dab": 1,
     "nist-ai-600-1|4|NONEXISTENT|306c5c5ac0a314b4": 1,
+    "nist-ai-600-1|4|NONEXISTENT|3864277975e0acf8": 1,
+    "nist-ai-600-1|4|NONEXISTENT|3f349fc6d704f84e": 1,
     "nist-ai-600-1|4|NONEXISTENT|41629462b645772e": 1,
     "nist-ai-600-1|4|NONEXISTENT|9166fa0024de8abc": 1,
+    "nist-ai-600-1|4|NONEXISTENT|9e2be9d3bb5db559": 1,
+    "nist-ai-600-1|4|NONEXISTENT|db6714693bd0ddd8": 1,
     "nist-ai-rmf-1.0|GOVERN 5|WRONG_TITLE|e85c0d8e3d4c63a3": 1,
     "nist-ai-rmf-1.0|MANAGE 2.4|WRONG_TITLE|c01cbc37d1a2932c": 1,
+    "nist-sp-800-53-r5|AC-3|WRONG_TITLE|df0ed0dbb037a4b8": 1,
     "nist-sp-800-53-r5|AU-10|EXACT_TITLE_MISMATCH|67304d8789e2696e": 1,
     "nist-sp-800-53-r5|CA-04|ID_COLLISION|272f13d15cdc804f": 1,
     "nist-sp-800-53-r5|CA-04|ID_COLLISION|f904ce8a74069f6f": 1,
@@ -174,6 +188,7 @@
     "nist-sp-800-53-r5|GOVERN 1.1|NONEXISTENT|ed12414d1dd033a1": 1,
     "nist-sp-800-53-r5|IR-9(1)|WITHDRAWN|967acf9246ea3f70": 1,
     "nist-sp-800-53-r5|PE-13(3)|WITHDRAWN|2ea638b82a485643": 1,
+    "nist-sp-800-53-r5|SC-17|WRONG_TITLE|3e971f187d529765": 1,
     "nist-sp-800-53-r5|SC-19|WITHDRAWN|0cf0364d3c753714": 1,
     "nist-sp-800-53-r5|SC-34(3)|WITHDRAWN|af49ed7bafd80347": 1,
     "nist-sp-800-53-r5|SC-4|EXACT_TITLE_MISMATCH|e85cea405a629cdb": 1,
@@ -926,6 +941,60 @@
         }
       },
       "reason": "lower baseline after corrections"
+    },
+    {
+      "event": "recompute",
+      "date": "2026-12-20",
+      "detector_sha256": "dce1c74712f162ed14e93e634b8f9c572e34b4429b8ecbaddc6d9325910c2d26",
+      "before_detector_sha256": "e8940518835a922bef1e2dc194f4a8fdd39d8e501179f6de66d23a6397283b75",
+      "before_baseline": 137,
+      "after_baseline": 151,
+      "counts": {
+        "dora": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "NONEXISTENT": 4,
+          "WRONG_TITLE": 10
+        },
+        "eu-ai-act": {
+          "EXACT_TITLE_MISMATCH": 14,
+          "WRONG_TITLE": 4
+        },
+        "gdpr": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 2
+        },
+        "iso-iec-42001-2023": {
+          "EXACT_TITLE_MISMATCH": 7,
+          "NONEXISTENT": 3,
+          "WRONG_TITLE": 54
+        },
+        "mas-feat": {
+          "EXACT_TITLE_MISMATCH": 3
+        },
+        "mas-notice-655": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "WRONG_TITLE": 1
+        },
+        "mas-trm": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 4
+        },
+        "nist-ai-600-1": {
+          "NONEXISTENT": 17,
+          "WRONG_TITLE": 1
+        },
+        "nist-ai-rmf-1.0": {
+          "WRONG_TITLE": 2
+        },
+        "nist-sp-800-53-r5": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "ID_COLLISION": 6,
+          "NONEXISTENT": 1,
+          "WITHDRAWN": 8,
+          "WRONG_TITLE": 2
+        }
+      },
+      "reason": "Add negative-anchor discriminator and widen gaps to 160/160/800 under POAM-2026-247"
     }
   ]
 }

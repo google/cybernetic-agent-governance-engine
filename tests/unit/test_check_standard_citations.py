@@ -429,6 +429,74 @@ def test_docstrings_only_in_python(tables, families) -> None:
     assert lines == [(1, "Module — AI 600-1 §2.5.1 control.")]
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ISO 42001 §A.4; update docs within 2 days per `.roo/rules` §11.1.",
+        "NIST AI 600-1 §2.10 policy in MODEL_CARD_REVIEW.md (§2\u2013§5) and docs/spec.md §9.9.",
+        "NIST AI 600-1 §2.2 Confabulation; harden Lula stub (Phase 3 §7.5).",
+    ],
+)
+def test_negative_anchor_ignores_doc_and_phase_sections(
+    text: str, tables, families
+) -> None:
+    assert _scan_line(text, tables, families) == []
+
+
+def test_negative_anchor_preserves_backtick_and_slash_prose_citations(
+    families,
+) -> None:
+    text = (
+        "NIST AI 600-1 (`§2.1`, `§2.2`, §2.4 PII, §2.7 HITL/DEFER, §2.9 prompt injection) "
+        "and ISO 42001 `A.5.2`, `A.5.3` operate."
+    )
+    cits = gate.extract_line(text, families)
+    assert [(c.standard, c.cited) for c in cits] == [
+        (gate.STD_AI600, "2.1"),
+        (gate.STD_AI600, "2.2"),
+        (gate.STD_AI600, "2.4"),
+        (gate.STD_AI600, "2.7"),
+        (gate.STD_AI600, "2.9"),
+        (gate.STD_ISO, "A.5.2"),
+        (gate.STD_ISO, "A.5.3"),
+    ]
+
+
+def test_widened_gaps_catch_long_chains_and_block_two_column_bleed(
+    tables, families
+) -> None:
+    long_chain = (
+        "NIST AU-5 (Response to Audit Logging Process Failures), "
+        "AU-10 (Non-repudiation), AC-3 (Access Enforcement)"
+    )
+    assert [c.cited for c in gate.extract_line(long_chain, families)] == [
+        "AU-5",
+        "AU-10",
+        "AC-3",
+    ]
+    assert _scan_line(long_chain, tables, families) == []
+
+    # Single cell boundary ([Framework | Control]) extracts; two cell boundaries do not.
+    two_col = "| **NIST Manage 2.4**: integrity. | Manage 2.4 | **SC-3**: DROP SQL |"
+    cits = gate.extract_line(two_col, families)
+    assert all(c.standard != gate.STD_853 for c in cits)
+
+
+def test_rmf_abbreviation_without_subcategory_does_not_collide_with_800_53(
+    tables, families
+) -> None:
+    line = (
+        "RMF Step 7.6 System Disposition (MP-6 vs. AU-11) and RMF MP 1.5 Data Quality"
+    )
+    assert _scan_line(line, tables, families) == []
+    cits = gate.extract_line(line, families)
+    assert [(c.standard, c.cited) for c in cits] == [(gate.STD_RMF, "MAP 1.5")]
+    # Explicit full word MAP 6 in an AI RMF context still fails NONEXISTENT.
+    assert _classes(
+        _scan_line("Per NIST AI RMF MAP 6 oversight", tables, families)
+    ) == [(gate.STD_RMF, "MAP 6", gate.NONEXISTENT)]
+
+
 # --- ratchet ------------------------------------------------------------------
 
 
@@ -555,7 +623,7 @@ def test_detector_fingerprint_ignores_comments_but_not_logic(tmp_path: Path) -> 
     )
     assert gate.compute_detector_fingerprint(copy, TABLES_DIR) == base
     copy.write_text(
-        source.replace("ZONE_MAX: Final[int] = 160", "ZONE_MAX: Final[int] = 161"),
+        source.replace("ZONE_MAX: Final[int] = 800", "ZONE_MAX: Final[int] = 801"),
         encoding="utf-8",
     )
     assert gate.compute_detector_fingerprint(copy, TABLES_DIR) != base

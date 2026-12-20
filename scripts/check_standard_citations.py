@@ -329,13 +329,33 @@ NIST_CONTEXT: Final[re.Pattern[str]] = re.compile(
     r"800-53|\bNIST\b(?!\s*AI)|\bnist_controls\b|\bcontrol-id\b|\bwith-ids\b"
 )
 
-ZONE_MAX: Final[int] = 160
-FIRST_GAP_MAX: Final[int] = 30
-CHAIN_GAP_MAX: Final[int] = 40
+ZONE_MAX: Final[int] = 800
+FIRST_GAP_MAX: Final[int] = 160
+CHAIN_GAP_MAX: Final[int] = 160
 # A chained citation never continues across a table cell or a sentence end.
 CHAIN_BREAK: Final[re.Pattern[str]] = re.compile(r"\||\.\s+[A-Z(*`]")
 BACK_LINK: Final[re.Pattern[str]] = re.compile(
     r"^[\s(\[,:]*(?:of|in|under|from)?\s*(?:the\s+)?(?:NIST\s+|ISO/IEC\s+|ISO\s+|EU\s+|MAS\s+)?$"
+)
+# Section references (§ / Section / Sec.) immediately preceded by a path,
+# filename, or "Phase N" describe that document/phase rather than a standard.
+_NEG_FILE_EXT: Final[str] = (
+    r"(?:md|ya?ml|json|jsonl|py|rego|tf|hcl|sh|txt|rules|toml|co|rst|csv)"
+)
+_NEG_DIR_PATH: Final[str] = r"(?:\.?[a-z][a-z0-9_.-]*(?:/[a-z0-9_.-]+)+)"
+NEGATIVE_ANCHOR_PREFIX: Final[re.Pattern[str]] = re.compile(
+    rf"(?:"
+    rf"`[^`\n]*(?:{_NEG_DIR_PATH}|\.{_NEG_FILE_EXT})`*"
+    rf"|\[[^\]\n]+\]\([^)\n]+\)"
+    rf"|(?<![\w/]){_NEG_DIR_PATH}"
+    rf"|\b[\w.-]+\.{_NEG_FILE_EXT}\b"
+    rf"|\bPhase\s+\d+(?:\.\d+)?\b"
+    rf")[\s(\[,:*`]*$"
+)
+SECTION_REF_RAW: Final[re.Pattern[str]] = re.compile(r"^(?:§§?|sections?|sec\.)", re.I)
+NEGATIVE_ANCHOR_WINDOW: Final[int] = 120
+NEGATIVE_CHAIN_CONNECTOR: Final[re.Pattern[str]] = re.compile(
+    r"[\s,\-\u2013\u2014and/]+"
 )
 
 _SEC = r"(?:§§?\s?|\b[Ss]ections?\s|\b[Ss]ec\.\s?)"
@@ -778,6 +798,16 @@ def _is_ca0_zero_padded(m: re.Match[str]) -> bool:
     return m.group("fam") == "CA" and m.group("num").startswith("0")
 
 
+def _preceded_by_negative_anchor(
+    line: str, t_start: int, anchor_end: int, raw: str
+) -> bool:
+    """Return True when a section reference follows a path, filename, or Phase marker."""
+    if t_start <= anchor_end or not SECTION_REF_RAW.match(raw):
+        return False
+    prefix = line[max(anchor_end, t_start - NEGATIVE_ANCHOR_WINDOW) : t_start]
+    return bool(NEGATIVE_ANCHOR_PREFIX.search(prefix))
+
+
 def extract_line(
     line: str,
     families: frozenset[str],
@@ -814,6 +844,13 @@ def extract_line(
                     and _is_ca0_zero_padded(m)
                 ):
                     continue
+                if (
+                    std == STD_RMF
+                    and m.group("fn").upper() in RMF_FUNCTIONS
+                    and not m.group("sub")
+                ):
+                    # Abbreviated RMF prefixes without a subcategory (e.g. MP-6) collide with SP 800-53.
+                    continue
                 cid = canon_token(std, m, families)
                 if cid is not None:
                     found.append((m.start(), m.end(), cid, m.group(0)))
@@ -825,13 +862,26 @@ def extract_line(
                 )
         found.sort()
         prev_end = a_end
+        neg_chained = False
         for t_start, t_end, cid, raw in found:
             first = prev_end == a_end
             gap_max = FIRST_GAP_MAX if first else CHAIN_GAP_MAX
             if t_start - prev_end > gap_max:
                 break
+            if first and line.count("|", prev_end, t_start) > 1:
+                break
             if not first and CHAIN_BREAK.search(line, prev_end, t_start):
                 break
+            if neg_chained and NEGATIVE_CHAIN_CONNECTOR.fullmatch(
+                line[prev_end:t_start]
+            ):
+                prev_end = t_end
+                continue
+            neg_chained = False
+            if _preceded_by_negative_anchor(line, t_start, a_end, raw):
+                neg_chained = True
+                prev_end = t_end
+                continue
             if not free(t_start, t_end):
                 continue
             add(std, cid, t_start, t_end, raw)
