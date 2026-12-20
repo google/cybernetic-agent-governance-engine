@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -53,6 +53,7 @@ _CONTROL_MAPPING_LOOKUP: (
     Callable[[GovernanceControl], Mapping[str, Any] | None] | None
 ) = None
 _RUNTIME_INITIALIZER: Callable[[], None] | None = None
+_FRIA_OBSERVATION_RECORDER: Callable[..., Any] | None = None
 
 
 def register_runtime_initializer(initializer: Callable[[], None]) -> None:
@@ -92,6 +93,35 @@ def register_control_mapping_lookup(
     """Register the safe control-registry mapping reader on the SPI."""
     global _CONTROL_MAPPING_LOOKUP
     _CONTROL_MAPPING_LOOKUP = lookup
+
+
+def register_fria_observation_hook(recorder: Callable[..., Any]) -> None:
+    """Register a best-effort non-secret telemetry recorder for FRIA outcomes."""
+    global _FRIA_OBSERVATION_RECORDER
+    _FRIA_OBSERVATION_RECORDER = recorder
+
+
+def record_fria_observation(
+    *,
+    provider: object,
+    region: str,
+    admitted: bool,
+    findings: Sequence[Mapping[str, Any]],
+    error: str | None = None,
+) -> None:
+    """Notify the kernel telemetry hook of a completed ``validate_fria()`` call.
+
+    No-op when no recorder is registered or when the provider errored. Failures
+    never affect the governance decision.
+    """
+    if _FRIA_OBSERVATION_RECORDER is None or error is not None:
+        return
+    _FRIA_OBSERVATION_RECORDER(
+        provider=provider,
+        region=region,
+        admitted=admitted,
+        findings=findings,
+    )
 
 
 def _ensure_runtime() -> None:
@@ -224,8 +254,10 @@ __all__ = [
     "get_control_mapping_safe",
     "get_normative_provider",
     "is_stub_provider",
+    "record_fria_observation",
     "register_artifact_resolver",
     "register_control_mapping_lookup",
+    "register_fria_observation_hook",
     "register_normative_provider_hooks",
     "register_profile_canonicalizer",
     "register_runtime_initializer",

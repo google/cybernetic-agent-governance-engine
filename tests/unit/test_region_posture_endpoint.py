@@ -398,6 +398,8 @@ class TestRegionPostureEvaluation:
         assert "CTRL_FRIA_006" in body["registry_control_ids"]
         assert body["jurisdiction_tiers"] == ["fria"]
         assert body["normative_provider"] == "provider_01"
+        assert body["normative_provider_tier"] == "unverified"
+        assert body["normative_substantive_review_evaluated"] is None
         assert body["normative_endpoint_configured"] is True
         assert body["jurisdiction_requirements_valid"] is True
         assert body["jurisdiction_requirement_errors"] == []
@@ -440,6 +442,8 @@ class TestRegionPostureEvaluation:
         assert static_resp.status_code == 200
         static_body = static_resp.json()
         assert static_body["normative_provider"] == "static"
+        assert static_body["normative_provider_tier"] == "static_stub"
+        assert static_body["normative_substantive_review_evaluated"] is False
         assert static_body["jurisdiction_requirements_valid"] is False
         assert static_body["assessment_status"] == "not_satisfied"
 
@@ -459,3 +463,239 @@ class TestRegionPostureEvaluation:
         no_ep_body = no_endpoint_resp.json()
         assert no_ep_body["normative_endpoint_configured"] is False
         assert no_ep_body["assessment_status"] == "not_satisfied"
+
+    @pytest.mark.covers(
+        "src.compliance_bridge.metrics:evaluate_normative_provider_posture",
+        "src.compliance_bridge.metrics:evaluate_region_posture",
+    )
+    def test_eu_ecb_orthogonal_provider_tier_and_substantive_review_states(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.compliance_bridge.metrics import evaluate_region_posture
+
+        monkeypatch.setenv("CAGE_ENV", "staging")
+        monkeypatch.setenv("CAGE_DEPLOYMENT_REGION", "EU_ECB")
+        monkeypatch.setenv("EVIDENCE_COLD_STORE_LOCATION", "europe-west1")
+        monkeypatch.delenv("CAGE_NORMATIVE_PROVIDER_TIER", raising=False)
+        ControlRegistry.reconfigure("EU_ECB")
+
+        custody = _verified_custody_report(batches=1, failures=0)
+        cm6 = _cm6_posture(region="EU_ECB", status="satisfied")
+
+        # 1. Static provider is always static_stub + substantive_review=False.
+        monkeypatch.setenv("CAGE_NORMATIVE_PROVIDER", "static")
+        monkeypatch.delenv("CAGE_NORMATIVE_ENDPOINT", raising=False)
+        static_report = evaluate_region_posture(cm6, custody)
+        assert static_report.normative_provider_tier == "static_stub"
+        assert static_report.normative_substantive_review_evaluated is False
+
+        # 2. Non-static without stream observations defaults to unverified + None.
+        monkeypatch.setenv("CAGE_NORMATIVE_PROVIDER", "provider_08")
+        monkeypatch.setenv(
+            "CAGE_NORMATIVE_ENDPOINT", "https://verdict.systems/api/cage"
+        )
+        unverified_report = evaluate_region_posture(cm6, custody)
+        assert unverified_report.normative_provider_tier == "unverified"
+        assert unverified_report.normative_substantive_review_evaluated is None
+
+        # 3. Env var alone cannot self-promote to external_partner (only non-prod downgrades).
+        monkeypatch.setenv("CAGE_NORMATIVE_PROVIDER_TIER", "external_partner")
+        spoof_blocked = evaluate_region_posture(cm6, custody)
+        assert spoof_blocked.normative_provider_tier == "unverified"
+        monkeypatch.setenv("CAGE_NORMATIVE_PROVIDER_TIER", "reference_non_production")
+        ref_downgrade = evaluate_region_posture(cm6, custody)
+        assert ref_downgrade.normative_provider_tier == "reference_non_production"
+        monkeypatch.delenv("CAGE_NORMATIVE_PROVIDER_TIER", raising=False)
+
+        # 4. Partner sandbox before any FRIA call -> tier="partner_sandbox", evaluated=None.
+        sandbox_boot_records = [
+            {
+                "type": "NORMATIVE_PROVIDER_POSTURE",
+                "sequence": 1,
+                "chain_id": "c1",
+                "region": "EU_ECB",
+                "normative_provider": "provider_08",
+                "normative_provider_tier": "partner_sandbox",
+            }
+        ]
+        sandbox_pre_fria = evaluate_region_posture(
+            cm6, custody, stream_records=sandbox_boot_records
+        )
+        assert sandbox_pre_fria.normative_provider_tier == "partner_sandbox"
+        assert sandbox_pre_fria.normative_substantive_review_evaluated is None
+
+        # 5. Partner sandbox + SUBSTANTIVE_REVIEW_NOT_EVALUATED -> False.
+        sandbox_structural_records = [
+            *sandbox_boot_records,
+            {
+                "type": "GOVERNANCE_FRIA_OBSERVATION",
+                "sequence": 2,
+                "chain_id": "c1",
+                "region": "EU_ECB",
+                "normative_provider": "provider_08",
+                "substantive_review_evaluated": False,
+                "finding_codes": [
+                    "CONSEQUENCE_TOKEN_MINTED",
+                    "SUBSTANTIVE_REVIEW_NOT_EVALUATED",
+                ],
+            },
+        ]
+        sandbox_structural = evaluate_region_posture(
+            cm6, custody, stream_records=sandbox_structural_records
+        )
+        assert sandbox_structural.normative_provider_tier == "partner_sandbox"
+        assert sandbox_structural.normative_substantive_review_evaluated is False
+
+        # 6. Production external_partner + SUBSTANTIVE_REVIEW_NOT_EVALUATED stays False
+        #    (verifies tier and substantive-review dimensions remain strictly orthogonal).
+        prod_structural_records = [
+            {
+                "type": "NORMATIVE_PROVIDER_POSTURE",
+                "sequence": 1,
+                "chain_id": "c2",
+                "region": "EU_ECB",
+                "normative_provider": "provider_08",
+                "normative_provider_tier": "external_partner",
+            },
+            {
+                "type": "GOVERNANCE_FRIA_OBSERVATION",
+                "sequence": 2,
+                "chain_id": "c2",
+                "region": "EU_ECB",
+                "normative_provider": "provider_08",
+                "substantive_review_evaluated": True,
+                "finding_codes": ["SUBSTANTIVE_REVIEW_NOT_EVALUATED"],
+            },
+        ]
+        prod_structural = evaluate_region_posture(
+            cm6, custody, stream_records=prod_structural_records
+        )
+        assert prod_structural.normative_provider_tier == "external_partner"
+        assert prod_structural.normative_substantive_review_evaluated is False
+
+        # 7. Production external_partner with clean FRIA evaluation -> True.
+        prod_substantive_records = [
+            prod_structural_records[0],
+            {
+                "type": "GOVERNANCE_FRIA_OBSERVATION",
+                "sequence": 3,
+                "chain_id": "c2",
+                "region": "EU_ECB",
+                "normative_provider": "provider_08",
+                "substantive_review_evaluated": True,
+                "finding_codes": ["CONSEQUENCE_TOKEN_MINTED"],
+            },
+        ]
+        prod_substantive = evaluate_region_posture(
+            cm6, custody, stream_records=prod_substantive_records
+        )
+        assert prod_substantive.normative_provider_tier == "external_partner"
+        assert prod_substantive.normative_substantive_review_evaluated is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.covers(
+        "src.gateway.governance.normative_provider:NormativeProviderDaemon.boot_fetch",
+        "src.gateway.governance.normative_provider:_record_fria_observation",
+        "src.compliance_bridge.metrics:evaluate_normative_provider_posture",
+    )
+    async def test_gateway_discovery_and_fria_observation_drive_region_posture(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from cage_jurisdiction_eu_ecb.fria_tier import FriaTier
+        from cage_jurisdiction_spi.consequence_magnitude import ConsequenceMagnitudes
+        from cage_jurisdiction_spi.contracts import ConsequenceMagnitude
+        from cage_jurisdiction_spi.normative import NormativeBaseline
+        from opentelemetry.sdk.trace import TracerProvider
+
+        from src.compliance_bridge.metrics import evaluate_normative_provider_posture
+        from src.gateway.governance import normative_provider as np_mod
+        from src.gateway.governance.evidence import stream as stream_mod
+        from src.integrations.provider_08 import Provider08NormativeProvider
+
+        class _FakeSink:
+            is_running = True
+            _redis = object()
+
+            def __init__(self) -> None:
+                self.events: list[dict[str, object]] = []
+
+            async def ingest(self, event: dict[str, object]) -> str:
+                self.events.append(dict(event))
+                return f"id-{len(self.events)}"
+
+            def submit(self, event: dict[str, object]) -> None:
+                self.events.append(dict(event))
+
+        sink = _FakeSink()
+        monkeypatch.setattr(stream_mod, "get_evidence_sink", lambda: sink)
+        monkeypatch.delenv("CAGE_NORMATIVE_PROVIDER_TIER", raising=False)
+        monkeypatch.setattr(np_mod, "_DISCOVERED_PROVIDER_TIERS", {})
+
+        provider = Provider08NormativeProvider(
+            endpoint="https://verdict.systems/api/cage",
+            api_key="dev-only-insecure-placeholder",
+        )
+        daemon = np_mod.NormativeProviderDaemon(
+            provider=provider, region="EU_ECB", provider_name="provider_08"
+        )
+        monkeypatch.setattr(daemon, "_write_profile", lambda _b: None)
+        monkeypatch.setattr(daemon, "_reconfigure_registry", lambda: None)
+
+        with (
+            patch.object(
+                provider,
+                "probe_metadata",
+                new=AsyncMock(return_value={"tier": "public_sandbox"}),
+            ),
+            patch.object(
+                provider,
+                "fetch_baseline",
+                new=AsyncMock(
+                    return_value=NormativeBaseline(
+                        region="EU_ECB", profile={"controls": {"CTRL_FRIA_006": {}}}
+                    )
+                ),
+            ),
+            patch.object(
+                provider,
+                "validate_fria",
+                new=AsyncMock(
+                    return_value=np_mod.ValidationResult(
+                        admitted=True,
+                        findings=[
+                            {"code": "CONSEQUENCE_TOKEN_MINTED"},
+                            {"code": "SUBSTANTIVE_REVIEW_NOT_EVALUATED"},
+                        ],
+                    )
+                ),
+            ),
+        ):
+            await daemon.boot_fetch()
+            await daemon.publish_posture(sink)
+
+            assert evaluate_normative_provider_posture(
+                sink.events, active_region="EU_ECB", normative_provider="provider_08"
+            ) == ("partner_sandbox", None)
+
+            tier = FriaTier(
+                provider,
+                region="EU_ECB",
+                assessment_lookup=lambda _action: {
+                    "assessed_at": datetime.now(timezone.utc).isoformat()
+                },
+                reassessment_interval_days=365,
+                gate_timeout_seconds=5.0,
+                consequence_magnitudes=ConsequenceMagnitudes(
+                    (ConsequenceMagnitude("execute_trade", ()),)
+                ),
+            )
+            tracer = TracerProvider().get_tracer(__name__)
+            with tracer.start_as_current_span("test-fria"):
+                violations = await tier.evaluate(
+                    "execute_trade", {"notional_minor_units": 100}
+                )
+            assert violations == []
+
+        assert evaluate_normative_provider_posture(
+            sink.events, active_region="EU_ECB", normative_provider="provider_08"
+        ) == ("partner_sandbox", False)

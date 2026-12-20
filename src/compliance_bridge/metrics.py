@@ -82,8 +82,10 @@ from .types import (
     CONTROL_EVALUATION_EVENT_TYPES,
     LULA_AUDIT_MIN_MANIFESTS_BY_REGION,
     STATISTICAL_TRACE_LULA_SPECS,
+    VALID_NORMATIVE_PROVIDER_TIERS,
     Cm6ThresholdsPosture,
     ComplianceMetrics,
+    NormativeProviderTier,
     RegionPostureReport,
     derive_min_sample_size,
 )
@@ -2534,11 +2536,9 @@ def _extract_decision_thresholds_digest(record: Mapping[str, Any]) -> Any:
     return val
 
 
-def evaluate_cm6_thresholds_records(
+def _dedupe_stream_records(
     records: Sequence[Mapping[str, Any]],
-    active_region: str,
-) -> Cm6ThresholdsPosture:
-    """Evaluate NIST SP 800-53 CM-6 thresholds-digest posture over stream records."""
+) -> list[tuple[int, dict[str, Any]]]:
     seen_keys: set[tuple[str, ...]] = set()
     deduped: list[tuple[int, dict[str, Any]]] = []
     for idx, rec in enumerate(records):
@@ -2552,6 +2552,44 @@ def evaluate_cm6_thresholds_records(
         if _is_canary_evidence_record(rec_dict):
             continue
         deduped.append((idx, rec_dict))
+    return deduped
+
+
+def _select_latest_stream_record(
+    candidates: Sequence[tuple[int, dict[str, Any]]],
+) -> tuple[int, dict[str, Any]]:
+    def _order_key(item: tuple[int, dict[str, Any]]) -> tuple[float, int, int]:
+        pos, rec_dict = item
+        ts = _parse_evidence_timestamp(rec_dict)
+        ts_val = ts.timestamp() if ts is not None else -1.0
+        ok_seq, seq_val = _coerce_optional_int(rec_dict.get("sequence"))
+        eff_seq = seq_val if (ok_seq and seq_val is not None) else -1
+        return (ts_val, eff_seq, pos)
+
+    chains = {
+        str(r.get("chain_id") or "").strip()
+        for _, r in candidates
+        if str(r.get("chain_id") or "").strip()
+    }
+    if len(chains) == 1 and all(
+        _coerce_optional_int(r.get("sequence"))[1] is not None for _, r in candidates
+    ):
+        return max(
+            candidates,
+            key=lambda it: (
+                int(_coerce_optional_int(it[1].get("sequence"))[1] or 0),
+                it[0],
+            ),
+        )
+    return max(candidates, key=_order_key)
+
+
+def evaluate_cm6_thresholds_records(
+    records: Sequence[Mapping[str, Any]],
+    active_region: str,
+) -> Cm6ThresholdsPosture:
+    """Evaluate NIST SP 800-53 CM-6 thresholds-digest posture over stream records."""
+    deduped = _dedupe_stream_records(records)
 
     load_candidates: list[tuple[int, dict[str, Any]]] = []
     decision_candidates: list[tuple[int, dict[str, Any]]] = []
@@ -2570,33 +2608,7 @@ def evaluate_cm6_thresholds_records(
             active_region=active_region,
         )
 
-    def _load_order_key(item: tuple[int, dict[str, Any]]) -> tuple[float, int, int]:
-        pos, rec_dict = item
-        ts = _parse_evidence_timestamp(rec_dict)
-        ts_val = ts.timestamp() if ts is not None else -1.0
-        ok_seq, seq_val = _coerce_optional_int(rec_dict.get("sequence"))
-        eff_seq = seq_val if (ok_seq and seq_val is not None) else -1
-        return (ts_val, eff_seq, pos)
-
-    # When all candidates share one non-empty chain_id with valid sequences, sequence order wins.
-    chains = {
-        str(r.get("chain_id") or "").strip()
-        for _, r in load_candidates
-        if str(r.get("chain_id") or "").strip()
-    }
-    if len(chains) == 1 and all(
-        _coerce_optional_int(r.get("sequence"))[1] is not None
-        for _, r in load_candidates
-    ):
-        load_pos, latest_load = max(
-            load_candidates,
-            key=lambda it: (
-                int(_coerce_optional_int(it[1].get("sequence"))[1] or 0),
-                it[0],
-            ),
-        )
-    else:
-        load_pos, latest_load = max(load_candidates, key=_load_order_key)
+    load_pos, latest_load = _select_latest_stream_record(load_candidates)
 
     payload = _parse_evidence_payload(latest_load)
     raw_digest = payload.get("thresholds_digest")
@@ -2710,7 +2722,9 @@ def _fetch_cm6_thresholds_posture_sync(
 ) -> Cm6ThresholdsPosture:
     active_region = resolve_deployment_region()
     records = _query_cm6_stream_records(window_hours=window_hours)
-    return evaluate_cm6_thresholds_records(records, active_region=active_region)
+    posture = evaluate_cm6_thresholds_records(records, active_region=active_region)
+    posture._stream_records = records
+    return posture
 
 
 async def get_cm6_thresholds_posture(
@@ -2744,6 +2758,145 @@ def _inspect_jurisdiction_posture(region: str) -> tuple[list[str], bool, list[st
     return tiers, not errors, errors
 
 
+_PROVIDER_ALIAS_MAP: dict[str, str] = {
+    "p01": "provider_01",
+    "p03": "provider_03",
+    "p06": "provider_06",
+    "p07": "provider_07",
+    "agent_integrity": "provider_06",
+    "agentintegrity": "provider_06",
+    "p08": "provider_08",
+}
+
+
+def _canonical_provider_id(raw_name: str | None) -> str:
+    cleaned = (raw_name or "static").split("#")[0].strip().lower() or "static"
+    return _PROVIDER_ALIAS_MAP.get(cleaned, cleaned)
+
+
+def _normalize_posture_tier(raw_tier: Any) -> NormativeProviderTier:
+    if not isinstance(raw_tier, str):
+        return "unverified"
+    normalized = raw_tier.strip().lower().replace("-", "_")
+    mapping: dict[str, NormativeProviderTier] = {
+        "static_stub": "static_stub",
+        "public_sandbox": "partner_sandbox",
+        "sandbox": "partner_sandbox",
+        "partner_sandbox": "partner_sandbox",
+        "reference": "reference_non_production",
+        "reference_non_production": "reference_non_production",
+        "self_hosted_reference": "reference_non_production",
+        "non_production": "reference_non_production",
+        "production": "external_partner",
+        "external_partner": "external_partner",
+        "prod": "external_partner",
+        "unverified": "unverified",
+    }
+    res = mapping.get(normalized, "unverified")
+    return res if res in VALID_NORMATIVE_PROVIDER_TIERS else "unverified"
+
+
+def _payload_str_field(
+    payload: Mapping[str, Any], rec: Mapping[str, Any], key: str
+) -> str:
+    val = payload.get(key)
+    if val is None:
+        val = _get_record_field(rec, key)
+    return val.strip() if isinstance(val, str) else ""
+
+
+def evaluate_normative_provider_posture(
+    records: Sequence[Mapping[str, Any]],
+    *,
+    active_region: str,
+    normative_provider: str,
+) -> tuple[NormativeProviderTier, bool | None]:
+    """Derive orthogonal normative provider tier and substantive-review flag.
+
+    - ``"static"`` always resolves deterministically to ``("static_stub", False)``.
+    - External providers default to ``("unverified", None)`` until custody-backed
+      stream events (``NORMATIVE_PROVIDER_POSTURE`` and
+      ``GOVERNANCE_FRIA_OBSERVATION``) supply discovery tier and observed FRIA
+      determination semantics independently.
+    """
+    target_provider = _canonical_provider_id(normative_provider)
+    if target_provider == "static":
+        return ("static_stub", False)
+
+    target_region = active_region.strip().upper()
+    deduped = _dedupe_stream_records(records)
+    tier_candidates: list[tuple[int, dict[str, Any]]] = []
+    fria_candidates: list[tuple[int, dict[str, Any]]] = []
+
+    for pos, rec_dict in deduped:
+        ev_type = _extract_record_event_type(rec_dict)
+        if ev_type not in {"NORMATIVE_PROVIDER_POSTURE", "GOVERNANCE_FRIA_OBSERVATION"}:
+            continue
+        payload = _parse_evidence_payload(rec_dict)
+        rec_region = _payload_str_field(payload, rec_dict, "region").upper()
+        if rec_region and rec_region != target_region:
+            continue
+        rec_provider = _canonical_provider_id(
+            _payload_str_field(payload, rec_dict, "normative_provider")
+        )
+        if rec_provider != target_provider:
+            continue
+        if ev_type == "NORMATIVE_PROVIDER_POSTURE":
+            tier_candidates.append((pos, rec_dict))
+        else:
+            fria_candidates.append((pos, rec_dict))
+
+    provider_tier: NormativeProviderTier = "unverified"
+    if tier_candidates:
+        _, latest_tier_rec = _select_latest_stream_record(tier_candidates)
+        tier_payload = _parse_evidence_payload(latest_tier_rec)
+        raw_tier = tier_payload.get("normative_provider_tier")
+        if raw_tier is None:
+            raw_tier = _get_record_field(latest_tier_rec, "normative_provider_tier")
+        provider_tier = _normalize_posture_tier(raw_tier)
+
+    substantive_review_evaluated: bool | None = None
+    if fria_candidates:
+        _, latest_fria_rec = _select_latest_stream_record(fria_candidates)
+        fria_payload = _parse_evidence_payload(latest_fria_rec)
+        if provider_tier == "unverified":
+            fria_tier = _normalize_posture_tier(
+                fria_payload.get("normative_provider_tier")
+                or _get_record_field(latest_fria_rec, "normative_provider_tier")
+            )
+            if fria_tier != "unverified":
+                provider_tier = fria_tier
+
+        raw_codes = fria_payload.get("finding_codes")
+        if raw_codes is None:
+            raw_codes = _get_record_field(latest_fria_rec, "finding_codes")
+        codes = (
+            {str(c).strip().upper() for c in raw_codes if isinstance(c, str)}
+            if isinstance(raw_codes, Sequence)
+            and not isinstance(raw_codes, (str, bytes))
+            else set()
+        )
+        raw_flag = fria_payload.get("substantive_review_evaluated")
+        if raw_flag is None:
+            raw_flag = _get_record_field(
+                latest_fria_rec, "substantive_review_evaluated"
+            )
+        if "SUBSTANTIVE_REVIEW_NOT_EVALUATED" in codes or raw_flag is False:
+            substantive_review_evaluated = False
+        elif raw_flag is True:
+            substantive_review_evaluated = True
+
+    if provider_tier == "unverified":
+        # Conservative self-identification downgrade via env only (never production promotion).
+        env_tier = _normalize_posture_tier(
+            os.environ.get("CAGE_NORMATIVE_PROVIDER_TIER")
+        )
+        if env_tier in {"reference_non_production", "partner_sandbox"}:
+            provider_tier = env_tier
+
+    return (provider_tier, substantive_review_evaluated)
+
+
 def evaluate_region_posture(
     thresholds_posture: Cm6ThresholdsPosture,
     custody_report: Any | None,
@@ -2751,6 +2904,9 @@ def evaluate_region_posture(
     active_region: str | None = None,
     registry: ControlRegistry | None = None,
     cold_store_location: str | None = None,
+    stream_records: Sequence[Mapping[str, Any]] | None = None,
+    normative_provider_tier: NormativeProviderTier | None = None,
+    normative_substantive_review_evaluated: bool | None = None,
 ) -> RegionPostureReport:
     """Assemble authenticated regional thresholds, residency, and custody posture."""
     region = (active_region or resolve_deployment_region()).strip().upper()
@@ -2766,6 +2922,25 @@ def evaluate_region_posture(
     normative_provider = raw_provider.split("#")[0].strip().lower() or "static"
     normative_endpoint_configured = bool(
         os.environ.get("CAGE_NORMATIVE_ENDPOINT", "").split("#")[0].strip()
+    )
+    resolved_tier, resolved_substantive = evaluate_normative_provider_posture(
+        stream_records or [],
+        active_region=region,
+        normative_provider=normative_provider,
+    )
+    effective_provider_tier = (
+        normative_provider_tier
+        if normative_provider_tier is not None
+        else resolved_tier
+    )
+    effective_substantive_review = (
+        False
+        if _canonical_provider_id(normative_provider) == "static"
+        else (
+            normative_substantive_review_evaluated
+            if normative_substantive_review_evaluated is not None
+            else resolved_substantive
+        )
     )
     (
         jurisdiction_tiers,
@@ -2837,6 +3012,8 @@ def evaluate_region_posture(
         registry_control_ids=registry_control_ids,
         jurisdiction_tiers=jurisdiction_tiers,
         normative_provider=normative_provider,
+        normative_provider_tier=effective_provider_tier,
+        normative_substantive_review_evaluated=effective_substantive_review,
         normative_endpoint_configured=normative_endpoint_configured,
         jurisdiction_requirements_valid=jurisdiction_requirements_valid,
         jurisdiction_requirement_errors=jurisdiction_requirement_errors,
@@ -2865,8 +3042,10 @@ async def get_region_posture(
     """Return custody-backed regional thresholds, residency, and ControlRegistry posture."""
     region = resolve_deployment_region()
     thresholds_posture = await get_cm6_thresholds_posture(window_hours=window_hours)
+    stream_records = getattr(thresholds_posture, "_stream_records", None)
     return evaluate_region_posture(
         thresholds_posture,
         custody_report,
         active_region=region,
+        stream_records=stream_records,
     )

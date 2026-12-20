@@ -74,7 +74,7 @@ from cage_jurisdiction_spi.consequence_magnitude import (
 )
 from cage_jurisdiction_spi.contracts import ReadOnlyTier, Violation, ViolationKind
 from cage_jurisdiction_spi.controls import GovernanceControl
-from cage_jurisdiction_spi.normative import NormativeProvider
+from cage_jurisdiction_spi.normative import NormativeProvider, record_fria_observation
 from opentelemetry import trace
 
 logger = logging.getLogger(__name__)
@@ -237,6 +237,12 @@ class FriaTier(ReadOnlyTier):
             ]
         if result.error:
             return [self._unavailable(f"provider reported an error: {result.error}")]
+        record_fria_observation(
+            provider=self._provider,
+            region=self._region,
+            admitted=result.admitted,
+            findings=result.findings,
+        )
         if result.admitted:
             # An admission contributes no violation, so its findings -- including
             # any ConsequenceToken the provider minted -- are dropped here and do
