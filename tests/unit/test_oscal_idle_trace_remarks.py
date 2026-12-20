@@ -913,9 +913,9 @@ class TestThreeStateLulaAuditPipeline:
             for err in errs_dropped_host
         )
 
-        # Live repository `compliance/lula/` parity check (25 evaluated corpus-wide, 24 US_FED, 8 EU_ECB, 7 APAC_MAS)
+        # Live repository `compliance/lula/` parity check (27 evaluated corpus-wide, 24 US_FED, 8 EU_ECB, 9 APAC_MAS)
         repo_active, repo_api, repo_skipped = discover_active_lula_manifests(LULA_DIR)
-        assert len(repo_active) == 25
+        assert len(repo_active) == 27
         assert len(repo_skipped) == 7
         assert set(api_specs).issubset(set(repo_api))
         us_fed_lula = (
@@ -936,6 +936,15 @@ class TestThreeStateLulaAuditPipeline:
             / "data"
             / "lula"
         )
+        apac_mas_lula = (
+            REPO_ROOT
+            / "packages"
+            / "cage-jurisdiction-apac-mas"
+            / "src"
+            / "cage_jurisdiction_apac_mas"
+            / "data"
+            / "lula"
+        )
         assert (
             len(
                 discover_active_lula_manifests(
@@ -952,7 +961,14 @@ class TestThreeStateLulaAuditPipeline:
             )
             == 8
         )
-        assert len(discover_active_lula_manifests(LULA_DIR, region="APAC_MAS")[0]) == 7
+        assert (
+            len(
+                discover_active_lula_manifests(
+                    LULA_DIR, extra_lula_dirs=[apac_mas_lula], region="APAC_MAS"
+                )[0]
+            )
+            == 9
+        )
 
     @pytest.mark.asyncio
     async def test_idle_night_multi_cycle_seals_worm_sets_insufficient_gauge_without_alerting_or_poisoning_a53(

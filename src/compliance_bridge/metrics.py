@@ -50,6 +50,7 @@ from urllib.parse import unquote, urlparse
 
 from cachetools import TTLCache
 
+from src.gateway.governance.constants import ControlRegistry
 from src.gateway.governance.env_posture import (
     is_enforcing,
     resolve_deployment_region,
@@ -57,6 +58,17 @@ from src.gateway.governance.env_posture import (
 )
 from src.gateway.governance.evidence.cold_store import EvidenceColdStore
 from src.gateway.governance.evidence.factory import get_cold_store
+from src.gateway.governance.evidence.residency import (
+    COLD_STORE_LOCATION_ENV_VAR,
+    ResidencyViolationError,
+    get_regional_rule,
+)
+from src.gateway.governance.schemas.regional_overlay import (
+    RegionalOverlayError,
+    load_global_domains,
+    load_regional_domains,
+    overlay_domains,
+)
 
 from .evidence_custodian import (
     ATTESTATION_SCHEMA_V2,
@@ -71,6 +83,7 @@ from .types import (
     STATISTICAL_TRACE_LULA_SPECS,
     Cm6ThresholdsPosture,
     ComplianceMetrics,
+    RegionPostureReport,
     derive_min_sample_size,
 )
 
@@ -822,7 +835,7 @@ def resolve_lula_audit_min_manifests() -> int:
     Reads ``LULA_AUDIT_MIN_MANIFESTS`` when set (passed explicitly from
     ``module.compliance_bridge`` / ``module.lula_cron``), falling back to the
     active region's zero-margin evaluated corpus floor (`US_FED` = 24,
-    `EU_ECB` = 8, `APAC_MAS` = 7; see POAM-2026-317 and POAM-2026-318).
+    `EU_ECB` = 8, `APAC_MAS` = 9; see POAM-2026-317 and POAM-2026-318).
     """
     raw = os.environ.get("LULA_AUDIT_MIN_MANIFESTS", "").strip()
     if raw:
@@ -2705,3 +2718,107 @@ async def get_cm6_thresholds_posture(
     """Return NIST SP 800-53 CM-6 thresholds-digest posture over the custody chain."""
     async with _EVIDENCE_CONCURRENCY:
         return await asyncio.to_thread(_fetch_cm6_thresholds_posture_sync, window_hours)
+
+
+def evaluate_region_posture(
+    thresholds_posture: Cm6ThresholdsPosture,
+    custody_report: Any | None,
+    *,
+    active_region: str | None = None,
+    registry: ControlRegistry | None = None,
+    cold_store_location: str | None = None,
+) -> RegionPostureReport:
+    """Assemble authenticated regional thresholds, residency, and custody posture."""
+    region = (active_region or resolve_deployment_region()).strip().upper()
+    reg = registry if registry is not None else ControlRegistry()
+    registry_region = str(reg.active_region or "").strip().upper()
+    registry_hash = str(reg.active_hash or "")
+    registry_matches_region = bool(registry_region) and registry_region == region
+    registry_control_count = len(getattr(reg, "_mappings", {}) or {})
+
+    merged_domains = overlay_domains(
+        load_global_domains(),
+        load_regional_domains(region),
+    )
+
+    residency_rule = get_regional_rule(region)
+    allowed_locations = list(residency_rule.allowed_locations)
+    raw_location = (
+        cold_store_location
+        if cold_store_location is not None
+        else os.environ.get(COLD_STORE_LOCATION_ENV_VAR, "")
+    )
+    normalized_location = raw_location.strip().lower()
+    residency_valid = (
+        bool(normalized_location)
+        and normalized_location in residency_rule.allowed_locations
+    )
+
+    custody_failures_in_window = len(getattr(custody_report, "failures", ()) or ())
+    custody_failures_outside = len(
+        getattr(custody_report, "failures_outside_window", ()) or ()
+    )
+    custody_failures = custody_failures_in_window + custody_failures_outside
+    custody_verified_batches = len(getattr(custody_report, "verified", ()) or ())
+    custody_declared_gaps = len(getattr(custody_report, "declared_gaps", ()) or ())
+    custody_verified = (
+        bool(getattr(custody_report, "ok", False))
+        and custody_report is not None
+        and custody_failures == 0
+    )
+    custody_citable = (
+        bool(getattr(custody_report, "citable", False)) and custody_failures == 0
+    )
+    custody_posture_status = (
+        getattr(custody_report, "posture_status", None)
+        if custody_report is not None
+        else None
+    )
+
+    thresholds_digest_valid = thresholds_posture.assessment_status == "satisfied"
+    satisfied = (
+        registry_matches_region
+        and thresholds_digest_valid
+        and thresholds_posture.digest_mismatches == 0
+        and bool(merged_domains)
+        and residency_valid
+        and custody_verified
+        and custody_verified_batches >= 1
+    )
+
+    return RegionPostureReport(
+        region=region,
+        registry_region=registry_region,
+        registry_hash=registry_hash,
+        registry_matches_region=registry_matches_region,
+        registry_control_count=registry_control_count,
+        thresholds_posture=thresholds_posture,
+        thresholds_digest_valid=thresholds_digest_valid,
+        digest_mismatches=thresholds_posture.digest_mismatches,
+        merged_domains=merged_domains,
+        cold_store_location=normalized_location,
+        allowed_cold_store_locations=allowed_locations,
+        cold_store_residency_valid=residency_valid,
+        custody_verified=custody_verified,
+        custody_verified_batches=custody_verified_batches,
+        custody_failures=custody_failures,
+        custody_declared_gaps=custody_declared_gaps,
+        custody_citable=custody_citable,
+        custody_posture_status=custody_posture_status,
+        assessment_status="satisfied" if satisfied else "not_satisfied",
+    )
+
+
+async def get_region_posture(
+    window_hours: int = 168,
+    *,
+    custody_report: Any | None = None,
+) -> RegionPostureReport:
+    """Return custody-backed regional thresholds, residency, and ControlRegistry posture."""
+    region = resolve_deployment_region()
+    thresholds_posture = await get_cm6_thresholds_posture(window_hours=window_hours)
+    return evaluate_region_posture(
+        thresholds_posture,
+        custody_report,
+        active_region=region,
+    )

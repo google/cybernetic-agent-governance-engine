@@ -997,7 +997,7 @@ locals {
     )
   )
   lula_audit_max_age_seconds = local.lula_schedule_interval_seconds * 2
-  lula_audit_min_manifests   = lookup({ US_FED = 24, EU_ECB = 8, APAC_MAS = 7 }, var.cage_deployment_region, 24)
+  lula_audit_min_manifests   = lookup({ US_FED = 24, EU_ECB = 8, APAC_MAS = 9 }, var.cage_deployment_region, 24)
 }
 
 module "compliance_bridge" {
@@ -1292,8 +1292,8 @@ module "lula_cron" {
   service_account_name   = kubernetes_service_account.workload["lula"].metadata[0].name
   schedule               = var.lula_schedule
   cage_deployment_region = var.cage_deployment_region
-  # Regional scoping (POAM-2026-317): mounts Universal (7 post-tqp007 retirement)
-  # plus the deployed jurisdiction's package only (US_FED=24, EU_ECB=8, APAC_MAS=7),
+  # Regional scoping (POAM-2026-317, POAM-2026-318): mounts Universal (7 post-tqp007 retirement)
+  # plus the deployed jurisdiction's package only (US_FED=24, EU_ECB=8, APAC_MAS=9),
   # matching local.lula_audit_min_manifests and module.lula_cron preconditions.
   lula_manifests_dirs = concat(
     ["${path.module}/../../../compliance/lula"],

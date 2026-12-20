@@ -182,7 +182,7 @@ variable "lula_audit_max_age_seconds" {
 }
 
 variable "lula_audit_min_manifests" {
-  description = "Per-region minimum evaluated Lula manifest floor for CronJob/lula-audit ingestion and dead-man alerting (LULA_AUDIT_MIN_MANIFESTS: 24 US_FED, 8 EU_ECB, 7 APAC_MAS; POAM-2026-317)."
+  description = "Per-region minimum evaluated Lula manifest floor for CronJob/lula-audit ingestion and dead-man alerting (LULA_AUDIT_MIN_MANIFESTS: 24 US_FED, 8 EU_ECB, 9 APAC_MAS; POAM-2026-317 and POAM-2026-318)."
   type        = number
   default     = 24
 

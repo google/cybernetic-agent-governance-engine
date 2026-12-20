@@ -110,19 +110,19 @@ _MANIFEST_GLOB = "lula-validation-*.yaml"
 # Decision 3 / D7-deferred corpus assumption (see RFC 0001):
 # Both live-corpus floors assume all three first-party jurisdiction wheels
 # (cage-jurisdiction-{us-fed,eu-ecb,apac-mas}) plus in-tree compliance/lula/
-# universal specs are installed together (32 manifests = 7 universal + 18 US_FED
-# + 4 EU_ECB + 3 APAC_MAS after tqp007 retirement under POAM-2026-317). Any
+# universal specs are installed together (34 manifests = 7 universal + 18 US_FED
+# + 4 EU_ECB + 5 APAC_MAS after tqp007 retirement and POAM-2026-318 Phase 1). Any
 # future D7 single-region build that drops region wheels (e.g. omitting US_FED ->
-# 14 manifests, EU_ECB -> 28, APAC_MAS -> 29) must parameterize these floors per
+# 16 manifests, EU_ECB -> 30, APAC_MAS -> 29) must parameterize these floors per
 # installed region set rather than relaxing them.
 # Sibling hardcoded floors: tests/test_ci_gate_effectiveness.py (>= 30 corpus),
 # infra/modules/lula_cron/main.tf (per-region evaluated-spec floor: US_FED >= 24,
-# EU_ECB >= 8, APAC_MAS >= 7), and compliance_bridge
+# EU_ECB >= 8, APAC_MAS >= 9), and compliance_bridge
 # LULA_AUDIT_MIN_MANIFESTS_BY_REGION (authoritative 0-margin runtime ratchet over
-# evaluated manifests per deployed region: US_FED=24, EU_ECB=8, APAC_MAS=7;
-# distinct from compliance/lula/README.md's 10 corpus-wide Active count).
-_LIVE_CORPUS_MIN_MANIFESTS = 30
-_LIVE_CORPUS_MIN_REGO_BODIES = 30
+# evaluated manifests per deployed region: US_FED=24, EU_ECB=8, APAC_MAS=9;
+# distinct from compliance/lula/README.md's 12 corpus-wide Active count).
+_LIVE_CORPUS_MIN_MANIFESTS = 32
+_LIVE_CORPUS_MIN_REGO_BODIES = 32
 
 #: Suffixes that could hold Lula/OSCAL content. Every such file in the manifest
 #: directory must be a manifest or a declared non-manifest entry.
@@ -1575,6 +1575,25 @@ def _compliant_k8s_fixture_for_kind(
     return items[0] if single_object else items
 
 
+def _apac_mas_overlay_domains() -> dict[str, Any]:
+    """Load merged APAC_MAS threshold domains cleanly without domain literals."""
+    if str(_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(_REPO_ROOT))
+    from src.gateway.governance.schemas.regional_overlay import (
+        load_global_domains,
+        load_regional_domains,
+        overlay_domains,
+    )
+
+    thresholds_dir = _resolve_repo_path(
+        _REPO_ROOT, "config/thresholds/APAC_MAS_BASELINE.json"
+    ).parent
+    return overlay_domains(
+        load_global_domains(),
+        load_regional_domains("APAC_MAS", directory=thresholds_dir),
+    )
+
+
 _KNOWN_GOOD_API_PAYLOADS: dict[str, dict[str, Any]] = {
     "lula-validation-a52.yaml": {
         "total_traces": 500,
@@ -1668,6 +1687,44 @@ _KNOWN_GOOD_API_PAYLOADS: dict[str, dict[str, Any]] = {
         "data_residency_region": "asia-southeast1",
         "evidence_age_seconds": 60,
     },
+    "lula-validation-mas-trm-runtime.yaml": {
+        "region": "APAC_MAS",
+        "registry_region": "APAC_MAS",
+        "registry_hash": "a" * 64,
+        "registry_matches_region": True,
+        "registry_control_count": 32,
+        "thresholds_digest_valid": True,
+        "digest_mismatches": 0,
+        "cold_store_location": "asia-southeast1",
+        "allowed_cold_store_locations": ["asia-southeast1"],
+        "cold_store_residency_valid": True,
+        "custody_verified": True,
+        "custody_verified_batches": 2,
+        "custody_failures": 0,
+        "custody_declared_gaps": 0,
+        "custody_citable": True,
+        "custody_posture_status": "staging",
+        "assessment_status": "satisfied",
+    },
+    "lula-validation-mas-n655-custody.yaml": {
+        "region": "APAC_MAS",
+        "registry_region": "APAC_MAS",
+        "registry_hash": "a" * 64,
+        "registry_matches_region": True,
+        "registry_control_count": 32,
+        "thresholds_digest_valid": True,
+        "digest_mismatches": 0,
+        "cold_store_location": "asia-southeast1",
+        "allowed_cold_store_locations": ["asia-southeast1"],
+        "cold_store_residency_valid": True,
+        "custody_verified": True,
+        "custody_verified_batches": 2,
+        "custody_failures": 0,
+        "custody_declared_gaps": 0,
+        "custody_citable": True,
+        "custody_posture_status": "staging",
+        "assessment_status": "satisfied",
+    },
 }
 
 
@@ -1727,7 +1784,13 @@ def build_known_good_fixture(
             api_doc = _KNOWN_GOOD_API_PAYLOADS.get(manifest_name)
             if api_doc is None:
                 return None
-            fixture[rname] = dict(api_doc)
+            populated = dict(api_doc)
+            if manifest_name in {
+                "lula-validation-mas-trm-runtime.yaml",
+                "lula-validation-mas-n655-custody.yaml",
+            }:
+                populated["merged_domains"] = _apac_mas_overlay_domains()
+            fixture[rname] = populated
     return fixture or None
 
 

@@ -41,10 +41,10 @@ LULA_DIR_REL = Path("compliance") / "lula"
 LULA_CRON_REL = Path("infra") / "modules" / "lula_cron"
 
 MIN_EXECUTED_K8S_RULES_BY_REGION: dict[str, int] = {
-    "ALL": 20,  # repo-wide parity across Universal + all 3 region packages
+    "ALL": 21,  # repo-wide parity across Universal + all 3 region packages
     "US_FED": 20,  # Universal + US_FED executed Kubernetes resource-rules
     "EU_ECB": 6,  # Universal (4) + EU_ECB (2) executed Kubernetes resource-rules
-    "APAC_MAS": 4,  # Universal (4) + APAC_MAS (0) executed Kubernetes resource-rules
+    "APAC_MAS": 5,  # Universal (4) + APAC_MAS (1) executed Kubernetes resource-rules
 }
 MIN_EXECUTED_K8S_RULES = MIN_EXECUTED_K8S_RULES_BY_REGION["ALL"]
 

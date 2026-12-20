@@ -44,6 +44,11 @@ if [ "${LULA_SKIP_CACHE_WARMUP:-false}" != "true" ] && [ -n "${COMPLIANCE_BRIDGE
   warm_timeout="${LULA_CACHE_WARM_TIMEOUT_SECONDS:-360}"
   curl -sf --max-time "$warm_timeout" "${cb_base_url}/v1/metrics/A.5.3" >/dev/null 2>&1 || true
   curl -sf --max-time "$warm_timeout" "${cb_base_url}/v1/compliance/cm6" >/dev/null 2>&1 || true
+  if [ -n "${COMPLIANCE_BRIDGE_INTERNAL_TOKEN:-}" ]; then
+    curl -sf --max-time "$warm_timeout" -H "X-Cage-Internal-Token: ${COMPLIANCE_BRIDGE_INTERNAL_TOKEN}" "${cb_base_url}/v1/compliance/region-posture" >/dev/null 2>&1 || true
+  else
+    curl -sf --max-time "$warm_timeout" "${cb_base_url}/v1/compliance/region-posture" >/dev/null 2>&1 || true
+  fi
   curl -sf --max-time "$warm_timeout" "${cb_base_url}/v1/aarm/conformance-report" >/dev/null 2>&1 || true
 fi
 
@@ -68,7 +73,7 @@ for spec in "${SPEC_DIR}"/lula-validation-*.yaml; do
   out_file="${OUT_DIR}/${name}.yaml"
   rm -f "$out_file"
 
-  if "$LULA_BIN" validate -f "$spec" -o "$out_file"; then
+  if "$LULA_BIN" validate -f "$spec" -o "$out_file" --set ".var.internal_token=${COMPLIANCE_BRIDGE_INTERNAL_TOKEN:-}"; then
     lula_rc=0
   else
     lula_rc=$?

@@ -114,7 +114,9 @@ run "staging_plans_lula_cron_active_specs_and_dedicated_ksas" {
       !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-gdpr-art22.yaml") &&
       !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-mas-feat.yaml") &&
       !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-mas-notice655.yaml") &&
-      !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-mas-trm-s6.yaml")
+      !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-mas-trm-s6.yaml") &&
+      !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-mas-trm-runtime.yaml") &&
+      !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-mas-n655-custody.yaml")
     )
     error_message = "planned, not-applicable, and non-US_FED regional Lula specs (including eu-fria) must not be mounted in US_FED"
   }
@@ -569,7 +571,7 @@ run "eu_ecb_plans_eight_lula_specs_and_matching_bridge_floor" {
   }
 }
 
-run "apac_mas_plans_seven_universal_lula_specs_and_matching_bridge_floor" {
+run "apac_mas_plans_nine_evaluated_lula_specs_and_matching_bridge_floor" {
   command = plan
 
   variables {
@@ -578,22 +580,24 @@ run "apac_mas_plans_seven_universal_lula_specs_and_matching_bridge_floor" {
   }
 
   assert {
-    condition     = module.lula_cron[0].evaluated_spec_count == 7
-    error_message = "APAC_MAS ConfigMap/lula-active-validations must mount only the 7 Universal evaluated specs"
+    condition     = module.lula_cron[0].evaluated_spec_count == 9
+    error_message = "APAC_MAS ConfigMap/lula-active-validations must mount the 9 applicable evaluated specs (7 Universal + 2 APAC_MAS)"
   }
 
   assert {
     condition = (
+      contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-mas-trm-runtime.yaml") &&
+      contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-mas-n655-custody.yaml") &&
       !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-eu-fria.yaml") &&
       !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-sc8.yaml") &&
       !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-mas-feat.yaml")
     )
-    error_message = "APAC_MAS ConfigMap/lula-active-validations must exclude US_FED/EU_ECB specs and not-applicable MAS templates"
+    error_message = "APAC_MAS ConfigMap/lula-active-validations must include both active APAC_MAS specs and exclude US_FED/EU_ECB specs and not-applicable MAS templates"
   }
 
   assert {
-    condition     = module.compliance_bridge[0].lula_audit_min_manifests_env == "7"
-    error_message = "APAC_MAS compliance-bridge must receive LULA_AUDIT_MIN_MANIFESTS=7"
+    condition     = module.compliance_bridge[0].lula_audit_min_manifests_env == "9"
+    error_message = "APAC_MAS compliance-bridge must receive LULA_AUDIT_MIN_MANIFESTS=9"
   }
 }
 

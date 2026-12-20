@@ -1,0 +1,211 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# lula-validation-mas-n655-custody.yaml
+# MAS Notice 655 §4.3 / §10 — Blocking Evidence Chain, Memorystore CA Pin & Custody Continuity
+#
+# Verifies CAGE-operated custody invariants for APAC_MAS deployments:
+#   1. Kubernetes Deployments (gateway + compliance-bridge): ready replicas,
+#      EVIDENCE_STREAM_ENABLED=true, EVIDENCE_CHAIN_BLOCKING=true on gateway,
+#      durable cold-store + OSCAL_REQUIRE_VERIFIED_CUSTODY=true on bridge, and
+#      read-only pinned Memorystore server CA (/etc/cage/tls/redis/ca.pem).
+#   2. Authenticated GET /v1/compliance/region-posture: APAC_MAS residency valid
+#      and CustodyVerifier reports zero failures / zero declared gaps with >= 1
+#      verified signed batch.
+#
+# Domains: kubernetes (Deployments) + api (GET /v1/compliance/region-posture)
+# Provider: opa (inline Rego)
+
+component-definition:
+  uuid: a1b2c3d4-0002-4a00-8b00-000000000001
+  metadata:
+    title: CAGE Validation — APAC_MAS Notice 655 Custody Continuity
+    last-modified: '2026-12-20T00:00:00Z'
+    version: 1.0.0
+    oscal-version: 1.1.2
+    remarks: |-
+      Region: APAC_MAS. Posture: mas-notice-655.
+      Notes: MAS Notice 655 §4.3 and §10 — Blocking Evidence Generation,
+      Memorystore Server CA Pinning, and CustodyVerifier WORM Continuity.
+      Verifies gateway EVIDENCE_CHAIN_BLOCKING=true, compliance-bridge WORM
+      custody configuration, read-only Memorystore CA pin across both
+      Deployments, and live CustodyVerifier verification status via
+      authenticated GET /v1/compliance/region-posture. Jurisdiction: APAC_MAS only.
+  components:
+  - uuid: a1b2c3d4-0002-4a00-8b00-000000000002
+    type: software
+    title: CAGE Cybernetic Governance Engine
+    description: >-
+      The Cybernetic AI Governance Engine (CAGE) — AI governance gateway and
+      compliance bridge evidence-custody continuity for APAC_MAS.
+    control-implementations:
+    - uuid: a1b2c3d4-0002-4a00-8b00-000000000003
+      source: https://www.mas.gov.sg/regulation/notices/notice-655
+      description: 'Control implementation for APAC_MAS Notice 655 custody invariants. Region: APAC_MAS. Posture: mas-notice-655.'
+      implemented-requirements:
+      - uuid: a1b2c3d4-0002-4a00-8b00-000000000004
+        control-id: mas-n655-custody
+        description: Automated lula validation for APAC_MAS blocking evidence and CustodyVerifier continuity.
+        links:
+        - href: '#a1b2c3d4-0002-4a00-8b00-000000000005'
+          rel: lula
+          text: Gateway and compliance-bridge blocking evidence and Memorystore CA readiness
+        - href: '#a1b2c3d4-0002-4a00-8b00-000000000006'
+          rel: lula
+          text: Live CustodyVerifier continuity and APAC_MAS cold-store residency verification
+  back-matter:
+    resources:
+    - uuid: a1b2c3d4-0002-4a00-8b00-000000000005
+      title: Lula Validation — APAC_MAS Blocking Evidence & Memorystore CA Config
+      rlinks:
+      - href: lula.dev
+      description: |
+        domain:
+          type: kubernetes
+          kubernetes-spec:
+            resources:
+              - name: cage-deployments
+                resource-rule:
+                  group: apps
+                  version: v1
+                  resource: deployments
+                  namespaces:
+                    - governance-stack
+        provider:
+          type: opa
+          opa-spec:
+            output:
+              validation: lula.validate
+            rego: |
+              package lula
+
+              import future.keywords.if
+              import future.keywords.in
+
+              env_equals(container, key, expected) if {
+                some env in container.env
+                env.name == key
+                env.value == expected
+              }
+
+              env_non_empty(container, key) if {
+                some env in container.env
+                env.name == key
+                env.value != ""
+              }
+
+              deployment_pins_redis_ca(deploy) if {
+                deploy.spec.template.metadata.annotations["cage.io/redis-ca-sha256"] != ""
+                some vol in deploy.spec.template.spec.volumes
+                endswith(vol.configMap.name, "-redis-ca")
+                some container in deploy.spec.template.spec.containers
+                some vm in container.volumeMounts
+                vm.name == vol.name
+                vm.mountPath == "/etc/cage/tls/redis"
+                vm.readOnly == true
+                env_equals(container, "REDIS_CA_CERT_PATH", "/etc/cage/tls/redis/ca.pem")
+              }
+
+              gateway_evidence_blocking_ready if {
+                some deploy in input["cage-deployments"]
+                deploy.metadata.name == "gateway"
+                deploy.status.readyReplicas >= 1
+                some container in deploy.spec.template.spec.containers
+                container.name == "gateway"
+                env_equals(container, "EVIDENCE_STREAM_ENABLED", "true")
+                env_equals(container, "EVIDENCE_CHAIN_BLOCKING", "true")
+                deployment_pins_redis_ca(deploy)
+              }
+
+              bridge_custody_ca_ready if {
+                some deploy in input["cage-deployments"]
+                deploy.metadata.name == "compliance-bridge"
+                deploy.status.readyReplicas >= 1
+                some container in deploy.spec.template.spec.containers
+                container.name == "compliance-bridge"
+                some env in container.env
+                env.name == "EVIDENCE_COLD_STORE"
+                env.value in {"gcs", "s3"}
+                env_non_empty(container, "EVIDENCE_COLD_STORE_BUCKET")
+                env_equals(container, "EVIDENCE_STREAM_ENABLED", "true")
+                env_equals(container, "OSCAL_REQUIRE_VERIFIED_CUSTODY", "true")
+                deployment_pins_redis_ca(deploy)
+              }
+
+              validate if {
+                count(input["cage-deployments"]) > 0
+                gateway_evidence_blocking_ready
+                bridge_custody_ca_ready
+              }
+    - uuid: a1b2c3d4-0002-4a00-8b00-000000000006
+      title: Lula Validation — APAC_MAS Live CustodyVerifier Continuity
+      rlinks:
+      - href: lula.dev
+      description: |
+        domain:
+          type: api
+          api-spec:
+            requests:
+              - name: region_posture
+                url: http://compliance-bridge.governance-stack.svc.cluster.local/v1/compliance/region-posture
+                method: GET
+                options:
+                  headers:
+                    X-Cage-Internal-Token: "{{ .var.internal_token }}"
+        provider:
+          type: opa
+          opa-spec:
+            output:
+              validation: lula.validate
+              observations:
+                - lula.assessment_remark
+            rego: |
+              package lula
+
+              import future.keywords.if
+
+              posture := object.get(input.region_posture, "response", input.region_posture)
+
+              custody_chain_verified if {
+                posture.region == "APAC_MAS"
+                posture.cold_store_residency_valid == true
+                posture.custody_verified == true
+                posture.custody_verified_batches >= 1
+                posture.custody_failures == 0
+                posture.custody_declared_gaps == 0
+              }
+
+              validate if {
+                count(input.region_posture) > 0
+                custody_chain_verified
+              }
+
+              remark_status := "missing_posture_response" if {
+                count(input.region_posture) == 0
+              } else := "satisfied" if {
+                custody_chain_verified
+              } else := "custody_violation"
+
+              assessment_remark := sprintf(
+                "assessment_status=%s; region=%s; cold_store_residency_valid=%v; custody_verified=%v; custody_verified_batches=%v; custody_failures=%v; custody_declared_gaps=%v",
+                [
+                  remark_status,
+                  object.get(posture, "region", ""),
+                  object.get(posture, "cold_store_residency_valid", false),
+                  object.get(posture, "custody_verified", false),
+                  object.get(posture, "custody_verified_batches", 0),
+                  object.get(posture, "custody_failures", -1),
+                  object.get(posture, "custody_declared_gaps", -1),
+                ],
+              )

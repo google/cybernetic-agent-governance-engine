@@ -359,10 +359,10 @@ def test_corpus_floor_enforced(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("region", "expected_min"),
     [
-        ("ALL", 20),
+        ("ALL", 21),
         ("US_FED", 20),
         ("EU_ECB", 6),
-        ("APAC_MAS", 4),
+        ("APAC_MAS", 5),
     ],
 )
 def test_live_repo_rbac_parity_passes_for_each_region(

@@ -44,7 +44,7 @@ locals {
   evaluated_spec_floor_by_region = {
     US_FED   = 24
     EU_ECB   = 8
-    APAC_MAS = 7
+    APAC_MAS = 9
   }
   evaluated_spec_floor = local.evaluated_spec_floor_by_region[var.cage_deployment_region]
 
@@ -62,7 +62,7 @@ resource "kubernetes_config_map_v1" "lula_specs" {
     # preventing off-region evaluation without masking non-US_FED gaps (POAM-2026-318).
     precondition {
       condition     = length(local.evaluated_lula_specs) >= local.evaluated_spec_floor
-      error_message = "CAGE Invariant (CA-7, POAM-2026-317): lula-active-validations ConfigMap for region ${var.cage_deployment_region} must contain at least ${local.evaluated_spec_floor} evaluated Lula manifests (expected 24 US_FED, 8 EU_ECB, 7 APAC_MAS; check lula_manifests_dirs and `# cage-status: planned` headers)."
+      error_message = "CAGE Invariant (CA-7, POAM-2026-317): lula-active-validations ConfigMap for region ${var.cage_deployment_region} must contain at least ${local.evaluated_spec_floor} evaluated Lula manifests (expected 24 US_FED, 8 EU_ECB, 9 APAC_MAS; check lula_manifests_dirs and `# cage-status: planned` headers)."
     }
     precondition {
       condition     = local.total_lula_files_discovered == length(local.all_lula_entries)
@@ -291,6 +291,17 @@ resource "kubernetes_cron_job_v1" "lula_audit" {
               env {
                 name  = "COMPLIANCE_BRIDGE_EVENTS_URL"
                 value = local.events_url
+              }
+
+              env {
+                name = "COMPLIANCE_BRIDGE_INTERNAL_TOKEN"
+                value_from {
+                  secret_key_ref {
+                    name     = "gateway-secrets"
+                    key      = "COMPLIANCE_BRIDGE_INTERNAL_TOKEN"
+                    optional = true
+                  }
+                }
               }
 
               security_context {

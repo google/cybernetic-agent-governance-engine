@@ -3,7 +3,7 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (APAC_MAS — MAS FEAT / MAS Notice 655 / MAS TRM)
     published: '2026-06-15T00:00:00Z'
-    last-modified: '2026-12-07T14:55:49Z'
+    last-modified: '2026-12-20T15:00:17Z'
     version: 1.0.0-draft+stpa
     oscal-version: 1.0.4
     remarks: 'REFERENCE-ARCHITECTURE DECLARATION (PERMANENT NON-OPERATING END STATE):
@@ -303,6 +303,34 @@ system-security-plan:
       - href: ../../src/cage_finance/tiers/trade_confidence_tier.py
         rel: reference
         text: TradeConfidenceTier (CTRL_AGT_001)
+    - uuid: apac-mas-comp-0005-4000-8000-000000000005
+      type: software
+      title: CAGE APAC_MAS Blocking Evidence Stream, Memorystore CA & Custody Continuity
+      description: Enforces gateway blocking evidence generation (EVIDENCE_STREAM_ENABLED=true,
+        EVIDENCE_CHAIN_BLOCKING=true), read-only pinned Memorystore server CA (/etc/cage/tls/redis/ca.pem
+        with cage.io/redis-ca-sha256 annotation), compliance-bridge durable WORM archival
+        (EVIDENCE_COLD_STORE, OSCAL_REQUIRE_VERIFIED_CUSTODY=true), APAC_MAS_RUNTIME.json
+        cold-store residency (asia-southeast1 / approved APAC locations), and live
+        CustodyVerifier chain continuity exposed at authenticated GET /v1/compliance/region-posture.
+      purpose: Implements CAGE-operated technical custody continuity and residency
+        controls supporting MAS Notice 655 §4.3 / §10 and MAS TRM §4.2 while leaving
+        enterprise IT RTO/audit governance adopter-operated under mas-notice-655.
+      status:
+        state: operational
+      responsible-roles:
+      - role-id: trm-officer
+      props:
+      - name: applicable-regions
+        value: APAC_MAS
+      - name: allowed-cold-store-locations
+        value: asia-southeast1,asia-southeast2,asia-east1,ap-southeast-1,ap-southeast-2
+      links:
+      - href: ../../compliance/lula/lula-validation-mas-n655-custody.yaml
+        rel: lula
+        text: Active Lula validation for APAC_MAS custody continuity and CA pinning
+      - href: ../../compliance/lula/lula-validation-mas-trm-runtime.yaml
+        rel: lula
+        text: Active Lula validation for APAC_MAS runtime thresholds and residency
   control-implementation:
     description: CAGE APAC_MAS compliance control implementations. ISO 42001 universal
       controls are inherited from component-definition.yaml. The following entries
@@ -529,6 +557,41 @@ system-security-plan:
         - href: ../../tests/cage_finance/test_trade_confidence_tier.py
           rel: reference
           text: TradeConfidenceTier tests
+    - uuid: apac-mas-req-0006-4000-8000-000000000006
+      control-id: mas-n655-custody
+      description: CAGE-operated blocking evidence generation, Memorystore CA pinning,
+        and CustodyVerifier WORM continuity for APAC_MAS deployments (MAS Notice 655
+        §4.3 / §10 and MAS TRM §4.2). The gateway enforces EVIDENCE_STREAM_ENABLED=true
+        and EVIDENCE_CHAIN_BLOCKING=true, both gateway and compliance-bridge pin the
+        Memorystore server CA at /etc/cage/tls/redis/ca.pem, compliance-bridge archives
+        batches to an APAC_MAS_RUNTIME.json allowed location, and authenticated GET
+        /v1/compliance/region-posture derives thresholds, residency, and live CustodyVerifier
+        verification status from CustodyVerifier.verify_window(). Enterprise IT RTO
+        certification and 1-hour MAS incident notification remain adopter-operated
+        under mas-notice-655 above.
+      props:
+      - name: implementation-status
+        value: implemented
+      - name: regulatory-citation
+        value: MAS Notice 655 §4.3, §10 / MAS TRM §4.2
+      - name: applicable-regions
+        value: APAC_MAS
+      responsible-roles:
+      - role-id: trm-officer
+      by-components:
+      - component-uuid: apac-mas-comp-0005-4000-8000-000000000005
+        uuid: apac-mas-bycomp-0006-4000-8000-000000000006
+        description: Runtime GET /v1/compliance/region-posture auth/residency/custody
+          and Rego evaluation observed in tests/unit/test_region_posture_endpoint.py;
+          APAC_MAS lula_cron plan-time Spec/floor wiring observed in infra/targets/gcp-gke/tests/lula_cron.tftest.hcl.
+          Live apac-dev CronJob verification is scheduled in POAM-2026-318 Phase 4.
+        implementation-status:
+          state: implemented
+        links:
+        - href: ../../compliance/lula/lula-validation-mas-n655-custody.yaml
+          rel: lula
+          text: Active Lula validation for APAC_MAS blocking evidence and custody
+            continuity
     - uuid: g7000099-stpa-4000-8000-compiler00001
       control-id: sa-11
       description: "The STPA-to-Policy Compiler deterministically compiles the merged\
@@ -806,4 +869,14 @@ system-security-plan:
       title: MAS FEAT OSCAL Profile
       rlinks:
       - href: compliance/oscal/mas-feat-profile.yaml
+        media-type: application/yaml
+    - uuid: apac-mas-res-0010-4000-8000-000000000010
+      title: CAGE APAC_MAS Runtime Thresholds & Residency Lula Validation
+      rlinks:
+      - href: compliance/lula/lula-validation-mas-trm-runtime.yaml
+        media-type: application/yaml
+    - uuid: apac-mas-res-0011-4000-8000-000000000011
+      title: CAGE APAC_MAS Notice 655 Custody Continuity Lula Validation
+      rlinks:
+      - href: compliance/lula/lula-validation-mas-n655-custody.yaml
         media-type: application/yaml
