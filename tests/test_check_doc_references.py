@@ -2412,4 +2412,52 @@ def test_doc_scope_covers_all_config_markdown_files() -> None:
     assert "config/partners/provider_02/schemas/README.md" in discovered
 
 
+def test_pin_clause_tokens_ignore_backticked_line_spans() -> None:
+    """Backticked L-range and :line specs must not become synthetic identifiers."""
+    line = "`abc1234^:src/gone.py` (`L37-44`, `L10`, `:411`) uses `l2_norm` and `RETIRED_FLAG`"
+    tokens = g9._pin_clause_tokens(line, 0, len(line), "src/gone.py")
+    assert tokens == {"l2_norm", "retired_flag"}
+
+
+def test_strict_pin_ignores_adjacent_markdown_link_line_anchors(
+    strict_pins: tuple[Path, str],
+) -> None:
+    """Markdown link #L and label :L anchors belong to that link, not a prior pin."""
+    repo, pin = strict_pins
+    (repo / "src").mkdir(parents=True, exist_ok=True)
+    (repo / "src/other.py").write_text("x = 1\n", encoding="utf-8")
+    clause = (
+        f"Uses `{pin}^:src/gone.py` alongside "
+        "[`other.py:L99`](src/other.py#L99-L120) without prose line spans."
+    )
+    assert [
+        i for i in _audit(repo, clause) if i.reference_type.startswith("Pinned")
+    ] == []
+
+
+def test_strict_pin_backward_window_does_not_steal_prior_pin_tokens(
+    strict_pins: tuple[Path, str],
+) -> None:
+    """A trailing pin must not borrow identifiers from a preceding pin clause."""
+    repo, pin = strict_pins
+    clause = (
+        f"Updated `{pin}^:src/gone.py` (`line 2` `RETIRED_FLAG`), "
+        f"and `{pin}^:src/gone.py` (`line 5` has no backticked symbol)"
+    )
+    pinned = [i for i in _audit(repo, clause) if i.reference_type.startswith("Pinned")]
+    assert [i.reference_type for i in pinned] == ["Pinned Line"]
+    assert "names no identifier" in pinned[0].reason
+
+
+def test_strict_pin_paren_semicolon_splits_head_lines_but_reads_trailing_token(
+    strict_pins: tuple[Path, str],
+) -> None:
+    """`(<pin> line X; line Y at HEAD): `sym`` checks line X with `sym`, ignoring line Y."""
+    repo, pin = strict_pins
+    clause = f"Removed (`{pin}^:src/gone.py` line 2; line 99 at HEAD): `RETIRED_FLAG`."
+    assert [
+        i for i in _audit(repo, clause) if i.reference_type.startswith("Pinned")
+    ] == []
+
+
 # Regression coverage binding: POAM-2026-224, POAM-2026-260

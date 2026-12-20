@@ -86,6 +86,11 @@ import yaml
 
 _SCRIPT_REPO_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = Path.cwd().resolve()
+# Standalone 7-40 hex SHA tokens in POA&M docs are owned by
+# scripts/check_poam_sha_citations.py, which explicitly delegates `<sha>:<path>`
+# pins (existence plus pinned-blob bounds/alignment in `_audit_pinned_refs` /
+# `_check_pinned_lines`) to this gate. While STRICT_SYMBOL_ANCHORS is False,
+# `_audit_pinned_refs` skips `_check_pinned_lines`.
 STRICT_SYMBOL_ANCHORS = False
 
 
@@ -2873,6 +2878,13 @@ def _audit_unpinned_prose_line_numbers(
 
 
 _PIN_CLAUSE_BREAK_PATTERN = re.compile(r";|\. |\s—\s|\s\|\s")
+# List conjunction/comma after an earlier sibling pin's trailing `)` or `` ` ``
+# stops a following pin's backward clause window from stealing its identifiers.
+_PIN_LIST_BREAK_PATTERN = re.compile(r"(?:\)|`),\s+(?:and\s+|or\s+)?|\),\s+")
+# Backticked line/range spans (`L37-44`, `L712-L841`, `:411`) are line specs, not symbols.
+_PIN_LINE_SPEC_CODE_PATTERN = re.compile(
+    r"^:?L\d+(?:[,\s\-\u2013]+L?\d+)*$|^:\d+(?:[,\s\-\u2013]+\d+)*$"
+)
 # A path inside a pin-clause code span: `a/b/c`, `./run.sh`, `/etc/x`, `infra/`,
 # `10.0.0.0/20`. Anything with a `/` between, before or after a name segment.
 _PIN_SPAN_PATH_PATTERN = re.compile(
@@ -3073,6 +3085,7 @@ def _pin_clause_tokens(
         if (
             PINNED_PATH_PATTERN.match(snippet)
             or Path(snippet).suffix in CONCRETE_EXTENSIONS
+            or _PIN_LINE_SPEC_CODE_PATTERN.match(snippet)
             or re.match(
                 r"^(?:POAM-|#\d+|[0-9a-f]{7,40}\^?$|\d+$|lines?\s)",
                 snippet,
@@ -3155,13 +3168,17 @@ def _audit_pinned_refs(
 ) -> list[Issue]:
     """Verify every `<sha>[^]:<path>` pin on *line*, backticked or parenthesized.
 
-    Always: the commit is an ancestor of HEAD and holds the path. Under
+    Companion to ``scripts/check_poam_sha_citations.py`` (which checks bare hex
+    SHA tokens and delegates ``<sha>:<path>`` verification here). Always: the
+    commit is an ancestor of HEAD and holds the path. Under
     STRICT_SYMBOL_ANCHORS: the pin's own line / symbol suffix and the prose line
     citations it governs (up to PIN_GOVERNANCE_WINDOW characters, stopping at
-    the next pin or clause break) are checked against the pinned blob.
+    adjacent pins, breaks, and list separators) are checked against the pinned
+    blob.
     """
     issues: list[Issue] = []
     matches = list(PINNED_REF_PATTERN.finditer(line))
+    md_link_spans = [lm.span(0) for lm in MD_LINK_PATTERN.finditer(line)]
     for pos, m in enumerate(matches):
         kind = "b" if m.group("b_commit") else "p"
         commit, parent = m.group(f"{kind}_commit"), m.group(f"{kind}_parent")
@@ -3177,6 +3194,18 @@ def _audit_pinned_refs(
         if not STRICT_SYMBOL_ANCHORS:
             continue
 
+        prev_end = matches[pos - 1].end() if pos > 0 else 0
+        clause_start = max(0, m.start() - PIN_GOVERNANCE_WINDOW, prev_end)
+        if "|" in line[clause_start : m.start()]:
+            clause_start = line.rindex("|", clause_start, m.start()) + 1
+        for bm in _PIN_CLAUSE_BREAK_PATTERN.finditer(line, clause_start, m.start()):
+            clause_start = bm.end()
+        if pos > 0:
+            last_list_end = clause_start
+            for lm in _PIN_LIST_BREAK_PATTERN.finditer(line, clause_start, m.start()):
+                last_list_end = lm.end()
+            clause_start = last_list_end
+
         limit = min(
             len(line),
             m.end() + PIN_GOVERNANCE_WINDOW,
@@ -3184,10 +3213,18 @@ def _audit_pinned_refs(
         )
         brk = _PIN_CLAUSE_BREAK_PATTERN.search(line, m.end(), limit)
         clause_end = brk.start() if brk else limit
-        clause_start = max(0, m.start() - PIN_GOVERNANCE_WINDOW)
-        if "|" in line[clause_start : m.start()]:
-            clause_start = line.rindex("|", clause_start, m.start()) + 1
-        tokens = _pin_clause_tokens(line, clause_start, clause_end, pin_path)
+        # If `;` appears inside an enclosing `(pin line X; line Y at HEAD)`
+        # note, stop prose line-span capture at `;` so `Y at HEAD` is not bound
+        # to the pin, while still reading identifiers after the closing `)`.
+        token_end = clause_end
+        if brk and brk.group(0) == ";" and "(" in line[clause_start : m.start()]:
+            close_paren = line.find(")", brk.end(), limit)
+            if close_paren != -1:
+                outer_brk = _PIN_CLAUSE_BREAK_PATTERN.search(
+                    line, close_paren + 1, limit
+                )
+                token_end = outer_brk.start() if outer_brk else limit
+        tokens = _pin_clause_tokens(line, clause_start, token_end, pin_path)
 
         line_suffix = suffix if suffix and re.match(r"^(?::|#L\d)", suffix) else ""
         symbol = (
@@ -3201,6 +3238,10 @@ def _audit_pinned_refs(
         follow = line[m.end() : clause_end]
         for pat in (UNPINNED_PROSE_LINE_WORD_PATTERN, UNPINNED_PROSE_L_SPAN_PATTERN):
             for pm in pat.finditer(follow):
+                abs_start = m.end() + pm.start()
+                abs_end = m.end() + pm.end()
+                if any(ls <= abs_start and abs_end <= le for ls, le in md_link_spans):
+                    continue
                 spans = _pin_line_spans(pm.group(0).strip("() "))
                 if spans:
                     cited.append((f"line(s) '{pm.group(0).strip()}'", spans))

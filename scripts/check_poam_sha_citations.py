@@ -15,11 +15,13 @@
 
 """POA&M SHA-citation gate: typed citation grammar + detector-bound ratchet.
 
-Gate G9 (``scripts/check_doc_references.py``) verifies ``<sha>:<path>`` pins, but
-a bare hexadecimal citation in a POA&M tracker is never checked, so closure and
-remediation evidence can cite commits that are off ``main`` or that never
-existed. This gate classifies every such citation **by git object first, then by
-a typed label**, and ratchets the standing debt so it can only shrink.
+Gate G9 (``scripts/check_doc_references.py``) owns ``<sha>:<path>`` pins (via
+``_audit_pinned_refs`` / ``_check_pinned_lines`` for path existence, pinned-blob
+line bounds, and clause-identifier alignment), while bare hexadecimal citations
+in a POA&M tracker would otherwise never be checked and could cite commits off
+``main`` or absent commits. This gate classifies every bare hex token **by git
+object first, then by a typed label**, and ratchets standing debt so it can
+only shrink.
 
 Scope
 -----
