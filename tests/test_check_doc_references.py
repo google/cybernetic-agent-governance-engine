@@ -2460,4 +2460,15 @@ def test_strict_pin_paren_semicolon_splits_head_lines_but_reads_trailing_token(
     ] == []
 
 
+def test_strict_pin_semicolon_inside_code_span_does_not_truncate_clause(
+    strict_pins: tuple[Path, str],
+) -> None:
+    """A `;` inside an inline code span must not split the clause before the pin."""
+    repo, pin = strict_pins
+    clause = f'Wrote `RETIRED_FLAG = "a; b"` (`{pin}^:src/gone.py` line 2).'
+    assert [
+        i for i in _audit(repo, clause) if i.reference_type.startswith("Pinned")
+    ] == []
+
+
 # Regression coverage binding: POAM-2026-224, POAM-2026-260

@@ -3179,6 +3179,9 @@ def _audit_pinned_refs(
     issues: list[Issue] = []
     matches = list(PINNED_REF_PATTERN.finditer(line))
     md_link_spans = [lm.span(0) for lm in MD_LINK_PATTERN.finditer(line)]
+    # Mask inline code spans when scanning for prose clause breaks so semicolons
+    # or periods inside string literals (`f"...; ..."`) never split a clause.
+    break_line = INLINE_CODE_PATTERN.sub(lambda cm: " " * len(cm.group(0)), line)
     for pos, m in enumerate(matches):
         kind = "b" if m.group("b_commit") else "p"
         commit, parent = m.group(f"{kind}_commit"), m.group(f"{kind}_parent")
@@ -3196,9 +3199,11 @@ def _audit_pinned_refs(
 
         prev_end = matches[pos - 1].end() if pos > 0 else 0
         clause_start = max(0, m.start() - PIN_GOVERNANCE_WINDOW, prev_end)
-        if "|" in line[clause_start : m.start()]:
-            clause_start = line.rindex("|", clause_start, m.start()) + 1
-        for bm in _PIN_CLAUSE_BREAK_PATTERN.finditer(line, clause_start, m.start()):
+        if "|" in break_line[clause_start : m.start()]:
+            clause_start = break_line.rindex("|", clause_start, m.start()) + 1
+        for bm in _PIN_CLAUSE_BREAK_PATTERN.finditer(
+            break_line, clause_start, m.start()
+        ):
             clause_start = bm.end()
         if pos > 0:
             last_list_end = clause_start
@@ -3211,7 +3216,7 @@ def _audit_pinned_refs(
             m.end() + PIN_GOVERNANCE_WINDOW,
             matches[pos + 1].start() if pos + 1 < len(matches) else len(line),
         )
-        brk = _PIN_CLAUSE_BREAK_PATTERN.search(line, m.end(), limit)
+        brk = _PIN_CLAUSE_BREAK_PATTERN.search(break_line, m.end(), limit)
         clause_end = brk.start() if brk else limit
         # If `;` appears inside an enclosing `(pin line X; line Y at HEAD)`
         # note, stop prose line-span capture at `;` so `Y at HEAD` is not bound
@@ -3221,7 +3226,7 @@ def _audit_pinned_refs(
             close_paren = line.find(")", brk.end(), limit)
             if close_paren != -1:
                 outer_brk = _PIN_CLAUSE_BREAK_PATTERN.search(
-                    line, close_paren + 1, limit
+                    break_line, close_paren + 1, limit
                 )
                 token_end = outer_brk.start() if outer_brk else limit
         tokens = _pin_clause_tokens(line, clause_start, token_end, pin_path)
