@@ -546,8 +546,11 @@ run "eu_ecb_plans_eight_lula_specs_and_matching_bridge_floor" {
   command = plan
 
   variables {
-    cage_deployment_region = "EU_ECB"
-    region                 = "europe-west1"
+    cage_deployment_region        = "EU_ECB"
+    region                        = "europe-west1"
+    cage_normative_provider       = "provider_01"
+    cage_normative_endpoint       = "https://normative.hitl-test.internal/cage/validate"
+    cage_normative_api_key_secret = "fake-normative-api-key"
   }
 
   assert {

@@ -63,6 +63,7 @@ from src.gateway.governance.evidence.residency import (
     ResidencyViolationError,
     get_regional_rule,
 )
+from src.gateway.governance.jurisdiction.registry import resolve_jurisdiction
 from src.gateway.governance.schemas.regional_overlay import (
     RegionalOverlayError,
     load_global_domains,
@@ -2720,6 +2721,29 @@ async def get_cm6_thresholds_posture(
         return await asyncio.to_thread(_fetch_cm6_thresholds_posture_sync, window_hours)
 
 
+def _inspect_jurisdiction_posture(region: str) -> tuple[list[str], bool, list[str]]:
+    """Inspect active jurisdiction SPI tiers and evaluate runtime PostureRequirements."""
+    tiers: list[str] = []
+    errors: list[str] = []
+    try:
+        contribution = resolve_jurisdiction(region)
+    except Exception as exc:  # noqa: BLE001 - fail closed into structured posture state
+        errors.append(str(exc))
+        return tiers, False, errors
+
+    tiers = [
+        str(getattr(tier, "tier_name", None) or getattr(tier, "name", "") or "")
+        for tier in contribution.tiers
+    ]
+    for req in contribution.runtime_requirements:
+        try:
+            req.check()
+        except Exception as exc:  # noqa: BLE001 - capture failing requirement name + reason
+            req_name = str(getattr(req, "name", "unknown"))
+            errors.append(f"{req_name}: {exc}")
+    return tiers, not errors, errors
+
+
 def evaluate_region_posture(
     thresholds_posture: Cm6ThresholdsPosture,
     custody_report: Any | None,
@@ -2734,7 +2758,23 @@ def evaluate_region_posture(
     registry_region = str(reg.active_region or "").strip().upper()
     registry_hash = str(reg.active_hash or "")
     registry_matches_region = bool(registry_region) and registry_region == region
-    registry_control_count = len(getattr(reg, "_mappings", {}) or {})
+    mappings = getattr(reg, "_mappings", {}) or {}
+    registry_control_ids = sorted(str(control_id) for control_id in mappings.keys())
+    registry_control_count = len(registry_control_ids)
+
+    raw_provider = os.environ.get("CAGE_NORMATIVE_PROVIDER", "static")
+    normative_provider = raw_provider.split("#")[0].strip().lower() or "static"
+    normative_endpoint_configured = bool(
+        os.environ.get("CAGE_NORMATIVE_ENDPOINT", "").split("#")[0].strip()
+    )
+    (
+        jurisdiction_tiers,
+        jurisdiction_requirements_valid,
+        jurisdiction_requirement_errors,
+    ) = _inspect_jurisdiction_posture(region)
+    normative_endpoint_ok = (
+        normative_provider == "static" or normative_endpoint_configured
+    )
 
     merged_domains = overlay_domains(
         load_global_domains(),
@@ -2778,6 +2818,8 @@ def evaluate_region_posture(
     thresholds_digest_valid = thresholds_posture.assessment_status == "satisfied"
     satisfied = (
         registry_matches_region
+        and jurisdiction_requirements_valid
+        and normative_endpoint_ok
         and thresholds_digest_valid
         and thresholds_posture.digest_mismatches == 0
         and bool(merged_domains)
@@ -2792,6 +2834,12 @@ def evaluate_region_posture(
         registry_hash=registry_hash,
         registry_matches_region=registry_matches_region,
         registry_control_count=registry_control_count,
+        registry_control_ids=registry_control_ids,
+        jurisdiction_tiers=jurisdiction_tiers,
+        normative_provider=normative_provider,
+        normative_endpoint_configured=normative_endpoint_configured,
+        jurisdiction_requirements_valid=jurisdiction_requirements_valid,
+        jurisdiction_requirement_errors=jurisdiction_requirement_errors,
         thresholds_posture=thresholds_posture,
         thresholds_digest_valid=thresholds_digest_valid,
         digest_mismatches=thresholds_posture.digest_mismatches,

@@ -1355,6 +1355,23 @@ def _compliant_gateway_deployment(
                                 },
                                 {"name": "EVIDENCE_STREAM_ENABLED", "value": "true"},
                                 {"name": "EVIDENCE_CHAIN_BLOCKING", "value": "true"},
+                                {
+                                    "name": "CAGE_NORMATIVE_PROVIDER",
+                                    "value": "provider_01",
+                                },
+                                {
+                                    "name": "CAGE_NORMATIVE_ENDPOINT",
+                                    "value": "https://normative.hitl-test.internal/cage/validate",
+                                },
+                                {
+                                    "name": "CAGE_NORMATIVE_API_KEY_SECRET",
+                                    "valueFrom": {
+                                        "secretKeyRef": {
+                                            "name": "gateway-secrets",
+                                            "key": "CAGE_NORMATIVE_API_KEY_SECRET",
+                                        }
+                                    },
+                                },
                                 *(
                                     {
                                         "name": key,
@@ -1686,6 +1703,31 @@ _KNOWN_GOOD_API_PAYLOADS: dict[str, dict[str, Any]] = {
         "drift_threshold_defined": True,
         "data_residency_region": "asia-southeast1",
         "evidence_age_seconds": 60,
+    },
+    "lula-validation-eu-fria.yaml": {
+        "region": "EU_ECB",
+        "registry_region": "EU_ECB",
+        "registry_hash": "a" * 64,
+        "registry_matches_region": True,
+        "registry_control_count": 32,
+        "registry_control_ids": ["CTRL_FRIA_006"],
+        "jurisdiction_tiers": ["fria"],
+        "normative_provider": "provider_01",
+        "normative_endpoint_configured": True,
+        "jurisdiction_requirements_valid": True,
+        "jurisdiction_requirement_errors": [],
+        "thresholds_digest_valid": True,
+        "digest_mismatches": 0,
+        "cold_store_location": "europe-west1",
+        "allowed_cold_store_locations": ["europe-west1", "europe-west4"],
+        "cold_store_residency_valid": True,
+        "custody_verified": True,
+        "custody_verified_batches": 2,
+        "custody_failures": 0,
+        "custody_declared_gaps": 0,
+        "custody_citable": True,
+        "custody_posture_status": "staging",
+        "assessment_status": "satisfied",
     },
     "lula-validation-mas-trm-runtime.yaml": {
         "region": "APAC_MAS",
@@ -2130,6 +2172,10 @@ def verify_rego_non_vacuity(
                                 if isinstance(cm_data, dict):
                                     for key in list(cm_data):
                                         cm_data[key] = off_region
+                    posture = off_input.get("region_posture")
+                    if isinstance(posture, dict):
+                        posture["region"] = off_region
+                        posture["registry_region"] = off_region
                     try:
                         off_ok, off_detail = evaluate_rego_validate(
                             rego, off_input, opa_bin=resolved_opa

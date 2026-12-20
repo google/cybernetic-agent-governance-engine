@@ -27,6 +27,9 @@ terraform {
 
 locals {
   is_prod_or_staging            = contains(["prod", "production", "staging"], var.cage_env)
+  is_eu_ecb_enforcing           = upper(trimspace(var.cage_deployment_region)) == "EU_ECB" && local.is_prod_or_staging
+  normative_provider_normalized = lower(trimspace(var.cage_normative_provider))
+  normative_endpoint_trimmed    = trimspace(var.cage_normative_endpoint)
   cbf_strict_mode               = var.cbf_strict_mode != null ? var.cbf_strict_mode : local.is_prod_or_staging
   strict_replication            = var.strict_replication != null ? var.strict_replication : local.is_prod_or_staging
   redis_synchronous_replication = var.redis_synchronous_replication
@@ -150,6 +153,15 @@ resource "helm_release" "gateway" {
     precondition {
       condition     = !contains(["prod", "production"], lower(trimspace(var.cage_env))) || !var.allow_uncommissioned_webauthn
       error_message = "CAGE Invariant (IA-2 / POAM-2026-210 / POAM-2026-281): allow_uncommissioned_webauthn is an opt-in non-production switch for deployments without a browser approval UI / registered HTTPS domain and is refused when cage_env is prod or production."
+    }
+    precondition {
+      condition = !local.is_eu_ecb_enforcing || (
+        contains(["provider_01", "p01", "provider_03", "p03", "provider_06", "p06", "provider_07", "p07", "provider_08", "p08"], local.normative_provider_normalized) &&
+        startswith(lower(local.normative_endpoint_trimmed), "https://") &&
+        !can(regex("(?i)(?:@|\\.)example(?:\\.(?:com|org|net))?(?:$|[:/?#])", local.normative_endpoint_trimmed)) &&
+        trimspace(var.cage_normative_api_key_secret) != ""
+      )
+      error_message = "CAGE Invariant (EU AI Act Art. 27 / EU-001 / POAM-2026-318): under an enforcing EU_ECB posture, gateway refuses CAGE_NORMATIVE_PROVIDER=static and requires a real provider (e.g. provider_01), a non-example https:// cage_normative_endpoint, and non-empty cage_normative_api_key_secret."
     }
   }
 
@@ -670,6 +682,24 @@ locals {
         {
           name  = "CAGE_WEBAUTHN_ALLOWED_ORIGINS"
           value = join(",", [for o in var.webauthn_allowed_origins : trimspace(o) if trimspace(o) != ""])
+        },
+        {
+          name  = "CAGE_NORMATIVE_PROVIDER"
+          value = local.normative_provider_normalized != "" ? local.normative_provider_normalized : "static"
+        },
+        {
+          name  = "CAGE_NORMATIVE_ENDPOINT"
+          value = local.normative_endpoint_trimmed
+        },
+        {
+          name = "CAGE_NORMATIVE_API_KEY_SECRET"
+          valueFrom = {
+            secretKeyRef = {
+              name     = var.gateway_secret_name
+              key      = "CAGE_NORMATIVE_API_KEY_SECRET"
+              optional = !local.is_eu_ecb_enforcing
+            }
+          }
         },
       ],
       trimspace(var.webauthn_credentials_json) != "" ? [

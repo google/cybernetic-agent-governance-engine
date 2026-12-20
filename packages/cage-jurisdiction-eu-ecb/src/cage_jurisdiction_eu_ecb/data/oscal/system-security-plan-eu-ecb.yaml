@@ -3,7 +3,7 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (EU_ECB — EU AI Act / GDPR / DORA)
     published: '2026-06-15T00:00:00Z'
-    last-modified: '2026-12-07T14:55:33Z'
+    last-modified: '2026-12-20T15:50:15Z'
     version: 1.0.0-draft+stpa
     oscal-version: 1.0.4
     remarks: 'REFERENCE-ARCHITECTURE DECLARATION (PERMANENT NON-OPERATING END STATE):
@@ -295,9 +295,11 @@ system-security-plan:
       links:
       - href: ../../compliance/lula/lula-validation-eu-fria.yaml
         rel: lula
-        text: 'Lula validation: EU AI Act Art. 27 FRIA (rated Stub: checks gateway
-          readiness and the region source only, not the fria tier or the EU_ECB region;
-          POAM-2026-219)'
+        text: 'Lula validation: EU AI Act Art. 27 FRIA (rated Active under POAM-2026-318
+          Phase 2: verifies EU_ECB region config, non-static CAGE_NORMATIVE_PROVIDER,
+          https:// CAGE_NORMATIVE_ENDPOINT, gateway-secrets API-key SecretKeyRef,
+          and /v1/compliance/region-posture CTRL_FRIA_006 + FriaTier + europe-west1/4
+          cold-store residency; live cluster credentialed-provider proof pending EU-001)'
     - uuid: eu-ecb-comp-0005-4000-8000-000000000005
       type: software
       title: CAGE Regional Finance Threshold Overlay and Trade-Confidence Tier
@@ -684,10 +686,11 @@ system-security-plan:
           state: partially-implemented
         links:
         - href: ../../compliance/lula/lula-validation-eu-fria.yaml
-          rel: reference
-          text: 'Lula manifest for EU AI Act Art. 27, rated Stub and not evidence
-            for this statement: it checks gateway readiness and the region source
-            only (POAM-2026-219)'
+          rel: lula
+          text: 'Lula validation for EU AI Act Art. 27 FRIA (rated Active under POAM-2026-318
+            Phase 2: verifies gateway EU_ECB/normative config and /v1/compliance/region-posture
+            CTRL_FRIA_006 + FriaTier + residency; external provider credentials pending
+            EU-001)'
     - uuid: eu-ecb-req-0005-4000-8000-000000000005
       control-id: cm-6
       description: 'Configuration settings (NIST SP 800-53 CM-6). The effective EU_ECB
@@ -1208,7 +1211,8 @@ system-security-plan:
       - href: compliance/lula/lula-validation-dora-art10.yaml
         media-type: application/yaml
     - uuid: eu-ecb-res-0010-4000-8000-000000000010
-      title: CAGE EU AI Act Lula Validation — Art. 27 FRIA (rated Stub, POAM-2026-219)
+      title: CAGE EU AI Act Lula Validation — Art. 27 FRIA (rated Active, POAM-2026-318
+        Phase 2)
       rlinks:
       - href: compliance/lula/lula-validation-eu-fria.yaml
         media-type: application/yaml

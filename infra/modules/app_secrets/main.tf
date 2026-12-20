@@ -93,6 +93,7 @@ resource "kubernetes_secret" "gateway_secrets" {
     "GOVERNANCE_SALT"                  = var.governance_salt
     "EVIDENCE_STREAM_ENABLED"          = "true"
     "COMPLIANCE_BRIDGE_INTERNAL_TOKEN" = var.cage_internal_token
+    "CAGE_NORMATIVE_API_KEY_SECRET"    = var.cage_normative_api_key_secret
     "TELEMETRY_PUBLIC_KEY"             = var.gateway_langfuse_public_key
     "TELEMETRY_SECRET_KEY"             = var.gateway_langfuse_secret_key
     "OTEL_EXPORTER_OTLP_HEADERS"       = var.gateway_otel_exporter_otlp_headers

@@ -172,3 +172,9 @@ langfuse_s3_secret_key = "" # Empty selects native GCS Workload Identity (no HMA
 # Supply real organization human OIDC allowlist and trust-anchor values plus
 # non-example WebAuthn RP ID / origins in gitignored terraform.auto.tfvars or via
 # TF_VAR_* before planning; .example placeholders are refused at plan time.
+
+# ─── External Normative Provider (EU-001 / POAM-2026-318 / EU AI Act Art. 27) ─
+# Enforcing EU_ECB postures refuse CAGE_NORMATIVE_PROVIDER=static at plan time.
+# Supply cage_normative_provider, non-example https:// cage_normative_endpoint,
+# and cage_normative_api_key_secret via TF_VAR_* or gitignored terraform.auto.tfvars,
+# and add the provider hostname to gateway_egress_allowed_fqdns.

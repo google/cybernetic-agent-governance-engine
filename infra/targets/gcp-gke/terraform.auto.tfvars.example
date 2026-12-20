@@ -282,3 +282,13 @@ enable_gcs_fuse_csi = true
 
 # Force redeployment of application (ignores content hash)
 force_redeploy = false
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# External Normative Provider (Required for Enforcing EU_ECB / EU-001)
+# ═══════════════════════════════════════════════════════════════════════════════
+# Enforcing EU_ECB plans (eu-dev, eu-prod, or EU_ECB staging) refuse
+# CAGE_NORMATIVE_PROVIDER=static and .example placeholders at plan time:
+# cage_normative_provider       = "provider_01"
+# cage_normative_endpoint       = "https://<NORMATIVE_PROVIDER_HOST>/cage/validate"
+# cage_normative_api_key_secret = "<NORMATIVE_PROVIDER_API_KEY>"
+# Add <NORMATIVE_PROVIDER_HOST> to gateway_egress_allowed_fqdns alongside defaults.

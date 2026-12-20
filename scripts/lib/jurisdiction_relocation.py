@@ -417,7 +417,7 @@ EU_ECB_MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         artifact_key="lula_eu_fria",
         title="Bare `validate := true` stub in lula-validation-eu-fria.yaml",
-        pattern=r"^              validate if \{\n.*?^              \}\n",
+        pattern=r'^              validate if \{\n                count\(input\["cage-gateway-deployment"\]\) > 0\n.*?^              \}\n',
         replacement="              validate := true\n",
         intended_check="Lula Rego invariant tests",
         rationale="Replacing EU FRIA Rego rule with trivial stub must fail closed.",

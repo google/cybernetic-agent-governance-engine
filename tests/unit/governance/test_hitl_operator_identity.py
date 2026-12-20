@@ -954,7 +954,7 @@ class TestTerraformTelemetrySecretSplit:
             r'name\s*=\s*(?:"gateway-secrets"|var\.gateway_secret_name|local\.telemetry_secret_name)',
             gateway_tf,
         )
-        assert len(secret_refs) == 5
+        assert len(secret_refs) == 6
 
         bridge_tf = (
             REPO_ROOT / "infra" / "modules" / "compliance_bridge" / "main.tf"

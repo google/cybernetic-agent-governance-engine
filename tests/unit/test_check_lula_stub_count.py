@@ -135,7 +135,7 @@ class TestLiveRepositoryStubGate:
         out = capsys.readouterr().out
         assert rc == 0, out
         assert "Scanned 34 manifest(s)" in out
-        assert "extracted 35 Rego policy body/bodies" in out
+        assert "extracted 36 Rego policy body/bodies" in out
         assert "Stubs found: 5" in out
         assert "Baseline: 5  Current: 5" in out
 
@@ -146,8 +146,8 @@ class TestLiveRepositoryStubGate:
         assert len(files) == 34
 
         results = [gate.classify_manifest(f) for f in files]
-        assert sum(r.rego_body_count for r in results) == 35
-        assert sum(r.domain_count for r in results) == 35
+        assert sum(r.rego_body_count for r in results) == 36
+        assert sum(r.domain_count for r in results) == 36
         assert all(not r.structural_errors for r in results)
 
         stub_names = {r.name for r in results if r.is_stub}
@@ -1235,12 +1235,12 @@ class TestBehaviouralOpaNonVacuity:
         gate.resolve_opa_binary()
         manifests = gate.discover_lula_manifests(gate._REPO_ROOT)
         active_names = gate.load_active_manifest_names(gate._REPO_ROOT)
-        assert len(active_names) == 12
+        assert len(active_names) == 13
         evaluated, errors = gate.verify_rego_non_vacuity(
             manifests, bare_workload_names=active_names, require_known_good=True
         )
         assert errors == [], errors
-        assert evaluated == 30
+        assert evaluated == 31
         assert gate.main([]) == 0
 
     def test_known_good_failure_reports_broken_fixture_not_pass(
@@ -1519,7 +1519,7 @@ class TestBehaviouralOpaNonVacuity:
         manifests = {p.name: p for p in gate.discover_lula_manifests(gate._REPO_ROOT)}
         assert len(manifests) == 34
         active_names = gate.load_active_manifest_names(gate._REPO_ROOT)
-        assert len(active_names) == 12
+        assert len(active_names) == 13
 
         evaluated_unflagged = {
             name
@@ -1534,18 +1534,17 @@ class TestBehaviouralOpaNonVacuity:
                 "lula-validation-ac2.yaml",
                 "lula-validation-ac3.yaml",
                 "lula-validation-cm6.yaml",
-                "lula-validation-eu-fria.yaml",
                 "lula-validation-ftra.yaml",
                 "lula-validation-ia5.yaml",
                 "lula-validation-ir6.yaml",
                 "lula-validation-sc4.yaml",
             }
         )
-        # Gate G8 keeps partner brands out of code literals; the 10th unflagged
+        # Gate G8 keeps partner brands out of code literals; the 9th unflagged
         # evaluated Stub is the provider_01 manifest identified dynamically.
         provider_01_manifests = evaluated_unflagged - named_unflagged
         assert len(provider_01_manifests) == 1
-        assert len(evaluated_unflagged) == 10
+        assert len(evaluated_unflagged) == 9
 
         def _all_payloads(fname: str) -> list[tuple[dict[str, object], str]]:
             payloads, errs = gate._extract_lula_payloads(
@@ -1568,7 +1567,7 @@ class TestBehaviouralOpaNonVacuity:
                     f"{fname} rejected known-good fixture: {good_detail}"
                 )
 
-        # All 12 Active manifests accept known-good and reject both minimal and bare-workload fixtures.
+        # All 13 Active manifests accept known-good and reject both minimal and bare-workload fixtures.
         for name in sorted(active_names):
             for pl, rego in _all_payloads(name):
                 for bare in (False, True):
@@ -1579,7 +1578,7 @@ class TestBehaviouralOpaNonVacuity:
                         f"Active {name} (bare={bare}) passed unexpectedly: {detail}"
                     )
 
-        # All 10 unflagged evaluated Stubs accept known-good and reject minimal known-bad;
+        # All 9 unflagged evaluated Stubs accept known-good and reject minimal known-bad;
         # ftra, ir6, and provider_01 also accept a bare unconfigured deployment fixture.
         bare_vacuous: set[str] = set()
         for name in sorted(evaluated_unflagged):
@@ -1628,5 +1627,5 @@ class TestBehaviouralOpaNonVacuity:
         evaluated, errors = gate.verify_rego_non_vacuity(
             [planted], require_known_good=True
         )
-        assert evaluated == 1
+        assert evaluated == 2
         assert any("off-region deployment region 'US_FED'" in e for e in errors)

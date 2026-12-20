@@ -159,10 +159,13 @@ run "eu_staging_without_a_flag_keeps_the_allowlist_and_pitr" {
   command = plan
 
   variables {
-    cage_deployment_region = "EU_ECB"
-    region                 = "europe-west1"
-    zone                   = "europe-west1-b"
-    gpu_node_locations     = ["europe-west1-b", "europe-west1-c"]
+    cage_deployment_region        = "EU_ECB"
+    region                        = "europe-west1"
+    zone                          = "europe-west1-b"
+    gpu_node_locations            = ["europe-west1-b", "europe-west1-c"]
+    cage_normative_provider       = "provider_01"
+    cage_normative_endpoint       = "https://normative.hitl-test.internal/cage/validate"
+    cage_normative_api_key_secret = "fake-normative-api-key"
   }
 
   assert {
@@ -179,16 +182,86 @@ run "eu_staging_without_a_flag_keeps_the_allowlist_and_pitr" {
   }
 }
 
+run "eu_staging_refuses_static_normative_provider" {
+  command = plan
+
+  variables {
+    cage_deployment_region  = "EU_ECB"
+    region                  = "europe-west1"
+    zone                    = "europe-west1-b"
+    gpu_node_locations      = ["europe-west1-b", "europe-west1-c"]
+    cage_normative_provider = "static"
+  }
+
+  expect_failures = [terraform_data.eu_ecb_normative_provider_guard]
+}
+
+run "eu_staging_refuses_example_normative_endpoint" {
+  command = plan
+
+  variables {
+    cage_deployment_region        = "EU_ECB"
+    region                        = "europe-west1"
+    zone                          = "europe-west1-b"
+    gpu_node_locations            = ["europe-west1-b", "europe-west1-c"]
+    cage_normative_provider       = "provider_01"
+    cage_normative_endpoint       = "https://api.example.com/normative/v1"
+    cage_normative_api_key_secret = "fake-normative-api-key"
+  }
+
+  expect_failures = [terraform_data.eu_ecb_normative_provider_guard]
+}
+
+run "eu_staging_refuses_empty_normative_api_key" {
+  command = plan
+
+  variables {
+    cage_deployment_region        = "EU_ECB"
+    region                        = "europe-west1"
+    zone                          = "europe-west1-b"
+    gpu_node_locations            = ["europe-west1-b", "europe-west1-c"]
+    cage_normative_provider       = "provider_01"
+    cage_normative_endpoint       = "https://normative.hitl-test.internal/cage/validate"
+    cage_normative_api_key_secret = ""
+  }
+
+  expect_failures = [terraform_data.eu_ecb_normative_provider_guard]
+}
+
+run "eu_dev_non_enforcing_allows_static_normative_provider" {
+  command = plan
+
+  variables {
+    environment                    = "dev"
+    enforce_in_dev                 = false
+    cage_deployment_region         = "EU_ECB"
+    region                         = "europe-west1"
+    zone                           = "europe-west1-b"
+    gpu_node_locations             = ["europe-west1-b", "europe-west1-c"]
+    cage_normative_provider        = "static"
+    langfuse_compliance_public_key = ""
+    langfuse_compliance_secret_key = ""
+  }
+
+  assert {
+    condition     = !local.enforcing_posture
+    error_message = "non-enforcing EU dev plan should allow static StubNormativeProvider matching eu_ecb.require_real_provider"
+  }
+}
+
 run "eu_staging_without_a_flag_refuses_an_empty_allowlist" {
   command = plan
 
   variables {
-    cage_deployment_region = "EU_ECB"
-    region                 = "europe-west1"
-    zone                   = "europe-west1-b"
-    gpu_node_locations     = ["europe-west1-b", "europe-west1-c"]
-    authorized_networks    = []
-    enable_connect_gateway = false
+    cage_deployment_region        = "EU_ECB"
+    region                        = "europe-west1"
+    zone                          = "europe-west1-b"
+    gpu_node_locations            = ["europe-west1-b", "europe-west1-c"]
+    authorized_networks           = []
+    enable_connect_gateway        = false
+    cage_normative_provider       = "provider_01"
+    cage_normative_endpoint       = "https://normative.hitl-test.internal/cage/validate"
+    cage_normative_api_key_secret = "fake-normative-api-key"
   }
 
   expect_failures = [terraform_data.control_plane_access_guard]
@@ -204,6 +277,9 @@ run "eu_staging_without_a_flag_refuses_empty_compliance_keys" {
     gpu_node_locations             = ["europe-west1-b", "europe-west1-c"]
     langfuse_compliance_public_key = ""
     langfuse_compliance_secret_key = ""
+    cage_normative_provider        = "provider_01"
+    cage_normative_endpoint        = "https://normative.hitl-test.internal/cage/validate"
+    cage_normative_api_key_secret  = "fake-normative-api-key"
   }
 
   expect_failures = [terraform_data.poam_019_empty_key_guard]
@@ -335,12 +411,51 @@ run "eu_prod_without_a_flag_keeps_the_allowlist" {
     zone                          = "europe-west1-b"
     gpu_node_locations            = ["europe-west1-b", "europe-west1-c"]
     live_test_operator_principals = []
+    cage_normative_provider       = "provider_01"
+    cage_normative_endpoint       = "https://normative.hitl-test.internal/cage/validate"
+    cage_normative_api_key_secret = "fake-normative-api-key"
   }
 
   assert {
     condition     = module.gke.master_authorized_cidrs == ["203.0.113.7/32"]
     error_message = "an EU_ECB prod plan with no flag must plan exactly the supplied allowlist, never 0.0.0.0/0"
   }
+}
+
+run "eu_prod_refuses_static_normative_provider" {
+  command = plan
+
+  variables {
+    environment                   = "prod"
+    cage_deployment_region        = "EU_ECB"
+    region                        = "europe-west1"
+    zone                          = "europe-west1-b"
+    gpu_node_locations            = ["europe-west1-b", "europe-west1-c"]
+    live_test_operator_principals = []
+    cage_normative_provider       = "static"
+  }
+
+  expect_failures = [terraform_data.eu_ecb_normative_provider_guard]
+}
+
+run "eu_prod_targeted_gateway_refuses_static_normative_provider" {
+  command = plan
+
+  plan_options {
+    target = [module.gateway]
+  }
+
+  variables {
+    environment                   = "prod"
+    cage_deployment_region        = "EU_ECB"
+    region                        = "europe-west1"
+    zone                          = "europe-west1-b"
+    gpu_node_locations            = ["europe-west1-b", "europe-west1-c"]
+    live_test_operator_principals = []
+    cage_normative_provider       = "static"
+  }
+
+  expect_failures = [terraform_data.eu_ecb_normative_provider_guard]
 }
 
 run "eu_prod_without_a_flag_refuses_an_empty_allowlist" {
@@ -354,6 +469,9 @@ run "eu_prod_without_a_flag_refuses_an_empty_allowlist" {
     gpu_node_locations            = ["europe-west1-b", "europe-west1-c"]
     authorized_networks           = []
     live_test_operator_principals = []
+    cage_normative_provider       = "provider_01"
+    cage_normative_endpoint       = "https://normative.hitl-test.internal/cage/validate"
+    cage_normative_api_key_secret = "fake-normative-api-key"
   }
 
   expect_failures = [terraform_data.control_plane_access_guard]
@@ -371,6 +489,9 @@ run "eu_prod_without_a_flag_refuses_empty_compliance_keys" {
     langfuse_compliance_public_key = ""
     langfuse_compliance_secret_key = ""
     live_test_operator_principals  = []
+    cage_normative_provider        = "provider_01"
+    cage_normative_endpoint        = "https://normative.hitl-test.internal/cage/validate"
+    cage_normative_api_key_secret  = "fake-normative-api-key"
   }
 
   expect_failures = [terraform_data.poam_019_empty_key_guard]

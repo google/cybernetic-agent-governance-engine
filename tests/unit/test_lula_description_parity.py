@@ -297,16 +297,18 @@ _BEFORE_664: dict[str, _Before664] = {
         ),
     ),
     # lula-validation-eu-fria.yaml (region_is_eu_ecb restored under POAM-2026-317;
-    # external provider assertions remain uncommissioned under EU-001)
+    # normative_provider_not_static and normative_endpoint_set restored under POAM-2026-318 Phase 2)
     "2ed0f8fd-6e9e-5bff-870b-a604fcaf8f4d": _Before664(
         label="eu-fria",
-        kept=frozenset({"gateway_running", "region_is_eu_ecb"}),
-        deleted=frozenset(
+        kept=frozenset(
             {
+                "gateway_running",
+                "region_is_eu_ecb",
                 "normative_provider_not_static",
                 "normative_endpoint_set",
             }
         ),
+        deleted=frozenset(),
     ),
     # lula-validation-sc8.yaml
     "0625ad3c-dd04-5999-9bcd-2018ef7828b7": _Before664(

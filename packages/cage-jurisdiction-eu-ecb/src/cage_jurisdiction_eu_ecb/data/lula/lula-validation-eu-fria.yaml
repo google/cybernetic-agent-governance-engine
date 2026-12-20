@@ -22,10 +22,8 @@ component-definition:
     remarks: |-
       Auto-converted from standalone lula validation format.
       Region: EU_ECB. Posture: eu_ai_act.
-      Notes: EU AI Act Art. 27: Fundamental Rights Impact Assessment gating (EU-001). Asserts gateway_running (a gateway Deployment has at least one ready replica) and region_is_eu_ecb (the cage-deployment ConfigMap declares CAGE_DEPLOYMENT_REGION == "EU_ECB" and the gateway reads CAGE_DEPLOYMENT_REGION from it through configMapKeyRef).
-      It rejects off-region deployments (US_FED, APAC_MAS), while checking neither the fria tier nor the external normative provider (tracked by EU-001 in POAM_EU_ECB.md), so compliance/lula/README.md keeps it rated Stub.
-      Until #664 (372daad2) it also asserted that CAGE_NORMATIVE_PROVIDER is set and not "static", that CAGE_NORMATIVE_ENDPOINT is set, and that the ConfigMap declares EU_ECB; POAM-2026-317 restored region_is_eu_ecb, while the external provider assertions remain uncommissioned until EU-001.
-      The fria tier's EU_ECB-only assembly and the refusal of an enforcing EU_ECB posture on the stub provider are verified by tests/governor/test_jurisdiction_wiring.py (POAM-2026-099). Independent external FRIA validation remains tracked by EU-001 (POAM_EU_ECB.md). See also: docs/compliance/eu_ecb/FRIA_ATTESTATION.md.
+      Notes: EU AI Act Art. 27: Fundamental Rights Impact Assessment gating (EU-001). Asserts gateway_running (gateway Deployment has at least one ready replica), region_is_eu_ecb (cage-deployment ConfigMap declares CAGE_DEPLOYMENT_REGION == "EU_ECB" and gateway reads it via configMapKeyRef), normative_provider_not_static (CAGE_NORMATIVE_PROVIDER != "static"), normative_endpoint_set (CAGE_NORMATIVE_ENDPOINT is https://), normative_api_key_secret_wired (CAGE_NORMATIVE_API_KEY_SECRET via secretKeyRef to gateway-secrets), plus authenticated GET /v1/compliance/region-posture assertions fria_tier_and_registry_loaded (CTRL_FRIA_006, FriaTier, non-static normative provider, zero threshold digest drift) and eu_ecb_cold_store_residency (europe-west1 / europe-west4 cold-store residency and verified CustodyVerifier continuity). Live cluster proof with provisioned EU_ECB provider credentials remains tracked under EU-001 / POAM-2026-318 Phase 4.
+      The fria tier's EU_ECB-only assembly and the refusal of an enforcing EU_ECB posture on the stub provider are verified by tests/governor/test_jurisdiction_wiring.py (POAM-2026-099) and Terraform eu_ecb_normative_provider_guard. See also: docs/compliance/eu_ecb/FRIA_ATTESTATION.md.
   components:
   - uuid: 8c303a7e-01aa-5f29-8517-978957c411f9
     type: software
@@ -43,6 +41,10 @@ component-definition:
         links:
         - href: '#3b422f73-7da4-5147-8c46-8abe44f82892'
           rel: lula
+          text: Gateway EU_ECB region and external NormativeProvider wiring
+        - href: '#3b422f73-7da4-5147-8c46-8abe44f82893'
+          rel: lula
+          text: Live FriaTier CTRL_FRIA_006, normative provider, and EU_ECB residency verification
   back-matter:
     resources:
     - uuid: 3b422f73-7da4-5147-8c46-8abe44f82892
@@ -81,7 +83,7 @@ component-definition:
 
               gateway_running if {
                 some d in input["cage-gateway-deployment"]
-                d.metadata.name in {"gateway", "cage-gateway", "stera-gateway"}
+                d.metadata.name == "gateway"
                 d.status.readyReplicas >= 1
               }
 
@@ -90,11 +92,44 @@ component-definition:
                 cm.metadata.name == "cage-deployment"
                 cm.data.CAGE_DEPLOYMENT_REGION == "EU_ECB"
                 some d in input["cage-gateway-deployment"]
-                d.metadata.name in {"gateway", "cage-gateway", "stera-gateway"}
+                d.metadata.name == "gateway"
                 some container in d.spec.template.spec.containers
+                container.name == "gateway"
                 some env in container.env
                 env.name == "CAGE_DEPLOYMENT_REGION"
                 env.valueFrom.configMapKeyRef.name == "cage-deployment"
+              }
+
+              normative_provider_not_static if {
+                some d in input["cage-gateway-deployment"]
+                d.metadata.name == "gateway"
+                some container in d.spec.template.spec.containers
+                container.name == "gateway"
+                some env in container.env
+                env.name == "CAGE_NORMATIVE_PROVIDER"
+                trim_space(env.value) != ""
+                lower(trim_space(env.value)) != "static"
+              }
+
+              normative_endpoint_set if {
+                some d in input["cage-gateway-deployment"]
+                d.metadata.name == "gateway"
+                some container in d.spec.template.spec.containers
+                container.name == "gateway"
+                some env in container.env
+                env.name == "CAGE_NORMATIVE_ENDPOINT"
+                startswith(lower(trim_space(env.value)), "https://")
+              }
+
+              normative_api_key_secret_wired if {
+                some d in input["cage-gateway-deployment"]
+                d.metadata.name == "gateway"
+                some container in d.spec.template.spec.containers
+                container.name == "gateway"
+                some env in container.env
+                env.name == "CAGE_NORMATIVE_API_KEY_SECRET"
+                env.valueFrom.secretKeyRef.name == "gateway-secrets"
+                env.valueFrom.secretKeyRef.key == "CAGE_NORMATIVE_API_KEY_SECRET"
               }
 
               validate if {
@@ -102,4 +137,64 @@ component-definition:
                 count(input["cage-deployment-configmap"]) > 0
                 gateway_running
                 region_is_eu_ecb
+                normative_provider_not_static
+                normative_endpoint_set
+                normative_api_key_secret_wired
+              }
+    - uuid: 3b422f73-7da4-5147-8c46-8abe44f82893
+      title: Lula Validation — Live FriaTier & EU_ECB Residency Verification
+      rlinks:
+      - href: lula.dev
+      description: |
+        domain:
+          type: api
+          api-spec:
+            requests:
+              - name: region_posture
+                url: http://compliance-bridge.governance-stack.svc.cluster.local:8085/v1/compliance/region-posture
+                method: GET
+                options:
+                  headers:
+                    X-Cage-Internal-Token: "{{ .var.internal_token }}"
+        provider:
+          type: opa
+          opa-spec:
+            output:
+              validation: lula.validate
+            rego: |
+              package lula
+
+              import future.keywords.if
+              import future.keywords.in
+
+              posture := object.get(input.region_posture, "response", input.region_posture)
+
+              fria_tier_and_registry_loaded if {
+                posture.region == "EU_ECB"
+                posture.registry_region == "EU_ECB"
+                posture.registry_matches_region == true
+                "CTRL_FRIA_006" in posture.registry_control_ids
+                "fria" in posture.jurisdiction_tiers
+                posture.jurisdiction_requirements_valid == true
+                posture.normative_provider != "static"
+                posture.normative_endpoint_configured == true
+                posture.thresholds_digest_valid == true
+                posture.digest_mismatches == 0
+              }
+
+              eu_ecb_cold_store_residency if {
+                posture.cold_store_residency_valid == true
+                "europe-west1" in posture.allowed_cold_store_locations
+                "europe-west4" in posture.allowed_cold_store_locations
+                posture.cold_store_location in {"europe-west1", "europe-west4"}
+                posture.custody_verified == true
+                posture.custody_verified_batches >= 1
+                posture.custody_failures == 0
+                posture.assessment_status == "satisfied"
+              }
+
+              validate if {
+                count(input.region_posture) > 0
+                fria_tier_and_registry_loaded
+                eu_ecb_cold_store_residency
               }

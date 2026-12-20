@@ -194,6 +194,12 @@ class RegionPostureReport(BaseModel):
     registry_hash: str = ""
     registry_matches_region: bool
     registry_control_count: int = Field(default=0, ge=0)
+    registry_control_ids: list[str] = Field(default_factory=list)
+    jurisdiction_tiers: list[str] = Field(default_factory=list)
+    normative_provider: str = "static"
+    normative_endpoint_configured: bool = False
+    jurisdiction_requirements_valid: bool = True
+    jurisdiction_requirement_errors: list[str] = Field(default_factory=list)
     thresholds_posture: Cm6ThresholdsPosture
     thresholds_digest_valid: bool
     digest_mismatches: int = Field(default=0, ge=0)

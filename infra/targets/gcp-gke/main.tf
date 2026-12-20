@@ -1075,6 +1075,8 @@ module "compliance_bridge" {
   webauthn_allowed_origins      = var.operator_webauthn_allowed_origins
   webauthn_credentials_json     = (var.enable_e2e_advisor && !contains(["prod", "production"], lower(var.environment)) && trimspace(var.e2e_webauthn_credentials_json) != "") ? trimspace(var.e2e_webauthn_credentials_json) : trimspace(var.operator_webauthn_credentials_json)
   allow_uncommissioned_webauthn = var.allow_uncommissioned_webauthn
+  cage_normative_provider       = var.cage_normative_provider
+  cage_normative_endpoint       = var.cage_normative_endpoint
 
   infra_evidence_previous_chain_head_hash          = var.infra_evidence_previous_chain_head_hash
   infra_evidence_previous_batch_attestation_digest = var.infra_evidence_previous_batch_attestation_digest
@@ -1189,6 +1191,10 @@ module "gateway" {
   webauthn_allowed_origins      = var.operator_webauthn_allowed_origins
   webauthn_credentials_json     = (var.enable_e2e_advisor && !contains(["prod", "production"], lower(var.environment)) && trimspace(var.e2e_webauthn_credentials_json) != "") ? trimspace(var.e2e_webauthn_credentials_json) : trimspace(var.operator_webauthn_credentials_json)
   allow_uncommissioned_webauthn = var.allow_uncommissioned_webauthn
+  cage_deployment_region        = var.cage_deployment_region
+  cage_normative_provider       = var.cage_normative_provider
+  cage_normative_endpoint       = var.cage_normative_endpoint
+  cage_normative_api_key_secret = var.cage_normative_api_key_secret
 
   # POAM-2026-079: own identity; signs seals with gateway-seal and trusts
   # ground truth only from reconciler-snapshot (G8).
@@ -1205,7 +1211,7 @@ module "gateway" {
   enable_service_monitor = var.enable_service_monitor
   backend_config_name    = var.enable_cloud_armor ? local.gateway_backend_config_manifest.metadata.name : ""
 
-  depends_on = [module.app_secrets, module.opa, module.vllm, module.inference_stub, module.memorystore_governance, module.service_mesh, terraform_data.memorystore_ca_pinning_guard, kubernetes_manifest.gateway_backend_config]
+  depends_on = [module.app_secrets, module.opa, module.vllm, module.inference_stub, module.memorystore_governance, module.service_mesh, terraform_data.memorystore_ca_pinning_guard, terraform_data.eu_ecb_normative_provider_guard, kubernetes_manifest.gateway_backend_config]
 }
 
 # ─── Deploy Ground-Truth Reconciliation Worker (POAM-2026-096, F-86, CA-7) ────
@@ -1421,9 +1427,10 @@ module "app_secrets" {
   compliance_alert_webhook_url = var.compliance_alert_webhook_url
   pagerduty_routing_key        = var.pagerduty_routing_key
 
-  cage_deployment_region = var.cage_deployment_region
+  cage_deployment_region        = var.cage_deployment_region
+  cage_normative_api_key_secret = var.cage_normative_api_key_secret
 
-  depends_on = [module.langfuse, module.cloudsql_postgres, module.clickhouse_operator, terraform_data.poam_019_empty_key_guard, terraform_data.poam_019_shared_key_guard]
+  depends_on = [module.langfuse, module.cloudsql_postgres, module.clickhouse_operator, terraform_data.poam_019_empty_key_guard, terraform_data.poam_019_shared_key_guard, terraform_data.eu_ecb_normative_provider_guard]
 }
 
 
@@ -1492,6 +1499,29 @@ resource "terraform_data" "poam_019_shared_key_guard" {
         (LANGFUSE_COMPLIANCE_* in .env, TF_VAR_* or terraform.auto.tfvars), never
         a committed tfvars file.
         See POAM-019 in docs/compliance/us_fed/POAM_US_FED.md.
+      EOT
+    }
+  }
+}
+
+# EU-001 / POAM-2026-318 (EU AI Act Art. 27): enforcing EU_ECB postures refuse
+# the static StubNormativeProvider, matching eu_ecb.require_real_provider in code.
+resource "terraform_data" "eu_ecb_normative_provider_guard" {
+  lifecycle {
+    precondition {
+      condition = !(local.enforcing_posture && var.cage_deployment_region == "EU_ECB") || (
+        contains(["provider_01", "p01", "provider_03", "p03", "provider_06", "p06", "provider_07", "p07", "provider_08", "p08"], lower(trimspace(var.cage_normative_provider))) &&
+        startswith(lower(trimspace(var.cage_normative_endpoint)), "https://") &&
+        !can(regex("(?i)(?:@|\\.)example(?:\\.(?:com|org|net))?(?:$|[:/?#])", trimspace(var.cage_normative_endpoint))) &&
+        trimspace(var.cage_normative_api_key_secret) != ""
+      )
+      error_message = <<-EOT
+        [EU-001 / POAM-2026-318] Enforcing EU_ECB postures refuse
+        CAGE_NORMATIVE_PROVIDER=static, matching eu_ecb.require_real_provider.
+        Supply cage_normative_provider (e.g. "provider_01"), a non-example
+        https:// cage_normative_endpoint, and cage_normative_api_key_secret
+        via TF_VAR_* or gitignored terraform.auto.tfvars, and allowlist the
+        provider host in gateway_egress_allowed_fqdns.
       EOT
     }
   }

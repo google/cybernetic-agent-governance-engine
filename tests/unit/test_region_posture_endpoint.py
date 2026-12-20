@@ -358,3 +358,104 @@ class TestRegionPostureEvaluation:
             )
         assert resp.status_code == 503
         assert resp.json()["detail"]["error"] == "custody_integrity_error"
+
+    def test_eu_ecb_surfaces_fria_tier_ctrl_and_normative_provider_posture(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CAGE_ENV", "staging")
+        monkeypatch.setenv("CAGE_DEPLOYMENT_REGION", "EU_ECB")
+        monkeypatch.setenv("EVIDENCE_COLD_STORE_LOCATION", "europe-west1")
+        monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", _TOKEN)
+        monkeypatch.setenv("CAGE_NORMATIVE_PROVIDER", "provider_01")
+        monkeypatch.setenv(
+            "CAGE_NORMATIVE_ENDPOINT",
+            "https://normative.hitl-test.internal/cage/validate",
+        )
+        ControlRegistry.reconfigure("EU_ECB")
+
+        verifier = MagicMock()
+        verifier.verify_window = AsyncMock(
+            return_value=_verified_custody_report(batches=2, failures=0)
+        )
+        bridge_main.app.state.evidence_verifier = verifier
+
+        client = TestClient(bridge_main.app)
+        with patch(
+            "src.compliance_bridge.metrics.get_cm6_thresholds_posture",
+            new=AsyncMock(
+                return_value=_cm6_posture(region="EU_ECB", status="satisfied")
+            ),
+        ):
+            resp = client.get(
+                "/v1/compliance/region-posture",
+                headers={"X-Cage-Internal-Token": _TOKEN},
+            )
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["region"] == "EU_ECB"
+        assert body["registry_matches_region"] is True
+        assert "CTRL_FRIA_006" in body["registry_control_ids"]
+        assert body["jurisdiction_tiers"] == ["fria"]
+        assert body["normative_provider"] == "provider_01"
+        assert body["normative_endpoint_configured"] is True
+        assert body["jurisdiction_requirements_valid"] is True
+        assert body["jurisdiction_requirement_errors"] == []
+        assert body["cold_store_location"] == "europe-west1"
+        assert body["cold_store_residency_valid"] is True
+        assert body["assessment_status"] == "satisfied"
+
+    @pytest.mark.covers_exempt(
+        reason="pure-model: verifies non-raising RegionPostureReport assessment_status='not_satisfied' on static provider and missing endpoint",
+    )
+    def test_eu_ecb_static_provider_or_missing_endpoint_fails_closed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CAGE_ENV", "staging")
+        monkeypatch.setenv("CAGE_DEPLOYMENT_REGION", "EU_ECB")
+        monkeypatch.setenv("EVIDENCE_COLD_STORE_LOCATION", "europe-west4")
+        monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", _TOKEN)
+        monkeypatch.setenv("CAGE_NORMATIVE_PROVIDER", "static")
+        monkeypatch.delenv("CAGE_NORMATIVE_ENDPOINT", raising=False)
+        ControlRegistry.reconfigure("EU_ECB")
+
+        verifier = MagicMock()
+        verifier.verify_window = AsyncMock(
+            return_value=_verified_custody_report(batches=1, failures=0)
+        )
+        bridge_main.app.state.evidence_verifier = verifier
+
+        client = TestClient(bridge_main.app)
+        with patch(
+            "src.compliance_bridge.metrics.get_cm6_thresholds_posture",
+            new=AsyncMock(
+                return_value=_cm6_posture(region="EU_ECB", status="satisfied")
+            ),
+        ):
+            static_resp = client.get(
+                "/v1/compliance/region-posture",
+                headers={"X-Cage-Internal-Token": _TOKEN},
+            )
+
+        assert static_resp.status_code == 200
+        static_body = static_resp.json()
+        assert static_body["normative_provider"] == "static"
+        assert static_body["jurisdiction_requirements_valid"] is False
+        assert static_body["assessment_status"] == "not_satisfied"
+
+        monkeypatch.setenv("CAGE_NORMATIVE_PROVIDER", "provider_01")
+        with patch(
+            "src.compliance_bridge.metrics.get_cm6_thresholds_posture",
+            new=AsyncMock(
+                return_value=_cm6_posture(region="EU_ECB", status="satisfied")
+            ),
+        ):
+            no_endpoint_resp = client.get(
+                "/v1/compliance/region-posture",
+                headers={"X-Cage-Internal-Token": _TOKEN},
+            )
+
+        assert no_endpoint_resp.status_code == 200
+        no_ep_body = no_endpoint_resp.json()
+        assert no_ep_body["normative_endpoint_configured"] is False
+        assert no_ep_body["assessment_status"] == "not_satisfied"

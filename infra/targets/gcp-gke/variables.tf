@@ -1243,6 +1243,25 @@ variable "cage_deployment_region" {
   }
 }
 
+variable "cage_normative_provider" {
+  description = "External NormativeProvider identifier (CAGE_NORMATIVE_PROVIDER; e.g. 'static', 'provider_01'). Enforcing EU_ECB postures refuse 'static' (EU-001 / POAM-2026-318)."
+  type        = string
+  default     = "static"
+}
+
+variable "cage_normative_endpoint" {
+  description = "External NormativeProvider HTTPS base URL (CAGE_NORMATIVE_ENDPOINT). Required under enforcing EU_ECB postures (EU-001 / POAM-2026-318); never commit .example placeholders."
+  type        = string
+  default     = ""
+}
+
+variable "cage_normative_api_key_secret" {
+  description = "External NormativeProvider API key written solely to gateway-secrets (CAGE_NORMATIVE_API_KEY_SECRET). Required under enforcing EU_ECB postures via TF_VAR_* or gitignored terraform.auto.tfvars."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 # ─── Track 6b Memorystore Configuration (§2.1, D5, D6) ────────────────────────
 
 variable "enable_memorystore_iam_auth" {

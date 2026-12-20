@@ -39,8 +39,7 @@ locals {
     if !can(regex("(?m)^#[[:space:]]*cage-status:[[:space:]]*(planned|not-applicable)([[:space:]]|$)", file(full_path)))
   }
 
-  # Authoritative per-region evaluated-manifest floors (0-margin; see POAM-2026-318
-  # for EU_ECB=8 / APAC_MAS=7 regional runtime-validation coverage deficit).
+  # Authoritative per-region evaluated-manifest floors (0-margin; see POAM-2026-318).
   evaluated_spec_floor_by_region = {
     US_FED   = 24
     EU_ECB   = 8

@@ -120,12 +120,22 @@ run "eu_ecb_maps_aws_region_to_eu_west_1" {
   command = plan
 
   variables {
-    cage_deployment_region = "EU_ECB"
+    cage_deployment_region        = "EU_ECB"
+    cage_normative_api_key_secret = "fake-normative-api-key"
   }
 
   assert {
     condition     = nonsensitive(kubernetes_secret.gcs_credentials.data["AWS_REGION"]) == "eu-west-1"
     error_message = "EU_ECB must map AWS_REGION strictly to eu-west-1"
+  }
+
+  assert {
+    condition = (
+      contains(keys(kubernetes_secret.gateway_secrets.data), "CAGE_NORMATIVE_API_KEY_SECRET") &&
+      nonsensitive(kubernetes_secret.gateway_secrets.data["CAGE_NORMATIVE_API_KEY_SECRET"]) == "fake-normative-api-key" &&
+      !contains(keys(kubernetes_secret.advisor_secrets.data), "CAGE_NORMATIVE_API_KEY_SECRET")
+    )
+    error_message = "CAGE_NORMATIVE_API_KEY_SECRET must be wired solely to gateway-secrets, never advisor-secrets (R-2 / EU-001)"
   }
 }
 
