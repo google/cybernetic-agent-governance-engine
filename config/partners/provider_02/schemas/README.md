@@ -268,9 +268,9 @@ const bundle: AttestationBundle = {
 ## Usage in CAGE
 
 **Source Python Definitions:**
-- [`src/integrations/provider_02/adapter.py`](../../../../src/integrations/provider_02/adapter.py#L134) — `ProjectBundleStepEntry`
-- [`src/integrations/provider_02/adapter.py`](../../../../src/integrations/provider_02/adapter.py#L167) — `AttestationBundle`
-- [`src/gateway/governance/seams/graph_topology.py`](../../../../src/gateway/governance/seams/graph_topology.py#L34) — `GraphTopology`
+- [`src/integrations/provider_02/adapter.py#ProjectBundleStepEntry`](../../../../src/integrations/provider_02/adapter.py#ProjectBundleStepEntry) — `ProjectBundleStepEntry`
+- [`src/integrations/provider_02/adapter.py#AttestationBundle`](../../../../src/integrations/provider_02/adapter.py#AttestationBundle) — `AttestationBundle`
+- [`src/gateway/governance/seams/graph_topology.py#GraphTopology`](../../../../src/gateway/governance/seams/graph_topology.py#GraphTopology) — `GraphTopology`
 
 **Serialization:**
 ```python
