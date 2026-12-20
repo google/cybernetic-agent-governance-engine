@@ -46,7 +46,7 @@ system-security-plan:
 
       SR 26-2 "no legal force" sentinel: SR 26-2 (Federal Reserve supervisory guidance)
       has no legal force in APAC_MAS deployments. All SR 26-2 telemetry is suppressed
-      for CAGE_DEPLOYMENT_REGION=APAC_MAS per .clinerules §12.4.
+      for CAGE_DEPLOYMENT_REGION=APAC_MAS per AGENTS.md and .github/pull_request_template.md.
 
       '
     props:

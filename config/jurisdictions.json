@@ -1,6 +1,6 @@
 {
   "schema_version": "cage-jurisdictions/1",
-  "manifest_sha256": "3957c7158a1a4c30b2b46ed61189fd235de17b27209c38d3be17ef72a37aaea6",
+  "manifest_sha256": "865862ef0c9b32e2fa0027f928c48cc577a6bb1df79fb05c799218bb3ecb0e8d",
   "jurisdictions": {
     "US_FED": {
       "origin": "package",
@@ -152,7 +152,7 @@
       "kind": "spi",
       "distribution": "cage-jurisdiction-eu-ecb",
       "version": "0.1.0",
-      "content_tree_sha256": "9ca982bf6d3d23aca1668e69a35e25361e449387d233bca7334ea22d8eb6fced",
+      "content_tree_sha256": "a1becad6393c60f79d7848db9ae1e822de93dc2ed489a2e253385a0c96ce7f41",
       "artifacts": [
         {
           "logical": "config/thresholds/EU_ECB_BASELINE.json",
@@ -221,7 +221,7 @@
       "kind": "data",
       "distribution": "cage-jurisdiction-apac-mas",
       "version": "0.1.0",
-      "content_tree_sha256": "fe0549b0dc99dbc89ee1358b338089a4e1856bf0ea2acb50755fc9fa9f553f7a",
+      "content_tree_sha256": "a608fa40d31770485c42355be65f4a9db062fb5428047a1b727c805b53dbb347",
       "artifacts": [
         {
           "logical": "config/thresholds/APAC_MAS_BASELINE.json",

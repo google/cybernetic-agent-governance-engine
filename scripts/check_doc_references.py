@@ -339,6 +339,8 @@ DOC_SCOPE = (
     "docs/compliance/us_fed/PHASE4_LULA_VALIDATION_PLAN.md",
     "docs/compliance/us_fed/POAM_US_FED.md",
     "compliance",
+    "config/compliance",
+    "config/oscal/README.md",
     "infra",
 )
 DOC_ROOTS = [REPO_ROOT / entry for entry in DOC_SCOPE]
@@ -3367,13 +3369,16 @@ def _audit_markdown_file_in_run(
                     continue
 
             if " " in code_snippet:
-                continue
+                sec_match = _BACKTICK_SECTION_PATH_RE.match(code_snippet)
+                if not sec_match:
+                    continue
+                code_snippet = sec_match.group("path").strip()
 
             if PINNED_PATH_PATTERN.match(code_snippet):
                 continue  # verified by _audit_pinned_refs below
 
             clean_snippet = re.split(r"[:#]", code_snippet)[0].strip()
-            if "=" in clean_snippet:
+            if "=" in clean_snippet or clean_snippet.endswith(".env"):
                 continue
             has_ext = (
                 any(clean_snippet.endswith(ext) for ext in CONCRETE_EXTENSIONS)
@@ -3390,6 +3395,12 @@ def _audit_markdown_file_in_run(
                 HASH_SYMBOL_ANCHOR_PATTERN.search(code_snippet)
                 or DOUBLE_COLON_ANCHOR_PATTERN.match(code_snippet)
             )
+            is_dotroot_path = bool(
+                re.fullmatch(
+                    r"\.(?:clinerules|roo|roomodes|agents|github)",
+                    clean_snippet.rstrip("/"),
+                )
+            )
             is_explicit_path = (
                 (
                     "/" in clean_snippet
@@ -3402,11 +3413,18 @@ def _audit_markdown_file_in_run(
                                 "compliance/",
                                 "scripts/",
                                 "infra/",
+                                "config/",
+                                "packages/",
+                                "proof/",
+                                ".github/",
+                                ".agents/",
+                                ".roo/",
                             )
                         )
                         or has_ext
                     )
                 )
+                or is_dotroot_path
                 or ((has_ext or is_dockerfile) and has_colon_spec)
                 or (
                     (has_ext or is_dockerfile)
@@ -3483,10 +3501,18 @@ _OSCAL_PINNED_PATH_RE = re.compile(
     r"(?P<path>(?:src|tests|infra|deployment|compliance|config|scripts|\.github|docs|proof|packages)/[A-Za-z0-9_./-]+)"
 )
 
+_BACKTICK_SECTION_PATH_RE = re.compile(
+    r"^(?P<path>(?:\.[A-Za-z0-9_.-]+|[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_./-]+)+))\s+(?:§|Sections?\b|Sec\.)"
+)
+
 _OSCAL_REPO_PATH_RE = re.compile(
     r"(?<![A-Za-z0-9_./:-])(?P<path>(?:src|tests|infra|deployment|compliance|config|scripts|\.github|docs|proof|packages)/"
     r"(?:[A-Za-z0-9_.*{}-]+/)*(?:Dockerfile(?![.A-Za-z0-9_-])|[A-Za-z0-9_.*{}-]+\.[a-z0-9]+))"
     r"(?P<anchor>(?:#[A-Za-z0-9_.:-]+|::[A-Za-z0-9_.:#-]+|:\d+(?:-\d+)?))?"
+)
+
+_OSCAL_DOT_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_./:-])(?P<path>\.(?:roo(?:/[A-Za-z0-9_./-]+)*|clinerules|roomodes|agents(?:/[A-Za-z0-9_./-]+)*))(?![A-Za-z0-9_./-])"
 )
 
 
@@ -3703,6 +3729,24 @@ def _audit_oscal_prose_paths(
                         anc_reason,
                     )
                 )
+
+    for dm in _OSCAL_DOT_PATH_RE.finditer(text):
+        if any(ps <= dm.start() and dm.end() <= pe for ps, pe in pinned_spans):
+            continue
+        dot_cand = dm.group("path").rstrip(".,;:)")
+        if dot_cand in seen_checked:
+            continue
+        seen_checked.add(dot_cand)
+        if not _resolve_repo_or_package_path(repo_root, dot_cand).resolve().exists():
+            issues.append(
+                Issue(
+                    y_file,
+                    _find_line_1(raw_lines, dot_cand),
+                    "OSCAL File Path",
+                    dot_cand,
+                    f"OSCAL narrative path '{dot_cand}' does not exist on disk",
+                )
+            )
 
     if STRICT_SYMBOL_ANCHORS:
         for pat in (UNPINNED_PROSE_LINE_WORD_PATTERN, UNPINNED_PROSE_L_SPAN_PATTERN):

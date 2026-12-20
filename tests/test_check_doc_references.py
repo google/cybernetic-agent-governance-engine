@@ -2366,4 +2366,40 @@ def test_scoped_oscal_yaml_under_packages_detected_even_when_installed_in_site_p
     assert "mas-feat-profile.yaml" in report
 
 
+def test_backticked_extensionless_dotdir_and_config_paths_are_validated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Gap class: backticked extensionless dotdirs/subpaths and spaced section refs must fail when absent."""
+    monkeypatch.setattr(g9, "REPO_ROOT", tmp_path)
+    (tmp_path / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
+    (tmp_path / "config" / "compliance").mkdir(parents=True)
+    doc = tmp_path / "doc.md"
+    doc.write_text(
+        "Per `.roo/rules` §5.1, `.roo/rules §12.4`, `.clinerules`, and `config/opa/delegation/`.\n",
+        encoding="utf-8",
+    )
+    issues = audit_markdown_file(doc)
+    targets = [(i.reference_type, i.target) for i in issues]
+    assert targets.count(("File Path", ".roo/rules")) == 2
+    assert ("File Path", ".clinerules") in targets
+    assert ("File Path", "config/opa/delegation/") in targets
+
+
+def test_oscal_narrative_dotfile_path_is_validated(tmp_path: Path) -> None:
+    """Gap class: OSCAL YAML remarks/description must catch missing dotfile/dotdir paths like .clinerules."""
+    ssp = tmp_path / "system-security-plan-eu-ecb.yaml"
+    ssp.write_text("system-security-plan: {}\n", encoding="utf-8")
+    seen: set[str] = set()
+    issues = g9._audit_oscal_prose_paths(
+        ssp,
+        ["per .clinerules §12.4 and .roo/rules"],
+        "per .clinerules §12.4 and .roo/rules",
+        tmp_path,
+        seen,
+    )
+    targets = [(i.reference_type, i.target) for i in issues]
+    assert ("OSCAL File Path", ".clinerules") in targets
+    assert ("OSCAL File Path", ".roo/rules") in targets
+
+
 # Regression coverage binding: POAM-2026-224, POAM-2026-260

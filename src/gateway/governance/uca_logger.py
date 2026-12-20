@@ -25,7 +25,7 @@ Governance control: CTRL_TQP_007
 
 Region guard: CAGE_DEPLOYMENT_REGION routes writes to the correct
 regional WORM bucket (US_FED → us-central1, EU_ECB → europe-west1,
-APAC_MAS → asia-southeast1). See .clinerules §12.2.
+APAC_MAS → asia-southeast1). See AGENTS.md (Compliance Artifact Obligations).
 
 Signing: KMSGovernanceSigner in production; HMAC-SHA256 stub in test mode
 (CAGE_ENV=test). The stub lives here — KMSGovernanceSigner has no HMAC

@@ -45,8 +45,8 @@ Each file follows this schema:
 
 ## Adding a New Framework
 
-1. Create `config/oscal/framework_mappings/NEW_FRAMEWORK.json` following the schema above.
-2. The `FrameworkRouter` in `oscal_ssp_exporter.py` will discover and load it automatically when `--framework NEW_FRAMEWORK` is passed.
+1. Create `config/oscal/framework_mappings/<FRAMEWORK>.json` following the schema above.
+2. The `FrameworkRouter` in `oscal_ssp_exporter.py` will discover and load it automatically when `--framework <FRAMEWORK>` is passed.
 3. Update the `--framework` CLI choices list in `oscal_ssp_exporter.py`.
 4. No other Python changes required.
 
