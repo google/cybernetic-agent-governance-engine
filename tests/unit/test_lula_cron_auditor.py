@@ -553,3 +553,101 @@ class TestComplianceBridgeLulaAuditIntegration:
         finally:
             if hasattr(app.state, "infra_evidence_chain"):
                 delattr(app.state, "infra_evidence_chain")
+
+
+def test_lula_cron_passes_internal_token_via_set_and_warms_region_posture(
+    tmp_path: Path,
+) -> None:
+    """CronJob wires COMPLIANCE_BRIDGE_INTERNAL_TOKEN cleanly without baking into YAML."""
+    tf_text = (LULA_CRON_DIR / "main.tf").read_text(encoding="utf-8")
+    assert 'name = "COMPLIANCE_BRIDGE_INTERNAL_TOKEN"' in tf_text
+    assert 'name     = "gateway-secrets"' in tf_text
+    assert 'key      = "COMPLIANCE_BRIDGE_INTERNAL_TOKEN"' in tf_text
+
+    script_text = RUN_SCRIPT.read_text(encoding="utf-8")
+    assert (
+        '--set ".var.internal_token=${COMPLIANCE_BRIDGE_INTERNAL_TOKEN:-}"'
+        in script_text
+    )
+    assert "/v1/compliance/region-posture" in script_text
+
+    bin_dir = tmp_path / "bin"
+    specs_dir = tmp_path / "specs"
+    out_dir = tmp_path / "out"
+    lula_log = tmp_path / "lula_args.log"
+    curl_log = tmp_path / "curl.log"
+    bin_dir.mkdir()
+    specs_dir.mkdir()
+    out_dir.mkdir()
+
+    (specs_dir / "lula-validation-mas-trm-runtime.yaml").write_text(
+        "kind: test\n", encoding="utf-8"
+    )
+
+    _write_executable(
+        bin_dir / "lula",
+        f"""#!/bin/sh
+set -eu
+out=""
+printf '%s\\n' "$*" >> "{lula_log}"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "-o" ]; then
+    out="$2"
+    shift 2
+  else
+    shift 1
+  fi
+done
+cat <<'LULA_OUT' > "$out"
+assessment-results:
+  results:
+    - findings:
+        - target:
+            target-id: cm-6
+            status:
+              state: satisfied
+      observations:
+        - uuid: 00000000-0000-4000-8000-000000000001
+LULA_OUT
+""",
+    )
+    _write_executable(
+        bin_dir / "curl",
+        f"""#!/bin/sh
+set -eu
+printf '%s\\n' "$*" >> "{curl_log}"
+case "$*" in
+  */v1/infra/events*)
+    printf '{{"status":"INGESTED","record_hash":"%s"}}\\n' "{"a" * 64}"
+    ;;
+esac
+""",
+    )
+
+    env = dict(os.environ)
+    env.update(
+        {
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "LULA_SPECS_DIR": str(specs_dir),
+            "LULA_OUT_DIR": str(out_dir),
+            "LULA_BIN": str(bin_dir / "lula"),
+            "COMPLIANCE_BRIDGE_EVENTS_URL": "http://compliance-bridge.governance-stack.svc.cluster.local:8085/v1/infra/events",
+            "COMPLIANCE_BRIDGE_INTERNAL_TOKEN": "test-bridge-secret-xyz",
+            "LULA_LINKERD_READY_WAIT": "false",
+        }
+    )
+    proc = subprocess.run(
+        ["/bin/sh", "-ec", script_text],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "--set .var.internal_token=test-bridge-secret-xyz" in lula_log.read_text(
+        encoding="utf-8"
+    )
+    curl_calls = curl_log.read_text(encoding="utf-8")
+    assert "X-Cage-Internal-Token: test-bridge-secret-xyz" in curl_calls
+    assert "/v1/compliance/region-posture" in curl_calls

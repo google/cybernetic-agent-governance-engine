@@ -1,6 +1,6 @@
 {
   "schema_version": "cage-jurisdictions/1",
-  "manifest_sha256": "865862ef0c9b32e2fa0027f928c48cc577a6bb1df79fb05c799218bb3ecb0e8d",
+  "manifest_sha256": "033a643f62ed2c647b3e2807c278aac1ae9b5ec5111e81876f037862ba52d241",
   "jurisdictions": {
     "US_FED": {
       "origin": "package",
@@ -221,7 +221,7 @@
       "kind": "data",
       "distribution": "cage-jurisdiction-apac-mas",
       "version": "0.1.0",
-      "content_tree_sha256": "a608fa40d31770485c42355be65f4a9db062fb5428047a1b727c805b53dbb347",
+      "content_tree_sha256": "5e84a0d962acf7380bedeffe8b60ced58d319220145dd7f89a25740c226447ac",
       "artifacts": [
         {
           "logical": "config/thresholds/APAC_MAS_BASELINE.json",
@@ -254,6 +254,14 @@
         {
           "logical": "compliance/lula/lula-validation-mas-trm-s6.yaml",
           "resource": "data/lula/lula-validation-mas-trm-s6.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-mas-trm-runtime.yaml",
+          "resource": "data/lula/lula-validation-mas-trm-runtime.yaml"
+        },
+        {
+          "logical": "compliance/lula/lula-validation-mas-n655-custody.yaml",
+          "resource": "data/lula/lula-validation-mas-n655-custody.yaml"
         },
         {
           "logical": "config/jurisdictions/APAC_MAS_RUNTIME.json",

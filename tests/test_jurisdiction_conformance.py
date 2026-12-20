@@ -348,6 +348,8 @@ def test_jurisdiction_v1_runs_on_stdlib_alone_with_zero_monorepo_imports(
                 "compliance/lula/lula-validation-mas-feat.yaml",
                 "compliance/lula/lula-validation-mas-notice655.yaml",
                 "compliance/lula/lula-validation-mas-trm-s6.yaml",
+                "compliance/lula/lula-validation-mas-trm-runtime.yaml",
+                "compliance/lula/lula-validation-mas-n655-custody.yaml",
             ),
         ),
     ],
@@ -400,6 +402,8 @@ def test_real_apac_mas_d2_package_bundle_agrees_with_catalog_content_tree_digest
         "compliance/lula/lula-validation-mas-feat.yaml": "data/lula/lula-validation-mas-feat.yaml",
         "compliance/lula/lula-validation-mas-notice655.yaml": "data/lula/lula-validation-mas-notice655.yaml",
         "compliance/lula/lula-validation-mas-trm-s6.yaml": "data/lula/lula-validation-mas-trm-s6.yaml",
+        "compliance/lula/lula-validation-mas-trm-runtime.yaml": "data/lula/lula-validation-mas-trm-runtime.yaml",
+        "compliance/lula/lula-validation-mas-n655-custody.yaml": "data/lula/lula-validation-mas-n655-custody.yaml",
     }
     package_files: list[dict[str, Any]] = []
     init_path = pkg_root / "__init__.py"
@@ -451,6 +455,8 @@ def test_real_apac_mas_d2_package_bundle_agrees_with_catalog_content_tree_digest
         "compliance/lula/lula-validation-mas-feat.yaml",
         "compliance/lula/lula-validation-mas-notice655.yaml",
         "compliance/lula/lula-validation-mas-trm-s6.yaml",
+        "compliance/lula/lula-validation-mas-trm-runtime.yaml",
+        "compliance/lula/lula-validation-mas-n655-custody.yaml",
     )
     bundle = {
         "schema_version": "cage-jurisdiction-bundle/1",
@@ -549,6 +555,8 @@ def test_real_apac_mas_bundle_resolves_when_relocated_without_in_tree_files(
             "compliance/lula/lula-validation-mas-feat.yaml",
             "compliance/lula/lula-validation-mas-notice655.yaml",
             "compliance/lula/lula-validation-mas-trm-s6.yaml",
+            "compliance/lula/lula-validation-mas-trm-runtime.yaml",
+            "compliance/lula/lula-validation-mas-n655-custody.yaml",
         ),
         repo_root=relocated_repo,
     )

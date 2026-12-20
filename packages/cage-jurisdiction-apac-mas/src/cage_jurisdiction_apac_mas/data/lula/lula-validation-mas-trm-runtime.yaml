@@ -1,0 +1,144 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# lula-validation-mas-trm-runtime.yaml
+# MAS TRM §6.3 / §4.2 & NIST SP 800-53 CM-6 — APAC_MAS Runtime Thresholds & Residency
+#
+# Queries compliance-bridge GET /v1/compliance/region-posture (authenticated via
+# X-Cage-Internal-Token injected at runtime by run_lula_audit.sh `--set`) and
+# asserts:
+#   1. CAGE_DEPLOYMENT_REGION == "APAC_MAS" with ControlRegistry aligned (64-hex hash).
+#   2. Active merged finance thresholds enforce APAC_MAS_BASELINE.json scalars
+#      (min_trade_confidence >= 0.96, consensus_threshold_usd <= 8500, drawdown_limit <= 0.045)
+#      backed by a verified GOVERNANCE_THRESHOLDS_LOADED custody record with zero drift.
+#   3. Evidence cold-store location complies with APAC_MAS_RUNTIME.json allowed locations.
+#
+# Domain: api -> compliance-bridge (GET /v1/compliance/region-posture)
+# Provider: opa (inline Rego)
+
+component-definition:
+  uuid: a1b2c3d4-0001-4a00-8b00-000000000001
+  metadata:
+    title: CAGE Validation — APAC_MAS Runtime Thresholds & Cold-Store Residency
+    last-modified: '2026-12-20T00:00:00Z'
+    version: 1.0.0
+    oscal-version: 1.1.2
+    remarks: |-
+      Region: APAC_MAS. Posture: mas-trm.
+      Notes: MAS TRM Guidelines §6.3 (AI and Machine Learning Controls) and §4.2
+      (Data Residency) mapped to NIST SP 800-53 Rev 5 CM-6. Verifies live
+      compliance-bridge GET /v1/compliance/region-posture confirms APAC_MAS region
+      alignment, zero GOVERNANCE_THRESHOLDS_LOADED digest drift, enforced 0.96
+      confidence floor, USD 8,500 consensus threshold, 4.5% drawdown limit, and
+      APAC_MAS_RUNTIME.json cold-store location residency. Jurisdiction: APAC_MAS only.
+  components:
+  - uuid: a1b2c3d4-0001-4a00-8b00-000000000002
+    type: software
+    title: CAGE Cybernetic Governance Engine
+    description: >-
+      The Cybernetic AI Governance Engine (CAGE) — AI governance gateway and
+      compliance bridge runtime threshold/residency enforcement for APAC_MAS.
+    control-implementations:
+    - uuid: a1b2c3d4-0001-4a00-8b00-000000000003
+      source: https://www.mas.gov.sg/regulation/guidelines/technology-risk-management-guidelines
+      description: 'Control implementation for APAC_MAS runtime thresholds and residency. Region: APAC_MAS. Posture: mas-trm.'
+      implemented-requirements:
+      - uuid: a1b2c3d4-0001-4a00-8b00-000000000004
+        control-id: cm-6
+        description: Automated lula validation for APAC_MAS runtime thresholds and residency.
+        links:
+        - href: '#a1b2c3d4-0001-4a00-8b00-000000000005'
+          rel: lula
+  back-matter:
+    resources:
+    - uuid: a1b2c3d4-0001-4a00-8b00-000000000005
+      title: Lula Validation — APAC_MAS Runtime Thresholds & Residency
+      rlinks:
+      - href: lula.dev
+      description: |
+        domain:
+          type: api
+          api-spec:
+            requests:
+              - name: region_posture
+                url: http://compliance-bridge.governance-stack.svc.cluster.local/v1/compliance/region-posture
+                method: GET
+                options:
+                  headers:
+                    X-Cage-Internal-Token: "{{ .var.internal_token }}"
+        provider:
+          type: opa
+          opa-spec:
+            output:
+              validation: lula.validate
+              observations:
+                - lula.assessment_remark
+            rego: |
+              package lula
+
+              import future.keywords.if
+              import future.keywords.in
+
+              posture := object.get(input.region_posture, "response", input.region_posture)
+              allowed_locations := {"asia-southeast1", "asia-southeast2", "asia-east1", "ap-southeast-1", "ap-southeast-2"}
+
+              region_is_apac_mas if {
+                posture.region == "APAC_MAS"
+                posture.registry_region == "APAC_MAS"
+                posture.registry_matches_region == true
+                count(posture.registry_hash) == 64
+                regex.match("^[0-9a-f]{64}$", posture.registry_hash)
+              }
+
+              thresholds_enforce_mas_trm if {
+                posture.thresholds_digest_valid == true
+                posture.digest_mismatches == 0
+                posture.merged_domains.finance.confidence.min_trade_confidence.value >= 0.96
+                posture.merged_domains.finance.consensus.threshold_usd > 0
+                posture.merged_domains.finance.consensus.threshold_usd <= 8500
+                posture.merged_domains.finance.drawdown.limit > 0
+                posture.merged_domains.finance.drawdown.limit <= 0.045
+              }
+
+              cold_store_residency_apac_mas if {
+                posture.cold_store_residency_valid == true
+                posture.cold_store_location in allowed_locations
+              }
+
+              validate if {
+                count(input.region_posture) > 0
+                region_is_apac_mas
+                thresholds_enforce_mas_trm
+                cold_store_residency_apac_mas
+              }
+
+              remark_status := "missing_posture_response" if {
+                count(input.region_posture) == 0
+              } else := "satisfied" if {
+                region_is_apac_mas
+                thresholds_enforce_mas_trm
+                cold_store_residency_apac_mas
+              } else := "posture_violation"
+
+              assessment_remark := sprintf(
+                "assessment_status=%s; region=%s; registry_region=%s; digest_mismatches=%v; cold_store_location=%s; cold_store_residency_valid=%v",
+                [
+                  remark_status,
+                  object.get(posture, "region", ""),
+                  object.get(posture, "registry_region", ""),
+                  object.get(posture, "digest_mismatches", -1),
+                  object.get(posture, "cold_store_location", ""),
+                  object.get(posture, "cold_store_residency_valid", false),
+                ],
+              )

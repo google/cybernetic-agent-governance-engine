@@ -1,28 +1,28 @@
-# OSCAL Evidence-Claim Sweep Register (Rings 1 & 2 — 214 Entries, Generated)
+# OSCAL Evidence-Claim Sweep Register (Rings 1 & 2 — 216 Entries, Generated)
 
 **Source of truth:** [`compliance/oscal/evidence_claim_census.jsonl`](../../compliance/oscal/evidence_claim_census.jsonl) | **Generator & Validator:** [`scripts/check_oscal_claim_census.py`](../../scripts/check_oscal_claim_census.py) | **POA&M trackers:** [`docs/POAM.md`](../POAM.md) · [`docs/compliance/us_fed/POAM_US_FED.md`](us_fed/POAM_US_FED.md)
 
 ## 1. Executive Summary & Cross-Tabulation
 
-Across all 8 structured OSCAL files (`213` entries plus `SA11-SYSTEMIC` = **`214` entries**), **`121` entries are substantively graded CAGE claims** (`30 HOLDS` / `24.8%`, `74 WEAKER`, `17 NOT_IN_FORCE`), alongside **`45 INHERITED`** (`common-controls-catalog.yaml`), **`35 ROLLUP`** (`29` generated `SA-11` by-components evaluated together under `SA11-SYSTEMIC` plus `6` duplicate `component-definition.yaml` entries), and **`13 NOT_A_CLAIM`** (`planned` or `under-development`).
+Across all 8 structured OSCAL files (`215` entries plus `SA11-SYSTEMIC` = **`216` entries**), **`123` entries are substantively graded CAGE claims** (`32 HOLDS` / `26.0%`, `74 WEAKER`, `17 NOT_IN_FORCE`), alongside **`45 INHERITED`** (`common-controls-catalog.yaml`), **`35 ROLLUP`** (`29` generated `SA-11` by-components evaluated together under `SA11-SYSTEMIC` plus `6` duplicate `component-definition.yaml` entries), and **`13 NOT_A_CLAIM`** (`planned` or `under-development`).
 
 | Slice | OSCAL File(s) | Entries | `HOLDS` | `WEAKER` | `NOT_IN_FORCE` | `INHERITED` | `ROLLUP` | `NOT_A_CLAIM` | `w_binding=true` | Reopen |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | **Ring 1a** | [`system-security-plan.yaml`](../../compliance/oscal/system-security-plan.yaml) (`US_FED`) | 55 | 5 | 34 | 5 | 0 | 9 | 2 | 10 | 0 |
-| **Ring 1b** | [`system-security-plan-eu-ecb.yaml`](../../compliance/oscal/system-security-plan-eu-ecb.yaml), [`system-security-plan-apac-mas.yaml`](../../compliance/oscal/system-security-plan-apac-mas.yaml) + `SA11-SYSTEMIC` | 47 | 10 | 7 | 0 | 0 | 19 | 11 | 1 | 0 |
+| **Ring 1b** | [`system-security-plan-eu-ecb.yaml`](../../compliance/oscal/system-security-plan-eu-ecb.yaml), [`system-security-plan-apac-mas.yaml`](../../compliance/oscal/system-security-plan-apac-mas.yaml) + `SA11-SYSTEMIC` | 49 | 12 | 7 | 0 | 0 | 19 | 11 | 1 | 0 |
 | **Ring 2a** | [`sp800-53-component-definition.yaml`](../../compliance/oscal/sp800-53-component-definition.yaml), [`components/cage_client_sdk.yaml`](../../compliance/oscal/components/cage_client_sdk.yaml) | 38 | 15 | 18 | 5 | 0 | 0 | 0 | 6 | 1 |
 | **Ring 2b** | [`component-definition.yaml`](../../compliance/oscal/component-definition.yaml), [`stpa_compiler_ssp_patch.yaml`](../../compliance/oscal/stpa_compiler_ssp_patch.yaml) | 29 | 0 | 15 | 7 | 0 | 7 | 0 | 4 | 1 |
 | **Ring 2c** | [`common-controls-catalog.yaml`](../../compliance/oscal/common-controls-catalog.yaml) | 45 | 0 | 0 | 0 | 45 | 0 | 0 | 0 | 0 |
-| **Total** | **All 8 OSCAL structured files + `SA11-SYSTEMIC`** | **214** | **30** | **74** | **17** | **45** | **35** | **13** | **21** | **2** |
+| **Total** | **All 8 OSCAL structured files + `SA11-SYSTEMIC`** | **216** | **32** | **74** | **17** | **45** | **35** | **13** | **21** | **2** |
 
-### Read-Back x Verdict (121 Substantively Graded Entries: `HOLDS` + `WEAKER` + `NOT_IN_FORCE`)
+### Read-Back x Verdict (123 Substantively Graded Entries: `HOLDS` + `WEAKER` + `NOT_IN_FORCE`)
 
 | `read_back` Grade | `HOLDS` | `WEAKER` | `NOT_IN_FORCE` | Total | Rate Holding |
 |---|---:|---:|---:|---:|---:|
-| **`OBSERVES`** (behavioural / runtime check exists) | 27 | 53 | 6 | 86 | 31.4% |
+| **`OBSERVES`** (behavioural / runtime check exists) | 29 | 53 | 6 | 88 | 33.0% |
 | **`PRESENCE`** (static / shape / consistency check only) | 3 | 11 | 4 | 18 | 16.7% |
 | **`NONE`** (no check or schema-broken Lula check) | 0 | 10 | 7 | 17 | 0.0% |
-| **Total** | **30** | **74** | **17** | **121** | **24.8%** |
+| **Total** | **32** | **74** | **17** | **123** | **26.0%** |
 
 ### Baseline Sweep Reopenings (Classified by Closure-Failure Shape)
 
@@ -104,7 +104,7 @@ Across all 8 structured OSCAL files (`213` entries plus `SA11-SYSTEMIC` = **`214
 
 **`NOT_A_CLAIM` entries (`2`, `planned` or `not-applicable`):** `g7000009-0000-4000-8000-000000000009` (`ra-5`, `planned`), `h8000009-0000-4000-8000-000000000010` (`ra-5`, `planned`).
 
-## 3. Ring 1b — `system-security-plan-eu-ecb.yaml`, `system-security-plan-apac-mas.yaml` & `SA11-SYSTEMIC` (47 entries)
+## 3. Ring 1b — `system-security-plan-eu-ecb.yaml`, `system-security-plan-apac-mas.yaml` & `SA11-SYSTEMIC` (49 entries)
 
 | ID | Ctrl | Component / Status | Claim | Custody | Read-Back | Lifetime | `w_binding` | Verdict / Disp. | `read_back_to_hold` (What Read-Back Makes It Hold) |
 |---|---|---|---|---|---|---|---|---|---|
@@ -117,6 +117,8 @@ Across all 8 structured OSCAL files (`213` entries plus `SA11-SYSTEMIC` = **`214
 | `apac-mas-req-0005-4000-8000-000000000…` | `ctrl-agt-001` | req (`partial`) | Trade-confidence tier refuses trades below 0.96: HITL above defer floor, DEFER below… | **`GOV_WRITABLE`**: The floor gates params['confidence'], the governed agent's self-reported s… | **`OBSERVES`**: tests/cage_finance/test_trade_confidence_tier.py:70-88 (region matrix: bel… | **`REPO`**: claim rests on code/config at a commit | **`False`** | **`WEAKER`** (`restate`) | Restate as a floor on the agent's self-reported confidence, or make it hold as written: bind the score server-side… |
 | `eu-ecb-req-0006-4000-8000-000000000006` | `ctrl-agt-001` | req (`partial`) | Trade-confidence tier refuses trades below 0.97 (HITL/DEFER/HARD); built from the wa… | **`GOV_WRITABLE`**: The floor gates params['confidence'], the governed agent's self-reported s… | **`OBSERVES`**: tests/cage_finance/test_trade_confidence_tier.py:70-88 (region matrix: bel… | **`REPO`**: claim rests on code/config at a commit | **`False`** | **`WEAKER`** (`restate`) | Restate as a floor on the agent's self-reported confidence, or make it hold as written: bind the score server-side… |
 | `apac-mas-bycomp-0005-4000-8000-000000…` | `ctrl-agt-001` | CAGE Regional Finance T… (`partially-i…`) | Verified by test_plugin_wires_the_effective_floor_and_gamma and test_jurisdiction_wi… | **`CONFIG`**: claim is about plugin wiring; input custody of the score is graded on the… | **`OBSERVES`**: tests/cage_finance/test_trade_confidence_tier.py:222-240 (tier, floor, gam… | **`REPO`**: claim rests on code/config at a commit | **`False`** | **`HOLDS`** (`holds`) | — |
+| `apac-mas-req-0006-4000-8000-000000000…` | `mas-n655-custody` | req (`implemented`) | Gateway EVIDENCE_CHAIN_BLOCKING=true, Memorystore CA pin (/etc/cage/tls/redis/ca.pem… | **`PLANE`**: Deployment env/mount posture is fixed in IaC and verified by gateway_evide… | **`OBSERVES`**: tests/unit/test_region_posture_endpoint.py (auth fail-closed, APAC_MAS thr… | **`OUTLIVES`**: WORM cold-store retention is >=2555d in APAC_MAS_… | **`False`** | **`HOLDS`** (`holds`) | — [`POAM-2026-318`] |
+| `apac-mas-bycomp-0006-4000-8000-000000…` | `mas-n655-custody` | CAGE APAC_MAS Blocking… (`implemented`) | GET /v1/compliance/region-posture auth/residency/custody and Rego evaluation observe… | **`PLANE`**: Test-observed endpoint and OPA Rego behaviour plus Terraform plan assertio… | **`OBSERVES`**: tests/unit/test_region_posture_endpoint.py (TestRegionPostureAuth, TestReg… | **`REPO`**: Claim scopes explicitly to unit/OPA tests and Ter… | **`False`** | **`HOLDS`** (`holds`) | — [`POAM-2026-318`] |
 | `eu-ecb-bycomp-0006-4000-8000-00000000…` | `ctrl-agt-001` | CAGE Regional Finance T… (`partially-i…`) | Verified by test_plugin_wires_the_effective_floor_and_gamma and test_jurisdiction_wi… | **`CONFIG`**: claim is about plugin wiring; input custody of the score is graded on the… | **`OBSERVES`**: tests/cage_finance/test_trade_confidence_tier.py:222-240 (tier, floor, gam… | **`REPO`**: claim rests on code/config at a commit | **`False`** | **`HOLDS`** (`holds`) | — |
 | `eu-ecb-req-0004-4000-8000-000000000004` | `eu-ai-act-art27` | req (`implemented`) | FRIA tier enforced in every EU_ECB governor, absent in US_FED/APAC_MAS; enforcing EU… | **`CONFIG`**: Gate is code; no manifest in infra/ or deployment/k8s/ sets a normative pr… | **`OBSERVES`**: tests/governor/test_jurisdiction_wiring.py:205-235 (three-region table, no… | **`REPO`**: claim rests on code/config at a commit | **`False`** | **`HOLDS`** (`holds`) | — |
 | `eu-ecb-bycomp-0004-4000-8000-00000000…` | `eu-ai-act-art27` | CAGE EU AI Act Art. 27… (`partially-i…`) | FRIA tier fails closed on stale/missing artefact, provider down, timeout, refusal; r… | **`CONFIG`**: tier code; the FRIA artefact and determination come from an external norma… | **`OBSERVES`**: tests/governor/test_jurisdiction_wiring.py:417-512 (review -> HITL, refusa… | **`REPO`**: claim rests on code/config at a commit | **`False`** | **`HOLDS`** (`holds`) | — |

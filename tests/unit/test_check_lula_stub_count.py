@@ -134,28 +134,32 @@ class TestLiveRepositoryStubGate:
         rc = gate.main([])
         out = capsys.readouterr().out
         assert rc == 0, out
-        assert "Scanned 32 manifest(s)" in out
-        assert "extracted 32 Rego policy body/bodies" in out
+        assert "Scanned 34 manifest(s)" in out
+        assert "extracted 35 Rego policy body/bodies" in out
         assert "Stubs found: 5" in out
         assert "Baseline: 5  Current: 5" in out
 
-    def test_live_corpus_extracts_32_domains_and_32_rego_bodies(self) -> None:
+    def test_live_corpus_extracts_34_manifests_and_35_domains_and_rego_bodies(
+        self,
+    ) -> None:
         files = gate.discover_lula_manifests(REPO_ROOT)
-        assert len(files) == 32
+        assert len(files) == 34
 
         results = [gate.classify_manifest(f) for f in files]
-        assert sum(r.rego_body_count for r in results) == 32
-        assert sum(r.domain_count for r in results) == 32
+        assert sum(r.rego_body_count for r in results) == 35
+        assert sum(r.domain_count for r in results) == 35
         assert all(not r.structural_errors for r in results)
 
         stub_names = {r.name for r in results if r.is_stub}
         assert stub_names == EXPECTED_AI600_STUBS
 
         non_stub_names = {r.name for r in results if not r.is_stub}
-        assert len(non_stub_names) == 27
+        assert len(non_stub_names) == 29
         assert "lula-validation-eu-fria.yaml" in non_stub_names
         assert "lula-validation-cm6.yaml" in non_stub_names
         assert "lula-validation-gdpr-art22.yaml" in non_stub_names
+        assert "lula-validation-mas-trm-runtime.yaml" in non_stub_names
+        assert "lula-validation-mas-n655-custody.yaml" in non_stub_names
 
     def test_live_baseline_file_is_five_and_all_stubs_resolve_poam_ids(self) -> None:
         assert gate._read_baseline(LULA_DIR / ".stub-baseline") == 5
@@ -196,8 +200,8 @@ class TestLiveRepositoryStubGate:
         assert "compliance/lula/.stub-baseline" in readme
 
     def test_live_corpus_floors_encode_decision3_all_wheels_posture(self) -> None:
-        assert gate._LIVE_CORPUS_MIN_MANIFESTS == 30
-        assert gate._LIVE_CORPUS_MIN_REGO_BODIES == 30
+        assert gate._LIVE_CORPUS_MIN_MANIFESTS == 32
+        assert gate._LIVE_CORPUS_MIN_REGO_BODIES == 32
         files = gate.discover_lula_manifests(REPO_ROOT)
         in_tree = [f for f in files if f.is_relative_to(LULA_DIR)]
         us_fed = [f for f in files if "cage_jurisdiction_us_fed" in f.parts]
@@ -206,9 +210,9 @@ class TestLiveRepositoryStubGate:
         assert len(in_tree) == 7
         assert len(us_fed) == 18
         assert len(eu_ecb) == 4
-        assert len(apac_mas) == 3
+        assert len(apac_mas) == 5
         assert len(in_tree) + len(us_fed) + len(eu_ecb) + len(apac_mas) == len(files)
-        # Dropping either US_FED or EU_ECB under a future D7 build falls below 30:
+        # Dropping either US_FED or EU_ECB under a future D7 build falls below 32:
         assert len(files) - len(us_fed) < gate._LIVE_CORPUS_MIN_MANIFESTS
         assert len(files) - len(eu_ecb) < gate._LIVE_CORPUS_MIN_MANIFESTS
 
@@ -968,13 +972,13 @@ class TestLulaSspStatusParity:
         path.write_text(header + body, encoding="utf-8")
         return path
 
-    def test_live_repository_has_2_planned_5_not_applicable_and_25_active_with_zero_parity_errors(
+    def test_live_repository_has_2_planned_5_not_applicable_and_27_active_with_zero_parity_errors(
         self,
     ) -> None:
         from src.gateway.governance.jurisdiction.catalog import resolve_logical_artifact
 
         yaml_files = gate.discover_lula_manifests(REPO_ROOT)
-        assert len(yaml_files) == 32
+        assert len(yaml_files) == 34
         actual_planned = {
             p.name
             for p in yaml_files
@@ -1004,7 +1008,7 @@ class TestLulaSspStatusParity:
         )
         assert errors == []
         assert non_active_count == 7
-        assert active_count == 25
+        assert active_count == 27
 
     def test_ssp_not_applicable_with_lula_missing_not_applicable_header_fails_closed(
         self, tmp_path: Path
@@ -1231,12 +1235,12 @@ class TestBehaviouralOpaNonVacuity:
         gate.resolve_opa_binary()
         manifests = gate.discover_lula_manifests(gate._REPO_ROOT)
         active_names = gate.load_active_manifest_names(gate._REPO_ROOT)
-        assert len(active_names) == 10
+        assert len(active_names) == 12
         evaluated, errors = gate.verify_rego_non_vacuity(
             manifests, bare_workload_names=active_names, require_known_good=True
         )
         assert errors == [], errors
-        assert evaluated == 27
+        assert evaluated == 30
         assert gate.main([]) == 0
 
     def test_known_good_failure_reports_broken_fixture_not_pass(
@@ -1508,14 +1512,14 @@ class TestBehaviouralOpaNonVacuity:
         assert rc == 1
         assert "opa binary must be installed" in capsys.readouterr().err
 
-    def test_all_32_manifests_known_good_and_ten_stub_adjudication(
+    def test_all_34_manifests_known_good_and_ten_stub_adjudication(
         self,
     ) -> None:
         gate.resolve_opa_binary()
         manifests = {p.name: p for p in gate.discover_lula_manifests(gate._REPO_ROOT)}
-        assert len(manifests) == 32
+        assert len(manifests) == 34
         active_names = gate.load_active_manifest_names(gate._REPO_ROOT)
-        assert len(active_names) == 10
+        assert len(active_names) == 12
 
         evaluated_unflagged = {
             name
@@ -1543,33 +1547,37 @@ class TestBehaviouralOpaNonVacuity:
         assert len(provider_01_manifests) == 1
         assert len(evaluated_unflagged) == 10
 
-        def _first_payload(fname: str) -> tuple[dict[str, object], str]:
-            doc = gate._extract_lula_payloads(
+        def _all_payloads(fname: str) -> list[tuple[dict[str, object], str]]:
+            payloads, errs = gate._extract_lula_payloads(
                 gate.yaml.safe_load(manifests[fname].read_text(encoding="utf-8"))
-            )[0][0]
-            return doc, str(doc["provider"]["opa-spec"]["rego"])
+            )
+            assert errs == [], errs
+            return [(doc, str(doc["provider"]["opa-spec"]["rego"])) for doc in payloads]
 
-        # Every manifest across the full 32-manifest corpus accepts its paired
+        def _first_payload(fname: str) -> tuple[dict[str, object], str]:
+            return _all_payloads(fname)[0]
+
+        # Every manifest payload across the full 34-manifest corpus accepts its paired
         # known-good fixture (proving fixture shape Fidelity, never rejecting both).
         for fname in sorted(manifests):
-            pl, rego = _first_payload(fname)
-            good_inp = gate.build_known_good_fixture(fname, pl)
-            assert good_inp is not None, f"Missing known_good fixture for {fname}"
-            ok_good, good_detail = gate.evaluate_rego_validate(rego, good_inp)
-            assert ok_good is True, (
-                f"{fname} rejected known-good fixture: {good_detail}"
-            )
+            for pl, rego in _all_payloads(fname):
+                good_inp = gate.build_known_good_fixture(fname, pl)
+                assert good_inp is not None, f"Missing known_good fixture for {fname}"
+                ok_good, good_detail = gate.evaluate_rego_validate(rego, good_inp)
+                assert ok_good is True, (
+                    f"{fname} rejected known-good fixture: {good_detail}"
+                )
 
-        # All 10 Active manifests accept known-good and reject both minimal and bare-workload fixtures.
+        # All 12 Active manifests accept known-good and reject both minimal and bare-workload fixtures.
         for name in sorted(active_names):
-            pl, rego = _first_payload(name)
-            for bare in (False, True):
-                ok, detail = gate.evaluate_rego_validate(
-                    rego, gate.build_known_bad_fixture(pl, bare_workload=bare)
-                )
-                assert not ok, (
-                    f"Active {name} (bare={bare}) passed unexpectedly: {detail}"
-                )
+            for pl, rego in _all_payloads(name):
+                for bare in (False, True):
+                    ok, detail = gate.evaluate_rego_validate(
+                        rego, gate.build_known_bad_fixture(pl, bare_workload=bare)
+                    )
+                    assert not ok, (
+                        f"Active {name} (bare={bare}) passed unexpectedly: {detail}"
+                    )
 
         # All 10 unflagged evaluated Stubs accept known-good and reject minimal known-bad;
         # ftra, ir6, and provider_01 also accept a bare unconfigured deployment fixture.

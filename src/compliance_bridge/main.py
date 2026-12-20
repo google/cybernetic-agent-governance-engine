@@ -114,6 +114,7 @@ from .infra_custody import (
 from .metrics import (
     get_cm6_thresholds_posture,
     get_compliance_metrics,
+    get_region_posture,
     invalidate_compliance_metrics_cache,
     resolve_lula_audit_min_manifests,
 )
@@ -132,6 +133,7 @@ from .types import (
     Cm6ThresholdsPosture,
     ComplianceMetrics,
     OscalFinding,
+    RegionPostureReport,
     get_control_meta,
     get_iso_control_map,
     get_sla_seconds,
@@ -2289,6 +2291,58 @@ async def get_config_cm6(
     ),
 ) -> Cm6ThresholdsPosture:
     return await _resolve_cm6_posture(window_hours)
+
+
+@app.get(
+    "/v1/compliance/region-posture",
+    response_model=RegionPostureReport,
+    tags=["compliance"],
+    summary="Get custody-backed regional threshold, residency, and ControlRegistry posture",
+)
+async def get_compliance_region_posture(
+    window_hours: int = Query(
+        default=168, ge=1, le=720, description="Cold-store look-back window in hours"
+    ),
+    _token: str = Depends(require_internal_token),
+) -> RegionPostureReport:
+    from src.gateway.governance.evidence.cold_store import ColdStoreError
+    from src.gateway.governance.evidence.residency import ResidencyViolationError
+    from src.gateway.governance.schemas.regional_overlay import RegionalOverlayError
+
+    verifier = _resolve_evidence_verifier()
+    try:
+        custody_report = await verifier.verify_window(
+            window_hours=window_hours, use_cache=True
+        )
+    except ColdStoreError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "EVIDENCE_STORE_UNAVAILABLE",
+                "message": str(exc),
+            },
+        ) from exc
+
+    try:
+        return await get_region_posture(
+            window_hours=window_hours, custody_report=custody_report
+        )
+    except Exception as exc:
+        if isinstance(
+            exc, (EvidenceCustodyIntegrityError, NonEvidentiaryAttestationError)
+        ):
+            logger.critical("[region-posture] 🚨 Custody integrity error: %s", exc)
+            error_code = "custody_integrity_error"
+        elif isinstance(exc, (ResidencyViolationError, RegionalOverlayError)):
+            logger.error("[region-posture] Regional configuration error: %s", exc)
+            error_code = "region_posture_config_error"
+        else:
+            logger.error("[region-posture] Failed to compute regional posture: %s", exc)
+            error_code = "region_posture_unavailable"
+        raise HTTPException(
+            status_code=503,
+            detail={"error": error_code, "message": str(exc)},
+        ) from exc
 
 
 # ---------------------------------------------------------------------------

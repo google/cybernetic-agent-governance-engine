@@ -61,7 +61,7 @@ from __future__ import annotations
 
 import math
 from enum import Enum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -186,6 +186,30 @@ class Cm6ThresholdsPosture(BaseModel):
     loaded_at_utc: str | None = None
 
 
+class RegionPostureReport(BaseModel):
+    """Authenticated regional thresholds, residency, and custody posture."""
+
+    region: str
+    registry_region: str
+    registry_hash: str = ""
+    registry_matches_region: bool
+    registry_control_count: int = Field(default=0, ge=0)
+    thresholds_posture: Cm6ThresholdsPosture
+    thresholds_digest_valid: bool
+    digest_mismatches: int = Field(default=0, ge=0)
+    merged_domains: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    cold_store_location: str = ""
+    allowed_cold_store_locations: list[str] = Field(default_factory=list)
+    cold_store_residency_valid: bool
+    custody_verified: bool
+    custody_verified_batches: int = Field(default=0, ge=0)
+    custody_failures: int = Field(default=0, ge=0)
+    custody_declared_gaps: int = Field(default=0, ge=0)
+    custody_citable: bool
+    custody_posture_status: str | None = None
+    assessment_status: Literal["satisfied", "not_satisfied"]
+
+
 # ---------------------------------------------------------------------------
 # OscalFinding — used by parse_oscal_yaml() and audit_workflow
 # Mirrors the Zod OscalFindingSchema in types.ts
@@ -238,7 +262,7 @@ STATISTICAL_TRACE_LULA_SPECS: frozenset[str] = frozenset(
 LULA_AUDIT_MIN_MANIFESTS_BY_REGION: dict[str, int] = {
     "US_FED": 24,
     "EU_ECB": 8,
-    "APAC_MAS": 7,
+    "APAC_MAS": 9,
 }
 
 
@@ -575,9 +599,11 @@ __all__ = [
     "ZERO_TOLERANCE_RESIDUAL_RISK_BOUND",
     "AssurancePosture",
     "AssuranceStatus",
+    "Cm6ThresholdsPosture",
     "ComplianceMetrics",
     "OscalFinding",
     "OscalResult",
+    "RegionPostureReport",
     "derive_min_sample_size",
     "get_control_meta",
     "get_iso_control_map",

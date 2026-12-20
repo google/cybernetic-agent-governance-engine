@@ -936,7 +936,7 @@ def test_compliance_bridge_gmp_podmonitoring_and_promql_alert_policy_wiring() ->
     [
         ("US_FED", 24),
         ("EU_ECB", 8),
-        ("APAC_MAS", 7),
+        ("APAC_MAS", 9),
     ],
 )
 def test_per_region_lula_audit_floor_resolution_and_passing_threshold(
