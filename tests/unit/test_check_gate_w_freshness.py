@@ -211,3 +211,119 @@ def test_certified_record_requires_public_release_archive_url_and_sha256(
     err = capsys.readouterr().err
     assert "archive_release_url" in err
     assert "archive_sha256" in err
+
+
+def test_regional_verification_requires_explicit_freshness_policy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rec = _valid_certified()
+    rec["regional_verifications"] = {
+        "APAC_MAS": {
+            "verified_utc": "2026-12-01T10:00:00Z",
+        }
+    }
+    cert_file, codeowners_file, poam_file = _write_fixture(tmp_path, rec)
+    rc = main(
+        [
+            "--cert-file",
+            str(cert_file),
+            "--codeowners-file",
+            str(codeowners_file),
+            "--poam-file",
+            str(poam_file),
+            "--now-utc",
+            "2026-12-20T00:00:00Z",
+        ]
+    )
+    assert rc == 1
+    assert "freshness_policy" in capsys.readouterr().err
+
+
+def test_regional_point_in_time_requires_date_and_non_continuous_disclosure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rec = _valid_certified()
+    rec["regional_verifications"] = {
+        "APAC_MAS": {
+            "verified_utc": "2026-12-20T21:45:00Z",
+            "freshness_policy": "point_in_time",
+            "freshness_disclosure": "Exempt from cadence.",
+        }
+    }
+    cert_file, codeowners_file, poam_file = _write_fixture(tmp_path, rec)
+    rc = main(
+        [
+            "--cert-file",
+            str(cert_file),
+            "--codeowners-file",
+            str(codeowners_file),
+            "--poam-file",
+            str(poam_file),
+            "--now-utc",
+            "2027-01-15T00:00:00Z",
+        ]
+    )
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "2026-12-20" in err
+    assert "not continuously re-verified" in err
+
+
+def test_regional_point_in_time_rejects_contradictory_expiry_fields(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rec = _valid_certified()
+    rec["regional_verifications"] = {
+        "APAC_MAS": {
+            "verified_utc": "2026-12-20T21:45:00Z",
+            "freshness_policy": "point_in_time",
+            "freshness_disclosure": "Verified 2026-12-20, not continuously re-verified.",
+            "expires_at_utc": "2027-03-20T21:45:00Z",
+        }
+    }
+    cert_file, codeowners_file, poam_file = _write_fixture(tmp_path, rec)
+    rc = main(
+        [
+            "--cert-file",
+            str(cert_file),
+            "--codeowners-file",
+            str(codeowners_file),
+            "--poam-file",
+            str(poam_file),
+            "--now-utc",
+            "2026-12-21T00:00:00Z",
+        ]
+    )
+    assert rc == 1
+    assert "expires_at_utc" in capsys.readouterr().err
+
+
+def test_regional_quarterly_cadence_enforces_expiry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rec = _valid_certified()
+    rec["last_verified_utc"] = "2026-12-10T00:00:00Z"
+    rec["expires_at_utc"] = "2027-03-10T00:00:00Z"
+    rec["regional_verifications"] = {
+        "APAC_MAS": {
+            "verified_utc": "2026-11-01T00:00:00Z",
+            "freshness_policy": "quarterly_cadence",
+            "cadence_days": 30,
+            "expires_at_utc": "2026-12-01T00:00:00Z",
+        }
+    }
+    cert_file, codeowners_file, poam_file = _write_fixture(tmp_path, rec)
+    rc = main(
+        [
+            "--cert-file",
+            str(cert_file),
+            "--codeowners-file",
+            str(codeowners_file),
+            "--poam-file",
+            str(poam_file),
+            "--now-utc",
+            "2026-12-15T00:00:00Z",
+        ]
+    )
+    assert rc == 1
+    assert "EXPIRED" in capsys.readouterr().err

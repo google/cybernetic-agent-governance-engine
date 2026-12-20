@@ -401,6 +401,8 @@
     "APAC_MAS": {
       "status": "LIVE_VERIFIED_WITH_POAM_2026_297_SAMPLE_RESIDUAL",
       "verified_utc": "2026-12-20T21:45:00Z",
+      "freshness_policy": "point_in_time",
+      "freshness_disclosure": "Verified 2026-12-20 against ephemeral apac-dev (cage-apac-dev, asia-southeast1-a, subsequently destroyed), not continuously re-verified. Point-in-time Phase 4A assurance evidence; exempt from the 90-day recurring clean-room cadence.",
       "base_git_sha": "987ce6b4f2bdf6f300d9c206dd29805e7b29373f",
       "deployment_profile": "apac-dev",
       "gcp_region": "asia-southeast1",
