@@ -339,8 +339,7 @@ DOC_SCOPE = (
     "docs/compliance/us_fed/PHASE4_LULA_VALIDATION_PLAN.md",
     "docs/compliance/us_fed/POAM_US_FED.md",
     "compliance",
-    "config/compliance",
-    "config/oscal/README.md",
+    "config",
     "infra",
 )
 DOC_ROOTS = [REPO_ROOT / entry for entry in DOC_SCOPE]

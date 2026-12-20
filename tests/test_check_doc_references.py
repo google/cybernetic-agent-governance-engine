@@ -2402,4 +2402,14 @@ def test_oscal_narrative_dotfile_path_is_validated(tmp_path: Path) -> None:
     assert ("OSCAL File Path", ".roo/rules") in targets
 
 
+def test_doc_scope_covers_all_config_markdown_files() -> None:
+    """Gap class: DOC_SCOPE includes 'config' recursively so future config/**/*.md files are verified."""
+    assert "config" in g9.DOC_SCOPE
+    discovered = {p.relative_to(REPO).as_posix() for p in g9.find_markdown_files()}
+    assert "config/compliance/README.md" in discovered
+    assert "config/oscal/README.md" in discovered
+    assert "config/stpa/README.md" in discovered
+    assert "config/partners/provider_02/schemas/README.md" in discovered
+
+
 # Regression coverage binding: POAM-2026-224, POAM-2026-260
