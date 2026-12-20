@@ -574,4 +574,87 @@ def test_port_forward_staging_rejects_raw_get_credentials_even_with_adc_and_acce
     assert "localhost:8080 reachable" in good_status.stdout
 
 
+@pytest.mark.allow_hermetic_gcloud
+def test_gate_w_operator_sa_rejected_by_default_and_accepted_with_explicit_flag(
+    tmp_path: Path,
+) -> None:
+    bin_dir = tmp_path / "bin"
+    log_file = tmp_path / "gcloud_calls.log"
+    kubeconfig = tmp_path / "op_kubeconfig.yaml"
+    _install_gcloud_stub(bin_dir, log_file)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+        "KUBECONFIG": str(kubeconfig),
+    }
+    env.pop("CLOUDSDK_CORE_ACCOUNT", None)
+    env.pop("CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT", None)
+    operator_sa = f"cage-gate-w-operator@{PROJECT_ID}.iam.gserviceaccount.com"
+
+    # Default allowlist must refuse cage-gate-w-operator (least privilege for live verifier).
+    with pytest.raises(
+        cgw.ConnectGatewayKubeconfigError,
+        match="does not match allowed Connect Gateway verifier identities",
+    ):
+        cgw.configure_connect_gateway_kubeconfig(
+            membership="cage-staging",
+            location="us-central1",
+            project=PROJECT_ID,
+            impersonate_sa=operator_sa,
+            kubeconfig_path=kubeconfig,
+            environ=env,
+        )
+
+    # Opt-in --allow-gate-w-operator permits configuring & verifying the operator kubeconfig.
+    cfg_op = subprocess.run(
+        [
+            sys.executable,
+            str(WRAPPER_SCRIPT),
+            "configure",
+            "--membership=cage-staging",
+            "--location=us-central1",
+            f"--project={PROJECT_ID}",
+            f"--impersonate-service-account={operator_sa}",
+            "--allow-gate-w-operator",
+            f"--kubeconfig={kubeconfig}",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cfg_op.returncode == 0, cfg_op.stderr
+
+    # Default verify must fail closed without --allow-gate-w-operator.
+    verify_default = subprocess.run(
+        [
+            sys.executable,
+            str(WRAPPER_SCRIPT),
+            "verify",
+            f"--kubeconfig={kubeconfig}",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert verify_default.returncode != 0
+
+    verify_op = subprocess.run(
+        [
+            sys.executable,
+            str(WRAPPER_SCRIPT),
+            "verify",
+            "--allow-gate-w-operator",
+            f"--kubeconfig={kubeconfig}",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert verify_op.returncode == 0, verify_op.stderr
+    assert operator_sa in verify_op.stdout
+
+
 # Regression coverage binding: POAM-2026-307, POAM-2026-308, POAM-2026-285

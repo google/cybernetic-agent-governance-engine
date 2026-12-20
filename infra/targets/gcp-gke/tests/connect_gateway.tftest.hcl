@@ -94,6 +94,15 @@ run "staging_enables_connect_gateway_apis_membership_and_verifier_iam" {
     }
   }
 
+  override_resource {
+    target          = google_service_account.gate_w_operator[0]
+    override_during = plan
+    values = {
+      email = "cage-gate-w-operator@connect-gw-test-project.iam.gserviceaccount.com"
+      name  = "projects/connect-gw-test-project/serviceAccounts/cage-gate-w-operator@connect-gw-test-project.iam.gserviceaccount.com"
+    }
+  }
+
   variables {
     live_test_operator_principals = [
       "user:qa-operator@hitl-test.internal",
@@ -143,6 +152,22 @@ run "staging_enables_connect_gateway_apis_membership_and_verifier_iam" {
     )
     error_message = "Staging Connect Gateway must preserve master_authorized_networks_config and enforcing posture while binding roles/gkehub.gatewayAdmin and roles/gkehub.viewer strictly to cage-live-verifier."
   }
+
+  assert {
+    condition = (
+      length(google_service_account.gate_w_operator) == 1 &&
+      google_service_account.gate_w_operator[0].account_id == "cage-gate-w-operator" &&
+      length(kubernetes_role_v1.gate_w_operator_governance_stack) == 1 &&
+      !anytrue([
+        for r in kubernetes_role_v1.gate_w_operator_governance_stack[0].rule :
+        contains(r.resources, "deployments") && length(setintersection(toset(r.verbs), toset(["patch", "update", "delete", "create"]))) > 0
+      ]) &&
+      length(regexall("cage-gate-w-operator@connect-gw-test-project\\.iam\\.gserviceaccount\\.com", helm_release.live_verifier_guard[0].values[0])) == 1 &&
+      yamldecode(helm_release.live_verifier_guard[0].values[0]).lulaJobServiceAccount == "cage-lula-sa" &&
+      yamldecode(helm_release.live_verifier_guard[0].values[0]).gateWOperatorUsername == "cage-gate-w-operator@connect-gw-test-project.iam.gserviceaccount.com"
+    )
+    error_message = "Staging Connect Gateway must provision cage-gate-w-operator with read-only deployments RBAC and symmetric VAP values in live-verifier-guard."
+  }
 }
 
 run "staging_refuses_enabled_connect_gateway_with_empty_principals" {
@@ -188,6 +213,8 @@ run "prod_disables_connect_gateway_by_default" {
       length(google_gke_hub_membership.primary) == 0 &&
       length(google_project_iam_member.live_verifier_connect_gateway_admin) == 0 &&
       length(google_project_iam_member.live_verifier_connect_gateway_viewer) == 0 &&
+      length(google_service_account.gate_w_operator) == 0 &&
+      length(kubernetes_role_v1.gate_w_operator_governance_stack) == 0 &&
       local.kubernetes_provider_host == "https://203.0.113.10" &&
       local.kubernetes_provider_ca_certificate == "test" &&
       output.connect_gateway_membership_id == "" &&

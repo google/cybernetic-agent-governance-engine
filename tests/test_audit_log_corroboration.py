@@ -779,6 +779,14 @@ class TestCallerIsolationAndControlPlaneMutations:
         assert prod_report.corroborated is False
         assert len(prod_report.findings) == 3
 
+        # Without scoped_verifiers (e.g. prod), the same events fail closed.
+        prod_report = verify_audit_corroboration(
+            filter_scoped_live_verifier_probe_entries(allowed_logs, ()),
+            trusted_deployer_principals=[DEPLOYER_SA],
+        )
+        assert prod_report.corroborated is False
+        assert len(prod_report.findings) == 3
+
         # Any persistent workload/configmap/secret/exec mutation by the verifier fails closed.
         forbidden_logs = [
             _admin_activity_log(
@@ -811,6 +819,79 @@ class TestCallerIsolationAndControlPlaneMutations:
         assert [f.code for f in forbidden_report.findings] == [
             "UNAUTHORIZED_CONTROL_PLANE_MUTATION"
         ] * 3
+
+    def test_scoped_gate_w_operator_allows_only_gate_w_and_quiesce_in_non_prod(
+        self,
+    ) -> None:
+        from scripts.verify_audit_corroboration import (
+            filter_scoped_live_verifier_probe_entries,
+        )
+
+        operator = f"cage-gate-w-operator@{PROJECT_ID}.iam.gserviceaccount.com"
+        allowed_logs = [
+            _admin_activity_log(
+                insert_id="op-job-create",
+                service_name="k8s.io",
+                method_name="io.k8s.batch.v1.jobs.create",
+                resource_name="batch/v1/namespaces/governance-stack/jobs/lula-gate-w",
+                principal=operator,
+            ),
+            _admin_activity_log(
+                insert_id="op-cron-patch",
+                service_name="k8s.io",
+                method_name="io.k8s.batch.v1.cronjobs.patch",
+                resource_name="batch/v1/namespaces/governance-stack/cronjobs/lula-audit",
+                principal=operator,
+            ),
+            _admin_activity_log(
+                insert_id="op-scale-patch",
+                service_name="k8s.io",
+                method_name="io.k8s.apps.v1.deployments.scale.patch",
+                resource_name="apps/v1/namespaces/governance-stack/deployments/gateway/scale",
+                principal=operator,
+            ),
+        ]
+        non_prod_report = verify_audit_corroboration(
+            filter_scoped_live_verifier_probe_entries(
+                allowed_logs, (), scoped_operators=[operator]
+            ),
+            trusted_deployer_principals=[DEPLOYER_SA],
+        )
+        assert non_prod_report.corroborated is True, non_prod_report.findings
+
+        # Without scoped_operators (e.g. prod), the same events fail closed.
+        prod_report = verify_audit_corroboration(
+            filter_scoped_live_verifier_probe_entries(allowed_logs, (), ()),
+            trusted_deployer_principals=[DEPLOYER_SA],
+        )
+        assert prod_report.corroborated is False
+        assert len(prod_report.findings) == 3
+
+        # Unscoped Job names or non-scale Deployment patches remain forbidden.
+        unscoped_logs = [
+            _admin_activity_log(
+                insert_id="op-bad-job",
+                service_name="k8s.io",
+                method_name="io.k8s.batch.v1.jobs.create",
+                resource_name="batch/v1/namespaces/governance-stack/jobs/evil-job",
+                principal=operator,
+            ),
+            _admin_activity_log(
+                insert_id="op-bad-deploy",
+                service_name="k8s.io",
+                method_name="io.k8s.apps.v1.deployments.patch",
+                resource_name="apps/v1/namespaces/governance-stack/deployments/gateway",
+                principal=operator,
+            ),
+        ]
+        bad_report = verify_audit_corroboration(
+            filter_scoped_live_verifier_probe_entries(
+                unscoped_logs, (), scoped_operators=[operator]
+            ),
+            trusted_deployer_principals=[DEPLOYER_SA],
+        )
+        assert bad_report.corroborated is False
+        assert len(bad_report.findings) == 2
 
 
 class TestCliAndLiveRunner:

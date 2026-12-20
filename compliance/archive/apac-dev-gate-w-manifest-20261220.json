@@ -1,0 +1,64 @@
+{
+  "schema_version": "1.0",
+  "region": "APAC_MAS",
+  "gcp_region": "asia-southeast1",
+  "gcp_zone": "asia-southeast1-a",
+  "cluster_name": "cage-apac-dev",
+  "git_sha": "987ce6b4f2bdf6f300d9c206dd29805e7b29373f",
+  "verified_utc": "2026-12-20T21:45:00Z",
+  "signing_key_manifest": "trust-anchors/signing-key-manifest-b0a9a0d3e8f9d333.json",
+  "trust_anchor_manifest_sha256": "b0a9a0d3e8f9d3337b2b2dba666dace3f76447443b824a2a0283fe0cbe96f71e",
+  "lula_audit_receipts": [
+    {
+      "run": "phase3_gate_w",
+      "timestamp_utc": "2026-12-20T21:12:00.945Z",
+      "sequence": "0",
+      "record_hash": "82a13d9f225ad739a3a021c1100bf52c7cb1be53178c189bbd46eb95712ff62e",
+      "attestation_content_sha256": "e3939fae65a20137c9f94c0eea1db0788eeee58800f37683129577d34911cb9f",
+      "evaluated_count": 9,
+      "satisfied_count": 6,
+      "failed_count": 0,
+      "insufficient_traffic_count": 0,
+      "insufficient_sample_count": 3,
+      "startup_grace_count": 0,
+      "satisfied_controls": [
+        "lula-validation-aarm-vectors",
+        "lula-validation-flowsignal",
+        "lula-validation-ftra",
+        "lula-validation-iso001-token-quota",
+        "lula-validation-mas-n655-custody",
+        "lula-validation-mas-trm-runtime"
+      ],
+      "insufficient_sample_controls": [
+        "lula-validation-a52",
+        "lula-validation-a53",
+        "lula-validation-a92"
+      ]
+    },
+    {
+      "run": "post_vap_reverification",
+      "timestamp_utc": "2026-12-20T21:28:13.674Z",
+      "sequence": "1",
+      "prev_hash": "82a13d9f225ad739a3a021c1100bf52c7cb1be53178c189bbd46eb95712ff62e",
+      "record_hash": "82aa06b9875fcbcce68ba7b58677cfeb92bbe4af4fa3f2906ba89ab319bd5c75",
+      "attestation_content_sha256": "9a7e3a8650535324b037955a4505611505ca78590da2792b580bd73c290a9c2c",
+      "evaluated_count": 9,
+      "satisfied_count": 6,
+      "failed_count": 0,
+      "insufficient_traffic_count": 0,
+      "insufficient_sample_count": 3,
+      "startup_grace_count": 0
+    }
+  ],
+  "offline_custody_verification": {
+    "ok": true,
+    "citable": true,
+    "posture_status": "staging",
+    "verified_count": 59,
+    "failures": 0,
+    "declared_gaps": 0,
+    "bound_rotations": 0,
+    "non_evidentiary": 0
+  },
+  "ephemeral_teardown_disclosure": "Executed on ephemeral throwaway GCP project cage-apac-20261220, subsequently deleted after archival. Cloud Audit Log corroboration (matched_pairs=56 == checked_artifacts=56, checked_kms_events=178) was verified live at run time and exported before teardown alongside the 59 WORM objects, but neither the ephemeral project's Cloud Audit Logs nor its GCS bucket remain online for external re-query."
+}

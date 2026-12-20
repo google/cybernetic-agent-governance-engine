@@ -499,7 +499,77 @@ def test_large_state_list_does_not_trigger_sigpipe_false_import_or_stage1(
     imports = [c for c in calls if c.startswith("terraform ") and " import " in c]
     assert imports == []
     applies = [c for c in calls if c.startswith("terraform ") and " apply " in c]
-    assert len(applies) == 2
+    assert applies and len(applies) == 2
+
+
+@pytest.mark.allow_hermetic_gcloud
+def test_apac_dev_propagates_region_kms_location_and_binauthz(
+    tmp_path: pathlib.Path,
+) -> None:
+    """deploy_all.sh --env apac-dev must pass ENVIRONMENT=dev, KMS_LOCATION=asia-southeast1, and --enable-binauthz."""
+    root = tmp_path / "repo"
+    shutil.copytree(
+        _GKE_DIR,
+        root / "infra" / "targets" / "gcp-gke",
+        ignore=shutil.ignore_patterns(
+            ".terraform",
+            "*.tfstate*",
+            "*.auto.tfvars",
+            "tfplan",
+            "image_digests.*.tfvars.json",
+        ),
+    )
+    shutil.copy2(_REPO_ROOT / "deploy_all.sh", root / "deploy_all.sh")
+    (root / "scripts").mkdir()
+    for script_name in (
+        "render_image_digests.sh",
+        "build_images.sh",
+        "bootstrap_gcp_project.sh",
+    ):
+        src_script = _REPO_ROOT / "scripts" / script_name
+        if src_script.is_file():
+            shutil.copy2(src_script, root / "scripts" / script_name)
+
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for name, body in (("terraform", _TERRAFORM_STUB), ("gcloud", _GCLOUD_STUB)):
+        stub = stubs / name
+        stub.write_text(body)
+        stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+
+    env = {
+        "PATH": f"{stubs}{os.pathsep}/usr/bin{os.pathsep}/bin",
+        "HOME": str(tmp_path),
+        "STUB_LOG": str(tmp_path / "calls.log"),
+        "TF_VAR_project_id": "proj-x",
+    }
+    deploy_sh = (root / "deploy_all.sh").read_text(encoding="utf-8")
+    assert 'ENVIRONMENT="$_tier" KMS_LOCATION="$_build_kms_loc"' in deploy_sh
+    assert "--enable-binauthz" in deploy_sh
+    assert "--tf-var-file" in deploy_sh
+
+    result = subprocess.run(
+        [
+            "bash",
+            str(root / "deploy_all.sh"),
+            "--target",
+            "gcp-gke",
+            "--env",
+            "apac-dev",
+            "--image-sha=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+            "--auto-approve",
+        ],
+        cwd=root,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "DEV MODE" in result.stdout
+    assert "apac-dev.tfvars" in result.stdout
+    assert "cage/gcp-gke/cage-apac-dev/" in result.stdout
 
 
 # Regression coverage binding: POAM-2026-207

@@ -329,9 +329,12 @@ resource "helm_release" "live_verifier_guard" {
 
   values = [yamlencode({
     verifierUsername         = google_service_account.live_verifier[0].email
+    gateWOperatorUsername    = local.connect_gateway_enabled ? google_service_account.gate_w_operator[0].email : ""
     governanceNamespace      = module.namespace.name
     allowedJobServiceAccount = local.ksa_advisor
+    lulaJobServiceAccount    = local.ksa_lula
     templateSha256           = filesha256("${path.module}/charts/live-verifier-guard/templates/live-verifier-guard.yaml")
+    operatorTemplateSha256   = filesha256("${path.module}/charts/live-verifier-guard/templates/gate-w-operator-guard.yaml")
   })]
 
   depends_on = [

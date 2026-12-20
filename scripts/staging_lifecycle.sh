@@ -65,7 +65,7 @@ RESET='\033[0m'
 # ─── Parse arguments ──────────────────────────────────────────────────────────
 SKIP_PROVISION=false; SKIP_LULA=false; SKIP_POSTURE=false
 SKIP_LIVE_SWEEP=false; SKIP_TELEMETRY=false
-SKIP_REBUILD=false; NO_DESTROY=false; FRESH_PROJECT=false; USE_CONNECT_GATEWAY="${CAGE_USE_CONNECT_GATEWAY:-false}"
+SKIP_REBUILD=false; NO_DESTROY=false; KEEP_ON_FAILURE=false; FRESH_PROJECT=false; USE_CONNECT_GATEWAY="${CAGE_USE_CONNECT_GATEWAY:-false}"
 # Shared-legacy escape hatch ONLY (F-95 Decision 6 langfuse-events-* 2033-09-27 lock);
 # never use on clean throwaway projects or to excuse orphaned liens with no legacy bucket.
 ALLOW_LEGACY_LIEN_SURVIVOR=false
@@ -73,6 +73,11 @@ ENABLE_E2E_ADVISOR=false; ALLOW_PARTNER_OUTAGE=false; CERTIFICATION_MODE="${CERT
 ARCHIVE_DIR="${CAGE_GATE_W_ARCHIVE_DIR:-}"
 PROJECT_ID="${GOOGLE_CLOUD_PROJECT:-}"
 BILLING_ACCOUNT_ID="${BILLING_ACCOUNT_ID:-}"
+TF_ENV="${CAGE_TF_ENV:-staging}"
+INFERENCE_BACKEND_OVERRIDE="${CAGE_INFERENCE_BACKEND_OVERRIDE:-}"
+REGION_EXPLICIT=false; [[ -n "${GOOGLE_CLOUD_LOCATION:-}" ]] && REGION_EXPLICIT=true
+ZONE_EXPLICIT=false; [[ -n "${GOOGLE_CLOUD_ZONE:-}" ]] && ZONE_EXPLICIT=true
+CAGE_REGION_EXPLICIT=false; [[ -n "${CAGE_DEPLOYMENT_REGION:-}" ]] && CAGE_REGION_EXPLICIT=true
 REGION="${GOOGLE_CLOUD_LOCATION:-us-central1}"; ZONE="${GOOGLE_CLOUD_ZONE:-${REGION}-a}"
 
 usage() {
@@ -87,6 +92,10 @@ Options:
                                langfuse-events-* bucket (2033-09-27 lock) + lien; refused unless present
   --billing-account=<id>       Billing account ID to link when creating a fresh project
   --project=<id>               GCP project ID (default: \$GOOGLE_CLOUD_PROJECT)
+  --profile=<name>             Terraform profile name in infra/targets/gcp-gke/<name>.tfvars (default: staging)
+  --tf-env=<name>              Alias for --profile=<name>
+  --region=<region>            Override GCP region from profile (default: profile region or us-central1)
+  --inference-backend=<mode>   Override profile inference_backend (none|vllm|stub)
   --evidence-project=<id>      Dedicated persistent GCP project ID for WORM evidence custody
   --certification              Enable Gate W certification mode (2,555-day WORM lock; requires --evidence-project=<id>)
   --archive-dir=<path>         Output directory for Gate W archive & manifest.json (default: artifacts/w-run-<UTC>)
@@ -100,6 +109,7 @@ Options:
   --skip-telemetry             Skip Phase 5 GMP timeSeries.list, /v1/evidence/verify, and AS-6 hook
   --skip-rebuild               Skip Phase 6 Stages 4–5 (--import-state + clean rebuild)
   --no-destroy                 Skip Phase 6 teardown (still exits non-zero on gate failure)
+  --keep-on-failure            Preserve cluster instead of running Phase 6 teardown if any gate fails
   -h, --help                   Show this help message
 EOF
 }
@@ -113,12 +123,19 @@ while [[ $# -gt 0 ]]; do
     --skip-telemetry) SKIP_TELEMETRY=true; shift ;;
     --skip-rebuild) SKIP_REBUILD=true; shift ;;
     --no-destroy) NO_DESTROY=true; shift ;;
+    --keep-on-failure) KEEP_ON_FAILURE=true; shift ;;
     --fresh-project) FRESH_PROJECT=true; shift ;;
     --allow-legacy-lien-survivor) ALLOW_LEGACY_LIEN_SURVIVOR=true; shift ;;
     --enable-e2e-advisor) ENABLE_E2E_ADVISOR=true; shift ;;
     --connect-gateway) USE_CONNECT_GATEWAY=true; shift ;;
     --allow-partner-outage) ALLOW_PARTNER_OUTAGE=true; shift ;;
     --certification) CERTIFICATION_MODE=true; shift ;;
+    --profile=*|--tf-env=*) TF_ENV="${1#*=}"; shift ;;
+    --profile|--tf-env) TF_ENV="${2:-}"; shift 2 ;;
+    --region=*) REGION="${1#*=}"; REGION_EXPLICIT=true; [[ "$ZONE_EXPLICIT" == "false" ]] && ZONE="${REGION}-a"; shift ;;
+    --region) REGION="${2:-}"; REGION_EXPLICIT=true; [[ "$ZONE_EXPLICIT" == "false" ]] && ZONE="${REGION}-a"; shift 2 ;;
+    --inference-backend=*) INFERENCE_BACKEND_OVERRIDE="${1#*=}"; shift ;;
+    --inference-backend) INFERENCE_BACKEND_OVERRIDE="${2:-}"; shift 2 ;;
     --evidence-project=*) EVIDENCE_PROJECT_ID="${1#*=}"; shift ;;
     --evidence-project) EVIDENCE_PROJECT_ID="${2:-}"; shift 2 ;;
     --archive-dir=*) ARCHIVE_DIR="${1#*=}"; shift ;;
@@ -181,11 +198,72 @@ if [[ -z "$PROJECT_ID" ]]; then
   exit 1
 fi
 
+PROFILE_VAR_FILE="$REPO_ROOT/infra/targets/gcp-gke/${TF_ENV}.tfvars"
+if [[ ! -f "$PROFILE_VAR_FILE" ]]; then
+  error "Terraform profile not found: ${PROFILE_VAR_FILE}"
+  exit 1
+fi
+_profile_env="$(
+  python3 - "$PROFILE_VAR_FILE" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+txt = Path(sys.argv[1]).read_text(encoding="utf-8")
+def _get(key: str, default: str = "") -> str:
+    m = re.search(rf"^\s*{re.escape(key)}\s*=\s*(?:\"([^\"]*)\"|([^\s#\"]+))", txt, re.MULTILINE)
+    if not m:
+        return default
+    return m.group(1) if m.group(1) is not None else m.group(2)
+
+env = _get("environment", "staging")
+enforce_dev = _get("enforce_in_dev", "false").lower() == "true"
+enable_binauthz = _get("enable_binary_authorization", "true" if env != "dev" else "false")
+region = _get("region", "us-central1")
+zone = _get("zone", f"{region}-a")
+cluster_name = _get("cluster_name", f"cage-{env}")
+cage_region = _get("cage_deployment_region", "US_FED")
+cage_env_eff = "staging" if (env == "dev" and enforce_dev) else env
+
+print("\t".join((
+    env,
+    "true" if enforce_dev else "false",
+    "true" if enable_binauthz.lower() == "true" else "false",
+    region,
+    zone,
+    cluster_name,
+    cage_region,
+    cage_env_eff,
+)))
+PY
+)"
+IFS=$'\t' read -r \
+  PROFILE_ENVIRONMENT \
+  PROFILE_ENFORCE_IN_DEV \
+  PROFILE_ENABLE_BINAUTHZ \
+  PROFILE_REGION \
+  PROFILE_ZONE \
+  PROFILE_CLUSTER_NAME \
+  PROFILE_CAGE_REGION \
+  CAGE_ENV_EFFECTIVE <<< "$_profile_env"
+if [[ "$REGION_EXPLICIT" == "false" && -n "$PROFILE_REGION" ]]; then
+  REGION="$PROFILE_REGION"
+  if [[ "$ZONE_EXPLICIT" == "false" && -n "$PROFILE_ZONE" ]]; then
+    ZONE="$PROFILE_ZONE"
+  elif [[ "$ZONE_EXPLICIT" == "false" ]]; then
+    ZONE="${REGION}-a"
+  fi
+fi
+if [[ "$CAGE_REGION_EXPLICIT" == "false" && -n "$PROFILE_CAGE_REGION" ]]; then
+  export CAGE_DEPLOYMENT_REGION="$PROFILE_CAGE_REGION"
+fi
+
 export CLOUDSDK_CORE_PROJECT="$PROJECT_ID"
 export GOOGLE_CLOUD_PROJECT="$PROJECT_ID"
 export GOOGLE_CLOUD_LOCATION="$REGION"
 export TF_VAR_project_id="$PROJECT_ID"
 export TF_VAR_region="$REGION"
+export TF_VAR_zone="$ZONE"
 export TF_VAR_registry_url=""
 unset REGISTRY_URL || true
 # Keep direct `terraform plan` (run_zero_drift_plan) and `terraform destroy`
@@ -215,7 +293,7 @@ DOTENV_SHIELD_PATH=""
 LIVE_ENV_FILE="$(mktemp "${TMPDIR:-/tmp}/cage-live-env-XXXXXX")"
 chmod 600 "$LIVE_ENV_FILE"
 
-python3 - "$REPO_ROOT/.env" "$LIVE_ENV_FILE" "$PROJECT_ID" "$REGION" "$EFFECTIVE_EVIDENCE_PROJECT_ID" <<'PY'
+python3 - "$REPO_ROOT/.env" "$LIVE_ENV_FILE" "$PROJECT_ID" "$REGION" "$EFFECTIVE_EVIDENCE_PROJECT_ID" "$PROFILE_ENVIRONMENT" "$CAGE_ENV_EFFECTIVE" <<'PY'
 from pathlib import Path
 import sys
 
@@ -224,6 +302,8 @@ dst_env = Path(sys.argv[2])
 project_id = sys.argv[3]
 region = sys.argv[4]
 evidence_project_id = sys.argv[5]
+profile_env = sys.argv[6]
+cage_env_eff = sys.argv[7]
 
 override_keys = {
     "GOOGLE_CLOUD_PROJECT",
@@ -257,9 +337,9 @@ lines.extend(
     [
         f"GOOGLE_CLOUD_PROJECT={project_id}",
         f"GOOGLE_CLOUD_LOCATION={region}",
-        "CAGE_ENV=staging",
-        f"EVIDENCE_ARCHIVE_BUCKET={evidence_project_id}-evidence-worm-staging",
-        f"KMS_GOVERNANCE_KEY=projects/{project_id}/locations/{region}/keyRings/cage-signing-staging/cryptoKeys/gateway-seal/cryptoKeyVersions/1",
+        f"CAGE_ENV={cage_env_eff}",
+        f"EVIDENCE_ARCHIVE_BUCKET={evidence_project_id}-evidence-worm-{profile_env}",
+        f"KMS_GOVERNANCE_KEY=projects/{project_id}/locations/{region}/keyRings/cage-signing-{profile_env}/cryptoKeys/gateway-seal/cryptoKeyVersions/1",
         "LANGFUSE_HOST=http://localhost:3000", "LANGFUSE_COMPLIANCE_HOST=http://localhost:3001",
         "LANGFUSE_PROJECT_ID=cybernetic-governance",
         "LANGFUSE_COMPLIANCE_PROJECT_ID=cage-compliance",
@@ -271,11 +351,110 @@ lines.extend(
 dst_env.write_text("\n".join(lines) + "\n", encoding="utf-8")
 PY
 
+if [[ -z "$ARCHIVE_DIR" ]]; then
+  ARCHIVE_DIR="$REPO_ROOT/artifacts/w-run-$(date -u +%Y%m%dT%H%M%SZ)"
+fi
+mkdir -p "$ARCHIVE_DIR/lula" "$ARCHIVE_DIR/worm"
+FRESH_ALERT_OVERRIDES_FILE=""
+if [[ "$FRESH_PROJECT" == "true" ]]; then
+  FRESH_ALERT_OVERRIDES_FILE="$ARCHIVE_DIR/fresh-project-alert-overrides.tfvars.json"
+  _fresh_overrides_env="$(
+    python3 - "$FRESH_ALERT_OVERRIDES_FILE" "$PROJECT_ID" "$PROFILE_ENVIRONMENT" <<'PY'
+import base64
+import json
+import os
+import secrets
+import sys
+from pathlib import Path
+
+out_path = Path(sys.argv[1])
+project_id = sys.argv[2]
+prof_env = sys.argv[3]
+
+existing: dict[str, object] = {}
+if out_path.is_file():
+    try:
+        loaded = json.loads(out_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            existing = loaded
+    except Exception:
+        existing = {}
+
+lf_pub = (os.environ.get("TF_VAR_langfuse_public_key") or os.environ.get("LANGFUSE_PUBLIC_KEY") or str(existing.get("langfuse_public_key") or "")).strip()
+lf_sec = (os.environ.get("TF_VAR_langfuse_secret_key") or os.environ.get("LANGFUSE_SECRET_KEY") or str(existing.get("langfuse_secret_key") or "")).strip()
+lf_comp_pub = (os.environ.get("TF_VAR_langfuse_compliance_public_key") or os.environ.get("LANGFUSE_COMPLIANCE_PUBLIC_KEY") or str(existing.get("langfuse_compliance_public_key") or "")).strip()
+lf_comp_sec = (os.environ.get("TF_VAR_langfuse_compliance_secret_key") or os.environ.get("LANGFUSE_COMPLIANCE_SECRET_KEY") or str(existing.get("langfuse_compliance_secret_key") or "")).strip()
+gov_salt = (os.environ.get("TF_VAR_governance_salt") or os.environ.get("GOVERNANCE_SALT") or str(existing.get("governance_salt") or "")).strip()
+
+if not lf_pub:
+    lf_pub = f"pk-lf-{secrets.token_hex(16)}"
+if not lf_sec:
+    lf_sec = f"sk-lf-{secrets.token_hex(16)}"
+if not lf_comp_pub or lf_comp_pub == lf_pub:
+    lf_comp_pub = f"pk-lf-{secrets.token_hex(16)}"
+if not lf_comp_sec or lf_comp_sec == lf_sec:
+    lf_comp_sec = f"sk-lf-{secrets.token_hex(16)}"
+if not gov_salt:
+    gov_salt = secrets.token_hex(32)
+
+otlp_b64 = base64.b64encode(f"{lf_pub}:{lf_sec}".encode("utf-8")).decode("ascii")
+payload = {
+    "alert_pubsub_topic": f"projects/{project_id}/topics/cage-{prof_env}-alerts",
+    "alert_verify_pubsub_subscription": f"cage-{prof_env}-alerts-verify",
+    "alert_notification_channels": [
+        {
+            "display_name": f"cage-{prof_env}-alerts-pubsub",
+            "type": "pubsub",
+        }
+    ],
+    "governance_salt": gov_salt,
+    "langfuse_public_key": lf_pub,
+    "langfuse_secret_key": lf_sec,
+    "langfuse_compliance_public_key": lf_comp_pub,
+    "langfuse_compliance_secret_key": lf_comp_sec,
+    "otel_exporter_otlp_headers": f"Authorization=Basic {otlp_b64}",
+}
+out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+os.chmod(out_path, 0o600)
+
+print("\t".join((lf_pub, lf_sec, lf_comp_pub, lf_comp_sec, gov_salt)))
+PY
+  )"
+  IFS=$'\t' read -r \
+    LANGFUSE_PUBLIC_KEY \
+    LANGFUSE_SECRET_KEY \
+    LANGFUSE_COMPLIANCE_PUBLIC_KEY \
+    LANGFUSE_COMPLIANCE_SECRET_KEY \
+    GOVERNANCE_SALT <<< "$_fresh_overrides_env"
+  export \
+    LANGFUSE_PUBLIC_KEY \
+    LANGFUSE_SECRET_KEY \
+    LANGFUSE_COMPLIANCE_PUBLIC_KEY \
+    LANGFUSE_COMPLIANCE_SECRET_KEY \
+    GOVERNANCE_SALT
+  export TF_VAR_langfuse_public_key="$LANGFUSE_PUBLIC_KEY"
+  export TF_VAR_langfuse_secret_key="$LANGFUSE_SECRET_KEY"
+  export TF_VAR_langfuse_compliance_public_key="$LANGFUSE_COMPLIANCE_PUBLIC_KEY"
+  export TF_VAR_langfuse_compliance_secret_key="$LANGFUSE_COMPLIANCE_SECRET_KEY"
+  export TF_VAR_governance_salt="$GOVERNANCE_SALT"
+  {
+    printf 'LANGFUSE_PUBLIC_KEY=%s\n' "$LANGFUSE_PUBLIC_KEY"
+    printf 'LANGFUSE_SECRET_KEY=%s\n' "$LANGFUSE_SECRET_KEY"
+    printf 'LANGFUSE_COMPLIANCE_PUBLIC_KEY=%s\n' "$LANGFUSE_COMPLIANCE_PUBLIC_KEY"
+    printf 'LANGFUSE_COMPLIANCE_SECRET_KEY=%s\n' "$LANGFUSE_COMPLIANCE_SECRET_KEY"
+    printf 'GOVERNANCE_SALT=%s\n' "$GOVERNANCE_SALT"
+  } >> "$LIVE_ENV_FILE"
+  export CAGE_TF_IMPORT_EXTRA_VARS_FILE="$FRESH_ALERT_OVERRIDES_FILE"
+fi
+
 DEPLOY_EXTRA_ARGS=(
   "--var" "project_id=${PROJECT_ID}"
   "--var" "region=${REGION}"
+  "--var" "zone=${ZONE}"
   "--var" "registry_url="
 )
+[[ -n "$INFERENCE_BACKEND_OVERRIDE" ]] && DEPLOY_EXTRA_ARGS+=("--var" "inference_backend=${INFERENCE_BACKEND_OVERRIDE}")
+[[ -n "$FRESH_ALERT_OVERRIDES_FILE" ]] && DEPLOY_EXTRA_ARGS+=("--var-file=${FRESH_ALERT_OVERRIDES_FILE}")
 [[ "$CERTIFICATION_MODE" == "true" ]] && DEPLOY_EXTRA_ARGS+=("--var" "certification_mode=true")
 [[ -n "${TF_VAR_evidence_project_id:-}" ]] && DEPLOY_EXTRA_ARGS+=("--var" "evidence_project_id=${TF_VAR_evidence_project_id}")
 [[ -n "${TF_VAR_require_separate_evidence_project:-}" ]] && DEPLOY_EXTRA_ARGS+=("--var" "require_separate_evidence_project=${TF_VAR_require_separate_evidence_project}")
@@ -302,10 +481,6 @@ if [[ "$ENABLE_E2E_ADVISOR" == "true" ]]; then
   fi
 fi
 
-if [[ -z "$ARCHIVE_DIR" ]]; then
-  ARCHIVE_DIR="$REPO_ROOT/artifacts/w-run-$(date -u +%Y%m%dT%H%M%SZ)"
-fi
-mkdir -p "$ARCHIVE_DIR/lula" "$ARCHIVE_DIR/worm"
 PYTEST_SUITES_JSONL="$ARCHIVE_DIR/pytest-suites.jsonl"
 : > "$PYTEST_SUITES_JSONL"
 
@@ -334,6 +509,7 @@ stop_staging_port_forward() {
   if [[ "$PORT_FORWARD_ACTIVE" == "true" && -x "$REPO_ROOT/scripts/port_forward_staging.sh" ]]; then
     "$REPO_ROOT/scripts/port_forward_staging.sh" --stop >/dev/null 2>&1 || true
     PORT_FORWARD_ACTIVE=false
+    unset COMPLIANCE_BRIDGE_URL || true
   fi
 }
 
@@ -560,6 +736,8 @@ PY
 }
 
 LIVE_VERIFIER_SA="${CAGE_LIVE_VERIFIER_SA:-cage-live-verifier@${PROJECT_ID}.iam.gserviceaccount.com}"
+GATE_W_OPERATOR_SA="${CAGE_GATE_W_OPERATOR_SA:-cage-gate-w-operator@${PROJECT_ID}.iam.gserviceaccount.com}"
+GATE_W_OPERATOR_KUBECONFIG=""
 LIVE_VERIFIER_ADC_FILE=""
 EFFECTIVE_LIVE_VERIFIER_SA="${CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT:-}"
 LIVE_VERIFIER_READY=false
@@ -676,17 +854,59 @@ on_lifecycle_exit() {
   local rc=$?
   restore_shielded_dotenv
   stop_staging_port_forward
-  rm -f "${LIVE_ENV_FILE:-}" "${LIVE_VERIFIER_ADC_FILE:-}"; [[ -z "${CAGE_E2E_KEY_FILE:-}" ]] && rm -f "${E2E_KEY_FILE:-}" || true
+  rm -f "${LIVE_ENV_FILE:-}" "${LIVE_VERIFIER_ADC_FILE:-}" "${GATE_W_OPERATOR_KUBECONFIG:-}"; [[ -z "${CAGE_E2E_KEY_FILE:-}" ]] && rm -f "${E2E_KEY_FILE:-}" || true
   [[ -z "${CAGE_E2E_WEBAUTHN_PRIVATE_KEYS_FILE:-}" ]] && rm -f "${E2E_WEBAUTHN_KEY_FILE:-}" || true
   write_gate_w_archive_manifest "$rc"
 }
 trap on_lifecycle_exit EXIT
+
+run_operator_kubectl() {
+  if [[ "$USE_CONNECT_GATEWAY" == "true" && -n "${GATE_W_OPERATOR_KUBECONFIG:-}" && -f "${GATE_W_OPERATOR_KUBECONFIG}" ]]; then
+    kubectl --kubeconfig="$GATE_W_OPERATOR_KUBECONFIG" "$@"
+  else
+    kubectl "$@"
+  fi
+}
+
+resolve_internal_bridge_token() {
+  if [[ -n "${COMPLIANCE_BRIDGE_INTERNAL_TOKEN:-}" ]]; then
+    return 0
+  fi
+  local _tok=""
+  _tok="$(run_operator_kubectl get secret compliance-bridge-secrets -n "$NAMESPACE" -o jsonpath='{.data.CAGE_INTERNAL_TOKEN}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+  if [[ -n "$_tok" ]]; then
+    export COMPLIANCE_BRIDGE_INTERNAL_TOKEN="$_tok"
+    if [[ -n "${LIVE_ENV_FILE:-}" && -f "${LIVE_ENV_FILE}" ]]; then
+      python3 - "$LIVE_ENV_FILE" "$_tok" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+tok = sys.argv[2]
+lines = [ln for ln in p.read_text(encoding="utf-8").splitlines() if not ln.startswith("COMPLIANCE_BRIDGE_INTERNAL_TOKEN=")]
+lines.append(f"COMPLIANCE_BRIDGE_INTERNAL_TOKEN={tok}")
+p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+PY
+    fi
+  fi
+  unset _tok
+}
 
 start_staging_port_forward() {
   if [[ "$PORT_FORWARD_ACTIVE" == "false" && -x "$REPO_ROOT/scripts/port_forward_staging.sh" ]]; then
     info "Starting staging port-forward tunnels..."
     if "$REPO_ROOT/scripts/port_forward_staging.sh" --force; then
       PORT_FORWARD_ACTIVE=true
+      if [[ -s /tmp/pf_staging_pids.txt ]]; then
+        local _pf_wait=0
+        while (( _pf_wait < 20 )); do
+          if python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3002/health', timeout=2)" >/dev/null 2>&1; then
+            export COMPLIANCE_BRIDGE_URL="${COMPLIANCE_BRIDGE_URL:-http://localhost:3002}"
+            break
+          fi
+          sleep 1
+          ((_pf_wait++)) || true
+        done
+      fi
     else
       warn "scripts/port_forward_staging.sh returned non-zero; relying on explicit service URLs / kubectl exec."
     fi
@@ -710,12 +930,15 @@ resolve_digests_file() {
 build_tf_var_args() {
   resolve_digests_file
   TF_VAR_ARGS=(
-    "-var-file=staging.tfvars"
+    "-var-file=${TF_ENV}.tfvars"
     "-var=project_id=${PROJECT_ID}"
     "-var=region=${REGION}"
+    "-var=zone=${ZONE}"
     "-var=registry_url="
     "-var=cage_deployment_region=${CAGE_DEPLOYMENT_REGION:-US_FED}"
   )
+  [[ -n "$INFERENCE_BACKEND_OVERRIDE" ]] && TF_VAR_ARGS+=("-var=inference_backend=${INFERENCE_BACKEND_OVERRIDE}")
+  [[ -n "$FRESH_ALERT_OVERRIDES_FILE" ]] && TF_VAR_ARGS+=("-var-file=${FRESH_ALERT_OVERRIDES_FILE}")
   [[ "$CERTIFICATION_MODE" == "true" ]] && TF_VAR_ARGS+=("-var=certification_mode=true")
   [[ -n "${TF_VAR_evidence_project_id:-}" ]] && TF_VAR_ARGS+=("-var=evidence_project_id=${TF_VAR_evidence_project_id}")
   [[ -n "${TF_VAR_require_separate_evidence_project:-}" ]] && TF_VAR_ARGS+=("-var=require_separate_evidence_project=${TF_VAR_require_separate_evidence_project}")
@@ -749,7 +972,7 @@ run_hermetic_region_pytest() {
   local rc=0
   set +e
   run_pytest_require_passed "$label" \
-    env -u GATEWAY_URL CAGE_DEPLOYMENT_REGION="$region_val" uv run pytest "$REPO_ROOT/tests/" -m "$marker" -v --tb=short
+    env -u GATEWAY_URL -u COMPLIANCE_BRIDGE_URL CAGE_DEPLOYMENT_REGION="$region_val" uv run pytest "$REPO_ROOT/tests/" -m "$marker" -v --tb=short
   rc=$?
   set -e
   restore_shielded_dotenv
@@ -1292,22 +1515,23 @@ if [[ "$FRESH_PROJECT" == "true" && "$SKIP_PROVISION" == "false" ]]; then
   echo -e "${CYAN}╚══════════════════════════════════════════════════════════════════╝${RESET}"
   echo ""
 
-  if gcloud projects describe "$PROJECT_ID" >/dev/null 2>&1; then
+  if gcloud projects describe "$PROJECT_ID" --quiet </dev/null >/dev/null 2>&1; then
     info "Project '$PROJECT_ID' already exists — capturing pre-Phase-0 inventory snapshot..."
-    _pre_services="$(gcloud services list --enabled --project="$PROJECT_ID" --format='value(config.name)' 2>/dev/null || true)"
-    _pre_buckets="$(gcloud storage buckets list --project="$PROJECT_ID" --format='value(name)' 2>/dev/null || true)"
-    _pre_repos="$(gcloud artifacts repositories list --project="$PROJECT_ID" --format='value(name)' 2>/dev/null || true)"
-    _pre_keyrings="$(gcloud kms keyrings list --location="$REGION" --project="$PROJECT_ID" --format='value(name)' 2>/dev/null || true)"
-    _pre_attestors="$(gcloud container binauthz attestors list --project="$PROJECT_ID" --format='value(name)' 2>/dev/null || true)"
-    _pre_sas="$(gcloud iam service-accounts list --project="$PROJECT_ID" --format='value(email)' 2>/dev/null || true)"
-    _pre_clusters="$(gcloud container clusters list --project="$PROJECT_ID" --format='value(name)' 2>/dev/null || true)"
-    _pre_sql="$(gcloud sql instances list --project="$PROJECT_ID" --format='value(name)' 2>/dev/null || true)"
-    _pre_vpcs="$(gcloud compute networks list --project="$PROJECT_ID" --format='value(name)' 2>/dev/null || true)"
+    _pre_services="$(gcloud services list --enabled --project="$PROJECT_ID" --format='value(config.name)' --quiet </dev/null 2>/dev/null || true)"
+    _pre_buckets="$(gcloud storage buckets list --project="$PROJECT_ID" --format='value(name)' --quiet </dev/null 2>/dev/null || true)"
+    _pre_repos="$(gcloud artifacts repositories list --project="$PROJECT_ID" --format='value(name)' --quiet </dev/null 2>/dev/null || true)"
+    _pre_keyrings="$(gcloud kms keyrings list --location="$REGION" --project="$PROJECT_ID" --format='value(name)' --quiet </dev/null 2>/dev/null || true)"
+    _pre_attestors="$(gcloud container binauthz attestors list --project="$PROJECT_ID" --format='value(name)' --quiet </dev/null 2>/dev/null || true)"
+    _pre_sas="$(gcloud iam service-accounts list --project="$PROJECT_ID" --format='value(email)' --quiet </dev/null 2>/dev/null || true)"
+    _pre_clusters="$(gcloud container clusters list --project="$PROJECT_ID" --format='value(name)' --quiet </dev/null 2>/dev/null || true)"
+    _pre_sql="$(gcloud sql instances list --project="$PROJECT_ID" --format='value(name)' --quiet </dev/null 2>/dev/null || true)"
+    _pre_vpcs="$(gcloud compute networks list --project="$PROJECT_ID" --format='value(name)' --quiet </dev/null 2>/dev/null || true)"
     FRESH_PROJECT_TARGET_MODE="$(
       PRE_INV_OUT="$PRE_RUN_INVENTORY_JSON" \
       PRE_INV_PROJECT="$PROJECT_ID" \
       PRE_INV_EVIDENCE_PROJECT="${TF_VAR_evidence_project_id:-$PROJECT_ID}" \
       PRE_INV_REGION="$REGION" \
+      PRE_INV_PROFILE_ENV="$PROFILE_ENVIRONMENT" \
       PRE_INV_SERVICES="$_pre_services" \
       PRE_INV_BUCKETS="$_pre_buckets" \
       PRE_INV_REPOS="$_pre_repos" \
@@ -1344,7 +1568,7 @@ kms_keys = sorted({
     for kr in keyrings
     for k in _gcloud(["kms", "keys", "list", f"--keyring={kr}", f"--location={region}", f"--project={proj}", "--format=value(name)"])
 })
-worm_objs = [o for o in _gcloud(["storage", "ls", f"gs://{ev_proj}-evidence-worm-staging/evidence-stream/**", f"--project={ev_proj}"]) if not o.endswith("/:")]
+worm_objs = [o for o in _gcloud(["storage", "ls", f"gs://{ev_proj}-evidence-worm-{os.environ.get('PRE_INV_PROFILE_ENV', 'staging')}/evidence-stream/**", f"--project={ev_proj}"]) if not o.endswith("/:")]
 attestors = [a for a in _lines("PRE_INV_ATTESTORS") if a != "built-by-cloud-build"]
 custom_sas = [sa for sa in _lines("PRE_INV_SAS") if sa.endswith(f"@{proj}.iam.gserviceaccount.com")]
 clusters = _lines("PRE_INV_CLUSTERS")
@@ -1416,10 +1640,13 @@ PY
   fi
 
   info "Running clean-project bootstrap script..."
+  _phase0_bootstrap_flags=("--bootstrap-alerts")
+  [[ "$PROFILE_ENABLE_BINAUTHZ" == "true" ]] && _phase0_bootstrap_flags+=("--enable-binauthz")
   bash "$REPO_ROOT/scripts/bootstrap_gcp_project.sh" \
     --project="$PROJECT_ID" \
-    --env="staging" \
-    --region="$REGION"
+    --env="$PROFILE_ENVIRONMENT" \
+    --region="$REGION" \
+    "${_phase0_bootstrap_flags[@]}"
 fi
 
 # PF5: Ensure control-plane authorized_networks is populated so staging compliance
@@ -1438,16 +1665,16 @@ fi
 # ─── Phase 1: Provision + Zero-Drift Read-Back ────────────────────────────────
 echo ""
 echo -e "${CYAN}╔══════════════════════════════════════════════════════════════════╗${RESET}"
-echo -e "${CYAN}║  Phase 1: Provisioning staging + zero-drift read-back            ║${RESET}"
+echo -e "${CYAN}║  Phase 1: Provisioning ${TF_ENV} (${PROFILE_CLUSTER_NAME}) + zero-drift     ║${RESET}"
 echo -e "${CYAN}╚══════════════════════════════════════════════════════════════════╝${RESET}"
 echo ""
-if [[ "$FRESH_PROJECT" == "true" && "$SKIP_PROVISION" == "false" && -z "${TF_VAR_evidence_previous_chain_head_hash:-}" ]]; then _anchor_script="${CAGE_WORM_ANCHOR_SCRIPT:-$REPO_ROOT/scripts/read_worm_chain_anchor.py}"; if [[ -f "$_anchor_script" ]]; then _anchor_py="$REPO_ROOT/.venv/bin/python"; [[ -x "$_anchor_py" ]] || _anchor_py="python3"; _pre_worm_exp="$(CAGE_DEPLOYMENT_REGION="${CAGE_DEPLOYMENT_REGION:-US_FED}" GOOGLE_API_USE_CLIENT_CERTIFICATE=false "$_anchor_py" "$_anchor_script" --gcs-bucket="${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-staging" --gcs-project="${TF_VAR_evidence_project_id:-$PROJECT_ID}" --kms-key="projects/${PROJECT_ID}/locations/${REGION}/keyRings/cage-signing-staging/cryptoKeys/compliance-evidence/cryptoKeyVersions/1" --pre-run-inventory="$PRE_RUN_INVENTORY_JSON" --all-streams --if-exists --format=export)" || exit 1; eval "$_pre_worm_exp"; fi; fi
-if [[ "$SKIP_PROVISION" == "false" ]]; then info "Deploying staging with full security posture..."
-if ! "$REPO_ROOT/deploy_all.sh" --target gcp-gke --env staging --auto-approve ${DEPLOY_EXTRA_ARGS[@]+"${DEPLOY_EXTRA_ARGS[@]}"}; then
-  error "Staging provision failed. Check Terraform output above."
+if [[ "$FRESH_PROJECT" == "true" && "$SKIP_PROVISION" == "false" && -z "${TF_VAR_evidence_previous_chain_head_hash:-}" ]]; then _anchor_script="${CAGE_WORM_ANCHOR_SCRIPT:-$REPO_ROOT/scripts/read_worm_chain_anchor.py}"; if [[ -f "$_anchor_script" ]]; then _anchor_py="$REPO_ROOT/.venv/bin/python"; [[ -x "$_anchor_py" ]] || _anchor_py="python3"; _pre_worm_exp="$(CAGE_DEPLOYMENT_REGION="${CAGE_DEPLOYMENT_REGION:-US_FED}" GOOGLE_API_USE_CLIENT_CERTIFICATE=false "$_anchor_py" "$_anchor_script" --gcs-bucket="${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-${PROFILE_ENVIRONMENT}" --gcs-project="${TF_VAR_evidence_project_id:-$PROJECT_ID}" --kms-key="projects/${PROJECT_ID}/locations/${REGION}/keyRings/cage-signing-${PROFILE_ENVIRONMENT}/cryptoKeys/compliance-evidence/cryptoKeyVersions/1" --pre-run-inventory="$PRE_RUN_INVENTORY_JSON" --all-streams --if-exists --format=export)" || exit 1; eval "$_pre_worm_exp"; fi; fi
+if [[ "$SKIP_PROVISION" == "false" ]]; then info "Deploying ${TF_ENV} (${PROFILE_CLUSTER_NAME}, region=${REGION}, CAGE_DEPLOYMENT_REGION=${CAGE_DEPLOYMENT_REGION:-US_FED})..."
+if ! "$REPO_ROOT/deploy_all.sh" --target gcp-gke --env "$TF_ENV" --auto-approve ${DEPLOY_EXTRA_ARGS[@]+"${DEPLOY_EXTRA_ARGS[@]}"}; then
+  error "${TF_ENV} provision failed. Check Terraform output above."
   exit 1
 fi
-success "Staging environment provisioned successfully"
+success "${TF_ENV} environment provisioned successfully"
 
 if ! run_zero_drift_plan "Phase 1"; then
   ((DRIFT_FAILURES++)) || true
@@ -1466,20 +1693,32 @@ if [[ "$DRIFT_FAILURES" -eq 0 ]]; then
 
   configure_staging_kubeconfig() {
     if [[ "$USE_CONNECT_GATEWAY" == "true" ]]; then
-      info "Fetching Connect Gateway kubeconfig for cage-staging (location=${REGION}) via cage-live-verifier..."
+      info "Fetching Connect Gateway kubeconfig for ${PROFILE_CLUSTER_NAME} (location=${REGION}) via cage-live-verifier..."
       CAGE_REQUIRE_LIVE_VERIFIER=true ensure_live_verifier_impersonation || return 1
       local _cgw_py="$REPO_ROOT/.venv/bin/python"
       [[ -x "$_cgw_py" ]] || _cgw_py="python3"
       run_as_live_verifier "$_cgw_py" "$REPO_ROOT/scripts/connect_gateway_kubeconfig.py" configure \
-        --membership=cage-staging \
+        --membership="$PROFILE_CLUSTER_NAME" \
         --location="$REGION" \
         --project="$PROJECT_ID" \
-        --impersonate-service-account="$EFFECTIVE_LIVE_VERIFIER_SA"
+        --impersonate-service-account="$EFFECTIVE_LIVE_VERIFIER_SA" || return 1
+      if [[ -z "$GATE_W_OPERATOR_KUBECONFIG" ]]; then
+        GATE_W_OPERATOR_KUBECONFIG="$(mktemp "${TMPDIR:-/tmp}/cage-gate-w-op-kubeconfig-XXXXXX")"
+        chmod 600 "$GATE_W_OPERATOR_KUBECONFIG"
+      fi
+      info "Fetching isolated Connect Gateway operator kubeconfig via ${GATE_W_OPERATOR_SA}..."
+      "$_cgw_py" "$REPO_ROOT/scripts/connect_gateway_kubeconfig.py" configure \
+        --allow-gate-w-operator \
+        --kubeconfig="$GATE_W_OPERATOR_KUBECONFIG" \
+        --membership="$PROFILE_CLUSTER_NAME" \
+        --location="$REGION" \
+        --project="$PROJECT_ID" \
+        --impersonate-service-account="$GATE_W_OPERATOR_SA"
     else
-      gcloud container clusters get-credentials cage-staging --zone="$ZONE" --project="$PROJECT_ID"
+      gcloud container clusters get-credentials "$PROFILE_CLUSTER_NAME" --zone="$ZONE" --project="$PROJECT_ID"
     fi
   }
-  info "Fetching kubectl credentials for cage-staging..." && configure_staging_kubeconfig
+  info "Fetching kubectl credentials for ${PROFILE_CLUSTER_NAME}..." && configure_staging_kubeconfig
 
   info "Waiting for all pods in ${NAMESPACE} to be Ready (timeout: 10 minutes)..."
   if ! kubectl wait --for=condition=Ready pods -l '!job-name' \
@@ -1687,16 +1926,20 @@ if [[ "$READINESS_FAILED" == "false" ]]; then
       return 0
     }
 
+    start_staging_port_forward
+    resolve_internal_bridge_token
     if ! verify_non_grace_posture; then
       ((LULA_FAILURES++)) || true
     elif [[ -f "$E2E_SUITE_SCRIPT" ]]; then
-      start_staging_port_forward
       info "Seeding real gateway & inference-proxy custody records prior to Lula evaluation..."
       if ! ensure_live_verifier_impersonation || ! run_as_live_verifier env CAGE_ALLOW_MACOS_TESTS=1 uv run python "$E2E_SUITE_SCRIPT" --seed-only \
         --namespace "$NAMESPACE" \
         --bridge-url "${COMPLIANCE_BRIDGE_URL:-http://localhost:3002}" \
         > "$ARCHIVE_DIR/lula/pre-lula-custody-seed.json"; then
         error "Phase 3 pre-Lula custody seeding FAILED."
+        ((LULA_FAILURES++)) || true
+      elif ! verify_worm_evidence_chain "Phase 3 pre-Gate-W custody readiness"; then
+        error "Phase 3 pre-Gate-W WORM custody readiness FAILED (CustodyVerifier not ready with >= 1 verified batch)."
         ((LULA_FAILURES++)) || true
       fi
     fi
@@ -1770,16 +2013,16 @@ if [[ "$READINESS_FAILED" == "false" ]]; then
     fi
 
     info "Running in-cluster auditor Job/lula-gate-w from CronJob/lula-audit..."
-    kubectl delete job lula-gate-w -n "$NAMESPACE" --ignore-not-found >/dev/null 2>&1 || true
-    if ! kubectl create job lula-gate-w --from=cronjob/lula-audit -n "$NAMESPACE"; then
+    run_operator_kubectl delete job lula-gate-w -n "$NAMESPACE" --ignore-not-found >/dev/null 2>&1 || true
+    if ! run_operator_kubectl create job lula-gate-w --from=cronjob/lula-audit -n "$NAMESPACE"; then
       error "Failed to create Job/lula-gate-w from CronJob/lula-audit"
       ((LULA_FAILURES++)) || true
-    elif ! kubectl wait --for=condition=complete job/lula-gate-w -n "$NAMESPACE" --timeout=300s; then
+    elif ! run_operator_kubectl wait --for=condition=complete job/lula-gate-w -n "$NAMESPACE" --timeout=300s; then
       error "Job/lula-gate-w did not reach condition=complete within 300s"
-      kubectl logs job/lula-gate-w -n "$NAMESPACE" --all-containers=true >&2 || true
+      run_operator_kubectl logs job/lula-gate-w -n "$NAMESPACE" --all-containers=true >&2 || true
       ((LULA_FAILURES++)) || true
     else
-      job_pods_json="$(kubectl get pods -n "$NAMESPACE" -l job-name=lula-gate-w -o json 2>/dev/null || echo "")"
+      job_pods_json="$(run_operator_kubectl get pods -n "$NAMESPACE" -l job-name=lula-gate-w -o json 2>/dev/null || echo "")"
       if ! printf '%s' "$job_pods_json" | python3 -c '
 import json
 import sys
@@ -1830,7 +2073,7 @@ if errors:
         ((LULA_FAILURES++)) || true
       fi
 
-      job_logs="$(kubectl logs job/lula-gate-w -n "$NAMESPACE" --all-containers=true 2>&1 || echo "")"
+      job_logs="$(run_operator_kubectl logs job/lula-gate-w -n "$NAMESPACE" --all-containers=true 2>&1 || echo "")"
       printf '%s\n' "$job_logs" > "$ARCHIVE_DIR/lula/job-lula-gate-w.log"
       if ! python3 "$REPO_ROOT/scripts/verify_lula_assessment_results.py" \
         --gate-w-job-logs "$ARCHIVE_DIR/lula/job-lula-gate-w.log" \
@@ -1895,19 +2138,24 @@ if errors:
       ((POSTURE_FAILURES++)) || true
     fi
 
-    info "Running live data-residency verification (test_data_residency.py --run-integration)..."
+    _residency_test_file="$REPO_ROOT/tests/infrastructure/test_data_residency.py"
+    if [[ "${CAGE_DEPLOYMENT_REGION:-US_FED}" == "APAC_MAS" ]]; then
+      _residency_test_file="$REPO_ROOT/tests/infrastructure/test_data_residency_apac_mas.py"
+    fi
+    info "Running live data-residency verification ($(basename "$_residency_test_file") --run-integration)..."
     if ! run_pytest_require_passed "Live data-residency tests" \
       run_as_live_verifier env -u CAGE_DEPLOYMENT_REGION \
         CAGE_ALLOW_MACOS_TESTS=1 \
         GOOGLE_CLOUD_PROJECT="$PROJECT_ID" \
         GOOGLE_CLOUD_LOCATION="$REGION" \
-        CAGE_ENV="staging" \
-        EVIDENCE_ARCHIVE_BUCKET="${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-staging" \
-        uv run --env-file "$LIVE_ENV_FILE" pytest "$REPO_ROOT/tests/infrastructure/test_data_residency.py" --run-integration -m "integration and not local" -v --tb=short; then
+        CAGE_ENV="$CAGE_ENV_EFFECTIVE" \
+        EVIDENCE_ARCHIVE_BUCKET="${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-${PROFILE_ENVIRONMENT}" \
+        EVIDENCE_GCS_PATH="gs://${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-${PROFILE_ENVIRONMENT}" \
+        uv run --env-file "$LIVE_ENV_FILE" pytest "$_residency_test_file" --run-integration -m "integration and not local" -v --tb=short; then
       ((POSTURE_FAILURES++)) || true
     fi
 
-    info "Running live Langfuse posture isolation check (--posture staging)..."
+    info "Running live Langfuse posture isolation check (--posture ${CAGE_ENV_EFFECTIVE})..."
     if ! run_as_live_verifier env \
       CAGE_ALLOW_MACOS_TESTS=1 \
       GOOGLE_CLOUD_PROJECT="$PROJECT_ID" \
@@ -1916,8 +2164,8 @@ if errors:
       LANGFUSE_COMPLIANCE_HOST="http://localhost:3001" \
       LANGFUSE_PROJECT_ID="cybernetic-governance" \
       LANGFUSE_COMPLIANCE_PROJECT_ID="cage-compliance" \
-      uv run python "$REPO_ROOT/scripts/verify_langfuse_posture.py" --posture staging; then
-      error "Live Langfuse posture isolation check (--posture staging) FAILED"
+      uv run python "$REPO_ROOT/scripts/verify_langfuse_posture.py" --posture "$CAGE_ENV_EFFECTIVE"; then
+      error "Live Langfuse posture isolation check (--posture ${CAGE_ENV_EFFECTIVE}) FAILED"
       ((POSTURE_FAILURES++)) || true
     fi
     if ! run_as_live_verifier env CAGE_ALLOW_MACOS_TESTS=1 uv run python "${CAGE_BINAUTHZ_PROBE_SCRIPT:-$REPO_ROOT/scripts/verify_binauthz_negative_probe.py}" --namespace default --output "$ARCHIVE_DIR/binauthz-negative-probe.json"; then error "Binary Authorization negative unattested-pod probe FAILED"; ((POSTURE_FAILURES++)) || true; fi
@@ -1948,24 +2196,24 @@ if errors:
         CAGE_ALLOW_MACOS_TESTS=1 \
         GOOGLE_CLOUD_PROJECT="$PROJECT_ID" \
         GOOGLE_CLOUD_LOCATION="$REGION" \
-        CAGE_LIVE_WORM_BUCKET="${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-staging" KMS_GOVERNANCE_KEY="projects/${PROJECT_ID}/locations/${REGION}/keyRings/cage-signing-staging/cryptoKeys/gateway-seal/cryptoKeyVersions/1" \
+        CAGE_LIVE_WORM_BUCKET="${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-${PROFILE_ENVIRONMENT}" KMS_GOVERNANCE_KEY="projects/${PROJECT_ID}/locations/${REGION}/keyRings/cage-signing-${PROFILE_ENVIRONMENT}/cryptoKeys/gateway-seal/cryptoKeyVersions/1" \
         CAGE_CAS_PROJECT_ID="$PROJECT_ID" \
         CAGE_CAS_LOCATION="$REGION" \
-        CAGE_CAS_POOL_ID="$(terraform -chdir="$TF_DIR" output -raw service_mesh_ca_pool_name 2>/dev/null || echo "cage-mesh-staging")" \
+        CAGE_CAS_POOL_ID="$(terraform -chdir="$TF_DIR" output -raw service_mesh_ca_pool_name 2>/dev/null || echo "cage-mesh-${PROFILE_ENVIRONMENT}")" \
         CAGE_REQUIRE_LIVE_CAS=1 \
-        uv run --env-file "$LIVE_ENV_FILE" pytest "$REPO_ROOT/tests/" -m "live_external and not partner" --run-live-external -n 0 -v --tb=short; then
+        uv run --env-file "$LIVE_ENV_FILE" pytest "$REPO_ROOT/tests/" --ignore="$REPO_ROOT/tests/unit" -m "live_external and not partner" --run-live-external -n 0 -v --tb=short; then
       ((SWEEP_FAILURES++)) || true
     fi
 
     info "Running full integration sweep (-m integration --run-integration)..."
     if ! run_pytest_require_passed "Phase 5 integration sweep" \
       run_as_live_verifier env -u CAGE_DEPLOYMENT_REGION \
-        CAGE_ALLOW_MACOS_TESTS=1 KMS_GOVERNANCE_KEY="projects/${PROJECT_ID}/locations/${REGION}/keyRings/cage-signing-staging/cryptoKeys/gateway-seal/cryptoKeyVersions/1" \
+        CAGE_ALLOW_MACOS_TESTS=1 KMS_GOVERNANCE_KEY="projects/${PROJECT_ID}/locations/${REGION}/keyRings/cage-signing-${PROFILE_ENVIRONMENT}/cryptoKeys/gateway-seal/cryptoKeyVersions/1" \
         GOOGLE_CLOUD_PROJECT="$PROJECT_ID" \
         GOOGLE_CLOUD_LOCATION="$REGION" \
-        CAGE_ENV="staging" \
-        EVIDENCE_ARCHIVE_BUCKET="${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-staging" \
-        uv run --env-file "$LIVE_ENV_FILE" pytest "$REPO_ROOT/tests/" --ignore="$REPO_ROOT/tests/integration/test_linkerd_mesh_conformance.py" -m integration --run-integration -v --tb=short; then
+        CAGE_ENV="$CAGE_ENV_EFFECTIVE" \
+        EVIDENCE_ARCHIVE_BUCKET="${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-${PROFILE_ENVIRONMENT}" \
+        uv run --env-file "$LIVE_ENV_FILE" pytest "$REPO_ROOT/tests/" --ignore="$REPO_ROOT/tests/unit" --ignore="$REPO_ROOT/tests/integration/test_linkerd_mesh_conformance.py" -m integration --run-integration -v --tb=short; then
       ((SWEEP_FAILURES++)) || true
     fi
 
@@ -2007,7 +2255,7 @@ if errors:
         CAGE_ALLOW_MACOS_TESTS=1 \
         GOOGLE_CLOUD_PROJECT="$PROJECT_ID" \
         GOOGLE_CLOUD_LOCATION="$REGION" \
-        uv run --env-file "$LIVE_ENV_FILE" pytest "$REPO_ROOT/tests/" -m partner_integration --run-partner-integration -p tests.fixtures.require_live -n 0 -v --tb=short; then
+        uv run --env-file "$LIVE_ENV_FILE" pytest "$REPO_ROOT/tests/" --ignore="$REPO_ROOT/tests/unit" -m partner_integration --run-partner-integration -p tests.fixtures.require_live -n 0 -v --tb=short; then
       PARTNER_CONFORMANCE_STATUS="passed"
     elif [[ "$ALLOW_PARTNER_OUTAGE" == "true" ]]; then
       PARTNER_CONFORMANCE_STATUS="unreachable_waived"
@@ -2022,6 +2270,8 @@ if errors:
   fi
 
   if [[ "$SKIP_TELEMETRY" == "false" ]]; then
+    start_staging_port_forward
+    resolve_internal_bridge_token
     if ! ensure_live_verifier_impersonation; then
       ((TELEMETRY_FAILURES++)) || true
     fi
@@ -2036,7 +2286,7 @@ if errors:
     AUDIT_CORROBORATION_SCRIPT="${CAGE_AUDIT_CORROBORATION_SCRIPT:-$REPO_ROOT/scripts/verify_audit_corroboration.py}"
     if [[ -f "$AUDIT_CORROBORATION_SCRIPT" ]]; then
       info "Running Cloud Audit Log corroboration hook (${AUDIT_CORROBORATION_SCRIPT})..."
-      if ! run_as_live_verifier env CAGE_ALLOW_MACOS_TESTS=1 uv run python "$AUDIT_CORROBORATION_SCRIPT" --project "$PROJECT_ID" ${AUDIT_CORROBORATION_EXTRA_ARGS[@]+"${AUDIT_CORROBORATION_EXTRA_ARGS[@]}"} --output "$ARCHIVE_DIR/audit-corroboration-phase5.json"; then
+      if ! run_as_live_verifier env CAGE_ALLOW_MACOS_TESTS=1 uv run python "$AUDIT_CORROBORATION_SCRIPT" --project "$PROJECT_ID" --environment "$PROFILE_ENVIRONMENT" ${AUDIT_CORROBORATION_EXTRA_ARGS[@]+"${AUDIT_CORROBORATION_EXTRA_ARGS[@]}"} --output "$ARCHIVE_DIR/audit-corroboration-phase5.json"; then
         error "Cloud Audit Log corroboration hook FAILED: ${AUDIT_CORROBORATION_SCRIPT}"
         ((TELEMETRY_FAILURES++)) || true
       else
@@ -2061,7 +2311,7 @@ if errors:
   fi
 
   info "Checking Pod Security Standards admission..."
-  if kubectl get ns "$NAMESPACE" -o json | \
+  if run_operator_kubectl get ns "$NAMESPACE" -o json | \
      jq -e '.metadata.labels["pod-security.kubernetes.io/enforce"] == "restricted"' > /dev/null 2>&1; then
     success "Pod Security Standards set to 'restricted' on ${NAMESPACE} namespace"
   else
@@ -2071,15 +2321,26 @@ fi
 
 stop_staging_port_forward
 
+if [[ -n "$PROJECT_ID" && "$SKIP_TELEMETRY" == "false" ]]; then
+  info "Archiving WORM evidence objects before Phase 6 teardown..."
+  mkdir -p "$ARCHIVE_DIR/worm-objects"
+  gcloud storage rsync -r "gs://${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-${PROFILE_ENVIRONMENT}" "$ARCHIVE_DIR/worm-objects" --project="${TF_VAR_evidence_project_id:-$PROJECT_ID}" --quiet >/dev/null 2>&1 || true
+fi
+
 # ─── Phase 6: Teardown, --import-state Rebuild & Survivor Verification ────────
 if [[ "$NO_DESTROY" == "true" ]]; then
   echo ""
   echo -e "${YELLOW}╔══════════════════════════════════════════════════════════════════╗${RESET}"
-  echo -e "${YELLOW}║  Staging environment left running (--no-destroy flag)             ║${RESET}"
+  echo -e "${YELLOW}║  ${PROFILE_CLUSTER_NAME} environment left running (--no-destroy)   ║${RESET}"
   echo -e "${YELLOW}╚══════════════════════════════════════════════════════════════════╝${RESET}"
   echo ""
   check_gate_failures
   exit 0
+fi
+if [[ "$KEEP_ON_FAILURE" == "true" ]] && has_gate_failures; then
+  error "Preserving ${PROFILE_CLUSTER_NAME} because --keep-on-failure is set and gate checks failed."
+  check_gate_failures
+  exit 1
 fi
 
 echo ""
@@ -2121,14 +2382,17 @@ run_terraform_destroy() {
   local label="$1"
   build_tf_var_args
   local destroy_args=(
-    # POAM-2026-130: enable_nist_compliance removed; staging.tfvars sets environment="staging"
-    "-var-file=staging.tfvars"
+    # POAM-2026-130: enable_nist_compliance removed; profile tfvars sets environment
+    "-var-file=${TF_ENV}.tfvars"
     "-auto-approve"
     "-var=project_id=${PROJECT_ID}"
     "-var=region=${REGION}"
+    "-var=zone=${ZONE}"
     "-var=registry_url="
     "-var=cage_deployment_region=${CAGE_DEPLOYMENT_REGION:-US_FED}"
   )
+  [[ -n "$INFERENCE_BACKEND_OVERRIDE" ]] && destroy_args+=("-var=inference_backend=${INFERENCE_BACKEND_OVERRIDE}")
+  [[ -n "$FRESH_ALERT_OVERRIDES_FILE" ]] && destroy_args+=("-var-file=${FRESH_ALERT_OVERRIDES_FILE}")
   [[ "$CERTIFICATION_MODE" == "true" ]] && destroy_args+=("-var=certification_mode=true")
   [[ -n "${TF_VAR_evidence_project_id:-}" ]] && destroy_args+=("-var=evidence_project_id=${TF_VAR_evidence_project_id}")
   [[ -n "${TF_VAR_require_separate_evidence_project:-}" ]] && destroy_args+=("-var=require_separate_evidence_project=${TF_VAR_require_separate_evidence_project}")
@@ -2148,12 +2412,12 @@ run_terraform_destroy() {
     destroy_args+=("-var=bootstrap_without_cluster=true")
   fi
 
-  info "Destroying staging cluster (${label}, enable_deletion_protection=false)..."
+  info "Destroying ${PROFILE_CLUSTER_NAME} cluster (${label}, enable_deletion_protection=false)..."
   if ! terraform -chdir="$TF_DIR" destroy "${destroy_args[@]}"; then
-    error "Staging teardown FAILED (${label}). Manual cleanup required in $TF_DIR"
+    error "${TF_ENV} teardown FAILED (${label}). Manual cleanup required in $TF_DIR"
     exit 1
   fi
-  success "Staging environment destroyed successfully (${label})"
+  success "${TF_ENV} environment destroyed successfully (${label})"
 }
 
 PRE_WORM_HEAD_HASH=""
@@ -2166,8 +2430,8 @@ PRE_INFRA_WORM_CHAIN_ID=""
 
 if ! has_gate_failures && [[ "$SKIP_REBUILD" == "false" && "$SKIP_TELEMETRY" == "false" ]]; then
   info "Phase 6 pre-teardown: quiescing evidence-stream producers before capturing final WORM anchor..."
-  kubectl patch cronjob lula-audit -n "$NAMESPACE" -p '{"spec":{"suspend":true}}' >/dev/null 2>&1 || true
-  kubectl scale deploy/gateway deploy/reconciliation-worker -n "$NAMESPACE" --replicas=0 >/dev/null 2>&1 || true
+  run_operator_kubectl patch cronjob lula-audit -n "$NAMESPACE" -p '{"spec":{"suspend":true}}' >/dev/null 2>&1 || true
+  run_operator_kubectl scale deploy/gateway deploy/reconciliation-worker -n "$NAMESPACE" --replicas=0 >/dev/null 2>&1 || true
   if [[ "${CAGE_PRE_TEARDOWN_FLUSH_WAIT_SECONDS:-65}" -gt 0 ]]; then
     sleep "${CAGE_PRE_TEARDOWN_FLUSH_WAIT_SECONDS:-65}"
   fi
@@ -2213,12 +2477,15 @@ run_terraform_destroy "initial teardown"
 
 if ! has_gate_failures && [[ "$SKIP_REBUILD" == "false" ]]; then
   info "Stage 4: Re-importing foundational resources via bootstrap_gcp_project.sh --import-state..."
+  _stage4_bootstrap_flags=("--tf-var-file=${PROFILE_VAR_FILE}")
+  [[ "$PROFILE_ENABLE_BINAUTHZ" == "true" ]] && _stage4_bootstrap_flags+=("--enable-binauthz")
   if ! bash "$REPO_ROOT/scripts/bootstrap_gcp_project.sh" \
     --project="$PROJECT_ID" \
-    --env="staging" \
+    --env="$PROFILE_ENVIRONMENT" \
     --region="$REGION" \
     --tf-dir="$TF_DIR" \
-    --import-state; then
+    --import-state \
+    "${_stage4_bootstrap_flags[@]}"; then
     error "Stage 4 (--import-state) FAILED."
     ((REBUILD_FAILURES++)) || true
   else
@@ -2235,7 +2502,7 @@ if ! has_gate_failures && [[ "$SKIP_REBUILD" == "false" ]]; then
       info "Stage 5 INFRA bound genesis rotation enabled (prior chain=${PRE_INFRA_WORM_CHAIN_ID}, head=${PRE_INFRA_WORM_HEAD_HASH:0:12}...)"
     fi
     if ! env SKIP_BUILD=true BOOTSTRAP_IMPORT_STATE=true \
-      "$REPO_ROOT/deploy_all.sh" --target gcp-gke --env staging --auto-approve ${DEPLOY_EXTRA_ARGS[@]+"${DEPLOY_EXTRA_ARGS[@]}"}; then
+      "$REPO_ROOT/deploy_all.sh" --target gcp-gke --env "$TF_ENV" --auto-approve ${DEPLOY_EXTRA_ARGS[@]+"${DEPLOY_EXTRA_ARGS[@]}"}; then
       error "Stage 5 clean rebuild FAILED."
       ((REBUILD_FAILURES++)) || true
     elif ! run_zero_drift_plan "Stage 5 rebuild"; then
@@ -2347,9 +2614,9 @@ if [[ "$FRESH_PROJECT" == "true" ]]; then
   remaining_buckets="$(gcloud storage buckets list --project="$PROJECT_ID" --format='value(name)' 2>/dev/null | grep -Ev "^(${PROJECT_ID}-tfstate|${PROJECT_ID}_cloudbuild)$" || true)"
   has_retained_worm_buckets=false
   has_retained_legacy_bucket=false
-  if grep -Eq "^(${PROJECT_ID}-evidence-worm-staging|${PROJECT_ID}-audit-logs-worm-staging)$" <<<"$remaining_buckets"; then
-    info "PF9 persistent evidence-domain WORM bucket(s) retained by design (F-66 / F-94): $(grep -E "^(${PROJECT_ID}-evidence-worm-staging|${PROJECT_ID}-audit-logs-worm-staging)$" <<<"$remaining_buckets" | tr '\n' ' ')"
-    remaining_buckets="$(grep -Ev "^(${PROJECT_ID}-evidence-worm-staging|${PROJECT_ID}-audit-logs-worm-staging)$" <<<"$remaining_buckets" || true)"
+  if grep -Eq "^(${PROJECT_ID}-evidence-worm-${PROFILE_ENVIRONMENT}|${PROJECT_ID}-audit-logs-worm-${PROFILE_ENVIRONMENT})$" <<<"$remaining_buckets"; then
+    info "PF9 persistent evidence-domain WORM bucket(s) retained by design (F-66 / F-94): $(grep -E "^(${PROJECT_ID}-evidence-worm-${PROFILE_ENVIRONMENT}|${PROJECT_ID}-audit-logs-worm-${PROFILE_ENVIRONMENT})$" <<<"$remaining_buckets" | tr '\n' ' ')"
+    remaining_buckets="$(grep -Ev "^(${PROJECT_ID}-evidence-worm-${PROFILE_ENVIRONMENT}|${PROJECT_ID}-audit-logs-worm-${PROFILE_ENVIRONMENT})$" <<<"$remaining_buckets" || true)"
     has_retained_worm_buckets=true
   fi
   if grep -Eq "^langfuse-event-upload-${PROJECT_ID}-[0-9a-f]{8}$" <<<"$remaining_buckets"; then
@@ -2368,9 +2635,9 @@ if [[ "$FRESH_PROJECT" == "true" ]]; then
   fi
 
   remaining_sas="$(gcloud iam service-accounts list --project="$PROJECT_ID" --format='value(email)' 2>/dev/null | grep -E "@${PROJECT_ID}\\.iam\\.gserviceaccount\\.com$" || true)"
-  if grep -Fxq "cage-cloudbuild-staging@${PROJECT_ID}.iam.gserviceaccount.com" <<<"$remaining_sas"; then
-    info "PF9 persistent Cloud Build SA retained by design (PF3 / PF8): cage-cloudbuild-staging@${PROJECT_ID}.iam.gserviceaccount.com"
-    remaining_sas="$(grep -Fxv "cage-cloudbuild-staging@${PROJECT_ID}.iam.gserviceaccount.com" <<<"$remaining_sas" || true)"
+  if grep -Fxq "cage-cloudbuild-${PROFILE_ENVIRONMENT}@${PROJECT_ID}.iam.gserviceaccount.com" <<<"$remaining_sas"; then
+    info "PF9 persistent Cloud Build SA retained by design (PF3 / PF8): cage-cloudbuild-${PROFILE_ENVIRONMENT}@${PROJECT_ID}.iam.gserviceaccount.com"
+    remaining_sas="$(grep -Fxv "cage-cloudbuild-${PROFILE_ENVIRONMENT}@${PROJECT_ID}.iam.gserviceaccount.com" <<<"$remaining_sas" || true)"
   fi
   if [[ -n "$remaining_sas" ]]; then
     error "Surviving workload service account(s) after destroy: $remaining_sas"
@@ -2378,7 +2645,7 @@ if [[ "$FRESH_PROJECT" == "true" ]]; then
   fi
 
   remaining_attestors="$(gcloud container binauthz attestors list --project="$PROJECT_ID" --format='value(name)' 2>/dev/null || true)"
-  _allowed_attestor_re="^(projects/${PROJECT_ID}/attestors/)?(built-by-cloud-build|cage-build-attestor-staging)$"
+  _allowed_attestor_re="^(projects/${PROJECT_ID}/attestors/)?(built-by-cloud-build|cage-build-attestor-${PROFILE_ENVIRONMENT})$"
   if grep -Eq "$_allowed_attestor_re" <<<"$remaining_attestors"; then
     info "PF9 persistent Binary Authorization attestor(s) & Grafeas note retained by design (PF3 / PF8): $(grep -E "$_allowed_attestor_re" <<<"$remaining_attestors" | tr '\n' ' ')"
     remaining_attestors="$(grep -Ev "$_allowed_attestor_re" <<<"$remaining_attestors" || true)"
@@ -2414,6 +2681,7 @@ if [[ "$FRESH_PROJECT" == "true" ]]; then
   POST_INV_PRE="$PRE_RUN_INVENTORY_JSON" \
   POST_INV_PROJECT="$PROJECT_ID" \
   POST_INV_EVIDENCE_PROJECT="${TF_VAR_evidence_project_id:-$PROJECT_ID}" \
+  POST_INV_PROFILE_ENV="$PROFILE_ENVIRONMENT" \
   POST_INV_ALLOW_LEGACY="$ALLOW_LEGACY_LIEN_SURVIVOR" \
   POST_INV_ALL_BUCKETS="$_post_all_buckets" \
   POST_INV_UNEXPECTED_BUCKETS="$remaining_buckets" \
@@ -2457,13 +2725,14 @@ if pre_path.is_file():
         pre_buckets = set()
 
 langfuse_re = re.compile(rf"^langfuse-event-upload-{re.escape(proj)}-[0-9a-f]{{8}}$")
+prof_env = os.environ.get("POST_INV_PROFILE_ENV", "staging")
 retained_by_design = {
     "bootstrap_foundation": [b for b in all_buckets if b in {f"{proj}-tfstate", f"{proj}_cloudbuild"}],
-    "evidence_custody_worm": [b for b in all_buckets if b in {f"{proj}-evidence-worm-staging", f"{proj}-audit-logs-worm-staging"}],
+    "evidence_custody_worm": [b for b in all_buckets if b in {f"{proj}-evidence-worm-{prof_env}", f"{proj}-audit-logs-worm-{prof_env}"}],
     "langfuse_retention_locked": [b for b in all_buckets if langfuse_re.match(b)],
     "legacy_waived": [b for b in all_buckets if allow_legacy and b.startswith("langfuse-events-")],
 }
-worm_objs = [o for o in _gcloud(["storage", "ls", f"gs://{ev_proj}-evidence-worm-staging/evidence-stream/**", f"--project={ev_proj}"]) if not o.endswith("/:")]
+worm_objs = [o for o in _gcloud(["storage", "ls", f"gs://{ev_proj}-evidence-worm-{prof_env}/evidence-stream/**", f"--project={ev_proj}"]) if not o.endswith("/:")]
 custom_sas = [sa for sa in _gcloud(["iam", "service-accounts", "list", f"--project={proj}", "--format=value(email)"]) if sa.endswith(f"@{proj}.iam.gserviceaccount.com")]
 retained_sas = sorted(set(custom_sas) - set(unexpected_sas))
 all_attestors = _gcloud(["container", "binauthz", "attestors", "list", f"--project={proj}", "--format=value(name)"])
@@ -2493,8 +2762,8 @@ payload = {
     "binauthz_attestors_retained_by_design": retained_attestors,
     "binauthz_attestors_unexpected_survivors": unexpected_attestors,
     "grafeas_notes_retained_by_design": (
-        [f"projects/{proj}/notes/cage-build-attestor-note-staging"]
-        if any(a.endswith("cage-build-attestor-staging") for a in retained_attestors)
+        [f"projects/{proj}/notes/cage-build-attestor-note-{prof_env}"]
+        if any(a.endswith(f"cage-build-attestor-{prof_env}") for a in retained_attestors)
         else []
     ),
     "project_liens_retained_by_design": retained_liens,
@@ -2578,7 +2847,7 @@ summary = {
 out_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 PY
   mkdir -p "$ARCHIVE_DIR/worm-objects"
-  gcloud storage rsync -r "gs://${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-staging" "$ARCHIVE_DIR/worm-objects" --project="${TF_VAR_evidence_project_id:-$PROJECT_ID}" --quiet >/dev/null 2>&1 || true
+  gcloud storage rsync -r "gs://${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-${PROFILE_ENVIRONMENT}" "$ARCHIVE_DIR/worm-objects" --project="${TF_VAR_evidence_project_id:-$PROJECT_ID}" --quiet >/dev/null 2>&1 || true
 fi
 
 check_gate_failures

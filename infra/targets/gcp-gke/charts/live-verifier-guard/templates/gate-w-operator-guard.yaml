@@ -1,0 +1,75 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+{{- if .Values.gateWOperatorUsername }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: cage-gate-w-operator-workload-scope
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["batch"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "DELETE"]
+        resources: ["jobs"]
+      - apiGroups: ["batch"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE", "DELETE"]
+        resources: ["cronjobs"]
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["deployments", "deployments/scale"]
+  matchConditions:
+    - name: gate-w-operator-principal
+      expression: >-
+        request.userInfo.username == {{ .Values.gateWOperatorUsername | squote }}
+  validations:
+    - expression: >-
+        request.kind.kind != 'Job' || request.operation != 'CREATE' ||
+        (request.namespace == {{ required "governanceNamespace is required" .Values.governanceNamespace | squote }} &&
+         (object.metadata.name == 'lula-gate-w' || object.metadata.name.startsWith('lula-gate-w-')) &&
+         has(object.spec.template.spec.serviceAccountName) &&
+         object.spec.template.spec.serviceAccountName == {{ required "lulaJobServiceAccount is required" .Values.lulaJobServiceAccount | squote }})
+      message: cage-gate-w-operator may only create lula-gate-w* Jobs in governance-stack bound to cage-lula-sa
+      reason: Forbidden
+    - expression: >-
+        request.kind.kind != 'Job' || request.operation != 'DELETE' ||
+        (request.namespace == {{ required "governanceNamespace is required" .Values.governanceNamespace | squote }} &&
+         (oldObject.metadata.name == 'lula-gate-w' || oldObject.metadata.name.startsWith('lula-gate-w-')))
+      message: cage-gate-w-operator may only delete lula-gate-w* Jobs in governance-stack
+      reason: Forbidden
+    - expression: >-
+        request.kind.kind != 'CronJob' ||
+        (request.namespace == {{ required "governanceNamespace is required" .Values.governanceNamespace | squote }} &&
+         (request.operation == 'DELETE' ? oldObject.metadata.name : object.metadata.name) == 'lula-audit')
+      message: cage-gate-w-operator may only touch CronJob/lula-audit in governance-stack
+      reason: Forbidden
+    - expression: >-
+        request.resource.resource != 'deployments' ||
+        (request.namespace == {{ required "governanceNamespace is required" .Values.governanceNamespace | squote }} &&
+         request.subResource == 'scale' &&
+         request.name in ['gateway', 'reconciliation-worker'])
+      message: cage-gate-w-operator may only mutate deployments/scale on gateway and reconciliation-worker in governance-stack
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: cage-gate-w-operator-workload-scope
+spec:
+  policyName: cage-gate-w-operator-workload-scope
+  validationActions: [Deny]
+{{- end }}

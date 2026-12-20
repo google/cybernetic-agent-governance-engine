@@ -67,6 +67,10 @@ from live_execution_provenance import (  # noqa: E402
 )
 
 DEFAULT_CONNECT_GATEWAY_SA_PREFIXES: tuple[str, ...] = ("cage-live-verifier@",)
+GATE_W_OPERATOR_SA_PREFIXES: tuple[str, ...] = (
+    "cage-live-verifier@",
+    "cage-gate-w-operator@",
+)
 _GCLOUD_TIMEOUT_S = 30
 
 
@@ -718,6 +722,11 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Allow any prefix in ALLOWED_LIVE_SCOPED_SA_PREFIXES (default restricts to cage-live-verifier@).",
     )
+    cfg.add_argument(
+        "--allow-gate-w-operator",
+        action="store_true",
+        help="Allow cage-gate-w-operator@ alongside cage-live-verifier@ for isolated Gate W operator kubeconfigs.",
+    )
 
     ver = sub.add_parser(
         "verify",
@@ -742,17 +751,23 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Allow any prefix in ALLOWED_LIVE_SCOPED_SA_PREFIXES (default restricts to cage-live-verifier@).",
     )
+    ver.add_argument(
+        "--allow-gate-w-operator",
+        action="store_true",
+        help="Allow cage-gate-w-operator@ alongside cage-live-verifier@ when verifying isolated operator kubeconfigs.",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
-    allowed_prefixes = (
-        ALLOWED_LIVE_SCOPED_SA_PREFIXES
-        if args.allow_any_scoped_verifier_prefix
-        else DEFAULT_CONNECT_GATEWAY_SA_PREFIXES
-    )
+    if args.allow_any_scoped_verifier_prefix:
+        allowed_prefixes = ALLOWED_LIVE_SCOPED_SA_PREFIXES
+    elif getattr(args, "allow_gate_w_operator", False):
+        allowed_prefixes = GATE_W_OPERATOR_SA_PREFIXES
+    else:
+        allowed_prefixes = DEFAULT_CONNECT_GATEWAY_SA_PREFIXES
     try:
         if args.command == "configure":
             written = configure_connect_gateway_kubeconfig(

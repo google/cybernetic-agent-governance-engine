@@ -218,6 +218,11 @@ _LIVE_VERIFIER_E2E_JOBS: frozenset[str] = frozenset(
 _LIVE_VERIFIER_E2E_CONFIGMAPS: frozenset[str] = frozenset(
     f"{job_name}-runner" for job_name in _LIVE_VERIFIER_E2E_JOBS
 )
+_GATE_W_OPERATOR_JOBS: frozenset[str] = frozenset({"lula-gate-w"})
+_GATE_W_OPERATOR_CRONJOBS: frozenset[str] = frozenset({"lula-audit"})
+_GATE_W_OPERATOR_SCALE_DEPLOYMENTS: frozenset[str] = frozenset(
+    {"gateway", "reconciliation-worker"}
+)
 
 
 def _normalize_principal(principal: str) -> str:
@@ -280,20 +285,76 @@ def _is_scoped_live_verifier_probe(
 def filter_scoped_live_verifier_probe_entries(
     entries: Iterable[Mapping[str, Any]],
     scoped_verifiers: Collection[str],
+    scoped_operators: Collection[str] = (),
 ) -> list[Mapping[str, Any]]:
-    """Filter narrow non-prod E2E probe AdminActivity entries before corroboration."""
+    """Filter narrow non-prod E2E probe / Gate W operator AdminActivity entries."""
     normalized = {_normalize_principal(p) for p in scoped_verifiers if p.strip()}
-    if not normalized:
+    normalized_ops = {_normalize_principal(p) for p in scoped_operators if p.strip()}
+    if not normalized and not normalized_ops:
         return list(entries)
     kept: list[Mapping[str, Any]] = []
     for entry in entries:
         parsed = parse_cloud_audit_log_entry(entry)
-        if isinstance(
-            parsed, ControlPlaneMutationEvent
-        ) and _is_scoped_live_verifier_probe(parsed, normalized):
-            continue
+        if isinstance(parsed, ControlPlaneMutationEvent):
+            if _is_scoped_live_verifier_probe(parsed, normalized):
+                continue
+            if _is_scoped_gate_w_operator_action(parsed, normalized_ops):
+                continue
         kept.append(entry)
     return kept
+
+
+def _is_scoped_gate_w_operator_action(
+    mutation: ControlPlaneMutationEvent,
+    scoped_operators: Collection[str],
+) -> bool:
+    """True only for narrow non-prod Gate W operator audit actions."""
+    if (
+        not scoped_operators
+        or _normalize_principal(mutation.principal_email) not in scoped_operators
+    ):
+        return False
+    service = mutation.service_name.lower()
+    method_lower = mutation.method_name.lower()
+    if service != "k8s.io" and not (
+        service == "container.googleapis.com" and method_lower.startswith("io.k8s.")
+    ):
+        return False
+    segments = [
+        segment for segment in mutation.resource_name.lower().split("/") if segment
+    ]
+    if "namespaces" not in segments:
+        return False
+    ns_idx = segments.index("namespaces")
+    namespace = segments[ns_idx + 1] if ns_idx + 1 < len(segments) else None
+    if namespace != _GOVERNANCE_NAMESPACE:
+        return False
+    rest = segments[ns_idx + 2 :]
+    if not rest:
+        return False
+    resource = rest[0]
+    object_name = rest[1] if len(rest) > 1 else ""
+    subresource = rest[2] if len(rest) > 2 else None
+    verb = method_lower.rsplit(".", 1)[-1]
+    if (
+        resource == "jobs"
+        and subresource is None
+        and object_name in _GATE_W_OPERATOR_JOBS
+    ):
+        return verb in {"create", "delete"}
+    if (
+        resource == "cronjobs"
+        and subresource is None
+        and object_name in _GATE_W_OPERATOR_CRONJOBS
+    ):
+        return verb == "patch"
+    if (
+        resource == "deployments"
+        and subresource == "scale"
+        and object_name in _GATE_W_OPERATOR_SCALE_DEPLOYMENTS
+    ):
+        return verb in {"patch", "update"}
+    return False
 
 
 def fetch_audit_log_entries(
@@ -500,8 +561,13 @@ def main(argv: list[str] | None = None) -> int:
             if environment in {"prod", "production"}
             else (f"cage-live-verifier@{project_id}.iam.gserviceaccount.com",)
         )
+        scoped_operators = (
+            ()
+            if environment in {"prod", "production"}
+            else (f"cage-gate-w-operator@{project_id}.iam.gserviceaccount.com",)
+        )
         filtered_entries = filter_scoped_live_verifier_probe_entries(
-            entries, scoped_verifiers
+            entries, scoped_verifiers, scoped_operators
         )
         report = verify_audit_corroboration(
             filtered_entries,
