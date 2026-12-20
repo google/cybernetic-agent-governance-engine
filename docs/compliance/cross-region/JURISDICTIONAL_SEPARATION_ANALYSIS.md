@@ -221,7 +221,7 @@ def stamp_iso_control(span, control_id: str, region: str) -> None:
 
 | Attribute | Value |
 |-----------|-------|
-| **File** | `b4bb9ef7^:src/gateway/governance/ontology.py:162` |
+| **File** | `261cb5ad:src/gateway/governance/ontology.py:162` (`ISO_CONTROL_MAP`) |
 | **Violation** | Type 1 — Jurisdictional Intermixing |
 | **Severity** | HIGH |
 | **Rule Violated** | R-3, R-6 |
@@ -313,7 +313,7 @@ def stamp_iso_control(span, control_id: str, region: str) -> None:
 
 | Attribute | Value |
 |-----------|-------|
-| **File** | `f319c108^:src/governed_financial_advisor/utils/privacy.py:25` *(retired `#113`)* |
+| **File** | `261cb5ad:src/governed_financial_advisor/utils/privacy.py:25` (`scrub_pii`) *(retired `#113`)* |
 | **Violation** | Type 4 — Shared Utility Contamination (by omission) |
 | **Severity** | LOW |
 | **Rule Violated** | R-3, R-4 |
@@ -406,7 +406,7 @@ if not _langfuse_host:
 
 | Attribute | Value |
 |-----------|-------|
-| **File** | `de5534ac:deployment/k8s/gateway.yaml:38` |
+| **File** | `261cb5ad:deployment/k8s/gateway.yaml:39-40` (`GOOGLE_CLOUD_LOCATION`) |
 | **Violation** | Type B — K8s Manifests Without Jurisdictional Namespacing |
 | **Severity** | HIGH |
 | **Rule Violated** | R-7 |
@@ -421,7 +421,7 @@ if not _langfuse_host:
 
 | Attribute | Value |
 |-----------|-------|
-| **File** | `de5534ac:deployment/k8s/financial-advisor.yaml:98` |
+| **File** | `261cb5ad:deployment/k8s/financial-advisor.yaml:100-101` (`GOOGLE_CLOUD_LOCATION`) |
 | **Violation** | Type B — K8s Manifests Without Jurisdictional Namespacing |
 | **Severity** | HIGH |
 | **Rule Violated** | R-7 |
@@ -436,7 +436,7 @@ if not _langfuse_host:
 
 | Attribute | Value |
 |-----------|-------|
-| **File** | `de5534ac:deployment/k8s/agentsight-daemon.yaml:15` |
+| **File** | `261cb5ad:deployment/k8s/agentsight-daemon.yaml:15` (`DaemonSet`) |
 | **Violation** | Type B — K8s Manifests Without Jurisdictional Namespacing |
 | **Severity** | HIGH |
 | **Rule Violated** | R-3, R-7 |
@@ -451,7 +451,7 @@ if not _langfuse_host:
 
 | Attribute | Value |
 |-----------|-------|
-| **File** | `de5534ac:deployment/k8s/compliance-bridge.yaml:88` |
+| **File** | `261cb5ad:deployment/k8s/compliance-bridge.yaml:90-91` (`OSCAL_S3_REGION`) |
 | **Violation** | Type B — K8s Manifests Without Jurisdictional Namespacing |
 | **Severity** | HIGH |
 | **Rule Violated** | R-3, R-4, R-7 |
@@ -598,7 +598,7 @@ lifecycle {
 
 | Attribute | Value |
 |-----------|-------|
-| **File** | `de5534ac:deployment/k8s/network-policy-hardening.yaml:27` |
+| **File** | `261cb5ad:deployment/k8s/network-policy-hardening.yaml:27` (`compliance.nist.gov/control` `"SC-7,AC-4,SC-23"`) |
 | **Violation** | Type B — K8s Manifests Without Jurisdictional Namespacing |
 | **Severity** | MEDIUM |
 | **Rule Violated** | R-2, R-8 |
@@ -613,7 +613,7 @@ lifecycle {
 
 | Attribute | Value |
 |-----------|-------|
-| **File** | `de5534ac:deployment/k8s/pod-security-admission.yaml:33` |
+| **File** | `1902c92c:deployment/k8s/pod-security-admission.yaml:33` (`SC-39`) |
 | **Violation** | Type B — K8s Manifests Without Jurisdictional Namespacing |
 | **Severity** | MEDIUM |
 | **Rule Violated** | R-2, R-8 |
@@ -628,7 +628,7 @@ lifecycle {
 
 | Attribute | Value |
 |-----------|-------|
-| **File** | `de5534ac:deployment/k8s/lula-cron.yaml:214` |
+| **File** | `261cb5ad:deployment/k8s/lula-cron.yaml:214` (`SUPPORTED_CONTROLS`) |
 | **Violation** | Type B — K8s Manifests Without Jurisdictional Namespacing |
 | **Severity** | MEDIUM |
 | **Rule Violated** | R-7 |
@@ -898,7 +898,7 @@ lifecycle {
 
 | Attribute | Value |
 |-----------|-------|
-| **File** | `fd5e28b7^:docs/SECURITY_AUDIT_REPORT.md:758` *(removed)* |
+| **File** | `fd5e28b7^:docs/SECURITY_AUDIT_REPORT.md:758` (`ISO 42001 Controls Affected`) *(removed)* |
 | **Violation** | Type G — Incorrect Hierarchy Presentation |
 | **Severity** | MEDIUM |
 | **Rule Violated** | R-8 |
@@ -1356,20 +1356,20 @@ Use this pattern as the template for the missing `eu-ecb-compliance-gate` and `a
 | FINDING-01 | 🔴 CRITICAL | Source Code | `src/compliance_bridge/types.py:122` | R-2,R-3,R-5,R-6 |
 | FINDING-02 | 🔴 CRITICAL | Source Code | `src/gateway/governance/iso_control.py:109` | R-1 |
 | FINDING-03 | 🟠 HIGH | Source Code | `src/compliance_bridge/cmek_guard.py:73` | R-2,R-3,R-4 |
-| FINDING-04 | 🟠 HIGH | Source Code | `b4bb9ef7^:src/gateway/governance/ontology.py:162` | R-3,R-6 |
+| FINDING-04 | 🟠 HIGH | Source Code | `261cb5ad:src/gateway/governance/ontology.py:162` (`ISO_CONTROL_MAP`) | R-3,R-6 |
 | FINDING-05 | 🟠 HIGH | Source Code | `src/compliance_bridge/types.py:285` | R-2,R-6 |
 | FINDING-06 | 🟡 MEDIUM | Source Code | `src/compliance_bridge/main.py:332` | R-2,R-3,R-4 |
 | FINDING-07 | ✅ Remediated — see FINDING-07 above | `src/gateway/governance/schemas/thresholds.py` | R-2,R-6 |
 | FINDING-08 | ✅ Remediated — see FINDING-08 above | `src/gateway/governance/pii_sanitizer.py` | R-2,R-3,R-4 |
 | FINDING-09 | ✅ Remediated — see FINDING-09 above | `e050dde3^:src/gateway/governance/hitl_escalator.py`, `src/gateway/governance/prompt_injection_detector.py` | R-2 |
-| FINDING-10 | 🟢 LOW | Source Code | `f319c108^:src/governed_financial_advisor/utils/privacy.py:25` | R-3,R-4 |
+| FINDING-10 | 🟢 LOW | Source Code | `261cb5ad:src/governed_financial_advisor/utils/privacy.py:25` (`scrub_pii`) | R-3,R-4 |
 | DEP-01 | 🟠 HIGH | Deployment | `deploy_all.sh:238` | R-2,R-7 |
 | DEP-02 | 🟠 HIGH | Deployment | `deploy_all.sh:100` | R-7 |
 | DEP-03 | 🟠 HIGH | Deployment | `scripts/automated_auditor.py:56` | R-3,R-7 |
-| DEP-04 | 🟠 HIGH | Deployment | `de5534ac:deployment/k8s/gateway.yaml:38` | R-7 |
-| DEP-05 | 🟠 HIGH | Deployment | `de5534ac:deployment/k8s/financial-advisor.yaml:98` | R-7 |
-| DEP-06 | 🟠 HIGH | Deployment | `de5534ac:deployment/k8s/agentsight-daemon.yaml:15` | R-3,R-7 |
-| DEP-07 | 🟠 HIGH | Deployment | `de5534ac:deployment/k8s/compliance-bridge.yaml:88` | R-3,R-4,R-7 |
+| DEP-04 | 🟠 HIGH | Deployment | `261cb5ad:deployment/k8s/gateway.yaml:39-40` (`GOOGLE_CLOUD_LOCATION`) | R-7 |
+| DEP-05 | 🟠 HIGH | Deployment | `261cb5ad:deployment/k8s/financial-advisor.yaml:100-101` (`GOOGLE_CLOUD_LOCATION`) | R-7 |
+| DEP-06 | 🟠 HIGH | Deployment | `261cb5ad:deployment/k8s/agentsight-daemon.yaml:15` (`DaemonSet`) | R-3,R-7 |
+| DEP-07 | 🟠 HIGH | Deployment | `261cb5ad:deployment/k8s/compliance-bridge.yaml:90-91` (`OSCAL_S3_REGION`) | R-3,R-4,R-7 |
 | DEP-08 | 🟠 HIGH | Deployment | `infra/targets/gcp-gke/variables.tf:22` | R-3,R-4,R-7 |
 | DEP-09 | 🟠 HIGH | Deployment | `infra/targets/gcp-gke/variables.tf:546` | R-7 |
 | DEP-10 | 🟠 HIGH | Deployment | `infra/targets/gcp-gke/main.tf:129` | R-3,R-4 |
@@ -1378,9 +1378,9 @@ Use this pattern as the template for the missing `eu-ecb-compliance-gate` and `a
 | DEP-13 | 🟠 HIGH | Deployment | `.github/workflows/security-scan.yml:17` | R-3,R-4 |
 | DEP-14 | 🟡 MEDIUM | Deployment | `deploy_all.sh:49` | R-8 |
 | DEP-15 | 🟡 MEDIUM | Deployment | `scripts/verify_remote.py:31` | R-7 |
-| DEP-16 | 🟡 MEDIUM | Deployment | `de5534ac:deployment/k8s/network-policy-hardening.yaml:27` | R-2,R-8 |
-| DEP-17 | 🟡 MEDIUM | Deployment | `de5534ac:deployment/k8s/pod-security-admission.yaml:33` | R-2,R-8 |
-| DEP-18 | 🟡 MEDIUM | Deployment | `de5534ac:deployment/k8s/lula-cron.yaml:214` | R-7 |
+| DEP-16 | 🟡 MEDIUM | Deployment | `261cb5ad:deployment/k8s/network-policy-hardening.yaml:27` (`compliance.nist.gov/control` `"SC-7,AC-4,SC-23"`) | R-2,R-8 |
+| DEP-17 | 🟡 MEDIUM | Deployment | `1902c92c:deployment/k8s/pod-security-admission.yaml:33` (`SC-39`) | R-2,R-8 |
+| DEP-18 | 🟡 MEDIUM | Deployment | `261cb5ad:deployment/k8s/lula-cron.yaml:214` (`SUPPORTED_CONTROLS`) | R-7 |
 | DEP-19 | 🟡 MEDIUM | Deployment | `deployment/opa_config.yaml:64` | R-7 |
 | DEP-20 | 🟡 MEDIUM | Deployment | `infra/targets/gcp-gke/main.tf:210` | R-3 |
 | DEP-21 | 🟡 MEDIUM | Deployment | `.github/workflows/ci.yml:119` | R-2 |
@@ -1390,18 +1390,18 @@ Use this pattern as the template for the missing `eu-ecb-compliance-gate` and `a
 | DEP-25 | 🟢 LOW | Deployment | `.github/workflows/security-scan.yml:47` | R-8 |
 | DOC-01 | 🟠 HIGH | Documentation | `README.md:1` | R-8 |
 | DOC-02 | 🟠 HIGH | Documentation | `README.md:133` | R-8 |
-| DOC-03 | 🟠 HIGH | Documentation | `b9aa1f4f^:docs/compliance/universal/IR_PLAN.md:27` | R-8 |
-| DOC-04 | 🟠 HIGH | Documentation | `b9aa1f4f^:docs/compliance/universal/IR_PLAN.md:313` | R-8 |
+| DOC-03 | 🟠 HIGH | Documentation | `1902c92c:docs/IR_PLAN.md:27` (`Incident Response Plan`) | R-8 |
+| DOC-04 | 🟠 HIGH | Documentation | `1902c92c:docs/IR_PLAN.md:313` (`Incident Category`) | R-8 |
 | DOC-05 | 🟠 HIGH | Documentation | `infra/modules/gcp_gke_cluster/NIST_CONTROLS.md:1` | R-8 |
 | DOC-06 | 🟠 HIGH | Documentation | `infra/modules/gcp_gke_cluster/README.md:57` | R-8 |
 | DOC-07 | 🟠 HIGH | Documentation | `docs/architecture/GATEWAY_ARCHITECTURE.md:3` | R-8 |
 | DOC-08 | 🟡 MEDIUM | Documentation | `docs/architecture/AUDIT_LOG_SCHEMA.md:180` | R-8 |
 | DOC-09 | 🟡 MEDIUM | Documentation | `docs/architecture/LATENCY_STRATEGY.md:1` | R-8 |
-| DOC-10 | 🟡 MEDIUM | Documentation | `fd5e28b7^:docs/SECURITY_AUDIT_REPORT.md:758` | R-8 |
+| DOC-10 | 🟡 MEDIUM | Documentation | `fd5e28b7^:docs/SECURITY_AUDIT_REPORT.md:758` (`ISO 42001 Controls Affected`) | R-8 |
 | DOC-11 | 🟡 MEDIUM | Documentation | `docs/operations/DEPLOYMENT_RULES.md:168` | R-8 |
 | DOC-12 | 🟡 MEDIUM | Documentation | `COMPLIANCE.md:70` | R-8 |
 | DOC-13 | 🟡 MEDIUM | Documentation | `infra/modules/k8s_namespace/README.md:84` | R-8 |
-| DOC-14 | 🟢 LOW | Documentation | `b9aa1f4f^:docs/compliance/universal/IR_PLAN.md:55` | R-8 |
+| DOC-14 | 🟢 LOW | Documentation | `1902c92c:docs/IR_PLAN.md:55` (`regulatory notification`) | R-8 |
 | CA-01 | 🟠 HIGH | Compliance | `compliance/lula/lula-validation-sc4.yaml` | R-9 |
 | CA-02 | 🟠 HIGH | Compliance | `compliance/lula/lula-validation-ai600-*.yaml` | R-9 |
 | CA-03 | 🟠 HIGH | Compliance | `compliance/lula/README.md` | R-9 |

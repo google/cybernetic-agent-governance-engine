@@ -376,7 +376,7 @@ didn't match any registered provider — both claims became stale after code upd
 | # | Stale claim | Location | Correction |
 |---|---|---|---|
 | R1 | *"there is no Kubernetes manifest for it"* | §7.2 (line 520) | `de5534ac:deployment/k8s/reconciliation-worker.yaml` exists (383 lines: CronJob + Secret template + CiliumNetworkPolicy) |
-| R2 | *"`RECONCILIATION_PROVIDER=gcs` setting does not match any key in the daemon's own provider registry"* | §7.2 (line 520) | `GcsLedgerProvider` is registered under `"gcs"` at `cda4b047^:src/cage_finance/compliance/reconciliation_worker.py` (lines 1151–1152; moved to [`src/gateway/governance/reconciliation/daemon.py`](../../src/gateway/governance/reconciliation/daemon.py)) |
+| R2 | *"`RECONCILIATION_PROVIDER=gcs` setting does not match any key in the daemon's own provider registry"* | §7.2 (line 520) | `GcsLedgerProvider` is registered under `"gcs"` at `cda4b047^:src/cage_finance/compliance/reconciliation_worker.py` (line 1242; moved to [`src/gateway/governance/reconciliation/daemon.py`](../../src/gateway/governance/reconciliation/daemon.py)) |
 | R3 | *"Deploy the reconciliation daemon: Author a Kubernetes Deployment or CronJob manifest"* | §7.3 (line 547) | Manifest exists; reframed to: secret population only (POAM-2026-038) |
 | R4 | *"Fix the RECONCILIATION_PROVIDER mismatch"* | §7.3 (line 548) | Removed — already fixed (GcsLedgerProvider registered) |
 

@@ -75,7 +75,7 @@ import subprocess
 import sys
 import tempfile
 import tokenize
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path, PurePosixPath
@@ -89,9 +89,12 @@ REPO_ROOT = Path.cwd().resolve()
 # Standalone 7-40 hex SHA tokens in POA&M docs are owned by
 # scripts/check_poam_sha_citations.py, which explicitly delegates `<sha>:<path>`
 # pins (existence plus pinned-blob bounds/alignment in `_audit_pinned_refs` /
-# `_check_pinned_lines`) to this gate. While STRICT_SYMBOL_ANCHORS is False,
-# `_audit_pinned_refs` skips `_check_pinned_lines`.
+# `_check_pinned_lines`) to this gate. `STRICT_SYMBOL_ANCHORS` gates unpinned live
+# `#L<n>` symbol verification; `STRICT_PINNED_LINES` keeps `_check_pinned_lines`
+# always-on for every line/symbol-bearing `<sha>:<path>` pin (while path-only
+# pins continue to verify commit ancestry and blob existence).
 STRICT_SYMBOL_ANCHORS = False
+STRICT_PINNED_LINES = True
 
 
 @dataclass
@@ -447,6 +450,8 @@ class AnchorStats:
     tier1_structural: int = 0
     tier2_scoped_subtoken: int = 0
     pinned_blob: int = 0
+    pinned_path_only: int = 0
+    pinned_total: int = 0
 
 
 # Markdown link line anchor: #L<start> or #L<start>-L<end>
@@ -3159,29 +3164,27 @@ def _check_pinned_lines(
     return ""
 
 
-def _audit_pinned_refs(
-    path: Path,
-    line_idx: int,
-    line: str,
-    *,
-    anchor_stats: AnchorStats | None = None,
-) -> list[Issue]:
-    """Verify every `<sha>[^]:<path>` pin on *line*, backticked or parenthesized.
+@dataclass(frozen=True)
+class _ParsedPinnedRef:
+    token: str
+    commit: str
+    parent: str
+    pin_path: str
+    tokens: set[str]
+    symbol: str
+    cited: list[tuple[str, list[tuple[int, int]]]]
 
-    Companion to ``scripts/check_poam_sha_citations.py`` (which checks bare hex
-    SHA tokens and delegates ``<sha>:<path>`` verification here). Always: the
-    commit is an ancestor of HEAD and holds the path. Under
-    STRICT_SYMBOL_ANCHORS: the pin's own line / symbol suffix and the prose line
-    citations it governs (up to PIN_GOVERNANCE_WINDOW characters, stopping at
-    adjacent pins, breaks, and list separators) are checked against the pinned
-    blob.
-    """
-    issues: list[Issue] = []
+
+def _parse_pinned_refs_on_line(line: str) -> list[_ParsedPinnedRef]:
+    """Parse every `<sha>[^]:<path>` pin and its governed line/symbol spans on *line*."""
     matches = list(PINNED_REF_PATTERN.finditer(line))
+    if not matches:
+        return []
     md_link_spans = [lm.span(0) for lm in MD_LINK_PATTERN.finditer(line)]
     # Mask inline code spans when scanning for prose clause breaks so semicolons
     # or periods inside string literals (`f"...; ..."`) never split a clause.
     break_line = INLINE_CODE_PATTERN.sub(lambda cm: " " * len(cm.group(0)), line)
+    parsed_refs: list[_ParsedPinnedRef] = []
     for pos, m in enumerate(matches):
         kind = "b" if m.group("b_commit") else "p"
         commit, parent = m.group(f"{kind}_commit"), m.group(f"{kind}_parent")
@@ -3190,12 +3193,6 @@ def _audit_pinned_refs(
             m.group("p_tail") if kind == "p" else None
         )
         token = m.group(0)
-        valid, reason = verify_pinned_path(commit, parent, pin_path)
-        if not valid:
-            issues.append(Issue(path, line_idx, "Pinned Path", token, reason))
-            continue
-        if not STRICT_SYMBOL_ANCHORS:
-            continue
 
         prev_end = matches[pos - 1].end() if pos > 0 else 0
         clause_start = max(0, m.start() - PIN_GOVERNANCE_WINDOW, prev_end)
@@ -3250,30 +3247,101 @@ def _audit_pinned_refs(
                 spans = _pin_line_spans(pm.group(0).strip("() "))
                 if spans:
                     cited.append((f"line(s) '{pm.group(0).strip()}'", spans))
-        if not cited and not symbol:
+
+        parsed_refs.append(
+            _ParsedPinnedRef(
+                token=token,
+                commit=commit,
+                parent=parent,
+                pin_path=pin_path,
+                tokens=tokens,
+                symbol=symbol,
+                cited=cited,
+            )
+        )
+    return parsed_refs
+
+
+def count_pinned_ref_classification(
+    files: Sequence[Path] | None = None,
+) -> tuple[int, int, int]:
+    """Return ``(line_bearing, path_only, total)`` pinned refs across audited docs."""
+    target_files = list(files) if files is not None else find_markdown_files()
+    line_bearing = 0
+    path_only = 0
+    for md_path in target_files:
+        if _is_retracted_record(md_path):
+            content = md_path.read_text(encoding="utf-8", errors="replace")
+            if _audit_retraction_notice(md_path, content.splitlines()) is None:
+                continue
+        else:
+            content = md_path.read_text(encoding="utf-8", errors="replace")
+        for line in content.splitlines():
+            for parsed in _parse_pinned_refs_on_line(line):
+                if parsed.cited or parsed.symbol:
+                    line_bearing += 1
+                else:
+                    path_only += 1
+    return line_bearing, path_only, line_bearing + path_only
+
+
+def _audit_pinned_refs(
+    path: Path,
+    line_idx: int,
+    line: str,
+    *,
+    anchor_stats: AnchorStats | None = None,
+) -> list[Issue]:
+    """Verify every `<sha>[^]:<path>` pin on *line*, backticked or parenthesized.
+
+    Companion to ``scripts/check_poam_sha_citations.py`` (which checks bare hex
+    SHA tokens and delegates ``<sha>:<path>`` verification here). Always: the
+    commit is an ancestor of HEAD and holds the path. Under
+    STRICT_SYMBOL_ANCHORS or STRICT_PINNED_LINES: the pin's own line / symbol
+    suffix and the prose line citations it governs (up to
+    PIN_GOVERNANCE_WINDOW characters, stopping at adjacent pins, breaks, and
+    list separators) are checked against the pinned blob.
+    """
+    issues: list[Issue] = []
+    for parsed in _parse_pinned_refs_on_line(line):
+        if anchor_stats is not None:
+            anchor_stats.pinned_total += 1
+        valid, reason = verify_pinned_path(
+            parsed.commit, parsed.parent, parsed.pin_path
+        )
+        if not valid:
+            issues.append(Issue(path, line_idx, "Pinned Path", parsed.token, reason))
+            continue
+        if not parsed.cited and not parsed.symbol:
+            if anchor_stats is not None:
+                anchor_stats.pinned_path_only += 1
+            continue
+        if not (STRICT_SYMBOL_ANCHORS or STRICT_PINNED_LINES):
             continue
 
-        blob = _materialize_pinned_blob(REPO_ROOT, f"{commit}{parent}", pin_path)
+        blob = _materialize_pinned_blob(
+            REPO_ROOT, f"{parsed.commit}{parsed.parent}", parsed.pin_path
+        )
         if blob is None:
             issues.append(
                 Issue(
                     path,
                     line_idx,
                     "Pinned Path",
-                    token,
+                    parsed.token,
                     "pinned blob could not be read",
                 )
             )
             continue
-        if symbol:
-            ok, why = resolve_symbol_anchor(blob, symbol, subtoken_sep=":")
+        if parsed.symbol:
+            ok, why = resolve_symbol_anchor(blob, parsed.symbol, subtoken_sep=":")
             if not ok:
-                issues.append(Issue(path, line_idx, "Pinned Symbol", token, why))
+                issues.append(Issue(path, line_idx, "Pinned Symbol", parsed.token, why))
                 continue
-        for label, spans in cited:
-            why = _check_pinned_lines(blob, spans, tokens, label)
+        for label, spans in parsed.cited:
+            why = _check_pinned_lines(blob, spans, parsed.tokens, label)
             if why:
-                issues.append(Issue(path, line_idx, "Pinned Line", token, why))
+                issues.append(Issue(path, line_idx, "Pinned Line", parsed.token, why))
                 break
         else:
             if anchor_stats is not None:
@@ -4613,7 +4681,9 @@ def main(argv: list[str] | None = None) -> int:
     out_lines: list[str] = [
         f"Anchor accounting: structural_anchors={anchor_stats.tier1_structural}, "
         f"scoped_subtoken_anchors={anchor_stats.tier2_scoped_subtoken}, "
-        f"pinned_blob_anchors={anchor_stats.pinned_blob}"
+        f"pinned_blob_anchors={anchor_stats.pinned_blob}, "
+        f"pinned_path_only_anchors={anchor_stats.pinned_path_only}, "
+        f"pinned_total_pins={anchor_stats.pinned_total}"
     ]
     if not all_issues:
         out_lines.append(
