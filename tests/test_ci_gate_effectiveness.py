@@ -1557,9 +1557,15 @@ def test_retired_compliance_matrix_folded_into_staging_lifecycle_gate_w(
         "src/governed_financial_advisor/governance/policy/trade_governance.rego"
         not in script_text
     )
-    assert 'verify_langfuse_posture.py" --posture staging' in script_text
+    assert 'verify_langfuse_posture.py" --posture "$CAGE_ENV_EFFECTIVE"' in script_text
+    assert (
+        'cage_env_eff = "staging" if (env == "dev" and enforce_dev) else env'
+        in script_text
+    )
     assert "--dry-run" not in script_text
-    assert 'test_data_residency.py" --run-integration' in script_text
+    assert 'tests/infrastructure/test_data_residency.py"' in script_text
+    assert 'tests/infrastructure/test_data_residency_apac_mas.py"' in script_text
+    assert '"$_residency_test_file" --run-integration' in script_text
     assert "plan -detailed-exitcode" in script_text
     assert "--from=cronjob/lula-audit" in script_text
     assert "/v1/evidence/verify?require_citable=true" in script_text
