@@ -79,7 +79,7 @@
     ],
     "legacy_citation": "ISO 42001 §A.6.1 (pre-EU AI Act baseline)",
     "scope": "agentic",
-    "description": "OPA policy evaluation must ALLOW before any agentic action is executed. Under EU AI Act Art. 9(5), providers of High-Risk AI systems must implement risk management measures including automated checks. Art. 14 mandates human oversight measures that the OPA MANUAL_REVIEW outcome directly satisfies. GDPR Art. 22 restricts automated decision-making with legal or similarly significant effects; a DENY or MANUAL_REVIEW outcome is the technical implementation of Art. 22(2)(b) (explicit consent gateway) or Art. 22(2)(c) (legal authorisation). DENY outcomes must surface as GovernanceError with the full Art. 22 context in the payload."
+    "description": "OPA policy evaluation must ALLOW before any agentic action is executed. Under EU AI Act Art. 9(5), providers of High-Risk AI systems must implement risk management measures including automated checks. Art. 14 mandates human oversight measures that the OPA MANUAL_REVIEW outcome directly satisfies. GDPR Art. 22 restricts automated decision-making with legal or similarly significant effects; a DENY or MANUAL_REVIEW outcome is the technical implementation of Art. 22(2)(c) (explicit consent gateway) or Art. 22(2)(b) (legal authorisation). DENY outcomes must surface as GovernanceError with the full Art. 22 context in the payload."
   },
   "CTRL_FRIA_006": {
     "internal_id": "THR-FRIA-006",
