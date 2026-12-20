@@ -1554,10 +1554,22 @@ def test_pin_clause_break_stops_line_governance(strict_pins: tuple[Path, str]) -
     ] == []
 
 
-def test_non_strict_mode_checks_pin_existence_only(
+def test_strict_pinned_lines_checks_pins_even_when_live_strict_off(
     history_repo: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(g9, "STRICT_SYMBOL_ANCHORS", False)
+    monkeypatch.setattr(g9, "STRICT_PINNED_LINES", True)
+    repo, deleting = history_repo
+    issues = _audit(repo, f"`{deleting[:8]}^:src/gone.py:9` was removed")
+    assert len(issues) == 1
+    assert issues[0].reference_type == "Pinned Line"
+
+
+def test_disabling_strict_pinned_lines_checks_pin_existence_only(
+    history_repo: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(g9, "STRICT_SYMBOL_ANCHORS", False)
+    monkeypatch.setattr(g9, "STRICT_PINNED_LINES", False)
     repo, deleting = history_repo
     assert _audit(repo, f"`{deleting[:8]}^:src/gone.py:9` was removed") == []
 

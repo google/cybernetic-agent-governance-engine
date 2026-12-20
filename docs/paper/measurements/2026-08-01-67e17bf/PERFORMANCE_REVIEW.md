@@ -82,7 +82,7 @@ See CTRL_KMS_001 in control_mappings.json.
 Confirmed via `kubectl exec ... env`: the live `governed-financial-advisor` pod has
 `GOVERNANCE_SALT` set (a leftover from the old HMAC fallback) but no `KMS_GOVERNANCE_KEY`.
 Because the code path that used to fall back to HMAC has been deliberately removed (per the
-error message and the `62a9f2c0^:src/governed_financial_advisor/graph/nodes/evaluator_node.py` `L37-44` docstring at that commit, which still described the old
+error message and the `62a9f2c0^:src/governed_financial_advisor/graph/nodes/evaluator_node.py` `L37-44` docstring at that commit, which still described the old `asymmetricSign` / `GOVERNANCE_SALT`
 fallback behavior — the docstring has since been updated), every request whose plan
 reaches the evaluator crashes with an unhandled exception, which FastAPI/Starlette converts
 to an HTTP 500.

@@ -89,9 +89,12 @@ REPO_ROOT = Path.cwd().resolve()
 # Standalone 7-40 hex SHA tokens in POA&M docs are owned by
 # scripts/check_poam_sha_citations.py, which explicitly delegates `<sha>:<path>`
 # pins (existence plus pinned-blob bounds/alignment in `_audit_pinned_refs` /
-# `_check_pinned_lines`) to this gate. While STRICT_SYMBOL_ANCHORS is False,
-# `_audit_pinned_refs` skips `_check_pinned_lines`.
+# `_check_pinned_lines`) to this gate. `STRICT_SYMBOL_ANCHORS` gates unpinned live
+# `#L<n>` symbol verification; `STRICT_PINNED_LINES` keeps `_check_pinned_lines`
+# always-on for every line/symbol-bearing `<sha>:<path>` pin (while path-only
+# pins continue to verify commit ancestry and blob existence).
 STRICT_SYMBOL_ANCHORS = False
+STRICT_PINNED_LINES = True
 
 
 @dataclass
@@ -3194,7 +3197,7 @@ def _audit_pinned_refs(
         if not valid:
             issues.append(Issue(path, line_idx, "Pinned Path", token, reason))
             continue
-        if not STRICT_SYMBOL_ANCHORS:
+        if not (STRICT_SYMBOL_ANCHORS or STRICT_PINNED_LINES):
             continue
 
         prev_end = matches[pos - 1].end() if pos > 0 else 0
