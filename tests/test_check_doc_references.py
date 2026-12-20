@@ -2483,4 +2483,47 @@ def test_strict_pin_semicolon_inside_code_span_does_not_truncate_clause(
     ] == []
 
 
+# Explicit line/symbol-bearing pin ratchet across DOC_SCOPE Markdown files.
+# Path-only pins are allowed to float as new POA&M rows are added, while
+# line-bearing coverage is pinned so formatting changes (e.g. backticking line
+# numbers or placing `:N` outside backticks) cannot silently drop pins into
+# path-only.
+EXPECTED_PINNED_LINE_BEARING = 173
+
+
+def test_pinned_ref_classification_parity(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Line-bearing pin coverage holds its baseline while total == line_bearing + path_only."""
+    monkeypatch.setattr(g9, "REPO_ROOT", REPO)
+    line_bearing, path_only, total = g9.count_pinned_ref_classification()
+    assert total == line_bearing + path_only
+    assert line_bearing == EXPECTED_PINNED_LINE_BEARING, (
+        "Recognized line/symbol-bearing pinned count moved unexpectedly "
+        f"(got line_bearing={line_bearing}, path_only={path_only}, total={total}; "
+        f"expected line_bearing={EXPECTED_PINNED_LINE_BEARING}). Verify no formatting "
+        "change dropped a pin's line claim into path_only, then update "
+        "EXPECTED_PINNED_LINE_BEARING and docs/POAM.md (POAM-2026-324)."
+    )
+
+    poam_text = (REPO / "docs/POAM.md").read_text(encoding="utf-8")
+    assert f"`{EXPECTED_PINNED_LINE_BEARING}` line/symbol-bearing" in poam_text
+
+
+def test_anchor_stats_tracks_pinned_blob_path_only_and_total(
+    strict_pins: tuple[Path, str],
+) -> None:
+    """AnchorStats records line-bearing, path-only, and total pins explicitly."""
+    repo, pin = strict_pins
+    doc = repo / "docs" / "sample.md"
+    doc.parent.mkdir(parents=True, exist_ok=True)
+    doc.write_text(
+        f"Uses `RETIRED_FLAG` at `{pin}^:src/gone.py:2` and mentions `{pin}^:src/gone.py`.\n",
+        encoding="utf-8",
+    )
+    stats = g9.AnchorStats()
+    with g9._ensure_run_cache():
+        issues = g9.audit_markdown_file(doc, anchor_stats=stats)
+    assert issues == []
+    assert (stats.pinned_blob, stats.pinned_path_only, stats.pinned_total) == (1, 1, 2)
+
+
 # Regression coverage binding: POAM-2026-224, POAM-2026-260
