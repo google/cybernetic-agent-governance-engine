@@ -104,6 +104,9 @@ variables {
   operator_webauthn_rp_id           = "console.hitl-test.internal"
   operator_webauthn_allowed_origins = ["https://console.hitl-test.internal"]
   live_test_operator_principals     = ["user:qa-operator@hitl-test.internal"]
+  cage_normative_provider           = "provider_01"
+  cage_normative_endpoint           = "https://normative.hitl-test.internal/cage/validate"
+  cage_normative_api_key_secret     = "fake-normative-api-key"
 }
 
 # ─── Staging: one day, locked, on both buckets, from one source ──────────────

@@ -419,6 +419,18 @@ variable "enable_pod_monitoring" {
   default     = true
 }
 
+variable "cage_normative_provider" {
+  description = "Configured NormativeProvider identifier (CAGE_NORMATIVE_PROVIDER; e.g. 'static', 'provider_01') exposed read-only for /v1/compliance/region-posture."
+  type        = string
+  default     = "static"
+}
+
+variable "cage_normative_endpoint" {
+  description = "Configured NormativeProvider HTTPS base URL (CAGE_NORMATIVE_ENDPOINT) exposed without credentials for /v1/compliance/region-posture."
+  type        = string
+  default     = ""
+}
+
 variable "infra_evidence_previous_chain_head_hash" {
   description = "Optional 64-hex SHA-256 record_hash of the prior INFRA chain's final custodied record for bound genesis rotation across cluster rebuilds (INFRA_EVIDENCE_PREVIOUS_CHAIN_HEAD_HASH, POAM-2026-205). Must be paired with infra_evidence_previous_batch_attestation_digest."
   type        = string

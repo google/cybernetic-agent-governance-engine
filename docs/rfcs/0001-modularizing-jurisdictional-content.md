@@ -141,9 +141,9 @@ intentionally deferred in `#1094` (`1eba935f`) so Phase 1 could modularize owner
 multiplying unverified container topologies. Every environment installs all three first-party
 wheels (`us-fed`, `eu-ecb`, `apac-mas`), giving **`34` Lula manifests** (`7` universal in
 `compliance/lula/` + `18` `US_FED` + `4` `EU_ECB` + `5` `APAC_MAS`): per [`compliance/lula/README.md`](../../compliance/lula/README.md),
-**`27` are evaluated** (`12` README-rated `Active` + `15` evaluated `Stub` — i.e., omitting the `7`
+**`27` are evaluated** (`13` README-rated `Active` + `14` evaluated `Stub` — i.e., omitting the `7`
 `# cage-status: planned | not-applicable` specs, split across the corpus as `7` universal + `17` `US_FED` + `1`
-`EU_ECB` + `2` `APAC_MAS` after `tqp007` retirement and regional scoping under `POAM-2026-317` / `POAM-2026-318` Phase 1, distinct from the **`12` README-rated `Active`** allowlist enforced by
+`EU_ECB` + `2` `APAC_MAS` after `tqp007` retirement and regional scoping under `POAM-2026-317` / `POAM-2026-318` Phases 1–2, distinct from the **`13` README-rated `Active`** allowlist enforced by
 `check_poam_lula_divergence.py` for POA&M closures).
 
 Four corpus/evaluated gates plus `compliance_bridge`'s runtime ratchet encode that

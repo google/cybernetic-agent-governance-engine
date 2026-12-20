@@ -560,6 +560,16 @@ resource "kubernetes_deployment" "compliance_bridge" {
             value = var.oscal_s3_region
           }
 
+          env {
+            name  = "CAGE_NORMATIVE_PROVIDER"
+            value = trimspace(var.cage_normative_provider) != "" ? lower(trimspace(var.cage_normative_provider)) : "static"
+          }
+
+          env {
+            name  = "CAGE_NORMATIVE_ENDPOINT"
+            value = trimspace(var.cage_normative_endpoint)
+          }
+
 
           env {
             name = "OSCAL_S3_ACCESS_KEY"

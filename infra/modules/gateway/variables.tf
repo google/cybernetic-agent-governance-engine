@@ -510,3 +510,28 @@ variable "backend_config_name" {
   type        = string
   default     = ""
 }
+
+variable "cage_deployment_region" {
+  description = "CAGE deployment region compliance profile (e.g. US_FED, EU_ECB, APAC_MAS). Used for region-specific enforcing plan guards (EU-001)."
+  type        = string
+  default     = ""
+}
+
+variable "cage_normative_provider" {
+  description = "NormativeProvider backend identifier (CAGE_NORMATIVE_PROVIDER; e.g. 'static', 'provider_01'). Enforcing EU_ECB postures refuse 'static'."
+  type        = string
+  default     = "static"
+}
+
+variable "cage_normative_endpoint" {
+  description = "External NormativeProvider HTTPS base URL (CAGE_NORMATIVE_ENDPOINT). Required (non-example https://) under enforcing EU_ECB postures (EU-001)."
+  type        = string
+  default     = ""
+}
+
+variable "cage_normative_api_key_secret" {
+  description = "API key for external NormativeProvider verified at plan time under enforcing EU_ECB postures (injected via gateway-secrets SecretKeyRef, never literal env value)."
+  type        = string
+  sensitive   = true
+  default     = ""
+}

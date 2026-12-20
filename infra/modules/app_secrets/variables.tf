@@ -218,3 +218,10 @@ variable "pagerduty_routing_key" {
   sensitive   = true
   default     = ""
 }
+
+variable "cage_normative_api_key_secret" {
+  description = "API key for external NormativeProvider stored exclusively in gateway-secrets (CAGE_NORMATIVE_API_KEY_SECRET; EU-001 / POAM-2026-318). Never added to advisor-secrets."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
