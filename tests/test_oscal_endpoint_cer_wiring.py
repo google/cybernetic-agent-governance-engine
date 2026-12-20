@@ -377,3 +377,118 @@ class TestOscalAssessmentResultsAuth:
             resp = client.get("/v1/oscal/assessment-results?window_hours=24")
         assert resp.status_code == 200
         assert "document" in resp.json()
+
+
+class TestPromptsEndpointAuth:
+    """POAM-2026-320: Verify GET /v1/prompts/{name} enforces require_internal_token."""
+
+    @staticmethod
+    def _mock_langfuse():
+        lf = MagicMock()
+        lf.get_prompt.return_value = MagicMock(prompt="Test prompt text", version="3")
+        return lf
+
+    @pytest.mark.parametrize(
+        ("cage_env", "allow_unauth"),
+        [
+            ("production", "false"),
+            ("staging", "false"),
+            ("dev", "false"),
+            ("development", "false"),
+        ],
+    )
+    def test_unauthenticated_requests_rejected_401(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        cage_env: str,
+        allow_unauth: str,
+    ) -> None:
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_ENV", cage_env)
+        monkeypatch.setenv("CAGE_ALLOW_DEV_UNAUTHENTICATED", allow_unauth)
+        monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "expected-secret-token")
+        client = TestClient(app)
+        resp = client.get("/v1/prompts/system-default")
+        assert resp.status_code == 401
+
+    def test_invalid_bearer_and_internal_token_rejected_401(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_ENV", "production")
+        monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "expected-secret-token")
+        client = TestClient(app)
+        r_bearer = client.get(
+            "/v1/prompts/system-default",
+            headers={"Authorization": "Bearer wrong-token"},
+        )
+        r_header = client.get(
+            "/v1/prompts/system-default",
+            headers={"X-Cage-Internal-Token": "wrong-token"},
+        )
+        assert r_bearer.status_code == 401
+        assert r_header.status_code == 401
+
+    def test_missing_server_token_fails_closed_500(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_ENV", "production")
+        monkeypatch.delenv("CAGE_INTERNAL_TOKEN", raising=False)
+        monkeypatch.delenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", raising=False)
+        client = TestClient(app)
+        resp = client.get(
+            "/v1/prompts/system-default",
+            headers={"X-Cage-Internal-Token": "caller-supplied"},
+        )
+        assert resp.status_code == 500
+
+    @pytest.mark.parametrize(
+        "header_name,header_value",
+        [
+            ("Authorization", "Bearer expected-secret-token"),
+            ("X-Cage-Internal-Token", "expected-secret-token"),
+        ],
+    )
+    def test_valid_internal_token_returns_200(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        header_name: str,
+        header_value: str,
+    ) -> None:
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_ENV", "production")
+        monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "expected-secret-token")
+        monkeypatch.delenv("CAGE_ALLOW_DEV_UNAUTHENTICATED", raising=False)
+        with patch(
+            "src.compliance_bridge.main._get_app_langfuse",
+            return_value=self._mock_langfuse(),
+        ):
+            client = TestClient(app)
+            resp = client.get(
+                "/v1/prompts/system-default",
+                headers={header_name: header_value},
+            )
+        assert resp.status_code == 200
+        assert resp.json()["name"] == "system-default"
+        assert resp.json()["text"] == "Test prompt text"
+
+    def test_dual_condition_dev_opt_out_allows_200(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.compliance_bridge.main import app
+
+        monkeypatch.setenv("CAGE_ENV", "dev")
+        monkeypatch.setenv("CAGE_ALLOW_DEV_UNAUTHENTICATED", "true")
+        with patch(
+            "src.compliance_bridge.main._get_app_langfuse",
+            return_value=self._mock_langfuse(),
+        ):
+            client = TestClient(app)
+            resp = client.get("/v1/prompts/system-default")
+        assert resp.status_code == 200
+        assert resp.json()["text"] == "Test prompt text"

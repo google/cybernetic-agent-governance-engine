@@ -1496,11 +1496,14 @@ class TestKC10KC12KC13InfraAndAuth:
 
         assert DEFAULT_PROMPT_NAMES == ()
         monkeypatch.setenv("COMPLIANCE_BRIDGE_URL", "http://compliance-bridge:3001")
+        monkeypatch.setenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "bridge-secret-token")
         reg = PromptRegistry()
         urls_requested: list[str] = []
+        headers_requested: list[dict[str, str]] = []
 
-        async def _fake_get(url: str, **_kw: Any) -> Any:
+        async def _fake_get(url: str, **kw: Any) -> Any:
             urls_requested.append(url)
+            headers_requested.append(dict(kw.get("headers") or {}))
             return SimpleNamespace(
                 status_code=200, json=lambda: {"text": "SAFE_PROMPT"}
             )
@@ -1515,6 +1518,12 @@ class TestKC10KC12KC13InfraAndAuth:
             urls_requested[0]
             == "http://compliance-bridge:3001/v1/prompts/domain%2Fprompt%2F..%2Ftraversal%3Fadmin%3D1"
         )
+        assert headers_requested[0] == {"X-Cage-Internal-Token": "bridge-secret-token"}
+
+        monkeypatch.delenv("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", raising=False)
+        monkeypatch.delenv("CAGE_INTERNAL_TOKEN", raising=False)
+        await reg.refresh_prompt("domain/prompt/no-token")
+        assert headers_requested[1] == {}
 
         # Verify mcp_client.py AST has zero langchain_mcp_adapters imports
         mcp_client_src = pathlib.Path(

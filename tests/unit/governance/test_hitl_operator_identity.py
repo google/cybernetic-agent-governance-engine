@@ -921,6 +921,7 @@ class TestTerraformTelemetrySecretSplit:
             'resource "kubernetes_secret" "advisor_secrets"', 1
         )[1].split("\nresource ", 1)[0]
         assert "CAGE_INTERNAL_TOKEN" not in advisor_block
+        assert "COMPLIANCE_BRIDGE_INTERNAL_TOKEN" not in advisor_block
         assert "gateway_telemetry_secrets" not in app_secrets_tf
 
         gw_secrets_block = app_secrets_tf.split(
@@ -928,6 +929,7 @@ class TestTerraformTelemetrySecretSplit:
         )[1].split("\nresource ", 1)[0]
         assert 'name      = "gateway-secrets"' in gw_secrets_block
         for expected_key in (
+            "COMPLIANCE_BRIDGE_INTERNAL_TOKEN",
             "TELEMETRY_PUBLIC_KEY",
             "TELEMETRY_SECRET_KEY",
             "OTEL_EXPORTER_OTLP_HEADERS",

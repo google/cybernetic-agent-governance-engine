@@ -87,13 +87,16 @@ resource "kubernetes_secret" "gateway_secrets" {
 
   # Dedicated secret for the trusted gateway kernel plane (R-2, F-43, F-84).
   # Strictly isolated from advisor-secrets with zero fallback to advisor keys.
+  # COMPLIANCE_BRIDGE_INTERNAL_TOKEN allows gateway PromptRegistry to authenticate
+  # GET /v1/prompts/{name} (POAM-2026-320); never added to advisor-secrets.
   data = {
-    "GOVERNANCE_SALT"            = var.governance_salt
-    "EVIDENCE_STREAM_ENABLED"    = "true"
-    "TELEMETRY_PUBLIC_KEY"       = var.gateway_langfuse_public_key
-    "TELEMETRY_SECRET_KEY"       = var.gateway_langfuse_secret_key
-    "OTEL_EXPORTER_OTLP_HEADERS" = var.gateway_otel_exporter_otlp_headers
-    "REDIS_PASSWORD"             = var.gateway_redis_password
+    "GOVERNANCE_SALT"                  = var.governance_salt
+    "EVIDENCE_STREAM_ENABLED"          = "true"
+    "COMPLIANCE_BRIDGE_INTERNAL_TOKEN" = var.cage_internal_token
+    "TELEMETRY_PUBLIC_KEY"             = var.gateway_langfuse_public_key
+    "TELEMETRY_SECRET_KEY"             = var.gateway_langfuse_secret_key
+    "OTEL_EXPORTER_OTLP_HEADERS"       = var.gateway_otel_exporter_otlp_headers
+    "REDIS_PASSWORD"                   = var.gateway_redis_password
   }
 }
 
