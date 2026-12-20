@@ -92,9 +92,11 @@ env:
    fails startup. Keys starting with `_` are annotations.
 3. Add the region code to `SUPPORTED_REGIONS` in
    [`src/gateway/governance/constants.py`](../../src/gateway/governance/constants.py).
-4. Update `_EU_LEGACY_CITATION_OVERRIDE` in
-   [`src/gateway/governance/causal_gatekeeper.py`](../../src/gateway/governance/causal_gatekeeper.py)
-   if the new region requires SR 26-2 citation suppression.
+4. Set `legacy_citation` inside packaged regional baselines (`_NO_LEGAL_FORCE_MARKER`
+   for `EU_ECB` and `APAC_MAS`, consumed data-driven by
+   [`oscal_ssp_exporter.py`](../../src/gateway/governance/oscal_ssp_exporter.py) and
+   [`gatekeeper.py`](../../src/gateway/governance/causal/gatekeeper.py); the former
+   `_EU_LEGACY_CITATION_OVERRIDE` dict in deleted `causal_gatekeeper.py` is retired).
 5. Add UCA cross-walk tables to
    [`src/gateway/governance/oscal_ssp_exporter.py`](../../src/gateway/governance/oscal_ssp_exporter.py)
    if the region requires framework-specific OSCAL output.
@@ -132,7 +134,7 @@ Each control entry must contain:
 CAGE uses a strictly layered compliance architecture:
 
 ### Global Baseline (ISO 42001)
-The global baseline posture is **ISO 42001 only**. All deployments — regardless of region or jurisdiction — must satisfy the ISO 42001 universal release gates before the stable tag is applied. These gates are defined in `.roo/rules` §5.1.
+The global baseline posture is **ISO 42001 only**. All deployments — regardless of region or jurisdiction — carry the universal ISO 42001 checks enforced statically on every PR in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) (`Lint`, `Pytest Logic Tests`, `check_lula_stub_count.py`, and posture/OSCAL parity checks) and evaluated against a live cluster via `infra/modules/lula_cron/` and [`scripts/staging_lifecycle.sh`](../../scripts/staging_lifecycle.sh). *(There is currently **no automated `v<X.Y.Z>` tag-creation release gate** blocking stable tags on live ISO 42001 `lula validate` execution, and ISO 42001 `A.5.2`, `A.5.3`, and `A.9.2` report `insufficient_traffic` on staging; see `POAM-2026-323` and `POAM-2026-297` in [`docs/POAM.md`](../../docs/POAM.md).)*
 
 ### Regional Additive Layers
 Geographic- and jurisdiction-specific compliance postures are implemented as **strictly additive, independently configurable layers** on top of the ISO 42001 baseline. They are activated by the `CAGE_DEPLOYMENT_REGION` environment variable.
@@ -146,6 +148,6 @@ Geographic- and jurisdiction-specific compliance postures are implemented as **s
 ### Non-Negotiable Rules
 1. Regional postures **must never** be embedded in, required by, or merged into the global ISO 42001 posture.
 2. Regional gates **must not** be treated as prerequisites for the global stable tag.
-3. The global stable tag `v<X.Y.Z>` is applied when all universal gates (`.roo/rules` §5.1) pass.
-4. Regional deployment gates (`.roo/rules` §5.2–5.4) block region-specific deployment only.
+3. CI verifies universal ISO 42001 posture/schema checks in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml); **no automated `v<X.Y.Z>` tag-creation gate enforces live `lula validate` before tagging** (`POAM-2026-323`).
+4. Regional compliance gates ([`eu-ecb-compliance.yml`](../../.github/workflows/eu-ecb-compliance.yml), [`apac-mas-compliance.yml`](../../.github/workflows/apac-mas-compliance.yml), and `US_FED` controls) scope region-specific posture checks independently.
 5. All regional baseline files carry `"_baseline_type": "additive_regional_layer"` to make this relationship machine-readable and self-documenting.

@@ -551,7 +551,7 @@ Header-based identity was first removed in `feat(gateway)!: replace X-Agent-ID h
 ### Phase 4 — A2A Delegation Framework 🔲 NOT STARTED
 - [ ] Subagent SPIFFE ID generation in the agent runtime
 - [ ] Delegation metadata in [`GovernanceEnvelopeBuilder`](../../src/gateway/governance/governance_envelope.py) — the envelope builder does not yet consume the verified SVID
-- [ ] OPA delegation policy library under `config/opa/delegation/`
+- [ ] OPA delegation policy library (planned under `config/opa/<delegation_policy>.rego` — not yet created)
 - [ ] E2E tests for parent → subagent → external service call chains
 
 ---

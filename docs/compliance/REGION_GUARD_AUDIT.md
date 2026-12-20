@@ -3,7 +3,7 @@
 **Document ID:** REGION-GUARD-AUDIT-2026-001  
 **Audit Date:** 2026-06-30  
 **Auditor:** Automated compliance audit (Roo / CAGE SDLC agent)  
-**Authority:** `.roo/rules §12`, GDPR Art. 44, MAS TRM §4.2  
+**Authority:** [`AGENTS.md`](../../AGENTS.md#compliance-artifact-obligations) / [`.github/pull_request_template.md`](../../.github/pull_request_template.md) (historically `00442dec^:.roo/rules/00-global-standards.md`), GDPR Art. 44, MAS TRM §4.2  
 **Scope:** All shared modules deployed simultaneously to US_FED, EU_ECB, and APAC_MAS  
 **Status:** HISTORICAL POINT-IN-TIME AUDIT (`2026-06-30`; snapshot paths annotated under `POAM-2026-260` — subsequent remediations include `CAGE_DEPLOYMENT_REGION` injection in [`infra/modules/gateway/main.tf#L304`](../../infra/modules/gateway/main.tf#L304) and retirement of `hitl_escalator` / `lula_scheduler`)
 
@@ -448,7 +448,7 @@ These locations perform pure computation or local filesystem operations with no 
 
 ## 5. SR 26-2 "No Legal Force" Sentinel Verification
 
-**Requirement (`.roo/rules §12.4`):** The "no legal force" SR 26-2 sentinel in EU and APAC baselines must never be removed. Its presence suppresses telemetry that lacks legal basis under GDPR / MAS Notice 655.
+**Requirement ([`AGENTS.md`](../../AGENTS.md#compliance-artifact-obligations) / [`.github/pull_request_template.md`](../../.github/pull_request_template.md), historically `00442dec^:.roo/rules/00-global-standards.md`):** The "no legal force" SR 26-2 sentinel in EU and APAC baselines must never be removed. Its presence suppresses telemetry that lacks legal basis under GDPR / MAS Notice 655.
 
 ### 5.1 EU_ECB Baseline
 
@@ -628,7 +628,7 @@ env { name = "CAGE_DEPLOYMENT_REGION";   value = var.cage_deployment_region }
 
 ## 8. Regulatory Cross-Reference
 
-| Gap ID | GDPR Art. 44 | MAS TRM §4.2 | ISO 42001 | CLINERULES §12 |
+| Gap ID | GDPR Art. 44 | MAS TRM §4.2 | ISO 42001 | Region Guard (`AGENTS.md`) |
 |--------|-------------|--------------|-----------|----------------|
 | GAP-01 | ❌ Violates | ❌ Violates | A.9.4 | §12.2 |
 | GAP-02 | ❌ Violates | ❌ Violates | A.5.3 | §12.2 |

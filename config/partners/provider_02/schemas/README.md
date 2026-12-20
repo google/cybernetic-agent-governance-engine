@@ -268,9 +268,9 @@ const bundle: AttestationBundle = {
 ## Usage in CAGE
 
 **Source Python Definitions:**
-- [`src/integrations/provider_02/adapter.py:104`](../../src/integrations/provider_02/adapter.py) — `ProjectBundleStepEntry`
-- [`src/integrations/provider_02/adapter.py:135`](../../src/integrations/provider_02/adapter.py) — `AttestationBundle`
-- [`src/gateway/governance/seams/graph_topology.py:34`](../../src/gateway/governance/seams/graph_topology.py) — `GraphTopology`
+- [`src/integrations/provider_02/adapter.py#ProjectBundleStepEntry`](../../../../src/integrations/provider_02/adapter.py#ProjectBundleStepEntry) — `ProjectBundleStepEntry`
+- [`src/integrations/provider_02/adapter.py#AttestationBundle`](../../../../src/integrations/provider_02/adapter.py#AttestationBundle) — `AttestationBundle`
+- [`src/gateway/governance/seams/graph_topology.py#GraphTopology`](../../../../src/gateway/governance/seams/graph_topology.py#GraphTopology) — `GraphTopology`
 
 **Serialization:**
 ```python
@@ -300,7 +300,7 @@ json_data = bundle.to_dict()  # Produces schema-compliant JSON
 
 ## References
 
-- Implementation plan: [`plans/provider_02_native_schema_handoff.md`](../../plans/provider_02_native_schema_handoff.md)
-- Existing adapter: [`src/integrations/provider_02/adapter.py`](../../src/integrations/provider_02/adapter.py)
-- Graph topology seam: [`src/gateway/governance/seams/graph_topology.py`](../../src/gateway/governance/seams/graph_topology.py)
+- Implementation plan: [`docs/partners/provider_02/provider_02_native_schema_handoff.md`](../../../../docs/partners/provider_02/provider_02_native_schema_handoff.md)
+- Existing adapter: [`src/integrations/provider_02/adapter.py`](../../../../src/integrations/provider_02/adapter.py)
+- Graph topology seam: [`src/gateway/governance/seams/graph_topology.py`](../../../../src/gateway/governance/seams/graph_topology.py)
 - JSON Schema specification: https://json-schema.org/draft/2020-12/json-schema-core

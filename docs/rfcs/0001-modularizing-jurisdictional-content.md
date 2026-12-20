@@ -30,7 +30,7 @@ A jurisdiction is not one artifact. Each jurisdictional posture spans:
   [`.github/workflows/eu-ecb-compliance.yml`](../../.github/workflows/eu-ecb-compliance.yml),
   [`.github/workflows/apac-mas-compliance.yml`](../../.github/workflows/apac-mas-compliance.yml),
   and [`.github/workflows/regional-posture.yml`](../../.github/workflows/regional-posture.yml))
-- Runtime region references and dispatch (originally spanning ~34 files in `src/`, plus `EU_ECB`'s Python obligation logic now packaged in `packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/eu_ai_act/`)
+- Runtime region references and dispatch (originally spanning ~34 files in `src/`, plus `EU_ECB`'s Python obligation logic now packaged in [`packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py`](../../packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py))
 
 Measured at `6047cd37` (prior to `#1083` and `#1085`), naively moving the `APAC_MAS` artifacts out
 of their fixed paths broke **181 tests (60 failures, 121 errors) across 34 test files**—only 7 of
