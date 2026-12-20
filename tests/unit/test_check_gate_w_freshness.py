@@ -327,3 +327,23 @@ def test_regional_quarterly_cadence_enforces_expiry(
     )
     assert rc == 1
     assert "EXPIRED" in capsys.readouterr().err
+
+
+def test_git_workflow_standards_lists_dated_merge_blocking_gate_deadlines() -> None:
+    """Keep the Dated Merge-Blocking Gates table synced with its live constants."""
+    from scripts.check_orjson_closure import DEFAULT_SUPPRESSION_EXPIRY
+
+    workflow_doc = (
+        REPO_ROOT / "docs" / "operations" / "GIT_WORKFLOW_STANDARDS.md"
+    ).read_text(encoding="utf-8")
+    section_start = workflow_doc.index("#### Dated Merge-Blocking Gates")
+    section_end = workflow_doc.index("\n### ", section_start)
+    table_section = workflow_doc[section_start:section_end]
+
+    cert = json.loads(
+        (REPO_ROOT / "compliance" / "gate_w_certification.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert DEFAULT_SUPPRESSION_EXPIRY.isoformat() in table_section
+    assert cert["expires_at_utc"] in table_section
