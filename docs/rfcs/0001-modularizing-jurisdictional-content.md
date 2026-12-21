@@ -141,9 +141,9 @@ intentionally deferred in `#1094` (`1eba935f`) so Phase 1 could modularize owner
 multiplying unverified container topologies. Every environment installs all three first-party
 wheels (`us-fed`, `eu-ecb`, `apac-mas`), giving **`34` Lula manifests** (`7` universal in
 `compliance/lula/` + `18` `US_FED` + `4` `EU_ECB` + `5` `APAC_MAS`): per [`compliance/lula/README.md`](../../compliance/lula/README.md),
-**`27` are evaluated** (`13` README-rated `Active` + `14` evaluated `Stub` — i.e., omitting the `7`
-`# cage-status: planned | not-applicable` specs, split across the corpus as `7` universal + `17` `US_FED` + `1`
-`EU_ECB` + `2` `APAC_MAS` after `tqp007` retirement and regional scoping under `POAM-2026-317` / `POAM-2026-318` Phases 1–2, distinct from the **`13` README-rated `Active`** allowlist enforced by
+**`28` are evaluated** (`14` README-rated `Active` + `14` evaluated `Stub` — i.e., omitting the `6`
+`# cage-status: planned | not-applicable` specs, split across the corpus as `7` universal + `17` `US_FED` + `2`
+`EU_ECB` + `2` `APAC_MAS` after `tqp007` retirement and regional scoping under `POAM-2026-317` / `POAM-2026-318` Phases 1–3, distinct from the **`14` README-rated `Active`** allowlist enforced by
 `check_poam_lula_divergence.py` for POA&M closures).
 
 Four corpus/evaluated gates plus `compliance_bridge`'s runtime ratchet encode that
@@ -151,10 +151,10 @@ all-wheels-installed posture:
 
 - `_LIVE_CORPUS_MIN_MANIFESTS = 32` and `_LIVE_CORPUS_MIN_REGO_BODIES = 32` in [`scripts/check_lula_stub_count.py`](../../scripts/check_lula_stub_count.py) (whole-corpus floor across `34` manifests)
 - `len(manifests) >= 30` in [`tests/test_ci_gate_effectiveness.py`](../../tests/test_ci_gate_effectiveness.py) (whole-corpus floor)
-- [`LULA_AUDIT_MIN_MANIFESTS_BY_REGION`](../../src/compliance_bridge/types.py) (`types.py`) and [`resolve_lula_audit_min_manifests`](../../src/compliance_bridge/metrics.py) (`metrics.py`, with `LULA_AUDIT_MIN_MANIFESTS` env override honored by [`src/compliance_bridge/main.py`](../../src/compliance_bridge/main.py)) — the **authoritative per-region runtime floor** (`US_FED = 24`, `EU_ECB = 8`, `APAC_MAS = 9`, an intentional `0`-margin ratchet matching each region's evaluated specs)
-- `length(local.evaluated_lula_specs) >= local.evaluated_spec_floor` in [`infra/modules/lula_cron/main.tf`](../../infra/modules/lula_cron/main.tf) — Terraform plan-time precondition matching each region's evaluated count (`US_FED = 24`, `EU_ECB = 8`, `APAC_MAS = 9`, verified across all three regions in `lula_cron.tftest.hcl`)
+- [`LULA_AUDIT_MIN_MANIFESTS_BY_REGION`](../../src/compliance_bridge/types.py) (`types.py`) and [`resolve_lula_audit_min_manifests`](../../src/compliance_bridge/metrics.py) (`metrics.py`, with `LULA_AUDIT_MIN_MANIFESTS` env override honored by [`src/compliance_bridge/main.py`](../../src/compliance_bridge/main.py)) — the **authoritative per-region runtime floor** (`US_FED = 24`, `EU_ECB = 9`, `APAC_MAS = 9`, an intentional `0`-margin ratchet matching each region's evaluated specs)
+- `length(local.evaluated_lula_specs) >= local.evaluated_spec_floor` in [`infra/modules/lula_cron/main.tf`](../../infra/modules/lula_cron/main.tf) — Terraform plan-time precondition matching each region's evaluated count (`US_FED = 24`, `EU_ECB = 9`, `APAC_MAS = 9`, verified across all three regions in `lula_cron.tftest.hcl`)
 
-Omitting `US_FED` (`16` total / `8` `EU_ECB` or `9` `APAC_MAS` evaluated) or `EU_ECB` (`30` total) under a future
+Omitting `US_FED` (`16` total / `9` `EU_ECB` or `9` `APAC_MAS` evaluated) or `EU_ECB` (`30` total) under a future
 `D7` single-region build breaks the whole-corpus `>= 32` / `>= 30` checks; any future `D7` change must parameterize the whole-corpus floor by
 installed region set rather than relaxing them.
 

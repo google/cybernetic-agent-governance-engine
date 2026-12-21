@@ -3,7 +3,7 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (EU_ECB — EU AI Act / GDPR / DORA)
     published: '2026-06-15T00:00:00Z'
-    last-modified: '2026-12-20T15:50:15Z'
+    last-modified: '2026-12-21T00:20:46Z'
     version: 1.0.0-draft+stpa
     oscal-version: 1.0.4
     remarks: 'REFERENCE-ARCHITECTURE DECLARATION (PERMANENT NON-OPERATING END STATE):
@@ -211,10 +211,14 @@ system-security-plan:
         = 0.97 in src/cage_finance/tiers/trade_confidence_tier.py) likewise raise
         ViolationKind.HITL (REQUIRE_APPROVAL), whereas sub-0.70 DEFER (CONFIDENCE_BELOW_THRESHOLD
         / TRADE_CONFIDENCE_BELOW_FLOOR) and WARRANT_INELIGIBLE are turn-terminal epistemic/reliance
-        holds rather than Art. 22 human-approval gates. Subject-initiated contest
-        on request (GDPR Art. 22(3), requiring adopter data-controller intake plus
-        contestation workflow) and GET /v1/compliance/gdpr/art22 on compliance-bridge
-        are planned (POAM EU-006).
+        holds rather than Art. 22 human-approval gates. Active Lula validation (lula-validation-gdpr-art22.yaml,
+        POAM EU-006 closed under POAM-2026-318 Phase 3) verifies gateway runtime oversight
+        configuration, EU_ECB EUR 7,500 / 0.97 thresholds, and WORM custody continuity
+        via authenticated GET /v1/compliance/region-posture (authoring milestone;
+        live eu-dev proof tracked with EU-001). Post-decision GDPR Art. 22(3) subject-initiated
+        contestation intake is adopter-controller responsibility plugging into CAGE
+        decision/deferred_id correlation IDs, DeferToken records in DeferQueue, hash-chained
+        stream records, and CustodyVerifier WORM batches.
       purpose: Enforces GDPR Art. 22(2)(b) / Art. 22(3) system-triggered human-intervention
         safeguards in runtime governance while tracking post-decision subject contestation
         and status telemetry under POAM EU-006.
@@ -232,7 +236,8 @@ system-security-plan:
       links:
       - href: ../../compliance/lula/lula-validation-gdpr-art22.yaml
         rel: lula
-        text: 'Lula validation (planned EU-006): GDPR Art. 22 Human Oversight'
+        text: 'Active Lula validation (EU-006 narrowed oversight + custody substrate):
+          GDPR Art. 22 Human Oversight'
     - uuid: eu-ecb-comp-0003-4000-8000-000000000003
       type: policy
       title: Adopter-Operated DORA Art. 10 ICT Detection and Incident Classification
@@ -554,10 +559,17 @@ system-security-plan:
         and single-use POST_HITL drift revalidation (SymbolicGovernor.revalidate_post_hitl()
         paired with the fail-closed advisor reviewer slippage gate in src/governed_financial_advisor/graph/subgraphs/governed_trader_graph.py,
         POAM-2026-240). Sub-0.70 DEFER and WARRANT_INELIGIBLE are turn-terminal epistemic/reliance
-        holds rather than Art. 22 human-approval gates. Planned / adopter-paired scope
-        (POAM EU-006): subject-initiated Art. 22(3) point-of-view and post-decision
-        contestation on request (requiring data-controller intake) and GET /v1/compliance/gdpr/art22
-        on compliance-bridge remain planned.'
+        holds rather than Art. 22 human-approval gates. Active Lula validation (lula-validation-gdpr-art22.yaml)
+        verifies runtime gateway oversight configuration, EU_ECB EUR 7,500 / 0.97
+        thresholds, and WORM custody continuity via authenticated GET /v1/compliance/region-posture
+        (authoring milestone; live eu-dev cluster proof tracked with EU-001 under
+        POAM-2026-318 Phase 4). Controller-side scope (EU-006 adopter-responsibility
+        disposition): post-decision GDPR Art. 22(3) data-subject contestation intake
+        belongs to the deploying data controller and resolves contested decisions
+        against CAGE''s recorded substrate — decision/deferred_id correlation IDs,
+        DeferToken records in DeferQueue (src/gateway/governance/defer_queue.py),
+        hash-chained GOVERNANCE_TRACE / GOVERNANCE_DECISION / GOVERNANCE_REFUSAL /
+        GOVERNANCE_DEFERRAL records, and CustodyVerifier-verified WORM batches (src/compliance_bridge/evidence_verifier.py).'
       props:
       - name: implementation-status
         value: partially-implemented
@@ -566,9 +578,9 @@ system-security-plan:
       - name: system-triggered-oversight-status
         value: implemented
       - name: subject-initiated-contest-status
-        value: planned
-      - name: compliance-bridge-art22-endpoint-status
-        value: planned
+        value: adopter-responsibility
+      - name: lula-gdpr-art22-validation-status
+        value: implemented-via-region-posture
       - name: regulatory-citation
         value: GDPR Art. 22 (Regulation (EU) 2016/679)
       responsible-roles:
@@ -604,18 +616,32 @@ system-security-plan:
           text: POST_HITL drift revalidation tests
       - component-uuid: eu-ecb-comp-0002-4000-8000-000000000002
         uuid: eu-ecb-bycomp-0002-4000-8000-000000000022
-        description: 'Planned subject-initiated contestation and compliance-bridge
-          status endpoint (POAM EU-006 in docs/compliance/eu_ecb/POAM_EU_ECB.md):
-          GDPR Art. 22(3) post-decision data-subject point-of-view / contestation
-          intake (paired with the deploying data controller''s customer portal) and
-          GET /v1/compliance/gdpr/art22 targeted by lula-validation-gdpr-art22.yaml
-          (# cage-status: planned).'
+        description: 'Narrowed Active GDPR Art. 22 runtime oversight validation and
+          controller contestation substrate (EU-006 closed under POAM-2026-318 Phase
+          3): lula-validation-gdpr-art22.yaml (rated Active in compliance/lula/README.md)
+          asserts gateway blocking-evidence / DeferQueue readiness and authenticated
+          GET /v1/compliance/region-posture EU_ECB EUR 7,500 / 0.97 oversight thresholds
+          plus citable WORM custody batches (src/compliance_bridge/metrics.py, src/compliance_bridge/evidence_verifier.py),
+          verified by tests/unit/test_region_posture_endpoint.py and tests/unit/test_check_lula_stub_count.py
+          (live eu-dev CronJob proof tracked with EU-001 in Phase 4). Post-decision
+          GDPR Art. 22(3) data-subject contestation intake is disposed as adopter-controller
+          responsibility plugging into CAGE decision/deferred_id correlation IDs,
+          DeferToken records in src/gateway/governance/defer_queue.py, hash-chained
+          stream records, and CustodyVerifier WORM batches.'
         implementation-status:
-          state: planned
+          state: implemented
         links:
         - href: ../../compliance/lula/lula-validation-gdpr-art22.yaml
           rel: reference
-          text: Planned Lula automated validation for GDPR Art. 22 (EU-006)
+          text: Active Lula validation for GDPR Art. 22 runtime oversight and custody
+            substrate
+        - href: ../../tests/unit/test_region_posture_endpoint.py
+          rel: reference
+          text: Authenticated region-posture oversight thresholds and gdpr-art22 Rego
+            verification
+        - href: ../../tests/unit/test_check_lula_stub_count.py
+          rel: reference
+          text: OPA behavioural non-vacuity verification for lula-validation-gdpr-art22.yaml
     - uuid: eu-ecb-req-0003-4000-8000-000000000003
       control-id: dora-art10
       description: 'Not applicable to the standalone CAGE software boundary (control-origination:

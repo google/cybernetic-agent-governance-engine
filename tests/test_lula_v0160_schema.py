@@ -328,9 +328,9 @@ def test_all_non_stub_lula_manifests_reject_known_bad_opa_fixtures() -> None:
     manifests = _all_lula_files()
     assert len(manifests) >= 30
     active_names = load_active_manifest_names(REPO_ROOT)
-    assert len(active_names) == 13
+    assert len(active_names) == 14
     evaluated, errors = verify_rego_non_vacuity(
         manifests, bare_workload_names=active_names, require_known_good=True
     )
     assert errors == [], errors
-    assert evaluated == 31
+    assert evaluated == 32

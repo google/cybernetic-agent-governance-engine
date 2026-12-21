@@ -935,7 +935,7 @@ def test_compliance_bridge_gmp_podmonitoring_and_promql_alert_policy_wiring() ->
     ("region", "expected_floor"),
     [
         ("US_FED", 24),
-        ("EU_ECB", 8),
+        ("EU_ECB", 9),
         ("APAC_MAS", 9),
     ],
 )

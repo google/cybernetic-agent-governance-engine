@@ -542,7 +542,7 @@ run "insufficient_traffic_alert_policy_tracks_inference_backend_posture" {
   }
 }
 
-run "eu_ecb_plans_eight_lula_specs_and_matching_bridge_floor" {
+run "eu_ecb_plans_nine_lula_specs_and_matching_bridge_floor" {
   command = plan
 
   variables {
@@ -554,23 +554,23 @@ run "eu_ecb_plans_eight_lula_specs_and_matching_bridge_floor" {
   }
 
   assert {
-    condition     = module.lula_cron[0].evaluated_spec_count == 8
-    error_message = "EU_ECB ConfigMap/lula-active-validations must mount only the 8 applicable evaluated specs (7 Universal + lula-validation-eu-fria.yaml)"
+    condition     = module.lula_cron[0].evaluated_spec_count == 9
+    error_message = "EU_ECB ConfigMap/lula-active-validations must mount only the 9 applicable evaluated specs (7 Universal + eu-fria + gdpr-art22)"
   }
 
   assert {
-    condition     = contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-eu-fria.yaml")
-    error_message = "EU_ECB ConfigMap/lula-active-validations must include lula-validation-eu-fria.yaml"
+    condition     = contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-eu-fria.yaml") && contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-gdpr-art22.yaml")
+    error_message = "EU_ECB ConfigMap/lula-active-validations must include lula-validation-eu-fria.yaml and lula-validation-gdpr-art22.yaml"
   }
 
   assert {
-    condition     = !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-sc8.yaml") && !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-gdpr-art22.yaml")
-    error_message = "EU_ECB ConfigMap/lula-active-validations must exclude US_FED specs and planned gdpr-art22"
+    condition     = !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-sc8.yaml") && !contains(module.lula_cron[0].evaluated_spec_names, "lula-validation-eu-ai-act-art9.yaml")
+    error_message = "EU_ECB ConfigMap/lula-active-validations must exclude US_FED specs and not-applicable adopter-operated templates"
   }
 
   assert {
-    condition     = module.compliance_bridge[0].lula_audit_min_manifests_env == "8"
-    error_message = "EU_ECB compliance-bridge must receive LULA_AUDIT_MIN_MANIFESTS=8"
+    condition     = module.compliance_bridge[0].lula_audit_min_manifests_env == "9"
+    error_message = "EU_ECB compliance-bridge must receive LULA_AUDIT_MIN_MANIFESTS=9"
   }
 }
 

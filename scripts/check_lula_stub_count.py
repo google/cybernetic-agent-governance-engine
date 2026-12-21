@@ -119,7 +119,7 @@ _MANIFEST_GLOB = "lula-validation-*.yaml"
 # infra/modules/lula_cron/main.tf (per-region evaluated-spec floor: US_FED >= 24,
 # EU_ECB >= 8, APAC_MAS >= 9), and compliance_bridge
 # LULA_AUDIT_MIN_MANIFESTS_BY_REGION (authoritative 0-margin runtime ratchet over
-# evaluated manifests per deployed region: US_FED=24, EU_ECB=8, APAC_MAS=9;
+# evaluated manifests per deployed region: US_FED=24, EU_ECB=9, APAC_MAS=9;
 # distinct from compliance/lula/README.md's 12 corpus-wide Active count).
 _LIVE_CORPUS_MIN_MANIFESTS = 32
 _LIVE_CORPUS_MIN_REGO_BODIES = 32
@@ -1592,8 +1592,8 @@ def _compliant_k8s_fixture_for_kind(
     return items[0] if single_object else items
 
 
-def _apac_mas_overlay_domains() -> dict[str, Any]:
-    """Load merged APAC_MAS threshold domains cleanly without domain literals."""
+def _region_overlay_domains(region: str) -> dict[str, Any]:
+    """Load merged regional threshold domains cleanly without domain literals."""
     if str(_REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(_REPO_ROOT))
     from src.gateway.governance.schemas.regional_overlay import (
@@ -1603,11 +1603,11 @@ def _apac_mas_overlay_domains() -> dict[str, Any]:
     )
 
     thresholds_dir = _resolve_repo_path(
-        _REPO_ROOT, "config/thresholds/APAC_MAS_BASELINE.json"
+        _REPO_ROOT, f"config/thresholds/{region}_BASELINE.json"
     ).parent
     return overlay_domains(
         load_global_domains(),
-        load_regional_domains("APAC_MAS", directory=thresholds_dir),
+        load_regional_domains(region, directory=thresholds_dir),
     )
 
 
@@ -1667,13 +1667,23 @@ _KNOWN_GOOD_API_PAYLOADS: dict[str, dict[str, Any]] = {
         "evidence_age_days": 10,
     },
     "lula-validation-gdpr-art22.yaml": {
-        "hitl_active": True,
-        "consensus_threshold_eur": 5000,
-        "human_review_sla_hours": 4,
-        "data_subject_rights_implemented": True,
-        "automated_decision_audit_trail_active": True,
-        "contest_mechanism_available": True,
-        "evidence_age_seconds": 60,
+        "region": "EU_ECB",
+        "registry_region": "EU_ECB",
+        "registry_hash": "a" * 64,
+        "registry_matches_region": True,
+        "registry_control_count": 32,
+        "thresholds_digest_valid": True,
+        "digest_mismatches": 0,
+        "cold_store_location": "europe-west1",
+        "allowed_cold_store_locations": ["europe-west1", "europe-west4"],
+        "cold_store_residency_valid": True,
+        "custody_verified": True,
+        "custody_verified_batches": 2,
+        "custody_failures": 0,
+        "custody_declared_gaps": 0,
+        "custody_citable": True,
+        "custody_posture_status": "staging",
+        "assessment_status": "satisfied",
     },
     "lula-validation-mas-feat.yaml": {
         "fairness_impact_assessment_active": True,
@@ -1831,7 +1841,9 @@ def build_known_good_fixture(
                 "lula-validation-mas-trm-runtime.yaml",
                 "lula-validation-mas-n655-custody.yaml",
             }:
-                populated["merged_domains"] = _apac_mas_overlay_domains()
+                populated["merged_domains"] = _region_overlay_domains("APAC_MAS")
+            elif manifest_name == "lula-validation-gdpr-art22.yaml":
+                populated["merged_domains"] = _region_overlay_domains("EU_ECB")
             fixture[rname] = populated
     return fixture or None
 

@@ -407,6 +407,38 @@ class TestRegionPostureEvaluation:
         assert body["cold_store_residency_valid"] is True
         assert body["assessment_status"] == "satisfied"
 
+        art22_path = resolve_logical_artifact(
+            "compliance/lula/lula-validation-gdpr-art22.yaml", repo_root=REPO_ROOT
+        )
+        art22_doc = yaml.safe_load(art22_path.read_text(encoding="utf-8"))
+        art22_api_payload = yaml.safe_load(
+            art22_doc["component-definition"]["back-matter"]["resources"][1][
+                "description"
+            ]
+        )
+        ok_art22, detail_art22 = lula_gate.evaluate_rego_validate(
+            art22_api_payload["provider"]["opa-spec"]["rego"],
+            {"region_posture": body},
+        )
+        assert ok_art22 is True, detail_art22
+
+        # Weakening the consensus threshold above EUR 7,500 must fail gdpr-art22 Rego.
+        weakened_body = {
+            **body,
+            "merged_domains": {
+                **body["merged_domains"],
+                "finance": {
+                    **body["merged_domains"]["finance"],
+                    "consensus": {"threshold_usd": 10000.0},
+                },
+            },
+        }
+        ok_weak, _ = lula_gate.evaluate_rego_validate(
+            art22_api_payload["provider"]["opa-spec"]["rego"],
+            {"region_posture": weakened_body},
+        )
+        assert ok_weak is False
+
     @pytest.mark.covers_exempt(
         reason="pure-model: verifies non-raising RegionPostureReport assessment_status='not_satisfied' on static provider and missing endpoint",
     )
