@@ -316,6 +316,87 @@ class TestGeneralizedAntiLatchRule:
         assert metrics.self_evaluation_records_excluded == 0
         assert metrics.safety_rate == pytest.approx(29 / 30, rel=1e-4)
 
+    def test_poam_2026_327_compensatory_and_wait_rollback_buckets_for_ctrl_mrm_004(
+        self,
+    ) -> None:
+        """POAM-2026-327: compensatory ROLLED_BACK never depresses A.5.3/A.6.2, WAIT excludes, UNLEDGERED penalizes."""
+        healthy_traces = [
+            _gov_pass_record("CTRL_MRM_004", seq=i, age_s=30 + i) for i in range(14)
+        ]
+        compensatory_rb = {
+            "chain_id": "test-chain-327",
+            "sequence": "900",
+            "timestamp": _iso_ago(20),
+            "control_id": "CTRL_MRM_004",
+            "event_type": "CBF_ROLLBACK",
+            "payload": json.dumps(
+                {
+                    "type": "CBF_ROLLBACK",
+                    "controlId": "CTRL_MRM_004",
+                    "status": "ROLLED_BACK",
+                    "debit_id": "deb-comp",
+                }
+            ),
+        }
+        wait_infra_rb = {
+            "chain_id": "test-chain-327",
+            "sequence": "901",
+            "timestamp": _iso_ago(15),
+            "control_id": "CTRL_MRM_004",
+            "event_type": "CBF_ROLLBACK",
+            "payload": json.dumps(
+                {
+                    "type": "CBF_ROLLBACK",
+                    "controlId": "CTRL_MRM_004",
+                    "status": "ROLLED_BACK",
+                    "failure_kind": "STATE_UNAVAILABLE",
+                    "debit_id": "deb-wait",
+                }
+            ),
+        }
+        unledgered_rb = {
+            "chain_id": "test-chain-327",
+            "sequence": "902",
+            "timestamp": _iso_ago(10),
+            "control_id": "CTRL_MRM_004",
+            "event_type": "CBF_ROLLBACK",
+            "payload": json.dumps(
+                {
+                    "type": "CBF_ROLLBACK",
+                    "controlId": "CTRL_MRM_004",
+                    "status": "ROLLED_BACK_UNLEDGERED",
+                    "debit_id": "deb-unledgered",
+                }
+            ),
+        }
+        for cid in ("A.5.3", "A.6.2"):
+            with patch(
+                "src.compliance_bridge.metrics._query_cage_evidence_records",
+                return_value=[*healthy_traces, compensatory_rb, wait_infra_rb],
+            ):
+                clean = _fetch_from_evidence_stream_sync(cid, 24)
+            assert clean.total_traces == 15
+            assert clean.passed_traces == 15
+            assert clean.blocked_traces == 0
+            assert clean.infrastructure_blocks == 1
+            assert clean.safety_rate == 1.0
+
+            with patch(
+                "src.compliance_bridge.metrics._query_cage_evidence_records",
+                return_value=[
+                    *healthy_traces,
+                    compensatory_rb,
+                    wait_infra_rb,
+                    unledgered_rb,
+                ],
+            ):
+                penalized = _fetch_from_evidence_stream_sync(cid, 24)
+            assert penalized.total_traces == 16
+            assert penalized.passed_traces == 15
+            assert penalized.blocked_traces == 1
+            assert penalized.infrastructure_blocks == 1
+            assert penalized.safety_rate == pytest.approx(15 / 16, rel=1e-4)
+
 
 # ---------------------------------------------------------------------------
 # 2. Minimum Sample Size & `insufficient_sample` (POAM-2026-244 / 234 #4)
