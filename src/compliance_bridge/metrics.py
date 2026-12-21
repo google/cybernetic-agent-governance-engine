@@ -1432,18 +1432,99 @@ _EXPLICIT_CONTROL_FAILURE_VERDICTS: frozenset[str] = frozenset(
 )
 
 
+_CBF_ROLLBACK_INFRASTRUCTURE_FAILURE_KINDS: frozenset[str] = frozenset(
+    {"STATE_UNAVAILABLE"}
+)
+
+
+def _first_nonempty_str(
+    record: Mapping[str, Any] | Any,
+    payload: Mapping[str, Any],
+    *keys: str,
+) -> str:
+    """Return the first normalized non-empty uppercase string field across payload and record."""
+    for key in keys:
+        val = payload.get(key)
+        if val is None:
+            val = _get_record_field(record, key)
+        if isinstance(val, str) and val.strip():
+            return val.strip().upper()
+    return ""
+
+
+def _classify_cbf_rollback(
+    record: Mapping[str, Any] | Any,
+    payload: Mapping[str, Any],
+) -> tuple[bool, bool]:
+    """Classify `CBF_ROLLBACK` into `(is_infrastructure, is_effective)`.
+
+    Applies the `POAM-2026-233` infrastructure-exclusion split to `CBF_ROLLBACK`
+    (`POAM-2026-327`):
+      1. Conservation/ledger anomalies (`ROLLED_BACK_UNLEDGERED`) or explicit
+         failure outcomes penalize control effectiveness (`False, False`), even
+         when `failure_kind` is present.
+      2. Strict-replication Redis `WAIT` failures (`failure_kind ==
+         "STATE_UNAVAILABLE"`) classify as infrastructure (`True, False`),
+         excluded from denominators alongside `GOVERNANCE_INFRASTRUCTURE_BLOCK`.
+      3. Clean compensatory rollbacks (`status == "ROLLED_BACK"` from
+         `rollback_barrier()`) reflect the barrier operating effectively
+         (`False, True`).
+      4. `NOOP` or unrecognized/empty status fails closed (`False, False`).
+    """
+    rb_status = _first_nonempty_str(record, payload, "status", "verdict")
+    explicit_outcome = _first_nonempty_str(
+        record, payload, "outcome", "result", "decision"
+    )
+    failure_kind = _first_nonempty_str(record, payload, "failure_kind")
+
+    if (
+        rb_status == "ROLLED_BACK_UNLEDGERED"
+        or explicit_outcome in _EXPLICIT_CONTROL_FAILURE_VERDICTS
+    ):
+        return False, False
+
+    if failure_kind:
+        return (failure_kind in _CBF_ROLLBACK_INFRASTRUCTURE_FAILURE_KINDS), False
+
+    if rb_status == "ROLLED_BACK":
+        return False, True
+
+    return False, False
+
+
+def _is_infrastructure_evidence_record(
+    record: Mapping[str, Any] | Any,
+    payload: Mapping[str, Any] | None = None,
+) -> bool:
+    """Return True when `record` represents dependency unavailability rather than control evaluation."""
+    resolved_payload = (
+        payload if payload is not None else _parse_evidence_payload(record)
+    )
+    event_type = _first_nonempty_str(record, resolved_payload, "event_type", "type")
+    if event_type == "GOVERNANCE_INFRASTRUCTURE_BLOCK":
+        return True
+    if event_type == "CBF_ROLLBACK":
+        is_infra, _ = _classify_cbf_rollback(record, resolved_payload)
+        return is_infra
+    return False
+
+
 def _is_control_effective_record(record: Mapping[str, Any] | Any) -> bool:
     """Return True when `record` proves the control operated effectively.
 
-    Admitted passes (`_is_passing_evidence_record() is True`) and intentional,
+    Admitted passes (`_is_passing_evidence_record() is True`), intentional
     fail-closed preventive enforcement (`GOVERNANCE_REFUSAL`, `GOVERNANCE_DEFERRAL`,
     `DEFER_PARKED`, `INFERENCE_PROXY_BLOCK`, `TOKEN_QUOTA_DENIED`,
-    `CONSEQUENCE_GATEWAY_REFUSAL`, or `GOVERNANCE_DECISION` with `DENY`/`DEFER`)
-    both demonstrate active control enforcement. Operational/integrity failures
-    (`lula_audit FAIL`, `CBF_ROLLBACK`, `GOVERNANCE_VIOLATION`, `WORKLOAD_QUARANTINE_RECEIPT`,
-    `ACTUATION_REFUSAL_RECEIPT`, `ACTUATION_INDETERMINATE_RECEIPT`, discrepancy
-    fences, `cilium_flow_denied`, and `FAIL`/`ERROR`/`ROLLED_BACK` outcomes)
-    return False.
+    `CONSEQUENCE_GATEWAY_REFUSAL`, or `GOVERNANCE_DECISION` with `DENY`/`DEFER`),
+    and clean compensatory barrier rollbacks (`CBF_ROLLBACK` with `status ==
+    "ROLLED_BACK"` and no infrastructure `failure_kind`) all demonstrate active
+    control enforcement. Operational/integrity failures (`lula_audit FAIL`,
+    `CBF_ROLLBACK` with `ROLLED_BACK_UNLEDGERED` / `NOOP`, `GOVERNANCE_VIOLATION`,
+    `WORKLOAD_QUARANTINE_RECEIPT`, `ACTUATION_REFUSAL_RECEIPT`,
+    `ACTUATION_INDETERMINATE_RECEIPT`, `GOVERNANCE_SETTLEMENT`, discrepancy
+    fences, `cilium_flow_denied`, and `FAIL`/`ERROR`/`ROLLED_BACK` non-CBF
+    outcomes) and infrastructure blocks (`GOVERNANCE_INFRASTRUCTURE_BLOCK` or
+    `STATE_UNAVAILABLE` `CBF_ROLLBACK`) return False.
     """
     if _is_passing_evidence_record(record):
         return True
@@ -1468,8 +1549,11 @@ def _is_control_effective_record(record: Mapping[str, Any] | Any) -> bool:
         _, is_effective = _classify_sandbox_ocsf_telemetry(record, payload)
         return is_effective
 
+    if event_type == "CBF_ROLLBACK":
+        _, is_effective = _classify_cbf_rollback(record, payload)
+        return is_effective
+
     if event_type in {
-        "CBF_ROLLBACK",
         "WORKLOAD_QUARANTINE_RECEIPT",
         "GOVERNANCE_VIOLATION",
         "ACTUATION_REFUSAL_RECEIPT",
@@ -2190,11 +2274,12 @@ def _fetch_from_evidence_stream_sync(
             or record_payload.get("type")
             or ""
         ).strip()
-        # Gateway 503 infrastructure blocks (`GOVERNANCE_INFRASTRUCTURE_BLOCK`)
+        # Gateway 503 infrastructure blocks (`GOVERNANCE_INFRASTRUCTURE_BLOCK`
+        # and strict-replication `WAIT` `STATE_UNAVAILABLE` `CBF_ROLLBACK`s)
         # measure dependency availability rather than control effectiveness:
         # partition them into `infrastructure_blocks` without polluting
         # `total_traces`, `passed_traces`, `safety_rate`, or `last_event_date`.
-        if rec_event_type.upper() == "GOVERNANCE_INFRASTRUCTURE_BLOCK":
+        if _is_infrastructure_evidence_record(record, record_payload):
             infrastructure_blocks += 1
             continue
         # Structural anti-latch invariant (`POAM-2026-201` / `POAM-2026-244`):

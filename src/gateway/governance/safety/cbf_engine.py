@@ -2008,6 +2008,7 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
         restore: float,
         state_after: float,
         fence_epoch: int,
+        failure_kind: BarrierFailureKind | str | None = None,
     ) -> None:
         from src.gateway.governance.evidence.stream import get_evidence_sink
         from src.gateway.governance.governor.metrics import governor_metrics
@@ -2017,6 +2018,11 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
             has_redis = getattr(sink, "_redis", None) is not None
             if not has_redis and not getattr(sink, "is_running", False):
                 return
+            resolved_failure_kind = (
+                failure_kind.value
+                if isinstance(failure_kind, BarrierFailureKind)
+                else (str(failure_kind).strip() if failure_kind else "")
+            )
             event: dict[str, Any] = {
                 "type": "CBF_ROLLBACK",
                 "schema_version": 1,
@@ -2030,6 +2036,8 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
                 "fence_epoch": int(fence_epoch),
                 "timestamp_utc": datetime.now(tz=timezone.utc).isoformat(),
             }
+            if resolved_failure_kind:
+                event["failure_kind"] = resolved_failure_kind
             msg_id = await sink.ingest(event)
             if has_redis and msg_id is None:
                 governor_metrics().evidence_publish_failure("cbf_rollback")
@@ -2044,6 +2052,7 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
         *,
         debit_id: str | None = None,
         client: Any = None,
+        failure_kind: BarrierFailureKind | str | None = None,
     ) -> None:
         """Undo a commit: restore the barrier state and retire its ledger entry.
 
@@ -2053,7 +2062,9 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
         the same id is a no-op. A debit with no ledger entry (settled, or lost
         in a failover) restores nothing (``ROLLED_BACK_UNLEDGERED``). Without
         ``debit_id`` the legacy restore-by-magnitude path runs and the ledger
-        is left untouched.
+        is left untouched. When ``failure_kind`` is provided (e.g.
+        ``BarrierFailureKind.STATE_UNAVAILABLE`` on strict-replication ``WAIT``
+        timeout), the emitted ``CBF_ROLLBACK`` record preserves that cause.
         """
         target_client = client
         if target_client is None:
@@ -2122,6 +2133,7 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
                             restore=restore_val,
                             state_after=restored_val,
                             fence_epoch=new_epoch,
+                            failure_kind=failure_kind,
                         )
                         await self._sync_to_replicas(
                             client=active_client, socket=rb_socket
@@ -2174,6 +2186,7 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
                                     restore=0.0,
                                     state_after=current,
                                     fence_epoch=self._last_seen_epoch or 0,
+                                    failure_kind=failure_kind,
                                 )
                                 return
                             entry = await pipe.hget(
@@ -2227,6 +2240,7 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
                             if isinstance(new_epoch, (int, float))
                             and not _is_mock(new_epoch)
                             else 0,
+                            failure_kind=failure_kind,
                         )
                         await self._sync_to_replicas(
                             client=active_client, socket=rb_socket
@@ -2570,6 +2584,7 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
                                         governance_signature=governance_signature,
                                         debit_id=debit_id,
                                         client=client,
+                                        failure_kind=BarrierFailureKind.STATE_UNAVAILABLE,
                                     )
                                     if span:
                                         span.set_attribute(

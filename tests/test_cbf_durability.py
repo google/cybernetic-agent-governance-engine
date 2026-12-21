@@ -617,6 +617,168 @@ class TestRollbackDebitRemoval:
             await fake_redis_async.get(cbf_finance.redis_key)
         ) == pytest.approx(100000.0)
 
+    @pytest.mark.asyncio
+    async def test_poam_2026_327_rollback_emission_distinguishes_compensatory_and_wait_state_unavailable(
+        self, fake_redis_async, cbf_finance
+    ):
+        """POAM-2026-327: WAIT timeouts tag CBF_ROLLBACK with failure_kind=STATE_UNAVAILABLE; rollback_barrier omits it."""
+        from proof.stream_invariants import _check_cbf_commit, _check_cbf_rollback
+        from src.gateway.governance.contracts import CommitReceipt
+        from src.gateway.governance.safety.barrier_tier import rollback_barrier
+
+        await fake_redis_async.set(cbf_finance.redis_key, "100000.0")
+        await fake_redis_async.set(_REDIS_KEY_FENCE_EPOCH, "1")
+
+        emitted: list[dict] = []
+
+        class _CaptureSink:
+            _redis = fake_redis_async
+            is_running = True
+
+            async def ingest(self, event: dict) -> str:
+                emitted.append(dict(event))
+                return f"1700000000{len(emitted):03d}-0"
+
+        sink = _CaptureSink()
+        ground_truth = AsyncMock(
+            return_value=(
+                100000.0,
+                {"source": "reconciliation", "sequence": 3, "fence_epoch": 1},
+            )
+        )
+
+        with (
+            patch(
+                "src.gateway.governance.safety.cbf_engine.redis_client",
+                fake_redis_async,
+            ),
+            patch(
+                "src.gateway.governance.safety.cbf_engine._get_raw_redis",
+                AsyncMock(return_value=fake_redis_async),
+            ),
+            patch(
+                "src.gateway.governance.evidence.stream.get_evidence_sink",
+                return_value=sink,
+            ),
+            patch("src.gateway.governance.safety.cbf_engine._WAIT_REPLICAS", 1),
+            patch("src.gateway.governance.safety.cbf_engine._STRICT_REPLICATION", True),
+            patch(
+                "src.gateway.governance.safety.cbf_engine._FENCE_EPOCH_ENABLED", True
+            ),
+            patch.object(cbf_finance, "_resolve_ground_truth_balance", ground_truth),
+            patch.object(
+                cbf_finance, "_sync_to_replicas", AsyncMock(return_value=False)
+            ),
+        ):
+            committed, msg, _ = await cbf_finance.atomic_verify_and_commit(
+                "execute_trade",
+                {"symbol": "AAPL", "amount": 1000.0},
+                governance_signature="sig-wait-fail",
+                debit_id="deb-wait-327",
+            )
+
+        assert committed is False
+        assert "REPLICATION_UNCONFIRMED" in msg
+        wait_commit = next(
+            e
+            for e in emitted
+            if e.get("type") == "CBF_COMMIT" and e.get("debit_id") == "deb-wait-327"
+        )
+        wait_rb = next(
+            e
+            for e in emitted
+            if e.get("type") == "CBF_ROLLBACK" and e.get("debit_id") == "deb-wait-327"
+        )
+        assert wait_rb["status"] == "ROLLED_BACK"
+        assert wait_rb["failure_kind"] == "STATE_UNAVAILABLE"
+        assert wait_rb["restore"] == pytest.approx(1000.0)
+        assert _check_cbf_commit(wait_commit, {}) == []
+        assert (
+            _check_cbf_rollback(
+                wait_rb,
+                cbf_commits={"deb-wait-327": wait_commit},
+                rolled_back_debits=set(),
+                genesis_complete=True,
+            )
+            == []
+        )
+
+        # Compensatory rollback via rollback_barrier() must omit STATE_UNAVAILABLE failure_kind.
+        emitted.clear()
+        current_epoch = int(await fake_redis_async.get(_REDIS_KEY_FENCE_EPOCH))
+        ground_truth_comp = AsyncMock(
+            return_value=(
+                100000.0,
+                {
+                    "source": "reconciliation",
+                    "sequence": 4,
+                    "fence_epoch": current_epoch,
+                },
+            )
+        )
+        with (
+            patch(
+                "src.gateway.governance.safety.cbf_engine.redis_client",
+                fake_redis_async,
+            ),
+            patch(
+                "src.gateway.governance.safety.cbf_engine._get_raw_redis",
+                AsyncMock(return_value=fake_redis_async),
+            ),
+            patch(
+                "src.gateway.governance.evidence.stream.get_evidence_sink",
+                return_value=sink,
+            ),
+            patch("src.gateway.governance.safety.cbf_engine._WAIT_REPLICAS", 0),
+            patch(
+                "src.gateway.governance.safety.cbf_engine._STRICT_REPLICATION", False
+            ),
+            patch(
+                "src.gateway.governance.safety.cbf_engine._FENCE_EPOCH_ENABLED", True
+            ),
+            patch.object(
+                cbf_finance, "_resolve_ground_truth_balance", ground_truth_comp
+            ),
+            patch.object(
+                cbf_finance, "_sync_to_replicas", AsyncMock(return_value=True)
+            ),
+        ):
+            committed2, _, mag2 = await cbf_finance.atomic_verify_and_commit(
+                "execute_trade",
+                {"symbol": "AAPL", "amount": 1000.0},
+                governance_signature="sig-comp-rb",
+                debit_id="deb-comp-327",
+            )
+            assert committed2 is True
+            assert mag2 == pytest.approx(1000.0)
+            await rollback_barrier(
+                cbf_finance,
+                CommitReceipt(tier="finance", magnitude=mag2, token="deb-comp-327"),
+            )
+
+        comp_commit = next(
+            e
+            for e in emitted
+            if e.get("type") == "CBF_COMMIT" and e.get("debit_id") == "deb-comp-327"
+        )
+        comp_rb = next(
+            e
+            for e in emitted
+            if e.get("type") == "CBF_ROLLBACK" and e.get("debit_id") == "deb-comp-327"
+        )
+        assert comp_rb["status"] == "ROLLED_BACK"
+        assert "failure_kind" not in comp_rb
+        assert _check_cbf_commit(comp_commit, {}) == []
+        assert (
+            _check_cbf_rollback(
+                comp_rb,
+                cbf_commits={"deb-comp-327": comp_commit},
+                rolled_back_debits=set(),
+                genesis_complete=True,
+            )
+            == []
+        )
+
 
 # ---------------------------------------------------------------------------
 # Item 5: Pinned Connection for EVALSHA and WAIT

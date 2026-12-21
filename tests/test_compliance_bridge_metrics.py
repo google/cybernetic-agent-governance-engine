@@ -330,6 +330,7 @@ class TestCanonicalProducerClassification:
                 {"defer_id": "def-1", "defer_reason": "HIGH_RISK", "reason": "HITL"},
             ),
             ("CBF_ROLLBACK", {"status": "ROLLED_BACK"}),
+            ("CBF_ROLLBACK", {"status": "ROLLED_BACK_UNLEDGERED"}),
             ("RECONCILIATION_DISCREPANCY_FENCE", {"reason": "ledger drift"}),
         ):
             rec = _make_evidence_record(
@@ -342,6 +343,76 @@ class TestCanonicalProducerClassification:
             assert _is_passing_evidence_record(rec) is False, f"{ev_type} must block"
             if ev_type == "GOVERNANCE_REFUSAL":
                 assert _record_matches_control(rec, "SC-4") is True
+
+    def test_poam_2026_327_cbf_rollback_three_buckets_classification(self) -> None:
+        """POAM-2026-327: classify ROLLED_BACK (effective), ROLLED_BACK_UNLEDGERED (penalize), STATE_UNAVAILABLE (infra)."""
+        from src.compliance_bridge.metrics import (
+            _is_control_effective_record,
+            _is_infrastructure_evidence_record,
+            _is_passing_evidence_record,
+        )
+
+        now = datetime.now(tz=timezone.utc)
+        compensatory = _make_evidence_record(
+            now,
+            control_id="CTRL_MRM_004",
+            event_type="CBF_ROLLBACK",
+            verdict=None,
+            extra_payload={"status": "ROLLED_BACK", "debit_id": "deb-comp"},
+        )
+        assert _is_passing_evidence_record(compensatory) is False
+        assert _is_infrastructure_evidence_record(compensatory) is False
+        assert _is_control_effective_record(compensatory) is True
+
+        for anomaly_extra in (
+            {"status": "ROLLED_BACK_UNLEDGERED", "debit_id": "deb-unled"},
+            {
+                "status": "ROLLED_BACK_UNLEDGERED",
+                "failure_kind": "STATE_UNAVAILABLE",
+                "debit_id": "deb-unled-wait",
+            },
+            {"status": "NOOP", "debit_id": "deb-noop"},
+            {"outcome": "FAIL"},
+            {"status": "ROLLED_BACK", "failure_kind": "BARRIER_BREACH"},
+            {"status": "ROLLED_BACK", "outcome": "FAIL"},
+        ):
+            rec = _make_evidence_record(
+                now,
+                control_id="CTRL_MRM_004",
+                event_type="CBF_ROLLBACK",
+                verdict=None,
+                extra_payload=anomaly_extra,
+            )
+            assert _is_passing_evidence_record(rec) is False
+            assert _is_infrastructure_evidence_record(rec) is False
+            assert _is_control_effective_record(rec) is False, anomaly_extra
+
+        wait_infra = _make_evidence_record(
+            now,
+            control_id="CTRL_MRM_004",
+            event_type="CBF_ROLLBACK",
+            verdict=None,
+            extra_payload={
+                "status": "ROLLED_BACK",
+                "failure_kind": "STATE_UNAVAILABLE",
+                "debit_id": "deb-wait",
+            },
+        )
+        assert _is_passing_evidence_record(wait_infra) is False
+        assert _is_infrastructure_evidence_record(wait_infra) is True
+        assert _is_control_effective_record(wait_infra) is False
+
+        # Non-CBF ROLLED_BACK records (e.g. failed actuation settlement) stay ineffective.
+        settlement_rb = _make_evidence_record(
+            now,
+            control_id="A.8.4",
+            event_type="GOVERNANCE_SETTLEMENT",
+            verdict=None,
+            extra_payload={"executed": False, "status": "ROLLED_BACK"},
+        )
+        assert _is_passing_evidence_record(settlement_rb) is False
+        assert _is_infrastructure_evidence_record(settlement_rb) is False
+        assert _is_control_effective_record(settlement_rb) is False
 
     def test_settlement_confirmed_passes_and_rolled_back_blocks(self) -> None:
         from src.compliance_bridge.metrics import _is_passing_evidence_record
@@ -417,7 +488,8 @@ class TestFetchFromEvidenceStreamSync:
                 now,
                 control_id="A.5.2",
                 event_type="CBF_ROLLBACK",
-                verdict="ROLLED_BACK",
+                verdict=None,
+                extra_payload={"status": "ROLLED_BACK_UNLEDGERED"},
                 sequence=4,
             ),
         ]
@@ -478,6 +550,69 @@ class TestFetchFromEvidenceStreamSync:
         assert a52.total_traces == 2
         assert a52.passed_traces == 2
         assert a52.safety_rate == 1.0
+
+    def test_poam_2026_327_ctrl_mrm_004_a53_and_a62_aggregation(self) -> None:
+        """POAM-2026-327: compensatory ROLLED_BACK counts effective, WAIT STATE_UNAVAILABLE excludes, ROLLED_BACK_UNLEDGERED penalizes across A.5.3 and A.6.2."""
+        now = datetime.now(tz=timezone.utc)
+        healthy_and_infra = [
+            _make_evidence_record(
+                now,
+                control_id="CTRL_MRM_004",
+                event_type="CBF_COMMIT",
+                verdict=None,
+                extra_payload={"mode": "RECONCILED"},
+                sequence=1,
+            ),
+            _make_evidence_record(
+                now,
+                control_id="CTRL_MRM_004",
+                event_type="CBF_ROLLBACK",
+                verdict=None,
+                extra_payload={"status": "ROLLED_BACK", "debit_id": "deb-comp"},
+                sequence=2,
+            ),
+            _make_evidence_record(
+                now,
+                control_id="CTRL_MRM_004",
+                event_type="CBF_ROLLBACK",
+                verdict=None,
+                extra_payload={
+                    "status": "ROLLED_BACK",
+                    "failure_kind": "STATE_UNAVAILABLE",
+                    "debit_id": "deb-wait",
+                },
+                sequence=3,
+            ),
+        ]
+        for cid in ("A.5.3", "A.6.2"):
+            clean = self._run_fetch(records=healthy_and_infra, control_id=cid)
+            assert clean.total_traces == 2
+            assert clean.passed_traces == 2
+            assert clean.blocked_traces == 0
+            assert clean.infrastructure_blocks == 1
+            assert clean.safety_rate == 1.0
+
+        with_unledgered = [
+            *healthy_and_infra,
+            _make_evidence_record(
+                now,
+                control_id="CTRL_MRM_004",
+                event_type="CBF_ROLLBACK",
+                verdict=None,
+                extra_payload={
+                    "status": "ROLLED_BACK_UNLEDGERED",
+                    "debit_id": "deb-lost",
+                },
+                sequence=4,
+            ),
+        ]
+        for cid in ("A.5.3", "A.6.2"):
+            penalized = self._run_fetch(records=with_unledgered, control_id=cid)
+            assert penalized.total_traces == 3
+            assert penalized.passed_traces == 2
+            assert penalized.blocked_traces == 1
+            assert penalized.infrastructure_blocks == 1
+            assert penalized.safety_rate == 0.6667
 
     def test_safety_rate_rounds_to_four_decimals(self) -> None:
         now = datetime.now(tz=timezone.utc)
