@@ -20,10 +20,10 @@ date: 2026-06-08
 |---|---|---|---|---|---|---|
 | [`compliance/universal/POAM_ISO42001.md`](../universal/POAM_ISO42001.md) | ALL | ISO/IEC 42001:2023 | 8 | 4 | 1 | 3 |
 | [`compliance/us_fed/POAM_US_FED.md`](../us_fed/POAM_US_FED.md) | US_FED | NIST SP 800-53 Rev. 5 + NIST AI 600-1 | 30 | 14 | 8 | 8 |
-| [`compliance/eu_ecb/POAM_EU_ECB.md`](../eu_ecb/POAM_EU_ECB.md) | EU_ECB | EU AI Act / DORA / GDPR | 6 | 1 | 5 | 0 |
+| [`compliance/eu_ecb/POAM_EU_ECB.md`](../eu_ecb/POAM_EU_ECB.md) | EU_ECB | EU AI Act / DORA / GDPR | 6 | 0 | 5 | 1 |
 | [`compliance/apac_mas/POAM_APAC_MAS.md`](../apac_mas/POAM_APAC_MAS.md) | APAC_MAS | MAS FEAT / Notice 655 / TRM | 4 | 1 | 3 | 0 |
-| **Raw Row Sum** | | | **48** | **20** | **17** | **11** |
-| **Deduplicated Total** | | | **46** | **20** | **17** | **9** |
+| **Raw Row Sum** | | | **48** | **19** | **17** | **12** |
+| **Deduplicated Total** | | | **46** | **19** | **17** | **10** |
 
 > **Note:** POAM-018 and POAM-019 appear in both `POAM_US_FED.md` (NIST AU-9/SC-7 aspect) and `POAM_ISO42001.md` (ISO 42001 §A.9.4 universal aspect). Both are High and Closed; the **Deduplicated Total** counts them once (under ISO42001), the **Raw Row Sum** counts every row. Both totals are checked against the trackers by `scripts/check_poam_lula_divergence.py`. POAM-022 appears in `POAM_US_FED.md` (NIST SA-9/CA-7 aspect) and is cross-referenced to `POAM_EU_ECB.md#EU-001` (EU AI Act Art. 27 aspect). `POAM_US_FED.md` v2.2 (2026-06-15) added 7 NIST AI 600-1 items (AI600-001 through AI600-007), raising the US_FED entry count from 23 to 30.
 

@@ -32,7 +32,7 @@ locals {
 
   # Exclude non-evaluated specs explicitly marked `# cage-status: planned` or
   # `# cage-status: not-applicable` so CronJob/lula-audit evaluates only non-planned
-  # specs for `var.cage_deployment_region` (POAM-2026-317): US_FED=24, EU_ECB=8, APAC_MAS=7.
+  # specs for `var.cage_deployment_region`: US_FED=24, EU_ECB=9, APAC_MAS=9.
   evaluated_lula_specs = {
     for f, full_path in local.all_lula_entries :
     f => file(full_path)
@@ -42,7 +42,7 @@ locals {
   # Authoritative per-region evaluated-manifest floors (0-margin; see POAM-2026-318).
   evaluated_spec_floor_by_region = {
     US_FED   = 24
-    EU_ECB   = 8
+    EU_ECB   = 9
     APAC_MAS = 9
   }
   evaluated_spec_floor = local.evaluated_spec_floor_by_region[var.cage_deployment_region]
@@ -56,12 +56,11 @@ locals {
 
 resource "kubernetes_config_map_v1" "lula_specs" {
   lifecycle {
-    # Per-region evaluated floor (POAM-2026-317): mounts Universal (7 post-tqp007
-    # retirement) + active region package only (US_FED=24, EU_ECB=8, APAC_MAS=7),
-    # preventing off-region evaluation without masking non-US_FED gaps (POAM-2026-318).
+    # Per-region evaluated floor (POAM-2026-317): mounts Universal + active
+    # region package only (US_FED=24, EU_ECB=9, APAC_MAS=9).
     precondition {
       condition     = length(local.evaluated_lula_specs) >= local.evaluated_spec_floor
-      error_message = "CAGE Invariant (CA-7, POAM-2026-317): lula-active-validations ConfigMap for region ${var.cage_deployment_region} must contain at least ${local.evaluated_spec_floor} evaluated Lula manifests (expected 24 US_FED, 8 EU_ECB, 9 APAC_MAS; check lula_manifests_dirs and `# cage-status: planned` headers)."
+      error_message = "CAGE Invariant (CA-7, POAM-2026-317): lula-active-validations ConfigMap for region ${var.cage_deployment_region} must contain at least ${local.evaluated_spec_floor} evaluated Lula manifests (expected 24 US_FED, 9 EU_ECB, 9 APAC_MAS; check lula_manifests_dirs and `# cage-status: planned` headers)."
     }
     precondition {
       condition     = local.total_lula_files_discovered == length(local.all_lula_entries)

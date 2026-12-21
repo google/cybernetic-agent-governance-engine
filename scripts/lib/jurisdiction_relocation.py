@@ -414,6 +414,11 @@ EU_ECB_MUTATIONS: tuple[Mutation, ...] = (
         intended_check="OSCAL SSP exporter and census checks",
         rationale="Invalid control-id in relocated EU_ECB SSP must remain caught.",
     ),
+    # Multi-domain manifests (`lula_eu_fria`, `lula_gdpr_art22`) anchor to a single
+    # `validate if {` block (`cage-gateway-deployment`) because `EU_ECB_MUTATIONS_BY_KEY`
+    # maps 1-to-1 per artifact; behavioural non-vacuity across all Rego blocks (including
+    # their `/v1/compliance/region-posture` API rules) is enforced independently by
+    # `scripts/check_lula_stub_count.py::verify_rego_non_vacuity()`.
     Mutation(
         artifact_key="lula_eu_fria",
         title="Bare `validate := true` stub in lula-validation-eu-fria.yaml",
@@ -433,7 +438,7 @@ EU_ECB_MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         artifact_key="lula_gdpr_art22",
         title="Bare `validate := true` stub in lula-validation-gdpr-art22.yaml",
-        pattern=r"^              validate if \{\n.*?^              \}\n",
+        pattern=r'^              validate if \{\n                count\(input\["cage-gateway-deployment"\]\) > 0\n.*?^              \}\n',
         replacement="              validate := true\n",
         intended_check="Lula Rego invariant and stub ratchet checks",
         rationale="Replacing GDPR Art. 22 Rego rule with trivial stub must fail closed.",

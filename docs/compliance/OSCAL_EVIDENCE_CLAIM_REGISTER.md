@@ -4,25 +4,25 @@
 
 ## 1. Executive Summary & Cross-Tabulation
 
-Across all 8 structured OSCAL files (`215` entries plus `SA11-SYSTEMIC` = **`216` entries**), **`123` entries are substantively graded CAGE claims** (`32 HOLDS` / `26.0%`, `74 WEAKER`, `17 NOT_IN_FORCE`), alongside **`45 INHERITED`** (`common-controls-catalog.yaml`), **`35 ROLLUP`** (`29` generated `SA-11` by-components evaluated together under `SA11-SYSTEMIC` plus `6` duplicate `component-definition.yaml` entries), and **`13 NOT_A_CLAIM`** (`planned` or `under-development`).
+Across all 8 structured OSCAL files (`215` entries plus `SA11-SYSTEMIC` = **`216` entries**), **`124` entries are substantively graded CAGE claims** (`33 HOLDS` / `26.6%`, `74 WEAKER`, `17 NOT_IN_FORCE`), alongside **`45 INHERITED`** (`common-controls-catalog.yaml`), **`35 ROLLUP`** (`29` generated `SA-11` by-components evaluated together under `SA11-SYSTEMIC` plus `6` duplicate `component-definition.yaml` entries), and **`12 NOT_A_CLAIM`** (`planned` or `under-development`).
 
 | Slice | OSCAL File(s) | Entries | `HOLDS` | `WEAKER` | `NOT_IN_FORCE` | `INHERITED` | `ROLLUP` | `NOT_A_CLAIM` | `w_binding=true` | Reopen |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | **Ring 1a** | [`system-security-plan.yaml`](../../compliance/oscal/system-security-plan.yaml) (`US_FED`) | 55 | 5 | 34 | 5 | 0 | 9 | 2 | 10 | 0 |
-| **Ring 1b** | [`system-security-plan-eu-ecb.yaml`](../../compliance/oscal/system-security-plan-eu-ecb.yaml), [`system-security-plan-apac-mas.yaml`](../../compliance/oscal/system-security-plan-apac-mas.yaml) + `SA11-SYSTEMIC` | 49 | 12 | 7 | 0 | 0 | 19 | 11 | 1 | 0 |
+| **Ring 1b** | [`system-security-plan-eu-ecb.yaml`](../../compliance/oscal/system-security-plan-eu-ecb.yaml), [`system-security-plan-apac-mas.yaml`](../../compliance/oscal/system-security-plan-apac-mas.yaml) + `SA11-SYSTEMIC` | 49 | 13 | 7 | 0 | 0 | 19 | 10 | 1 | 0 |
 | **Ring 2a** | [`sp800-53-component-definition.yaml`](../../compliance/oscal/sp800-53-component-definition.yaml), [`components/cage_client_sdk.yaml`](../../compliance/oscal/components/cage_client_sdk.yaml) | 38 | 15 | 18 | 5 | 0 | 0 | 0 | 6 | 1 |
 | **Ring 2b** | [`component-definition.yaml`](../../compliance/oscal/component-definition.yaml), [`stpa_compiler_ssp_patch.yaml`](../../compliance/oscal/stpa_compiler_ssp_patch.yaml) | 29 | 0 | 15 | 7 | 0 | 7 | 0 | 4 | 1 |
 | **Ring 2c** | [`common-controls-catalog.yaml`](../../compliance/oscal/common-controls-catalog.yaml) | 45 | 0 | 0 | 0 | 45 | 0 | 0 | 0 | 0 |
-| **Total** | **All 8 OSCAL structured files + `SA11-SYSTEMIC`** | **216** | **32** | **74** | **17** | **45** | **35** | **13** | **21** | **2** |
+| **Total** | **All 8 OSCAL structured files + `SA11-SYSTEMIC`** | **216** | **33** | **74** | **17** | **45** | **35** | **12** | **21** | **2** |
 
-### Read-Back x Verdict (123 Substantively Graded Entries: `HOLDS` + `WEAKER` + `NOT_IN_FORCE`)
+### Read-Back x Verdict (124 Substantively Graded Entries: `HOLDS` + `WEAKER` + `NOT_IN_FORCE`)
 
 | `read_back` Grade | `HOLDS` | `WEAKER` | `NOT_IN_FORCE` | Total | Rate Holding |
 |---|---:|---:|---:|---:|---:|
-| **`OBSERVES`** (behavioural / runtime check exists) | 29 | 53 | 6 | 88 | 33.0% |
+| **`OBSERVES`** (behavioural / runtime check exists) | 30 | 53 | 6 | 89 | 33.7% |
 | **`PRESENCE`** (static / shape / consistency check only) | 3 | 11 | 4 | 18 | 16.7% |
 | **`NONE`** (no check or schema-broken Lula check) | 0 | 10 | 7 | 17 | 0.0% |
-| **Total** | **32** | **74** | **17** | **123** | **26.0%** |
+| **Total** | **33** | **74** | **17** | **124** | **26.6%** |
 
 ### Baseline Sweep Reopenings (Classified by Closure-Failure Shape)
 
@@ -108,8 +108,9 @@ Across all 8 structured OSCAL files (`215` entries plus `SA11-SYSTEMIC` = **`216
 
 | ID | Ctrl | Component / Status | Claim | Custody | Read-Back | Lifetime | `w_binding` | Verdict / Disp. | `read_back_to_hold` (What Read-Back Makes It Hold) |
 |---|---|---|---|---|---|---|---|---|---|
-| `eu-ecb-req-0002-4000-8000-000000000002` | `gdpr-art22` | req (`partially-i…`) | GDPR Art. 22 split: system-triggered REQUIRE_APPROVAL (>= EUR 7,500 threshold, [0.70… | **`CONFIG`**: System-triggered REQUIRE_APPROVAL, DeferQueue dual-control human quorum, a… | **`OBSERVES`**: tests/test_defer_dual_control_auth.py; tests/test_defer_queue_quorum.py; t… | **`REPO`**: claim rests on code/config at a commit | **`False`** | **`HOLDS`** (`holds`) | — [`POAM-2026-240`] |
+| `eu-ecb-req-0002-4000-8000-000000000002` | `gdpr-art22` | req (`partially-i…`) | GDPR Art. 22 split: system-triggered REQUIRE_APPROVAL (>= EUR 7,500 threshold, [0.70… | **`CONFIG`**: System-triggered REQUIRE_APPROVAL, DeferQueue dual-control human quorum, P… | **`OBSERVES`**: tests/test_defer_dual_control_auth.py; tests/test_defer_queue_quorum.py; t… | **`REPO`**: claim rests on code/config at a commit | **`False`** | **`HOLDS`** (`holds`) | — [`POAM-2026-240,POAM-2026-318`] |
 | `eu-ecb-bycomp-0002-4000-8000-00000000…` | `gdpr-art22` | CAGE GDPR Art. 22 Human… (`implemented`) | Implemented runtime human-intervention gate: REQUIRE_APPROVAL escalations park token… | **`CONFIG`**: Code and EU_ECB regional baseline config at a commit. | **`OBSERVES`**: tests/test_defer_dual_control_auth.py; tests/unit/governance/test_webauthn… | **`REPO`**: claim rests on code/config at a commit | **`False`** | **`HOLDS`** (`holds`) | — [`POAM-2026-210,POAM-2026-240`] |
+| `eu-ecb-bycomp-0002-4000-8000-00000000…` | `gdpr-art22` | CAGE GDPR Art. 22 Human… (`implemented`) | Narrowed Active GDPR Art. 22 runtime oversight validation (lula-validation-gdpr-art2… | **`CONFIG`**: Code/manifest authoring milestone over /v1/compliance/region-posture and E… | **`OBSERVES`**: tests/unit/test_region_posture_endpoint.py; tests/governor/test_regional_o… | **`REPO`**: claim rests on code/manifest at a commit; live eu… | **`False`** | **`HOLDS`** (`holds`) | — [`POAM-2026-318`] |
 | `apac-mas-req-0004-4000-8000-000000000…` | `cm-6` | req (`implemented`) | Effective APAC_MAS finance values (gamma 0.5, drawdown 0.045, consensus 8500, UCA-5… | **`CONFIG`**: Values in config/thresholds/APAC_MAS_BASELINE.json:19-44 and code. latency… | **`OBSERVES`**: tests/governor/test_regional_overlay.py:158-207 (APAC_MAS effective values… | **`REPO`**: claim rests on code/config at a commit | **`False`** | **`HOLDS`** (`holds`) | — |
 | `apac-mas-bycomp-0004-4000-8000-000000…` | `cm-6` | CAGE Regional Finance T… (`partially-i…`) | Each fail-closed overlay path and the effective APAC_MAS values are observed in four… | **`CONFIG`**: claim rests on overlay/assembly code and the regional baseline file | **`OBSERVES`**: tests/governor/test_regional_overlay.py:119-121 (missing file), :124-127 (… | **`REPO`**: claim rests on code/config at a commit | **`False`** | **`HOLDS`** (`holds`) | — |
 | `eu-ecb-req-0005-4000-8000-000000000005` | `cm-6` | req (`implemented`) | Effective EU_ECB finance values (gamma 0.5, drawdown 0.04, consensus 7500, UCA-5 3.5… | **`CONFIG`**: Values in config/thresholds/EU_ECB_BASELINE.json:20-46 and code. latency_m… | **`OBSERVES`**: tests/governor/test_regional_overlay.py:158-207 (EU_ECB effective values i… | **`REPO`**: claim rests on code/config at a commit | **`False`** | **`HOLDS`** (`holds`) | — |
@@ -130,7 +131,7 @@ Across all 8 structured OSCAL files (`215` entries plus `SA11-SYSTEMIC` = **`216
 
 **`ROLLUP` entries (`19`, graded under `SA11-SYSTEMIC` in §3, disposition `restate`):** `h8000099-stpa-4000-8000-compiler00000` (`sa-11`), `h8000099-stpa-4000-8000-compiler00001` (`sa-11`), `h8000099-stpa-4000-8000-compiler00002` (`sa-11`), `h8000099-stpa-4000-8000-compiler00003` (`sa-11`), `h8000099-stpa-4000-8000-compiler00004` (`sa-11`), `h8000099-stpa-4000-8000-compiler00005` (`sa-11`), `h8000099-stpa-4000-8000-compiler00006` (`sa-11`), `h8000099-stpa-4000-8000-compiler00007` (`sa-11`), `h8000099-stpa-4000-8000-compiler00008` (`sa-11`), `h8000099-stpa-4000-8000-compiler00009` (`sa-11`), `h8000099-stpa-4000-8000-compiler00000` (`sa-11`), `h8000099-stpa-4000-8000-compiler00001` (`sa-11`), `h8000099-stpa-4000-8000-compiler00002` (`sa-11`), `h8000099-stpa-4000-8000-compiler00003` (`sa-11`), `h8000099-stpa-4000-8000-compiler00004` (`sa-11`), `h8000099-stpa-4000-8000-compiler00005` (`sa-11`), `h8000099-stpa-4000-8000-compiler00006` (`sa-11`), `h8000099-stpa-4000-8000-compiler00007` (`sa-11`), `h8000099-stpa-4000-8000-compiler00008` (`sa-11`).
 
-**`NOT_A_CLAIM` entries (`11`, `planned` or `not-applicable`):** `apac-mas-req-0001-4000-8000-000000000001` (`mas-feat`, `not-applicable`), `apac-mas-bycomp-0001-4000-8000-000000000001` (`mas-feat`, `not-applicable`), `apac-mas-req-0002-4000-8000-000000000002` (`mas-notice-655`, `not-applicable`), `apac-mas-bycomp-0002-4000-8000-000000000002` (`mas-notice-655`, `not-applicable`), `apac-mas-req-0003-4000-8000-000000000003` (`mas-trm-s6`, `not-applicable`), `apac-mas-bycomp-0003-4000-8000-000000000003` (`mas-trm-s6`, `not-applicable`), `eu-ecb-req-0001-4000-8000-000000000001` (`eu-ai-act-art9`, `not-applicable`), `eu-ecb-bycomp-0001-4000-8000-000000000001` (`eu-ai-act-art9`, `not-applicable`), `eu-ecb-bycomp-0002-4000-8000-000000000022` (`gdpr-art22`, `planned`), `eu-ecb-req-0003-4000-8000-000000000003` (`dora-art10`, `not-applicable`), `eu-ecb-bycomp-0003-4000-8000-000000000003` (`dora-art10`, `not-applicable`).
+**`NOT_A_CLAIM` entries (`10`, `planned` or `not-applicable`):** `apac-mas-req-0001-4000-8000-000000000001` (`mas-feat`, `not-applicable`), `apac-mas-bycomp-0001-4000-8000-000000000001` (`mas-feat`, `not-applicable`), `apac-mas-req-0002-4000-8000-000000000002` (`mas-notice-655`, `not-applicable`), `apac-mas-bycomp-0002-4000-8000-000000000002` (`mas-notice-655`, `not-applicable`), `apac-mas-req-0003-4000-8000-000000000003` (`mas-trm-s6`, `not-applicable`), `apac-mas-bycomp-0003-4000-8000-000000000003` (`mas-trm-s6`, `not-applicable`), `eu-ecb-req-0001-4000-8000-000000000001` (`eu-ai-act-art9`, `not-applicable`), `eu-ecb-bycomp-0001-4000-8000-000000000001` (`eu-ai-act-art9`, `not-applicable`), `eu-ecb-req-0003-4000-8000-000000000003` (`dora-art10`, `not-applicable`), `eu-ecb-bycomp-0003-4000-8000-000000000003` (`dora-art10`, `not-applicable`).
 
 ## 4. Ring 2a — `sp800-53-component-definition.yaml` & `compliance/oscal/components/cage_client_sdk.yaml` (38 entries)
 

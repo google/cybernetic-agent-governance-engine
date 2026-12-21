@@ -289,7 +289,7 @@ STATISTICAL_TRACE_LULA_SPECS: frozenset[str] = frozenset(
 # manifests; see POAM-2026-317 and POAM-2026-318).
 LULA_AUDIT_MIN_MANIFESTS_BY_REGION: dict[str, int] = {
     "US_FED": 24,
-    "EU_ECB": 8,
+    "EU_ECB": 9,
     "APAC_MAS": 9,
 }
 

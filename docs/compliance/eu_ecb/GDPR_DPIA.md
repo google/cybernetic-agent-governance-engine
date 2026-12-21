@@ -106,7 +106,7 @@ Measures taken to limit data processing to what is necessary:
 | Client PII inadvertently retained in Langfuse traces | Low | High | Presidio PII scrubbing (score_threshold ≥ 0.5); regular trace audit |
 | Unauthorized access to client financial data in GCS | Low | High | CMEK encryption; IAM least-privilege (`cage-compliance-bridge-sa`) |
 | Cross-border data transfer outside EU (Langfuse traces) | Low | High | Langfuse EU_ECB project scoped to Frankfurt (eu-west data centre) |
-| Data subject cannot exercise GDPR Art. 22(3) contestation on request | Medium | Medium | System-triggered `REQUIRE_APPROVAL` dual-control quorum active for high-value/medium-confidence trades; subject-initiated contest API & `GET /v1/compliance/gdpr/art22` planned (`POAM EU-006`) |
+| Data subject cannot exercise GDPR Art. 22(3) contestation on request | Medium | Medium | System-triggered `REQUIRE_APPROVAL` dual-control quorum active for high-value/medium-confidence trades; controller-side Art. 22(3) contestation intake is adopter-controller responsibility resolving onto CAGE decision/deferral IDs, `DeferQueue`, and WORM custody (`POAM EU-006` closed `2026-12-21`) |
 
 ---
 
@@ -122,7 +122,7 @@ GDPR Art. 22 gives data subjects the right not to be subject to decisions based 
 
 **Safeguards status (GDPR Art. 22(2)(b) & Art. 22(3)):**
 - **Implemented:** `REQUIRE_APPROVAL` dual-control quorum (`DeferQueue.approve()`), single-use `POST_HITL` drift revalidation (`SymbolicGovernor.revalidate_post_hitl()`), explainability trace capture, and tamper-evident WORM evidence reconstruction
-- **Planned (`POAM EU-006`):** Subject-initiated Art. 22(3) point-of-view / contestation mechanism on request and the compliance-bridge `GET /v1/compliance/gdpr/art22` Lula status endpoint (`compliance/lula/lula-validation-gdpr-art22.yaml`)
+- **Adopter-controller responsibility (`POAM EU-006` closed `2026-12-21`):** Post-decision GDPR Art. 22(3) subject-initiated point-of-view / contestation intake belongs to the deploying data controller and resolves contested decisions onto CAGE's recorded substrate (decision/`deferred_id` correlation IDs, `DeferToken` records in `src/gateway/governance/defer_queue.py`, hash-chained governance stream records, and `CustodyVerifier`-verified WORM batches in `europe-west1`/`europe-west4`); [`lula-validation-gdpr-art22.yaml`](../../../packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/data/lula/lula-validation-gdpr-art22.yaml) validates the runtime oversight thresholds and custody substrate via authenticated `GET /v1/compliance/region-posture`
 
 ---
 

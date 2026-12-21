@@ -135,7 +135,7 @@ class TestLiveRepositoryStubGate:
         out = capsys.readouterr().out
         assert rc == 0, out
         assert "Scanned 34 manifest(s)" in out
-        assert "extracted 36 Rego policy body/bodies" in out
+        assert "extracted 37 Rego policy body/bodies" in out
         assert "Stubs found: 5" in out
         assert "Baseline: 5  Current: 5" in out
 
@@ -146,8 +146,8 @@ class TestLiveRepositoryStubGate:
         assert len(files) == 34
 
         results = [gate.classify_manifest(f) for f in files]
-        assert sum(r.rego_body_count for r in results) == 36
-        assert sum(r.domain_count for r in results) == 36
+        assert sum(r.rego_body_count for r in results) == 37
+        assert sum(r.domain_count for r in results) == 37
         assert all(not r.structural_errors for r in results)
 
         stub_names = {r.name for r in results if r.is_stub}
@@ -762,7 +762,7 @@ class TestGdprArt22Posture:
         assert "DeferQueue.approve()" in comp_desc
         assert "DeferQueue.consume_approval()" in comp_desc
         assert "SymbolicGovernor.revalidate_post_hitl()" in comp_desc
-        assert "planned" in comp_desc.lower()
+        assert "adopter-controller responsibility" in comp_desc.lower()
 
         req = next(
             r
@@ -773,8 +773,11 @@ class TestGdprArt22Posture:
         props = {p["name"]: p["value"] for p in req["props"]}
         assert props["implementation-status"] == "partially-implemented"
         assert props["system-triggered-oversight-status"] == "implemented"
-        assert props["subject-initiated-contest-status"] == "planned"
-        assert props["compliance-bridge-art22-endpoint-status"] == "planned"
+        assert props["subject-initiated-contest-status"] == "adopter-responsibility"
+        assert (
+            props["lula-gdpr-art22-validation-status"]
+            == "implemented-via-region-posture"
+        )
         assert "REQUIRE_APPROVAL" in req["description"]
         assert "EU-006" in req["description"]
 
@@ -782,9 +785,10 @@ class TestGdprArt22Posture:
         by_comp_impl = req["by-components"][0]
         assert by_comp_impl["implementation-status"]["state"] == "implemented"
         assert "REQUIRE_APPROVAL" in by_comp_impl["description"]
-        by_comp_planned = req["by-components"][1]
-        assert by_comp_planned["implementation-status"]["state"] == "planned"
-        assert "lula-validation-gdpr-art22.yaml" in by_comp_planned["description"]
+        by_comp_substrate = req["by-components"][1]
+        assert by_comp_substrate["implementation-status"]["state"] == "implemented"
+        assert "adopter-controller responsibility" in by_comp_substrate["description"]
+        assert "lula-validation-gdpr-art22.yaml" in by_comp_substrate["description"]
 
     def test_gdpr_art22_and_human_ai_config_lula_manifests_drop_dead_hitl_escalator(
         self,
@@ -817,8 +821,9 @@ class TestGdprArt22Posture:
         ).read_text(encoding="utf-8")
         assert "| **Total Items** | 6" in poam_eu
         assert "| **Moderate**    | 3" in poam_eu
-        assert "| **Open**        | 1" in poam_eu
+        assert "| **Open**        | 0" in poam_eu
         assert "| **In Progress** | 5" in poam_eu
+        assert "| **Closed**      | 1" in poam_eu
         assert "| EU-006 |" in poam_eu
         assert "lula-validation-gdpr-art22.yaml" in poam_eu
 
@@ -912,7 +917,6 @@ class TestLulaSspStatusParity:
 
     EXPECTED_PLANNED = frozenset(
         {
-            "lula-validation-gdpr-art22.yaml",
             "lula-validation-ra5.yaml",
         }
     )
@@ -1007,8 +1011,8 @@ class TestLulaSspStatusParity:
             yaml_files, ssp_files
         )
         assert errors == []
-        assert non_active_count == 7
-        assert active_count == 27
+        assert non_active_count == 6
+        assert active_count == 28
 
     def test_ssp_not_applicable_with_lula_missing_not_applicable_header_fails_closed(
         self, tmp_path: Path
@@ -1235,12 +1239,12 @@ class TestBehaviouralOpaNonVacuity:
         gate.resolve_opa_binary()
         manifests = gate.discover_lula_manifests(gate._REPO_ROOT)
         active_names = gate.load_active_manifest_names(gate._REPO_ROOT)
-        assert len(active_names) == 13
+        assert len(active_names) == 14
         evaluated, errors = gate.verify_rego_non_vacuity(
             manifests, bare_workload_names=active_names, require_known_good=True
         )
         assert errors == [], errors
-        assert evaluated == 31
+        assert evaluated == 32
         assert gate.main([]) == 0
 
     def test_known_good_failure_reports_broken_fixture_not_pass(
@@ -1519,7 +1523,7 @@ class TestBehaviouralOpaNonVacuity:
         manifests = {p.name: p for p in gate.discover_lula_manifests(gate._REPO_ROOT)}
         assert len(manifests) == 34
         active_names = gate.load_active_manifest_names(gate._REPO_ROOT)
-        assert len(active_names) == 13
+        assert len(active_names) == 14
 
         evaluated_unflagged = {
             name

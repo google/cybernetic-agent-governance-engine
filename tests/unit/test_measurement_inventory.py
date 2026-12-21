@@ -94,9 +94,14 @@ def test_live_repository_inventory_meets_all_corpus_floors_and_discovers_known_s
         "compliance/lula/lula-validation-a53.yaml",
         "compliance/lula/lula-validation-a92.yaml",
         "compliance/lula/lula-validation-aarm-vectors.yaml",
+        "compliance/lula/lula-validation-eu-fria.yaml",
+        "compliance/lula/lula-validation-gdpr-art22.yaml",
+        "compliance/lula/lula-validation-mas-trm-runtime.yaml",
     }
     assert "compliance/lula/lula-validation-dora-art10.yaml" not in lula_by_path
-    assert "compliance/lula/lula-validation-gdpr-art22.yaml" not in lula_by_path
+    assert lula_by_path[
+        "compliance/lula/lula-validation-gdpr-art22.yaml"
+    ].endpoints == ("/v1/compliance/region-posture",)
     assert set(
         lula_by_path["compliance/lula/lula-validation-a52.yaml"].referenced_fields
     ) == {

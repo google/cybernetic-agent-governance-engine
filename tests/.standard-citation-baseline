@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "detector_sha256": "dce1c74712f162ed14e93e634b8f9c572e34b4429b8ecbaddc6d9325910c2d26",
-  "baseline": 150,
+  "baseline": 149,
   "standing_debt_policy": "Non-regression ratchet over standing standards-citation debt (POAM-2026-247). New violation identities fail immediately. Corrections are a follow-up, ordered: generated sources (config/oscal/framework_mappings, iso_control.py maps) first, then OSCAL/Lula/census, then prose and tests; each correction lowers the baseline with --update-baseline.",
   "counts": {
     "dora": {
@@ -15,7 +15,7 @@
     },
     "gdpr": {
       "EXACT_TITLE_MISMATCH": 2,
-      "WRONG_TITLE": 2
+      "WRONG_TITLE": 1
     },
     "iso-iec-42001-2023": {
       "EXACT_TITLE_MISMATCH": 7,
@@ -82,7 +82,6 @@
     "eu-ai-act|9|EXACT_TITLE_MISMATCH|6772112a8a538d39": 1,
     "eu-ai-act|9|EXACT_TITLE_MISMATCH|a2a4e1b2fb2229a6": 1,
     "eu-ai-act|Annex III 5(b)|EXACT_TITLE_MISMATCH|e202a4719b3a4294": 1,
-    "gdpr|22(2)(b)|WRONG_TITLE|6e1de9034749d263": 1,
     "gdpr|22|EXACT_TITLE_MISMATCH|45843c39279fd48e": 1,
     "gdpr|22|EXACT_TITLE_MISMATCH|9a43e363de4cad24": 1,
     "gdpr|44|WRONG_TITLE|cf92e83931eac28b": 1,
@@ -1048,6 +1047,60 @@
         }
       },
       "reason": "Remove dead CLINERULES §12 citation in REGION_GUARD_AUDIT.md"
+    },
+    {
+      "event": "update",
+      "date": "2026-12-21",
+      "detector_sha256": "dce1c74712f162ed14e93e634b8f9c572e34b4429b8ecbaddc6d9325910c2d26",
+      "before_detector_sha256": "dce1c74712f162ed14e93e634b8f9c572e34b4429b8ecbaddc6d9325910c2d26",
+      "before_baseline": 150,
+      "after_baseline": 149,
+      "counts": {
+        "dora": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "NONEXISTENT": 4,
+          "WRONG_TITLE": 10
+        },
+        "eu-ai-act": {
+          "EXACT_TITLE_MISMATCH": 14,
+          "WRONG_TITLE": 4
+        },
+        "gdpr": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 1
+        },
+        "iso-iec-42001-2023": {
+          "EXACT_TITLE_MISMATCH": 7,
+          "NONEXISTENT": 2,
+          "WRONG_TITLE": 54
+        },
+        "mas-feat": {
+          "EXACT_TITLE_MISMATCH": 3
+        },
+        "mas-notice-655": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "WRONG_TITLE": 1
+        },
+        "mas-trm": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 4
+        },
+        "nist-ai-600-1": {
+          "NONEXISTENT": 17,
+          "WRONG_TITLE": 1
+        },
+        "nist-ai-rmf-1.0": {
+          "WRONG_TITLE": 2
+        },
+        "nist-sp-800-53-r5": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "ID_COLLISION": 6,
+          "NONEXISTENT": 1,
+          "WITHDRAWN": 8,
+          "WRONG_TITLE": 2
+        }
+      },
+      "reason": "lower baseline after corrections"
     }
   ]
 }

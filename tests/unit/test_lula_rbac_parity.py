@@ -359,9 +359,9 @@ def test_corpus_floor_enforced(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("region", "expected_min"),
     [
-        ("ALL", 21),
+        ("ALL", 23),
         ("US_FED", 20),
-        ("EU_ECB", 6),
+        ("EU_ECB", 8),
         ("APAC_MAS", 5),
     ],
 )
@@ -392,7 +392,7 @@ def test_region_scoping_rejects_below_regional_k8s_floor(tmp_path: Path) -> None
         ],
     )
     with pytest.raises(
-        gate.RbacParityError, match=r"Corpus floor check failed \(EU_ECB\).*min_rules=6"
+        gate.RbacParityError, match=r"Corpus floor check failed \(EU_ECB\).*min_rules=8"
     ):
         gate.verify_lula_rbac_parity(repo, enforce_floors=True, region="EU_ECB")
 

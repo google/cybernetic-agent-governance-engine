@@ -913,10 +913,10 @@ class TestThreeStateLulaAuditPipeline:
             for err in errs_dropped_host
         )
 
-        # Live repository `compliance/lula/` parity check (27 evaluated corpus-wide, 24 US_FED, 8 EU_ECB, 9 APAC_MAS)
+        # Live repository `compliance/lula/` parity check (28 evaluated corpus-wide, 24 US_FED, 9 EU_ECB, 9 APAC_MAS)
         repo_active, repo_api, repo_skipped = discover_active_lula_manifests(LULA_DIR)
-        assert len(repo_active) == 27
-        assert len(repo_skipped) == 7
+        assert len(repo_active) == 28
+        assert len(repo_skipped) == 6
         assert set(api_specs).issubset(set(repo_api))
         us_fed_lula = (
             REPO_ROOT
@@ -959,7 +959,7 @@ class TestThreeStateLulaAuditPipeline:
                     LULA_DIR, extra_lula_dirs=[eu_ecb_lula], region="EU_ECB"
                 )[0]
             )
-            == 8
+            == 9
         )
         assert (
             len(
