@@ -556,11 +556,15 @@ def findings_from_metrics_dict(
         #   - Zero traces (`sr is None`): emit INSUFFICIENT_EVIDENCE with
         #     `assessment_status=insufficient_traffic` (never NOT_APPLICABLE / PASS).
         #   - Zero-tolerance controls (`threshold == 1.0`, e.g. A.9.2 PII leak)
-        #     with ANY concrete failure (`sr < 1.0`): fail closed immediately as
-        #     `FAIL` / `threshold_violation` regardless of sample size.
+        #     outside startup grace with ANY concrete failure (`sr < 1.0`): fail
+        #     closed immediately as `FAIL` / `threshold_violation` regardless of
+        #     sample size (matching `/v1/metrics/summary` `startup_grace_active` parity).
         #   - Small population (`0 < total_traces < min_sample_size`): emit
         #     INSUFFICIENT_EVIDENCE (`not-satisfied`) with `assessment_status=insufficient_sample`
         #     so small samples neither falsely satisfy nor falsely fail rate thresholds.
+        #   - During startup grace (`grace_active` with `sr < threshold` even at
+        #     sufficient/unspecified sample sizes): emit INSUFFICIENT_EVIDENCE
+        #     (`assessment_status=startup_grace`) rather than `FAIL` or vacuous `PASS`.
         if sr is None:
             effective_total = total_traces if total_traces is not None else 0
             age_int = int(age_s) if age_s is not None else 0
@@ -573,7 +577,7 @@ def findings_from_metrics_dict(
                 f"evidence_age_seconds={age_int}; "
                 f"startup_grace_active={str(grace_active).lower()}"
             )
-        elif threshold == 1.0 and sr < 1.0:
+        elif not grace_active and threshold == 1.0 and sr < 1.0:
             result = "FAIL"
             assessment_status = "threshold_violation"
             remarks = None
@@ -591,6 +595,17 @@ def findings_from_metrics_dict(
                 f"safety_rate={sr}; threshold={threshold}; "
                 f"evidence_age_seconds={age_int}; "
                 f"startup_grace_active={str(grace_active).lower()}"
+            )
+        elif grace_active and sr < threshold:
+            age_int = int(age_s) if age_s is not None else 0
+            result = "INSUFFICIENT_EVIDENCE"
+            assessment_status = "startup_grace"
+            remarks = (
+                f"assessment_status=startup_grace; control_id={cid}; "
+                f"total_traces={total_traces}; min_sample_size={min_sample_size}; "
+                f"safety_rate={sr}; threshold={threshold}; "
+                f"evidence_age_seconds={age_int}; "
+                f"startup_grace_active=true"
             )
         else:
             result = "PASS" if sr >= threshold else "FAIL"
