@@ -396,5 +396,64 @@
         "required_in_next_run": "Execute scripts/staging_lifecycle.sh --fresh-project --certification --evidence-project=<PERSISTENT_EVIDENCE_PROJECT_ID> so module.worm_bucket and module.evidence_domain lock for 220752000s (2,555 days) in a dedicated persistent evidence custody project decoupled from ephemeral workload teardown and CMEK destruction."
       }
     ]
+  },
+  "regional_verifications": {
+    "APAC_MAS": {
+      "status": "LIVE_VERIFIED_WITH_POAM_2026_297_SAMPLE_RESIDUAL",
+      "verified_utc": "2026-12-20T21:45:00Z",
+      "freshness_policy": "point_in_time",
+      "freshness_disclosure": "Verified 2026-12-20 against ephemeral apac-dev (cage-apac-dev, asia-southeast1-a, subsequently destroyed), not continuously re-verified. Point-in-time Phase 4A assurance evidence; exempt from the 90-day recurring clean-room cadence.",
+      "base_git_sha": "987ce6b4f2bdf6f300d9c206dd29805e7b29373f",
+      "deployment_profile": "apac-dev",
+      "gcp_region": "asia-southeast1",
+      "gcp_zone": "asia-southeast1-a",
+      "cluster_name": "cage-apac-dev",
+      "deployment_target_mode": "fresh_project_clean_room",
+      "manifest_path": "compliance/archive/apac-dev-gate-w-manifest-20261220.json",
+      "rating_breakdown_path": "compliance/archive/apac-dev-lula-rating-breakdown-20261220.json",
+      "archive_manifest_sha256": "041642d94df45076d18f249a899f468abe8695f57a508d0ef1b5541a708a6414",
+      "archive_sha256": "d2ed22de8c70d4f01332e5d7a7f625bcbad449fce64ce38566df4bf7b9179310",
+      "signing_key_manifest": "trust-anchors/signing-key-manifest-b0a9a0d3e8f9d333.json",
+      "trust_anchor_manifest_sha256": "b0a9a0d3e8f9d3337b2b2dba666dace3f76447443b824a2a0283fe0cbe96f71e",
+      "lula_gate_w_receipts": {
+        "phase3_gate_w_record_hash": "82a13d9f225ad739a3a021c1100bf52c7cb1be53178c189bbd46eb95712ff62e",
+        "post_vap_reverification_record_hash": "82aa06b9875fcbcce68ba7b58677cfeb92bbe4af4fa3f2906ba89ab319bd5c75",
+        "evaluated_count": 9,
+        "satisfied_count": 6,
+        "failed_count": 0,
+        "insufficient_traffic_count": 0,
+        "insufficient_sample_count": 3,
+        "startup_grace_count": 0,
+        "satisfied_controls": [
+          "lula-validation-aarm-vectors",
+          "lula-validation-flowsignal",
+          "lula-validation-ftra",
+          "lula-validation-iso001-token-quota",
+          "lula-validation-mas-n655-custody",
+          "lula-validation-mas-trm-runtime"
+        ],
+        "insufficient_sample_controls_poam_2026_297": [
+          "lula-validation-a52",
+          "lula-validation-a53",
+          "lula-validation-a92"
+        ]
+      },
+      "offline_custody_verification": {
+        "ok": true,
+        "citable": true,
+        "posture_status": "staging",
+        "verified_count": 59,
+        "failures": 0,
+        "declared_gaps": 0,
+        "bound_rotations": 0,
+        "non_evidentiary": 0
+      },
+      "audit_log_corroboration": {
+        "checked_artifacts": 56,
+        "checked_kms_events": 178,
+        "matched_pairs": 56,
+        "source_availability_disclosure": "Verified live at run time against ephemeral GCP project Cloud Audit Logs and exported prior to project deletion; neither the ephemeral Cloud Audit Logs nor the project GCS bucket remain online for external re-query."
+      }
+    }
   }
 }

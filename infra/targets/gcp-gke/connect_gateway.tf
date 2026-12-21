@@ -176,3 +176,191 @@ resource "google_project_iam_member" "live_verifier_connect_gateway_viewer" {
     }
   }
 }
+
+# Separate non-prod audit-operator identity for Connect Gateway Gate W actions
+# (triggering Job/lula-gate-w from CronJob/lula-audit, reading bridge internal
+# tokens for port-forwarded /v1/evidence/verify probes, inspecting namespace PSS,
+# and Phase 6 quiescing). Keeps cage-live-verifier unable to trigger audits or
+# read Secrets and keeps sa-cage-deployer WIF trust isolated in wif.tf.
+resource "google_service_account" "gate_w_operator" {
+  count = local.connect_gateway_enabled && local.live_verifier_enabled ? 1 : 0
+
+  account_id   = "cage-gate-w-operator"
+  display_name = "CAGE Non-Prod Gate W Connect Gateway Operator"
+  description  = "Scoped non-prod operator identity for triggering CronJob/lula-audit and reading bridge internal tokens over Connect Gateway without relaxing cage-live-verifier separation (POAM-2026-307)"
+  project      = var.project_id
+
+  lifecycle {
+    precondition {
+      condition     = !local.connect_gateway_is_prod
+      error_message = "POAM-2026-307: cage-gate-w-operator is strictly prohibited in prod/production environments."
+    }
+  }
+}
+
+resource "google_service_account_iam_binding" "gate_w_operator_token_creator" {
+  count = local.connect_gateway_enabled && local.live_verifier_enabled ? 1 : 0
+
+  service_account_id = google_service_account.gate_w_operator[0].name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  members            = var.live_test_operator_principals
+}
+
+resource "google_project_iam_member" "gate_w_operator_cluster_viewer" {
+  count = local.connect_gateway_enabled && local.live_verifier_enabled ? 1 : 0
+
+  project = var.project_id
+  role    = "roles/container.clusterViewer"
+  member  = "serviceAccount:${google_service_account.gate_w_operator[0].email}"
+}
+
+resource "google_project_iam_member" "gate_w_operator_connect_gateway_admin" {
+  count = local.connect_gateway_enabled && local.live_verifier_enabled ? 1 : 0
+
+  project = var.project_id
+  role    = "roles/gkehub.gatewayAdmin"
+  member  = "serviceAccount:${google_service_account.gate_w_operator[0].email}"
+
+  depends_on = [
+    google_project_service.connect_gateway,
+    google_gke_hub_membership.primary,
+  ]
+}
+
+resource "google_project_iam_member" "gate_w_operator_connect_gateway_viewer" {
+  count = local.connect_gateway_enabled && local.live_verifier_enabled ? 1 : 0
+
+  project = var.project_id
+  role    = "roles/gkehub.viewer"
+  member  = "serviceAccount:${google_service_account.gate_w_operator[0].email}"
+
+  depends_on = [
+    google_project_service.connect_gateway,
+    google_gke_hub_membership.primary,
+  ]
+}
+
+resource "kubernetes_cluster_role_v1" "gate_w_operator_ns_reader" {
+  count = local.connect_gateway_enabled && local.live_verifier_enabled && !var.bootstrap_without_cluster ? 1 : 0
+
+  metadata {
+    name = "cage-gate-w-operator-ns-reader"
+    labels = {
+      "app.kubernetes.io/managed-by" = "terraform"
+      "app.kubernetes.io/part-of"    = "cybernetic-governance-engine"
+    }
+  }
+
+  rule {
+    api_groups     = [""]
+    resources      = ["namespaces"]
+    resource_names = [module.namespace.name]
+    verbs          = ["get"]
+  }
+
+  depends_on = [module.gke, module.namespace]
+}
+
+resource "kubernetes_cluster_role_binding_v1" "gate_w_operator_ns_reader" {
+  count = local.connect_gateway_enabled && local.live_verifier_enabled && !var.bootstrap_without_cluster ? 1 : 0
+
+  metadata {
+    name = "cage-gate-w-operator-ns-reader"
+    labels = {
+      "app.kubernetes.io/managed-by" = "terraform"
+      "app.kubernetes.io/part-of"    = "cybernetic-governance-engine"
+    }
+  }
+
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "ClusterRole"
+    name      = kubernetes_cluster_role_v1.gate_w_operator_ns_reader[0].metadata[0].name
+  }
+
+  subject {
+    kind      = "User"
+    name      = google_service_account.gate_w_operator[0].email
+    api_group = "rbac.authorization.k8s.io"
+  }
+}
+
+resource "kubernetes_role_v1" "gate_w_operator_governance_stack" {
+  count = local.connect_gateway_enabled && local.live_verifier_enabled && !var.bootstrap_without_cluster ? 1 : 0
+
+  metadata {
+    name      = "cage-gate-w-operator"
+    namespace = module.namespace.name
+    labels = {
+      "app.kubernetes.io/managed-by" = "terraform"
+      "app.kubernetes.io/part-of"    = "cybernetic-governance-engine"
+    }
+  }
+
+  rule {
+    api_groups = [""]
+    resources  = ["pods", "pods/log"]
+    verbs      = ["get", "list", "watch"]
+  }
+
+  rule {
+    api_groups     = [""]
+    resources      = ["secrets"]
+    resource_names = ["compliance-bridge-secrets", "gateway-secrets"]
+    verbs          = ["get"]
+  }
+
+  rule {
+    api_groups     = ["batch"]
+    resources      = ["cronjobs"]
+    resource_names = ["lula-audit"]
+    verbs          = ["get", "patch"]
+  }
+
+  rule {
+    api_groups = ["batch"]
+    resources  = ["jobs"]
+    verbs      = ["get", "list", "watch", "create", "delete"]
+  }
+
+  rule {
+    api_groups     = ["apps"]
+    resources      = ["deployments"]
+    resource_names = ["gateway", "reconciliation-worker"]
+    verbs          = ["get"]
+  }
+
+  rule {
+    api_groups     = ["apps"]
+    resources      = ["deployments/scale"]
+    resource_names = ["gateway", "reconciliation-worker"]
+    verbs          = ["get", "patch", "update"]
+  }
+
+  depends_on = [module.gke, module.namespace]
+}
+
+resource "kubernetes_role_binding_v1" "gate_w_operator_governance_stack" {
+  count = local.connect_gateway_enabled && local.live_verifier_enabled && !var.bootstrap_without_cluster ? 1 : 0
+
+  metadata {
+    name      = "cage-gate-w-operator"
+    namespace = module.namespace.name
+    labels = {
+      "app.kubernetes.io/managed-by" = "terraform"
+      "app.kubernetes.io/part-of"    = "cybernetic-governance-engine"
+    }
+  }
+
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "Role"
+    name      = kubernetes_role_v1.gate_w_operator_governance_stack[0].metadata[0].name
+  }
+
+  subject {
+    kind      = "User"
+    name      = google_service_account.gate_w_operator[0].email
+    api_group = "rbac.authorization.k8s.io"
+  }
+}

@@ -513,15 +513,19 @@ deploy_terraform_target() {
     fi
     if [[ "${SKIP_BUILD:-false}" != "true" ]]; then
       if [[ -f "$REPO_ROOT/scripts/bootstrap_gcp_project.sh" ]]; then
-        local _gcp_region
+        local _gcp_region _enable_binauthz
+        local -a _bootstrap_flags=()
         _gcp_region="$(_effective_tf_var region "${tf_args[@]}")"
         _gcp_region="${_gcp_region:-${TF_VAR_region:-us-central1}}"
+        _enable_binauthz="$(_effective_tf_var enable_binary_authorization "${tf_args[@]}")"
+        [[ "$_enable_binauthz" == "true" ]] && _bootstrap_flags+=("--enable-binauthz")
         header "Bootstrapping GCP Project ($_project / $_tier)"
         bash "$REPO_ROOT/scripts/bootstrap_gcp_project.sh" \
           --project "$_project" \
           --env "$_tier" \
           --region "$_gcp_region" \
-          --bucket "$_bucket"
+          --bucket "$_bucket" \
+          ${_bootstrap_flags[@]+"${_bootstrap_flags[@]}"}
       fi
       # The images this profile deploys. Keep in step with
       # local.required_image_digests in infra/targets/gcp-gke/main.tf; a
@@ -556,7 +560,10 @@ deploy_terraform_target() {
       fi
       header "Building Container Images ($_image_sha)"
       info "Images this profile deploys: $_images"
-      PROJECT_ID="$_project" IMAGES="$_images" bash "$REPO_ROOT/scripts/build_images.sh"
+      local _build_kms_loc
+      _build_kms_loc="$(_effective_tf_var region "${tf_args[@]}")"
+      _build_kms_loc="${_build_kms_loc:-${TF_VAR_region:-us-central1}}"
+      PROJECT_ID="$_project" ENVIRONMENT="$_tier" KMS_LOCATION="$_build_kms_loc" IMAGES="$_images" bash "$REPO_ROOT/scripts/build_images.sh"
     fi
     header "Rendering Image Digests ($_image_sha)"
     local _digests_file="$tf_dir/image_digests.${_image_sha}.tfvars.json"
@@ -574,15 +581,20 @@ deploy_terraform_target() {
   fi
 
   if [[ "$target" == "gcp-gke" && ( "${SKIP_BUILD:-false}" != "true" || "${BOOTSTRAP_IMPORT_STATE:-false}" == "true" ) && -f "$REPO_ROOT/scripts/bootstrap_gcp_project.sh" ]]; then
-    local _gcp_region
+    local _gcp_region _enable_binauthz
+    local -a _bootstrap_flags=()
     _gcp_region="$(_effective_tf_var region "${tf_args[@]}")"
     _gcp_region="${_gcp_region:-${TF_VAR_region:-us-central1}}"
+    _enable_binauthz="$(_effective_tf_var enable_binary_authorization "${tf_args[@]}")"
+    [[ "$_enable_binauthz" == "true" ]] && _bootstrap_flags+=("--enable-binauthz")
     bash "$REPO_ROOT/scripts/bootstrap_gcp_project.sh" \
       --project "$_project" \
       --env "$_tier" \
       --region "$_gcp_region" \
       --tf-dir "$tf_dir" \
-      --import-state
+      --tf-var-file "$var_file" \
+      --import-state \
+      ${_bootstrap_flags[@]+"${_bootstrap_flags[@]}"}
   fi
   
   # Filter out -auto-approve from plan args (it's only for apply)

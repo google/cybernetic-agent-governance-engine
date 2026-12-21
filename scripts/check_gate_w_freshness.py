@@ -27,8 +27,15 @@ Verifies ``compliance/gate_w_certification.json`` against:
    - ``certified_git_sha`` is 40-hex, ``archive_manifest_sha256`` is 64-hex,
      and ``archive_worm_uri`` starts with ``gs://``
    - ``partner_conformance_status`` in ``{"passed", "unreachable_waived"}``
-   - ``expires_at_utc <= last_verified_utc + timedelta(days=cadence_days)``
-   - ``now_utc < expires_at_utc`` (fails closed on expiry).
+5. Regional verification posture (when ``regional_verifications`` is present):
+   - Each region entry must declare ``verified_utc`` (ISO-8601 UTC, not in the
+     future) and an explicit ``freshness_policy`` in
+     ``{"point_in_time", "quarterly_cadence"}``.
+   - ``point_in_time``: must declare a non-empty ``freshness_disclosure`` citing
+     both the UTC verification date (``YYYY-MM-DD``) and ``"not continuously
+     re-verified"``, and must omit ``expires_at_utc`` / ``cadence_days``.
+   - ``quarterly_cadence``: enforces ``cadence_days`` in ``1..90`` and
+     ``now_utc < expires_at_utc <= verified_utc + cadence_days``.
 """
 
 from __future__ import annotations
@@ -47,6 +54,7 @@ DEFAULT_POAM_FILE = REPO_ROOT / "docs" / "POAM.md"
 
 MAX_CADENCE_DAYS = 90
 VALID_STATUSES = frozenset({"PENDING_INITIAL_CERTIFICATION", "CERTIFIED"})
+VALID_REGIONAL_FRESHNESS_POLICIES = frozenset({"point_in_time", "quarterly_cadence"})
 VALID_TARGET_MODES = frozenset(
     {
         "fresh_project_clean_room",
@@ -101,6 +109,119 @@ def _poam_has_closed_gate_w_citation(poam_path: Path) -> bool:
         if "✅ **CLOSED" in line and "gate_w_certification.json" in line:
             return True
     return False
+
+
+def _validate_window(
+    *,
+    label: str,
+    verified_dt: datetime,
+    expires_raw: object,
+    cadence_raw: object,
+    now_utc: datetime,
+) -> list[str]:
+    """Validate cadence_days/expires_at_utc window and fail closed on expiry."""
+    errors: list[str] = []
+    if (
+        isinstance(cadence_raw, bool)
+        or not isinstance(cadence_raw, int)
+        or cadence_raw < 1
+        or cadence_raw > MAX_CADENCE_DAYS
+    ):
+        errors.append(
+            f"{label}: cadence_days must be an integer between 1 and {MAX_CADENCE_DAYS}, got {cadence_raw!r}"
+        )
+    try:
+        expires_dt = _parse_utc(expires_raw, f"{label}.expires_at_utc")
+    except ValueError as exc:
+        errors.append(str(exc))
+        return errors
+
+    if expires_dt <= verified_dt:
+        errors.append(
+            f"{label}: expires_at_utc ({expires_dt.isoformat()}) must be strictly after verified timestamp ({verified_dt.isoformat()})"
+        )
+    if isinstance(cadence_raw, int) and not isinstance(cadence_raw, bool):
+        max_expiry = verified_dt + timedelta(days=cadence_raw)
+        if expires_dt > max_expiry:
+            errors.append(
+                f"{label}: expires_at_utc ({expires_dt.isoformat()}) exceeds cadence_days={cadence_raw} "
+                f"window from verified timestamp (max {max_expiry.isoformat()})"
+            )
+    if now_utc >= expires_dt:
+        errors.append(
+            f"{label}: Gate W certification EXPIRED at {expires_dt.isoformat()} (now={now_utc.isoformat()}); "
+            "re-run scripts/staging_lifecycle.sh and refresh compliance/gate_w_certification.json"
+        )
+    return errors
+
+
+def _validate_regional_verifications(
+    raw_regions: object,
+    now_utc: datetime,
+) -> list[str]:
+    """Validate every regional_verifications entry declares explicit freshness semantics."""
+    if not isinstance(raw_regions, dict):
+        return [
+            "regional_verifications must be a JSON object mapping region -> metadata"
+        ]
+
+    errors: list[str] = []
+    for region, entry in sorted(raw_regions.items()):
+        label = f"regional_verifications[{region!r}]"
+        if not isinstance(entry, dict):
+            errors.append(f"{label} must be a JSON object")
+            continue
+
+        try:
+            verified_dt = _parse_utc(entry.get("verified_utc"), f"{label}.verified_utc")
+        except ValueError as exc:
+            errors.append(str(exc))
+            continue
+
+        if verified_dt > now_utc + timedelta(minutes=5):
+            errors.append(
+                f"{label}.verified_utc ({verified_dt.isoformat()}) is in the future relative to now ({now_utc.isoformat()})"
+            )
+
+        policy = entry.get("freshness_policy")
+        if policy not in VALID_REGIONAL_FRESHNESS_POLICIES:
+            errors.append(
+                f"{label}.freshness_policy must be one of {sorted(VALID_REGIONAL_FRESHNESS_POLICIES)}, got {policy!r}"
+            )
+            continue
+
+        if policy == "point_in_time":
+            for forbidden in ("expires_at_utc", "cadence_days"):
+                if entry.get(forbidden) is not None:
+                    errors.append(
+                        f"{label} with freshness_policy='point_in_time' must not set {forbidden!r}"
+                    )
+            disclosure = entry.get("freshness_disclosure")
+            if not isinstance(disclosure, str) or not disclosure.strip():
+                errors.append(
+                    f"{label} with freshness_policy='point_in_time' requires a non-empty freshness_disclosure"
+                )
+                continue
+            expected_date = verified_dt.strftime("%Y-%m-%d")
+            if expected_date not in disclosure:
+                errors.append(
+                    f"{label}.freshness_disclosure must explicitly include the UTC verification date {expected_date!r}"
+                )
+            if "not continuously re-verified" not in disclosure.lower():
+                errors.append(
+                    f"{label}.freshness_disclosure must explicitly state 'not continuously re-verified'"
+                )
+        else:
+            errors.extend(
+                _validate_window(
+                    label=label,
+                    verified_dt=verified_dt,
+                    expires_raw=entry.get("expires_at_utc"),
+                    cadence_raw=entry.get("cadence_days"),
+                    now_utc=now_utc,
+                )
+            )
+    return errors
 
 
 def validate_certification(
@@ -244,6 +365,14 @@ def validate_certification(
         errors.append(
             f"Gate W certification EXPIRED at {expires_dt.isoformat()} (now={now_utc.isoformat()}); "
             "re-run scripts/staging_lifecycle.sh and refresh compliance/gate_w_certification.json"
+        )
+
+    if "regional_verifications" in payload:
+        errors.extend(
+            _validate_regional_verifications(
+                payload["regional_verifications"],
+                now_utc,
+            )
         )
 
     return errors

@@ -341,6 +341,15 @@ All of the following CI jobs (`.github/workflows/ci.yml`) must pass:
 
 **Never suggest disabling or skipping a CI check as a fix.**
 
+#### Dated Merge-Blocking Gates
+
+The checks below enforce hard calendar deadlines and fail closed in CI once expired (rather than sitting passively in [`POAM.md`](../POAM.md)):
+
+| Hard Deadline (UTC) | Gate & Workflow Surface | Authority / Basis | Fail-Closed Behavior & Required Action |
+|---|---|---|---|
+| `2027-01-15` (fails closed `2027-01-16`) | [`check_orjson_closure.py`](../../scripts/check_orjson_closure.py) in required `Lint` ([`ci.yml`](../../.github/workflows/ci.yml)), plus root [`uv.lock`](../../uv.lock) `pip-audit` in [`security-scan.yml`](../../.github/workflows/security-scan.yml) / [`dependency-review.yml`](../../.github/workflows/dependency-review.yml) and `run_grype_scan()` in [`generate_sbom.py`](../../scripts/generate_sbom.py) | `POAM-2026-311` ([`POAM.md`](../POAM.md)) | Rejects `orjson==3.11.9` CI/dev suppressions once `check_date > 2027-01-15`. Upstream `orjson` has no patch (`3.13.0` unfixed); either strip `orjson` / LangGraph-dev from root `uv.lock` or execute a formally documented `POAM-2026-311` re-decision before `2027-01-15`. |
+| `2027-02-12T01:59:25Z` | [`check_gate_w_freshness.py`](../../scripts/check_gate_w_freshness.py) in [`poam-drift.yml`](../../.github/workflows/poam-drift.yml) (Monday cron + PR/push across docs, compliance, scripts, and tests) | `POAM-024` ([`POAM_ISO42001.md`](../compliance/universal/POAM_ISO42001.md)) & [`gate_w_certification.json`](../../compliance/gate_w_certification.json) | Fails closed when `now_utc >= expires_at_utc` (`cadence_days: 90` from `last_verified_utc: 2026-11-14T01:59:25Z` on `US_FED`; `regional_verifications.APAC_MAS` uses explicit `point_in_time` policy). Run `scripts/staging_lifecycle.sh --fresh-project=<PROJECT_ID> --certification` and refresh `gate_w_certification.json` ahead of expiry. |
+
 ### 4.4 Review requirements
 
 - At least **one approving review** from a maintainer is required before merge

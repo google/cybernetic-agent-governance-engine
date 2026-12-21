@@ -1,0 +1,30 @@
+{
+  "rating_source": "compliance/lula/README.md Status column",
+  "rating_meaning": "Only a manifest rated Active may be cited as evidence for closing a POA&M item (scripts/check_poam_lula_divergence.py). The rating is the README's judgment of the manifest, not a measurement of what its Rego asserts. Each Active README row names the rules its manifest's validate composes, and tests/unit/test_lula_description_parity.py holds those names to the Rego; scripts/check_k8s_terraform_parity.py fails an Active manifest that selects an object infra/ does not create. Neither judges whether a rule checks enough of what it selects.",
+  "counts": {
+    "evaluated": 9,
+    "evaluated_rated_active": 6,
+    "evaluated_not_rated_active": 3,
+    "not_evaluated_planned": 0,
+    "not_evaluated_not_applicable": 3
+  },
+  "evaluated_rated_active": [
+    "lula-validation-a52.yaml",
+    "lula-validation-a53.yaml",
+    "lula-validation-a92.yaml",
+    "lula-validation-iso001-token-quota.yaml",
+    "lula-validation-mas-n655-custody.yaml",
+    "lula-validation-mas-trm-runtime.yaml"
+  ],
+  "evaluated_not_rated_active": [
+    "lula-validation-aarm-vectors.yaml",
+    "lula-validation-flowsignal.yaml",
+    "lula-validation-ftra.yaml"
+  ],
+  "not_evaluated_planned": [],
+  "not_evaluated_not_applicable": [
+    "lula-validation-mas-feat.yaml",
+    "lula-validation-mas-notice655.yaml",
+    "lula-validation-mas-trm-s6.yaml"
+  ]
+}

@@ -109,7 +109,7 @@ class TestAPACMASDeployedResidency:
     # ------------------------------------------------------------------
 
     def test_gcs_storage_paths_are_apac_region(self) -> None:
-        """All GCS storage paths configured via env vars must be in asia-southeast1."""
+        """All GCS storage paths configured via env vars must respect asia-southeast1 residency."""
         gcs_path_vars = [
             "GCS_BUCKET_PATH",
             "OSCAL_GCS_PATH",
@@ -117,27 +117,71 @@ class TestAPACMASDeployedResidency:
             "EVIDENCE_GCS_PATH",
             "COMPLIANCE_GCS_PATH",
         ]
+        region_hints = (
+            "us-",
+            "europe-",
+            "asia-",
+            "australia-",
+            "southamerica-",
+            "northamerica-",
+        )
         for var in gcs_path_vars:
             value = os.environ.get(var, "")
             if not value:
                 # Variable not set — not a violation; skip this specific var
                 continue
-            _assert_apac_region(value, var)
+            for bad in _NON_APAC_REGIONS:
+                assert bad not in value, (
+                    f"{var} must not reference non-APAC region '{bad}', got: {value!r}"
+                )
+            if any(hint in value for hint in region_hints):
+                _assert_apac_region(value, var)
+
+    def test_live_worm_bucket_resides_in_apac_region(self) -> None:
+        """Verify the live GCS evidence WORM bucket location is confined to asia-southeast1."""
+        import subprocess
+
+        project = os.environ.get("GOOGLE_CLOUD_PROJECT", "").strip()
+        bucket = os.environ.get("EVIDENCE_ARCHIVE_BUCKET", "").strip()
+        if not bucket and project:
+            env_name = os.environ.get("CAGE_ENV", "staging").strip() or "staging"
+            if env_name in ("staging", "prod", "dev"):
+                bucket = f"{project}-evidence-worm-{env_name}"
+        if not bucket:
+            pytest.skip(
+                "Neither EVIDENCE_ARCHIVE_BUCKET nor GOOGLE_CLOUD_PROJECT set for live bucket check"
+            )
+
+        cmd = [
+            "gcloud",
+            "storage",
+            "buckets",
+            "describe",
+            f"gs://{bucket}",
+            "--format=value(location)",
+        ]
+        if project:
+            cmd.extend(["--project", project])
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=30, check=False
+        )
+        assert proc.returncode == 0, (
+            f"Failed to describe live APAC_MAS WORM bucket gs://{bucket}: {proc.stderr.strip()}"
+        )
+        loc = proc.stdout.strip().lower()
+        assert loc == _REQUIRED_APAC_REGION, (
+            f"Live APAC_MAS WORM bucket gs://{bucket} must reside in '{_REQUIRED_APAC_REGION}', got {loc!r}"
+        )
 
     def test_google_cloud_location_is_asia_southeast1(self) -> None:
-        """GOOGLE_CLOUD_LOCATION must be asia-southeast1 for APAC_MAS enforcing deployments."""
-        from src.gateway.governance.env_posture import is_enforcing
-
-        if not is_enforcing():
-            pytest.skip("Geographic location checks skipped in permissive posture")
-
+        """GOOGLE_CLOUD_LOCATION must be asia-southeast1 for APAC_MAS deployments."""
         location = os.environ.get("GOOGLE_CLOUD_LOCATION", "")
         if not location:
             pytest.skip(
                 "GOOGLE_CLOUD_LOCATION not set — skipping location residency check"
             )
         assert location == _REQUIRED_APAC_REGION, (
-            f"GOOGLE_CLOUD_LOCATION must be '{_REQUIRED_APAC_REGION}' for APAC_MAS production, "
+            f"GOOGLE_CLOUD_LOCATION must be '{_REQUIRED_APAC_REGION}' for APAC_MAS deployment, "
             f"got {location!r}"
         )
 

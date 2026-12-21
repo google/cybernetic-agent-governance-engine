@@ -613,15 +613,15 @@ def test_staging_lifecycle_certification_flag_fails_fast_without_separate_eviden
     assert "Phase 0: Fresh-project bootstrap" in proc_override.stdout
     assert "--certification locks WORM evidence custody" not in proc_override.stderr
 
-    # 5. Script wires ${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-staging and --project across bucket reads
+    # 5. Script wires ${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-${PROFILE_ENVIRONMENT} and --project across bucket reads
     script_text = _STAGING_LIFECYCLE_SH.read_text(encoding="utf-8")
     assert 'export TF_VAR_certification_mode="true"' in script_text
     assert 'export TF_VAR_evidence_project_id="$EVIDENCE_PROJECT_ID"' in script_text
     assert (
-        '--gcs-bucket="${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-staging" '
+        '--gcs-bucket="${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-${PROFILE_ENVIRONMENT}" '
         '--gcs-project="${TF_VAR_evidence_project_id:-$PROJECT_ID}"'
     ) in script_text
     assert (
-        'gcloud storage rsync -r "gs://${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-staging" '
+        'gcloud storage rsync -r "gs://${TF_VAR_evidence_project_id:-$PROJECT_ID}-evidence-worm-${PROFILE_ENVIRONMENT}" '
         '"$ARCHIVE_DIR/worm-objects" --project="${TF_VAR_evidence_project_id:-$PROJECT_ID}"'
     ) in script_text

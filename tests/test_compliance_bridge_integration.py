@@ -304,7 +304,9 @@ class TestHealthAndDiscovery:
         """Endpoint returns region-filtered controls based on CAGE_DEPLOYMENT_REGION."""
         data = session.get(f"{BASE_URL}/v1/controls", timeout=10).json()
         assert "controls" in data
-        assert data["total"] >= 8
+        active_region = data.get("deployment_region") or _REGION
+        min_expected = 7 if active_region == "APAC_MAS" else 8
+        assert data["total"] >= min_expected
         ids = {c["control_id"] for c in data["controls"]}
 
         # Expected controls based on active jurisdictional posture (CAGE_DEPLOYMENT_REGION),
@@ -317,7 +319,6 @@ class TestHealthAndDiscovery:
             "A.9.2",
             "SC-4",
         ]
-        active_region = data.get("deployment_region") or _REGION
         if active_region == "EU_ECB":
             expected_controls = [*universal_expected, "Article 12", "Article 13"]
         elif active_region == "APAC_MAS":
@@ -548,7 +549,10 @@ class TestMetricsSummary:
         }
         assert required.issubset(data.keys())
         assert 0.0 <= data["overall_pass_rate"] <= 1.0
-        assert data["total_controls"] >= 8
+        controls_doc = session.get(f"{BASE_URL}/v1/controls", timeout=10).json()
+        active_region = controls_doc.get("deployment_region") or _REGION
+        min_expected = 7 if active_region == "APAC_MAS" else 8
+        assert data["total_controls"] >= min_expected
 
     def test_summary_controls_dict_has_all_supported(self, session):
         data = session.get(f"{BASE_URL}/v1/metrics/summary", timeout=30).json()

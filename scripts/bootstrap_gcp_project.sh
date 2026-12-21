@@ -67,6 +67,9 @@ STATE_BUCKET="${STATE_BUCKET:-}"
 DEPLOYER_SA="${DEPLOYER_SA:-}"
 IMPORT_STATE="false"
 TF_DIR="${TF_DIR:-$REPO_ROOT/infra/targets/gcp-gke}"
+TF_VAR_FILE="${TF_VAR_FILE:-}"
+ENABLE_BINAUTHZ="${ENABLE_BINAUTHZ:-}"
+BOOTSTRAP_ALERTS="${BOOTSTRAP_ALERTS:-false}"
 
 usage() {
   cat <<EOF
@@ -83,6 +86,11 @@ Options:
                           roles/cloudkms.publicKeyViewer (PF10),
                           roles/networkconnectivity.consumerNetworkAdmin (EF7c),
                           and non-prod Connect Gateway deployer roles (POAM-2026-307)
+  --enable-binauthz       Create/import Container Analysis Note and BinAuthz Attestor
+                          even when --env=dev (e.g. enforcing dev profiles like apac-dev)
+  --bootstrap-alerts      Create Pub/Sub alert topic, verification subscription, and
+                          Cloud Monitoring Pub/Sub notification channel if missing
+  --tf-var-file=<path>    Optional profile .tfvars path for --import-state (e.g. apac-dev.tfvars)
   --import-state          Import existing foundational GCP resources into Terraform
                           state (run after 'terraform init') (PF3 / PF8)
   --tf-dir=<path>         Path to GKE Terraform target directory
@@ -131,6 +139,22 @@ while [[ $# -gt 0 ]]; do
       ;;
     --deployer-sa)
       DEPLOYER_SA="${2:-}"
+      shift 2
+      ;;
+    --enable-binauthz)
+      ENABLE_BINAUTHZ="true"
+      shift
+      ;;
+    --bootstrap-alerts)
+      BOOTSTRAP_ALERTS="true"
+      shift
+      ;;
+    --tf-var-file=*)
+      TF_VAR_FILE="${1#*=}"
+      shift
+      ;;
+    --tf-var-file)
+      TF_VAR_FILE="${2:-}"
       shift 2
       ;;
     --import-state)
@@ -189,6 +213,14 @@ else
   KMS_PROTECTION_LEVEL="hsm"
 fi
 
+if [[ -z "$ENABLE_BINAUTHZ" ]]; then
+  if [[ "$ENV" != "dev" ]]; then
+    ENABLE_BINAUTHZ="true"
+  else
+    ENABLE_BINAUTHZ="false"
+  fi
+fi
+
 # ---------------------------------------------------------------------------
 # Mode: --import-state (PF3 / PF8)
 # ---------------------------------------------------------------------------
@@ -207,7 +239,11 @@ import_foundational_state() {
   # POAM-2026-130, 181: enable_nist_compliance was removed; staging and prod
   # enforce via local.enforcing_posture directly from environment=${ENV} above,
   # and dev profiles declare enforce_in_dev in ${ENV}.tfvars below.
-  if [[ -f "$TF_DIR/${ENV}.tfvars" ]]; then
+  if [[ -n "$TF_VAR_FILE" && -f "$TF_VAR_FILE" ]]; then
+    local _abs_vf
+    _abs_vf="$(cd "$(dirname "$TF_VAR_FILE")" && pwd)/$(basename "$TF_VAR_FILE")"
+    import_args+=("-var-file=${_abs_vf}")
+  elif [[ -f "$TF_DIR/${ENV}.tfvars" ]]; then
     import_args+=("-var-file=${ENV}.tfvars")
   fi
   if [[ -f "$TF_DIR/tests/fixtures/image_digests.tfvars" ]]; then
@@ -215,6 +251,9 @@ import_foundational_state() {
   fi
   if [[ -f "$TF_DIR/terraform.auto.tfvars" ]]; then
     import_args+=("-var-file=terraform.auto.tfvars")
+  fi
+  if [[ -n "${CAGE_TF_IMPORT_EXTRA_VARS_FILE:-}" && -f "${CAGE_TF_IMPORT_EXTRA_VARS_FILE}" ]]; then
+    import_args+=("-var-file=${CAGE_TF_IMPORT_EXTRA_VARS_FILE}")
   fi
 
   in_state() {
@@ -266,7 +305,7 @@ import_foundational_state() {
   fi
 
   # 3. CMEK KeyRing and CryptoKey (when present in GCP from a prior lifecycle run)
-  if [[ "$ENV" != "dev" ]] && gcloud kms keyrings describe "$CMEK_KEYRING" --location="$REGION" --project="$PROJECT_ID" >/dev/null 2>&1; then
+  if gcloud kms keyrings describe "$CMEK_KEYRING" --location="$REGION" --project="$PROJECT_ID" >/dev/null 2>&1; then
     import_if_missing \
       "module.kms[0].google_kms_key_ring.keyring" \
       "projects/${PROJECT_ID}/locations/${REGION}/keyRings/${CMEK_KEYRING}"
@@ -278,7 +317,7 @@ import_foundational_state() {
   fi
 
   # 4. Container Analysis Note and Binary Authorization Attestor
-  if [[ "$ENV" != "dev" ]]; then
+  if [[ "$ENABLE_BINAUTHZ" == "true" ]]; then
     local token
     token="$(gcloud auth print-access-token 2>/dev/null || true)"
     if [[ -n "$token" ]]; then
@@ -369,7 +408,6 @@ if [[ "$IMPORT_STATE" == "true" ]]; then import_evidence_domain_state() {
     import_if_missing       "module.evidence_domain.google_storage_bucket.audit_logs_worm[0]"       "${ev_audit_bucket}"
   fi
 
-  if [[ "$ENV" != "dev" ]]; then
     local lf_bucket
     lf_bucket="$(gcloud storage buckets list --project="$PROJECT_ID" --format='value(name)' 2>/dev/null | grep -E "^langfuse-event-upload-${PROJECT_ID}-[0-9a-f]{8}$" | sort | tail -n 1 || true)"
     if [[ -n "$lf_bucket" ]]; then
@@ -383,7 +421,6 @@ if [[ "$IMPORT_STATE" == "true" ]]; then import_evidence_domain_state() {
         "google_storage_bucket.langfuse_event_upload" \
         "$lf_bucket"
     fi
-  fi
 }; import_foundational_state; exit 0; fi
 
 # ---------------------------------------------------------------------------
@@ -417,6 +454,7 @@ REQUIRED_APIS=(
   "cloudresourcemanager.googleapis.com"
   "logging.googleapis.com"
   "monitoring.googleapis.com"
+  "pubsub.googleapis.com"
   "dns.googleapis.com"
   "accesscontextmanager.googleapis.com"
 )
@@ -619,7 +657,7 @@ for kms_role in \
     --quiet >/dev/null
 done
 
-if [[ "$ENV" != "dev" ]]; then
+if [[ "$ENABLE_BINAUTHZ" == "true" ]]; then
   echo "🛡️  [PF3] Ensuring Container Analysis note '${NOTE_ID}' and Binary Authorization attestor '${ATTESTOR_ID}' exist..."
   ACCESS_TOKEN="$(gcloud auth print-access-token 2>/dev/null || true)"
   if [[ -n "$ACCESS_TOKEN" ]]; then
@@ -668,6 +706,34 @@ if [[ "$ENV" != "dev" ]]; then
     --member="serviceAccount:${CB_SA_EMAIL}" \
     --role="roles/binaryauthorization.attestorsViewer" \
     --quiet >/dev/null
+fi
+
+if [[ "$BOOTSTRAP_ALERTS" == "true" ]]; then
+  ALERT_TOPIC_NAME="cage-${ENV}-alerts"
+  ALERT_SUB_NAME="cage-${ENV}-alerts-verify"
+  ALERT_CHANNEL_NAME="cage-${ENV}-alerts-pubsub"
+  echo "📣 [POAM-2026-230] Ensuring Pub/Sub alert topic '${ALERT_TOPIC_NAME}' and Monitoring channel '${ALERT_CHANNEL_NAME}' exist..."
+  if ! gcloud pubsub topics describe "$ALERT_TOPIC_NAME" --project="$PROJECT_ID" >/dev/null 2>&1; then
+    retry_gcloud_iam gcloud pubsub topics create "$ALERT_TOPIC_NAME" --project="$PROJECT_ID" --quiet >/dev/null
+  fi
+  if ! gcloud pubsub subscriptions describe "$ALERT_SUB_NAME" --project="$PROJECT_ID" >/dev/null 2>&1; then
+    retry_gcloud_iam gcloud pubsub subscriptions create "$ALERT_SUB_NAME" \
+      --topic="$ALERT_TOPIC_NAME" \
+      --project="$PROJECT_ID" \
+      --quiet >/dev/null
+  fi
+  EXISTING_ALERT_CHANNEL="$(gcloud beta monitoring channels list \
+    --project="$PROJECT_ID" \
+    --filter="displayName=\"${ALERT_CHANNEL_NAME}\" AND type=\"pubsub\"" \
+    --format='value(name)' 2>/dev/null | head -n 1 || true)"
+  if [[ -z "$EXISTING_ALERT_CHANNEL" ]]; then
+    retry_gcloud_iam gcloud beta monitoring channels create \
+      --project="$PROJECT_ID" \
+      --display-name="$ALERT_CHANNEL_NAME" \
+      --type=pubsub \
+      --channel-labels="topic=projects/${PROJECT_ID}/topics/${ALERT_TOPIC_NAME}" \
+      --quiet >/dev/null
+  fi
 fi
 
 # --- PF10 / EF7c: Ensure deployer SA has publicKeyViewer and consumerNetworkAdmin ---

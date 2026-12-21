@@ -264,3 +264,24 @@ def test_cli_writes_the_breakdown_and_refuses_without_a_readme(
     (tmp_path / "README.md").unlink()
     assert breakdown_mod.main(argv) == 1
     assert "README.md" in capsys.readouterr().err
+
+
+def test_apac_mas_regional_active_floor_ratchet() -> None:
+    """POAM-2026-318 Phase 4A: lock APAC_MAS >= 2 Active manifests post live Job/lula-gate-w verification."""
+    evaluated, skipped = _committed_split()
+    readme = (LULA_DIR / "README.md").read_text(encoding="utf-8")
+    active = breakdown_mod.rated_active(readme)
+    apac_manifests = {
+        p.name
+        for p in stub_count.discover_lula_manifests(REPO_ROOT)
+        if "cage_jurisdiction_apac_mas" in p.as_posix()
+    }
+    apac_active = apac_manifests & active & set(evaluated)
+    assert len(apac_active) >= 2, (
+        f"POAM-2026-318 requires at least 2 evaluated Active APAC_MAS Lula specs; got {sorted(apac_active)}"
+    )
+    assert {
+        "lula-validation-mas-trm-runtime.yaml",
+        "lula-validation-mas-n655-custody.yaml",
+    } <= apac_active
+    assert not (apac_manifests & active & set(skipped))

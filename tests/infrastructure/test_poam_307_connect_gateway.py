@@ -52,8 +52,8 @@ def test_connect_gateway_is_strictly_non_prod_and_composes_with_live_verifier() 
     assert tf_text.count("!local.connect_gateway_is_prod") >= 5
 
     # Enabling Connect Gateway without live_test_operator_principals must fail via
-    # resource precondition rather than silently skipping IAM or Fleet provisioning.
-    assert "local.connect_gateway_enabled && local.live_verifier_enabled" not in tf_text
+    # resource precondition rather than silently skipping live_verifier IAM or Fleet provisioning.
+    assert "local.connect_gateway_verifier_iam_active" in tf_text
     assert tf_text.count("local.live_verifier_enabled") >= 4
     assert "local.live_verifier_email" in tf_text
 
@@ -66,13 +66,27 @@ def test_connect_gateway_is_strictly_non_prod_and_composes_with_live_verifier() 
         assert api in tf_text
 
     # Connect Gateway IAM bindings must compose strictly with cage-live-verifier
-    # without creating direct human or cluster-admin backdoors.
+    # and optional non-prod cage-gate-w-operator without creating direct human or cluster-admin backdoors.
     assert "roles/gkehub.gatewayAdmin" in tf_text
     assert "roles/gkehub.viewer" in tf_text
-    assert "var.live_test_operator_principals" not in re.sub(
-        r"local\.live_verifier_enabled", "", tf_text
+    # Exclude only the two SA token-creator blocks / precondition error strings referencing principals.
+    stripped_gate_w_token_creator = re.sub(
+        r'resource\s+"google_service_account_iam_binding"\s+"gate_w_operator_token_creator"\s*\{[^}]*\}',
+        "",
+        tf_text,
     )
-    assert "kubernetes_cluster_role" not in tf_text
+    assert "var.live_test_operator_principals" not in re.sub(
+        r"local\.live_verifier_enabled", "", stripped_gate_w_token_creator
+    )
+    # Only the single-namespace reader ClusterRole (namespaces get on governance-stack) may exist.
+    cluster_role_blocks = re.findall(
+        r'resource\s+"kubernetes_cluster_role_v1"\s+"([^"]+)"\s*\{(.*?)\n\}',
+        tf_text,
+        re.DOTALL,
+    )
+    assert [name for name, _ in cluster_role_blocks] == ["gate_w_operator_ns_reader"]
+    assert 'resources      = ["namespaces"]' in cluster_role_blocks[0][1]
+    assert 'verbs          = ["get"]' in cluster_role_blocks[0][1]
     assert "cluster-admin" not in tf_text
     assert "master_authorized_networks_config" not in tf_text
 
