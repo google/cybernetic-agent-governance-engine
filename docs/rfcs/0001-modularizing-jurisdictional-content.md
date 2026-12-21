@@ -206,21 +206,44 @@ That is a weaker position than this project usually accepts, and it is the crux 
 If Phase 2 opens `trust_tier: "external"`, **external packages are restricted strictly to
 declarative data (`kind: "data"`, `obligation_factory: "none"`)**:
 
-- **Static data covers Phase 2's full contract.** Overridden threshold scalars (`overridden_paths`
-  backed by `NormBinding`s and institutional warrants), `jurisdiction-v1` validation, OSCAL and
-  Lula manifests, runtime crosswalk/residency metadata, and `D2` disclosure fields are all static
-  data resolved via `locate_file()` without executing package Python (`importlib.import_module()`).
+- **Static data, Rego, and `NormativeProvider` already partition the third-party problem.**
+  Overridden threshold scalars (`overridden_paths` backed by `NormBinding`s and institutional
+  warrants), `jurisdiction-v1` validation, OSCAL and Lula manifests, runtime crosswalk/residency
+  metadata, and `D2` disclosure fields are all static data (`kind: "data"`) resolved via
+  `locate_file()` without executing package Python (`importlib.import_module()`). Predicates over
+  host-supplied facts run out-of-process in **OPA / Rego over a Unix domain socket** (`OpaStage`).
+  What Rego cannot do is initiate an external synchronous determination mid-evaluation — the exact
+  capability `FriaTier` uses Python for via `NormativeProvider.validate_fria()`. That external-call
+  gap is already served by **`NormativeProvider`**, an external-facing, allowlisted seam with live
+  implementations running today. Keeping `(trust_tier: "external", kind: "spi")` closed is
+  therefore not merely a sandboxing cost-to-risk trade: the external-determination capability is
+  already reachable through `NormativeProvider`, and no requirement has been identified that needs
+  both third-party executable code and in-kernel execution.
 - **In-process Python sandboxing fails against untrusted code.** CPython exposes object internals
-  (`__class__`, `__subclasses__()`, frame inspection, `gc`, C extensions) inside the host process,
-  so AST and builtin checks cannot serve as a security boundary against an adversarial `external`
-  module executing inside the gateway alongside `KMS_GOVERNANCE_KEY` and Valkey credentials.
-  Pre-import AST checks (`first_party_pinned` + `kind: "spi"`) guard against accidental coupling when
-  maintainers own both source and `content_tree_sha256` — they do not make `external` code safe.
-- **`external` + `kind: "spi"` remains closed until out-of-process isolation exists.** Executable
-  third-party tiers cannot be permitted unless moved out of `importlib.import_module()` into a
-  credential-isolated, empty-egress out-of-process boundary (for example, a hardened worker or
-  `gVisor` sidecar over a Unix domain socket with brokered host RPC, matching how OPA Rego policies
-  already run outside the gateway Python process).
+  (`__class__`, `__subclasses__()`, frame inspection, `gc`, C extensions, `ctypes`) inside the host
+  process, so AST and builtin checks cannot serve as a security boundary against an adversarial
+  `external` module executing inside the gateway alongside `KMS_GOVERNANCE_KEY` and Valkey
+  credentials. Pre-import AST checks (`first_party_pinned` + `kind: "spi"`) guard against
+  accidental coupling when maintainers own both source and `content_tree_sha256` — they do not
+  make `external` code safe.
+- **`external` + `kind: "spi"` remains closed and carries concrete runtime prerequisites.** Any
+  future out-of-process `spi` runner would have to run outside `importlib.import_module()` inside a
+  credential-isolated, empty-egress boundary over a Unix domain socket with typed schema-validated
+  verdicts, strict per-call timeouts, fail-closed fault handling, and brokered host RPC for
+  callbacks such as `NormativeProvider` / `AssessmentLookup`. Under CAGE's target `2,000 ms` soft /
+  `3,000 ms` hard per-turn governance latency budget across all stages (plus `POST_HITL`
+  revalidation via `revalidate_post_hitl()` in
+  [`LATENCY_STRATEGY.md`](../architecture/LATENCY_STRATEGY.md)), `100–200 ms` per-invocation
+  MicroVM cold starts do not fit the synchronous turn path; the viable shape is a long-lived
+  isolated sidecar (matching the existing `gateway` ↔ `opa` UDS pattern in
+  [`infra/modules/gateway/main.tf`](../../infra/modules/gateway/main.tf)). As recorded under
+  control `SC-39` in
+  [`system-security-plan.yaml`](../../packages/cage-jurisdiction-us-fed/src/cage_jurisdiction_us_fed/data/oscal/system-security-plan.yaml),
+  GKE Sandbox (`gVisor` / `runsc`) is not yet wired in Terraform today (`enable_gvisor_sandbox` sets
+  only `COS_CONTAINERD` and a node label; `sandbox_config` and `runtimeClassName: gvisor` remain
+  unconfigured in [`infra/modules/gcp_gke_cluster/main.tf`](../../infra/modules/gcp_gke_cluster/main.tf)),
+  so closing `SC-39`'s `gVisor` wiring is an explicit prerequisite alongside the UDS brokered-RPC
+  runner before `(trust_tier: "external", kind: "spi")` could ever be opened.
 
 ---
 
