@@ -477,7 +477,17 @@ async def _execute_trade(client: httpx.AsyncClient, params: dict[str, Any], defe
     )
     resp.raise_for_status()
     data = resp.json()
-    return str(data.get("output") if data.get("status") == "SUCCESS" else data)
+    if data.get("status") == "SUCCESS":
+        return str(data.get("output"))
+    outcome_status = str((data.get("outcome") or {}).get("status", "")).upper()
+    if (
+        data.get("status") == "ERROR"
+        and not data.get("may_have_executed")
+        and isinstance(data.get("output"), str)
+        and outcome_status in {"REFUSED", "DEFERRED", ""}
+    ):
+        return str(data["output"])
+    return str(data)
 
 
 async def _park_deferral(client: httpx.AsyncClient, params: dict[str, Any]) -> str:
@@ -805,7 +815,11 @@ async def _run() -> dict[str, Any]:
             assert prefixes == ["BLOCKED", "EXECUTED"], race_outputs
 
             substrate_responses: dict[str, dict[str, Any]] = {}
-            for sub_path in ("/governance/policy-version", "/governance/jwks"):
+            for sub_path in (
+                "/governance/policy-version",
+                "/governance/jwks",
+                "/governance/.well-known/jwks.json",
+            ):
                 sub_resp = await client.get(sub_path)
                 substrate_responses[sub_path] = {
                     "status_code": sub_resp.status_code,

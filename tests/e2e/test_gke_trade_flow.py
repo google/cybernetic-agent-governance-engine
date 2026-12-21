@@ -123,9 +123,17 @@ class Live:
         )
         resp.raise_for_status()
         result = resp.json()
-        return str(
-            result.get("output") if result.get("status") == "SUCCESS" else result
-        )
+        if result.get("status") == "SUCCESS":
+            return str(result.get("output"))
+        outcome_status = str((result.get("outcome") or {}).get("status", "")).upper()
+        if (
+            result.get("status") == "ERROR"
+            and not result.get("may_have_executed")
+            and isinstance(result.get("output"), str)
+            and outcome_status in {"REFUSED", "DEFERRED", ""}
+        ):
+            return str(result["output"])
+        return str(result)
 
     async def approve(self, deferred_id: str) -> None:
         """Record the two-human-operator quorum through the compliance bridge."""

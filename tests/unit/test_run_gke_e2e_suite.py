@@ -539,3 +539,60 @@ def test_in_mesh_runner_gates_inference_proxy_by_require_proxy(
     }
     assert "inference_proxy_stage1_and_stage4" in phase_a_req["scenarios_passed"]
     assert seen_paths.count("/v1/chat/completions") == 2
+
+
+def test_in_mesh_runner_extracts_blocked_output_from_typed_refusal(
+    tmp_path: Path,
+) -> None:
+    """POAM-2026-245: /tools/execute returns status=ERROR with REFUSED outcome and BLOCKED output."""
+    import httpx
+
+    mod = _load_in_mesh_runner(tmp_path)
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/tools/execute":
+            return httpx.Response(
+                200,
+                json={
+                    "status": "ERROR",
+                    "output": "BLOCKED: Trade def-1 requires approval (status=PENDING).",
+                    "error": "BLOCKED: Trade def-1 requires approval (status=PENDING).",
+                    "outcome": {
+                        "status": "REFUSED",
+                        "message": "BLOCKED: Trade def-1 requires approval (status=PENDING).",
+                    },
+                },
+            )
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    async def _call() -> str:
+        async with httpx.AsyncClient(
+            base_url="http://gateway.local",
+            transport=httpx.MockTransport(_handler),
+        ) as client:
+            return await mod._execute_trade(
+                client, {"symbol": "AAPL", "amount": 7500.0}, "def-1"
+            )
+
+    out = asyncio.run(_call())
+    assert out.startswith("BLOCKED:"), out
+
+
+def test_in_mesh_runner_captures_every_substrate_v1_path() -> None:
+    """Every path required by substrate_v1.json must be captured in phase_b."""
+    from tests.e2e import run_gke_e2e_suite
+
+    vectors_path = (
+        Path(run_gke_e2e_suite.__file__).resolve().parents[2]
+        / "packages"
+        / "cage-conformance"
+        / "src"
+        / "cage_conformance"
+        / "vectors"
+        / "substrate_v1.json"
+    )
+    vectors = json.loads(vectors_path.read_text(encoding="utf-8"))
+    for check in vectors["checks"]:
+        assert check["path"] in run_gke_e2e_suite._IN_MESH_RUNNER_SOURCE, (
+            f"Missing substrate_v1 path {check['path']!r} in _IN_MESH_RUNNER_SOURCE"
+        )
