@@ -28,8 +28,11 @@ from src.compliance_bridge.oidc_verifier import OidcVerifier, parse_jwks_payload
 from tests.e2e.run_gke_e2e_suite import (
     build_webauthn_binding_payload,
     generate_ephemeral_operator_keypair,
+    generate_ephemeral_webauthn_credentials,
     mint_operator_oidc_tokens,
+    parse_operator_identities,
     render_e2e_job_manifest,
+    resolve_webauthn_rp_and_origin,
     validate_http_url,
     write_private_key_secure,
 )
@@ -104,13 +107,146 @@ def test_render_e2e_job_manifest_satisfies_wolfi_pss_and_network_policy() -> Non
     assert "readinessProbe" in container
 
 
-def test_webauthn_binding_and_url_scheme_validation() -> None:
+def test_webauthn_binding_and_url_scheme_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import base64
+    import hashlib
+
+    monkeypatch.delenv("CAGE_WEBAUTHN_RP_ID", raising=False)
+    monkeypatch.delenv("CAGE_WEBAUTHN_ALLOWED_ORIGINS", raising=False)
     body = build_webauthn_binding_payload("def-123", 0)
     assert len(body["challenge_binding"]) == 64
     assert body["client_data_json"]
+    cdj = json.loads(
+        base64.urlsafe_b64decode(body["client_data_json"] + "==").decode("utf-8")
+    )
+    assert cdj["origin"] == "https://console.hitl-test.internal"
+
+    monkeypatch.setenv("CAGE_WEBAUTHN_RP_ID", "approvals.cage.internal")
+    monkeypatch.setenv(
+        "CAGE_WEBAUTHN_ALLOWED_ORIGINS",
+        "https://approvals.cage.internal, https://backup.cage.internal",
+    )
+    _, priv_pub = generate_ephemeral_webauthn_credentials()
+    assert "@example.com" not in priv_pub
+    assert "hitl-test.internal" in priv_pub
+    priv_bundle, _ = generate_ephemeral_webauthn_credentials(
+        identities=parse_operator_identities("op-a@corp.internal,op-b@corp.internal")
+    )
+    slot0 = json.loads(priv_bundle.decode("utf-8"))["slots"][0]
+    signed = build_webauthn_binding_payload(
+        "def-456",
+        0,
+        credential_id=slot0["credential_id"],
+        private_key_pem=slot0["private_key_pem"],
+    )
+    signed_cdj = json.loads(
+        base64.urlsafe_b64decode(signed["client_data_json"] + "==").decode("utf-8")
+    )
+    assert signed_cdj["origin"] == "https://approvals.cage.internal"
+    auth_data = base64.urlsafe_b64decode(signed["authenticator_data"] + "==")
+    assert auth_data[:32] == hashlib.sha256(b"approvals.cage.internal").digest()
+
+    assert resolve_webauthn_rp_and_origin() == (
+        "approvals.cage.internal",
+        "https://approvals.cage.internal",
+    )
     assert validate_http_url("http://localhost:3002/") == "http://localhost:3002"
     with pytest.raises(ValueError, match="http:// or https://"):
         validate_http_url("file:///etc/passwd")
+
+
+def test_resolve_cluster_config_extracts_webauthn_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+
+    from tests.e2e import run_gke_e2e_suite
+
+    def _fake_kubectl(
+        args: list[str] | tuple[str, ...],
+        *,
+        input_text: str | None = None,
+        check: bool = True,
+    ) -> subprocess.CompletedProcess[str]:
+        del input_text, check
+        target = args[2]
+        if target == "gateway":
+            payload = {
+                "spec": {
+                    "template": {
+                        "spec": {
+                            "containers": [
+                                {
+                                    "name": "gateway",
+                                    "image": "gcr.io/p/gateway@sha256:abc",
+                                    "env": [
+                                        {
+                                            "name": "GUARDRAILS_MODEL_NAME",
+                                            "value": "stub",
+                                        }
+                                    ],
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+            return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+        if target == "governed-financial-advisor":
+            return subprocess.CompletedProcess(args, 1, "", "not found")
+        if target == "inference-stub":
+            return subprocess.CompletedProcess(
+                args, 0, "deployment.apps/inference-stub\n", ""
+            )
+        if target == "compliance-bridge":
+            payload = {
+                "spec": {
+                    "template": {
+                        "spec": {
+                            "containers": [
+                                {
+                                    "name": "compliance-bridge",
+                                    "env": [
+                                        {
+                                            "name": "CAGE_TRUSTED_OPERATOR_IDENTITIES",
+                                            "value": "op1@corp.internal,op2@corp.internal",
+                                        },
+                                        {
+                                            "name": "CAGE_OPERATOR_OIDC_ISSUER",
+                                            "value": "https://idp.corp.internal",
+                                        },
+                                        {
+                                            "name": "CAGE_OPERATOR_OIDC_AUDIENCE",
+                                            "value": "cage-bridge",
+                                        },
+                                        {
+                                            "name": "CAGE_WEBAUTHN_RP_ID",
+                                            "value": "console.corp.internal",
+                                        },
+                                        {
+                                            "name": "CAGE_WEBAUTHN_ALLOWED_ORIGINS",
+                                            "value": "https://console.corp.internal,https://console2.corp.internal",
+                                        },
+                                    ],
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+            return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+        raise AssertionError(f"Unexpected kubectl args: {args}")
+
+    monkeypatch.setattr(run_gke_e2e_suite, "_run_kubectl", _fake_kubectl)
+    cfg = run_gke_e2e_suite._resolve_cluster_config("governance-stack")
+    assert cfg["operators"] == ("op1@corp.internal", "op2@corp.internal")
+    assert cfg["webauthn_rp_id"] == "console.corp.internal"
+    assert cfg["webauthn_allowed_origins"] == (
+        "https://console.corp.internal",
+        "https://console2.corp.internal",
+    )
 
 
 def test_standalone_sys_path_resolves_cage_conformance() -> None:
@@ -403,3 +539,60 @@ def test_in_mesh_runner_gates_inference_proxy_by_require_proxy(
     }
     assert "inference_proxy_stage1_and_stage4" in phase_a_req["scenarios_passed"]
     assert seen_paths.count("/v1/chat/completions") == 2
+
+
+def test_in_mesh_runner_extracts_blocked_output_from_typed_refusal(
+    tmp_path: Path,
+) -> None:
+    """POAM-2026-245: /tools/execute returns status=ERROR with REFUSED outcome and BLOCKED output."""
+    import httpx
+
+    mod = _load_in_mesh_runner(tmp_path)
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/tools/execute":
+            return httpx.Response(
+                200,
+                json={
+                    "status": "ERROR",
+                    "output": "BLOCKED: Trade def-1 requires approval (status=PENDING).",
+                    "error": "BLOCKED: Trade def-1 requires approval (status=PENDING).",
+                    "outcome": {
+                        "status": "REFUSED",
+                        "message": "BLOCKED: Trade def-1 requires approval (status=PENDING).",
+                    },
+                },
+            )
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    async def _call() -> str:
+        async with httpx.AsyncClient(
+            base_url="http://gateway.local",
+            transport=httpx.MockTransport(_handler),
+        ) as client:
+            return await mod._execute_trade(
+                client, {"symbol": "AAPL", "amount": 7500.0}, "def-1"
+            )
+
+    out = asyncio.run(_call())
+    assert out.startswith("BLOCKED:"), out
+
+
+def test_in_mesh_runner_captures_every_substrate_v1_path() -> None:
+    """Every path required by substrate_v1.json must be captured in phase_b."""
+    from tests.e2e import run_gke_e2e_suite
+
+    vectors_path = (
+        Path(run_gke_e2e_suite.__file__).resolve().parents[2]
+        / "packages"
+        / "cage-conformance"
+        / "src"
+        / "cage_conformance"
+        / "vectors"
+        / "substrate_v1.json"
+    )
+    vectors = json.loads(vectors_path.read_text(encoding="utf-8"))
+    for check in vectors["checks"]:
+        assert check["path"] in run_gke_e2e_suite._IN_MESH_RUNNER_SOURCE, (
+            f"Missing substrate_v1 path {check['path']!r} in _IN_MESH_RUNNER_SOURCE"
+        )

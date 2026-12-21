@@ -40,7 +40,19 @@ logger = logging.getLogger("TestGatewayLive")
 GATEWAY_URL = os.getenv("GATEWAY_URL", "http://localhost:8080")
 MCP_SSE_URL = f"{GATEWAY_URL}/mcp/"
 
+_ENFORCING_UNMESHED = (
+    os.environ.get("CAGE_ENV", "").strip().lower() in ("staging", "prod", "production")
+    and os.environ.get("CAGE_IN_MESH", "").strip() != "1"
+)
 
+
+@pytest.mark.skipif(
+    _ENFORCING_UNMESHED,
+    reason=(
+        "Gateway /mcp/ requires in-mesh Linkerd mTLS workload identity in staging/prod "
+        "(verified in-mesh by run_gke_e2e_suite.py)."
+    ),
+)
 @pytest.mark.asyncio
 async def test_mcp_connection():
     logger.info("--- Testing MCP Connection ---")
@@ -58,6 +70,13 @@ async def test_mcp_connection():
         await client.close()
 
 
+@pytest.mark.skipif(
+    _ENFORCING_UNMESHED,
+    reason=(
+        "Gateway /inference/v1/chat/completions requires in-mesh Linkerd mTLS workload "
+        "identity in staging/prod (verified in-mesh by run_gke_e2e_suite.py)."
+    ),
+)
 def test_chat_proxy():
     logger.info("\n--- Testing Chat Proxy (HTTP) ---")
     url = f"{GATEWAY_URL}/inference/v1/chat/completions"

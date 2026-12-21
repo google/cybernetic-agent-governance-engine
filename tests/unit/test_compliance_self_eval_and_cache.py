@@ -46,6 +46,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.compliance_bridge import main as bridge_main
+from src.compliance_bridge.aarm_mapper import build_aarm_conformance_report
 from src.compliance_bridge.evidence_custodian import EvidenceCustodyIntegrityError
 from src.compliance_bridge.infra_custody import InfraEvidenceChain
 from src.compliance_bridge.metrics import (
@@ -63,7 +64,11 @@ from src.compliance_bridge.oscal_exporter import (
     findings_from_metrics_dict,
 )
 from src.compliance_bridge.oscal_parser import parse_oscal_yaml
-from src.compliance_bridge.types import ComplianceMetrics, derive_min_sample_size
+from src.compliance_bridge.types import (
+    CONTROL_SAFETY_THRESHOLDS,
+    ComplianceMetrics,
+    derive_min_sample_size,
+)
 from src.gateway.governance.env_posture import DeploymentPosture
 from src.integrations.storage_gcs.cold_store import GcsColdStore
 
@@ -334,11 +339,14 @@ class TestMinimumSampleSizeFloor:
         assert (300 - 3) / 300 >= 0.99
         assert (300 - 4) / 300 < 0.99
 
-        # Zero-tolerance A.9.2 (tau=1.0): Rule-of-Three at alpha=0.01 -> 300
+        # Zero-tolerance A.9.2 (threshold=1.0): Rule-of-Three at alpha=0.01 -> 300
+        # A.6.2 (threshold=0.98, shared CTRL_MRM_004 scope with A.5.3): -> 150
         assert derive_min_sample_size("A.9.2") == 300
+        assert derive_min_sample_size("A.6.2") == 150
 
         monkeypatch.delenv("COMPLIANCE_MIN_SAMPLE_SIZE", raising=False)
         assert _resolve_min_sample_size("A.5.3") == 150
+        assert _resolve_min_sample_size("A.6.2") == 150
         assert _resolve_min_sample_size("A.5.2") == 300
         assert _resolve_min_sample_size("A.9.2") == 300
         monkeypatch.setenv("COMPLIANCE_MIN_SAMPLE_SIZE", "50")
@@ -454,6 +462,156 @@ class TestMinimumSampleSizeFloor:
         f_a92 = doc_clean["assessment-results"]["results"][0]["findings"][0]
         assert f_a92["target"]["status"]["state"] == "not-satisfied"
         assert "assessment_status=insufficient_sample" in f_a92["remarks"]
+
+    def test_a62_threshold_and_startup_grace_parity_with_metrics_summary(
+        self,
+    ) -> None:
+        """A.6.2 uses 0.98 threshold and findings_from_metrics_dict matches /v1/metrics/summary on startup_grace."""
+        assert CONTROL_SAFETY_THRESHOLDS["A.6.2"] == pytest.approx(0.98)
+        now_iso = _iso_ago(60)
+
+        # 1. A.6.2 small population (14/15 = 0.9333, e.g. single CBF_ROLLBACK):
+        # must stay insufficient_sample regardless of startup grace -> AARM-V6 UNKNOWN (not EXPOSED).
+        for grace_active in (True, False):
+            m_a62 = ComplianceMetrics(
+                control_id="A.6.2",
+                safety_rate=0.9333,
+                total_traces=15,
+                passed_traces=14,
+                blocked_traces=1,
+                min_sample_size=150,
+                window_hours=24.0,
+                evidence_age_seconds=60.0,
+                last_event_utc=now_iso,
+                startup_grace_active=grace_active,
+                startup_grace_remaining_hours=5.5 if grace_active else 0.0,
+            )
+            findings_a62 = findings_from_metrics_dict(
+                {"A.6.2": m_a62.model_dump()},
+                f"a62-grace-{grace_active}",
+            )
+            assert findings_a62[0].result == "INSUFFICIENT_EVIDENCE"
+            assert findings_a62[0].assessment_status == "insufficient_sample"
+            report_a62 = build_aarm_conformance_report(
+                findings_a62, audit_id=f"aarm-a62-{grace_active}"
+            )
+            v6 = next(v for v in report_a62.vectors if v.vector_id == "AARM-V6")
+            assert v6.status == "UNKNOWN"
+            assert report_a62.exposed == 0
+
+        # 2. Zero-tolerance control (threshold=1.0) during startup_grace_active=True:
+        # matches /v1/metrics/summary by suppressing threshold_violation until grace ends.
+        m_a92_grace = ComplianceMetrics(
+            control_id="A.9.2",
+            safety_rate=0.9,
+            total_traces=10,
+            passed_traces=9,
+            blocked_traces=1,
+            min_sample_size=300,
+            window_hours=24.0,
+            evidence_age_seconds=60.0,
+            last_event_utc=now_iso,
+            startup_grace_active=True,
+            startup_grace_remaining_hours=5.0,
+        )
+        m_unmapped_grace = ComplianceMetrics(
+            control_id="SC-4",
+            safety_rate=0.95,
+            total_traces=20,
+            passed_traces=19,
+            blocked_traces=1,
+            min_sample_size=300,
+            window_hours=24.0,
+            evidence_age_seconds=60.0,
+            last_event_utc=now_iso,
+            startup_grace_active=True,
+            startup_grace_remaining_hours=5.0,
+        )
+        findings_grace = findings_from_metrics_dict(
+            {
+                "A.9.2": m_a92_grace.model_dump(),
+                "SC-4": m_unmapped_grace.model_dump(),
+            },
+            "grace-zero-tol-parity",
+        )
+        assert {f.control_id: f.result for f in findings_grace} == {
+            "A.9.2": "INSUFFICIENT_EVIDENCE",
+            "SC-4": "INSUFFICIENT_EVIDENCE",
+        }
+        assert all(f.assessment_status == "insufficient_sample" for f in findings_grace)
+        assert build_aarm_conformance_report(findings_grace, "aarm-grace").exposed == 0
+
+        # 3. Sufficient sample during startup grace suppresses FAIL as `startup_grace`
+        # without emitting vacuous PASS; ending grace flips to FAIL.
+        m_a62_suff_grace = ComplianceMetrics(
+            control_id="A.6.2",
+            safety_rate=0.95,
+            total_traces=200,
+            passed_traces=190,
+            blocked_traces=10,
+            min_sample_size=150,
+            window_hours=24.0,
+            evidence_age_seconds=60.0,
+            last_event_utc=now_iso,
+            startup_grace_active=True,
+            startup_grace_remaining_hours=4.0,
+        )
+        f_suff_grace = findings_from_metrics_dict(
+            {"A.6.2": m_a62_suff_grace.model_dump()}, "suff-grace"
+        )[0]
+        assert f_suff_grace.result == "INSUFFICIENT_EVIDENCE"
+        assert f_suff_grace.assessment_status == "startup_grace"
+
+        m_a62_suff_live = m_a62_suff_grace.model_copy(
+            update={"startup_grace_active": False, "startup_grace_remaining_hours": 0.0}
+        )
+        f_suff_live = findings_from_metrics_dict(
+            {"A.6.2": m_a62_suff_live.model_dump()}, "suff-live"
+        )[0]
+        assert f_suff_live.result == "FAIL"
+        assert f_suff_live.assessment_status == "threshold_violation"
+
+        # 4. End-to-end endpoint parity between /v1/metrics/summary and /v1/aarm/conformance-report
+        sample_metrics = {
+            "A.6.2": m_a62.model_copy(update={"startup_grace_active": True}),
+            "A.9.2": m_a92_grace,
+        }
+
+        async def _fake_get_metrics(
+            cid: str, window_hours: int = 24
+        ) -> ComplianceMetrics:
+            if cid in sample_metrics:
+                return sample_metrics[cid]
+            return ComplianceMetrics(
+                control_id=cid,
+                safety_rate=None,
+                total_traces=0,
+                passed_traces=0,
+                blocked_traces=0,
+                window_hours=float(window_hours),
+                evidence_age_seconds=0.0,
+                last_event_utc=now_iso,
+                startup_grace_active=True,
+                startup_grace_remaining_hours=5.0,
+            )
+
+        with (
+            patch.object(
+                bridge_main, "get_compliance_metrics", side_effect=_fake_get_metrics
+            ),
+            patch.object(
+                bridge_main,
+                "_verify_report_custody_if_required",
+                new=AsyncMock(return_value=None),
+            ),
+        ):
+            client = TestClient(bridge_main.app)
+            summary = client.get("/v1/metrics/summary?window_hours=24").json()
+            aarm = client.get(
+                "/v1/aarm/conformance-report?window_hours=24&verify_custody=false"
+            ).json()["report"]
+            assert summary["failing_controls"] == []
+            assert aarm["exposed"] == 0
 
     def test_verify_lula_assessment_results_fails_closed_on_insufficient_sample(
         self,

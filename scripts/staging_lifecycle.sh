@@ -795,6 +795,7 @@ if src_info is None:
 if src_info.get("type") == "impersonated_service_account":
     url = str(src_info.get("service_account_impersonation_url", ""))
     if f"/serviceAccounts/{sa_email}:generateAccessToken" in url:
+        src_info.pop("quota_project_id", None)
         out_path.write_text(json.dumps(src_info, indent=2) + "\n", encoding="utf-8")
         sys.exit(0)
     base_creds = src_info.get("source_credentials")
@@ -812,8 +813,7 @@ if not isinstance(base_creds, dict) or base_creds.get("type") not in (
 wrapped = {
     "type": "impersonated_service_account",
     "service_account_impersonation_url": f"https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/{sa_email}:generateAccessToken",
-    "source_credentials": base_creds,
-    "quota_project_id": project_id,
+    "source_credentials": base_creds,  # Omit quota_project_id (requires serviceusage.services.use)
 }
 out_path.write_text(json.dumps(wrapped, indent=2) + "\n", encoding="utf-8")
 PY

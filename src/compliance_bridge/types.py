@@ -79,6 +79,7 @@ from src.gateway.governance.jurisdiction.catalog import (
 CONTROL_SAFETY_THRESHOLDS: dict[str, float] = {
     "A.5.2": 0.99,
     "A.5.3": 0.98,
+    "A.6.2": 0.98,
     "A.9.2": 1.0,
 }
 

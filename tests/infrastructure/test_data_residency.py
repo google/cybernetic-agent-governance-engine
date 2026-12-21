@@ -308,8 +308,23 @@ class TestUSFEDDeployedResidency:
                 )
 
     def test_live_worm_bucket_resides_in_us_region(self) -> None:
-        """Verify the live GCS evidence WORM bucket location is confined to US."""
+        """Verify live US_FED WORM residency without requiring storage.buckets.get.
+
+        ``cage-live-verifier`` intentionally omits ``roles/storage.legacyBucketReader``
+        (``storage.buckets.get``; POAM-2026-220 / ``live_verifier.tf``). Instead of
+        ``gcloud storage buckets describe``, validate live US residency from:
+          1. Authenticated Compliance Bridge ``GET /v1/compliance/region-posture``
+             (``cold_store_location`` & ``cold_store_residency_valid``),
+          2. Object-level CMEK key locations (``storage.objects.list`` / ``get`` ->
+             ``kms_key_name`` ``/locations/<loc>/``, which GCS enforces to equal the
+             bucket location), and
+          3. ``Deployment/compliance-bridge`` ``EVIDENCE_COLD_STORE_LOCATION`` when
+             neither CMEK object metadata nor bridge internal token is available.
+        """
+        import json
+        import re
         import subprocess
+        import urllib.request
 
         project = os.environ.get("GOOGLE_CLOUD_PROJECT", "").strip()
         bucket = os.environ.get("EVIDENCE_ARCHIVE_BUCKET", "").strip()
@@ -322,27 +337,131 @@ class TestUSFEDDeployedResidency:
                 "Neither EVIDENCE_ARCHIVE_BUCKET nor GOOGLE_CLOUD_PROJECT set for live bucket check"
             )
 
-        cmd = [
-            "gcloud",
-            "storage",
-            "buckets",
-            "describe",
-            f"gs://{bucket}",
-            "--format=value(location)",
-        ]
-        if project:
-            cmd.extend(["--project", project])
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=30, check=False
-        )
-        assert proc.returncode == 0, (
-            f"Failed to describe live US_FED WORM bucket gs://{bucket}: {proc.stderr.strip()}"
-        )
-        loc = proc.stdout.strip().lower()
-        assert loc == "us" or loc.startswith("us-"), (
-            f"Live US_FED WORM bucket gs://{bucket} must reside in US / us-*, got {loc!r}"
-        )
-        for bad in _NON_US_REGIONS:
-            assert bad not in loc, (
-                f"Live US_FED WORM bucket gs://{bucket} violates US residency: {loc!r}"
+        def _assert_us_loc(loc: str, source_label: str) -> None:
+            norm = loc.strip().lower()
+            assert norm == "us" or norm.startswith("us-"), (
+                f"Live US_FED WORM bucket gs://{bucket} ({source_label}) must reside in US / us-*, got {norm!r}"
             )
+            for bad in _NON_US_REGIONS:
+                assert bad not in norm, (
+                    f"Live US_FED WORM bucket gs://{bucket} ({source_label}) violates US residency: {norm!r}"
+                )
+
+        verified_sources: list[str] = []
+
+        # 1. Authenticated Compliance Bridge /v1/compliance/region-posture
+        bridge_url = os.environ.get("COMPLIANCE_BRIDGE_URL", "").strip().rstrip("/")
+        internal_token = (
+            os.environ.get("COMPLIANCE_BRIDGE_INTERNAL_TOKEN", "").strip()
+            or os.environ.get("CAGE_INTERNAL_TOKEN", "").strip()
+        )
+        if bridge_url and internal_token:
+            req = urllib.request.Request(
+                f"{bridge_url}/v1/compliance/region-posture",
+                headers={"X-Cage-Internal-Token": internal_token},
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                posture = json.loads(resp.read().decode("utf-8"))
+            assert posture.get("region") == "US_FED", (
+                f"Expected US_FED region posture, got {posture.get('region')!r}"
+            )
+            assert posture.get("cold_store_residency_valid") is True, (
+                f"region-posture reported cold_store_residency_valid != True: {posture!r}"
+            )
+            _assert_us_loc(
+                str(posture.get("cold_store_location") or ""),
+                "/v1/compliance/region-posture",
+            )
+            verified_sources.append("region-posture")
+
+        # 2. GCS object CMEK kms_key_name (/locations/<loc>/) via storage.objects.get
+        try:
+            from google.cloud import storage  # type: ignore[attr-defined]
+
+            prev_cert_env = os.environ.get("GOOGLE_API_USE_CLIENT_CERTIFICATE")
+            if prev_cert_env is None:
+                os.environ["GOOGLE_API_USE_CLIENT_CERTIFICATE"] = "false"
+            try:
+                client = storage.Client(project=project or None)
+                gcs_bucket = client.bucket(bucket)
+                for prefix in ("evidence-stream/", "oscal-artifacts/", "live-tests/"):
+                    blobs = list(gcs_bucket.list_blobs(prefix=prefix, max_results=2))
+                    for blob_ref in blobs:
+                        full_blob = gcs_bucket.get_blob(blob_ref.name)
+                        kms_name = (
+                            str(getattr(full_blob, "kms_key_name", "") or "").strip()
+                            if full_blob is not None
+                            else ""
+                        )
+                        match = re.search(r"/locations/([^/]+)/", kms_name)
+                        if match:
+                            _assert_us_loc(
+                                match.group(1),
+                                f"object CMEK kms_key_name ({blob_ref.name})",
+                            )
+                            verified_sources.append(f"object-cmek:{match.group(1)}")
+                            break
+                    if any(s.startswith("object-cmek:") for s in verified_sources):
+                        break
+            finally:
+                if prev_cert_env is None:
+                    os.environ.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+        except Exception as exc:  # noqa: BLE001
+            # Only tolerate client-cert mTLS channel errors when an authoritative
+            # non-bucket check (e.g. region-posture) already proved residency.
+            is_mtls_cert_err = "MutualTLSChannelError" in type(exc).__name__ or (
+                "ClientCertError" in repr(exc)
+            )
+            if not (verified_sources and is_mtls_cert_err):
+                pytest.fail(
+                    f"Failed to verify US residency via object CMEK metadata for gs://{bucket}: {exc}"
+                )
+
+        # 3. Fallback to Deployment/compliance-bridge injected location env (POAM-2026-220)
+        if not verified_sources:
+            namespace = os.environ.get("NAMESPACE", "governance-stack").strip()
+            proc = subprocess.run(
+                [
+                    "kubectl",
+                    "get",
+                    "deployment",
+                    "compliance-bridge",
+                    "-n",
+                    namespace,
+                    "-o",
+                    "json",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            if proc.returncode == 0:
+                dep = json.loads(proc.stdout)
+                env_map: dict[str, str] = {}
+                for container in (
+                    dep.get("spec", {})
+                    .get("template", {})
+                    .get("spec", {})
+                    .get("containers", [])
+                ):
+                    for entry in container.get("env", []):
+                        if (
+                            isinstance(entry, dict)
+                            and "name" in entry
+                            and "value" in entry
+                        ):
+                            env_map[str(entry["name"])] = str(entry["value"])
+                dep_bucket = env_map.get("EVIDENCE_COLD_STORE_BUCKET", "").strip()
+                if dep_bucket:
+                    assert dep_bucket == bucket, (
+                        f"Deployment compliance-bridge points to {dep_bucket!r}, expected {bucket!r}"
+                    )
+                dep_loc = env_map.get("EVIDENCE_COLD_STORE_LOCATION", "").strip()
+                if dep_loc:
+                    _assert_us_loc(dep_loc, "deployment/compliance-bridge env")
+                    verified_sources.append("deployment-env")
+
+        assert verified_sources, (
+            f"Could not verify US residency for gs://{bucket} via region-posture, object CMEK metadata, or compliance-bridge deployment env"
+        )

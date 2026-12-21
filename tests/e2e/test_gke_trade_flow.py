@@ -69,8 +69,12 @@ _TIMEOUT = httpx.Timeout(60.0)
 
 def _webauthn_binding_payload(deferred_id: str, slot: int) -> dict[str, str]:
     """Construct a W3C ``webauthn.get`` challenge-bound approval body for E2E."""
-    from tests.e2e.run_gke_e2e_suite import build_webauthn_binding_payload
+    from tests.e2e.run_gke_e2e_suite import (
+        build_webauthn_binding_payload,
+        resolve_webauthn_rp_and_origin,
+    )
 
+    rp_id, origin = resolve_webauthn_rp_and_origin()
     raw_priv = os.environ.get("CAGE_E2E_WEBAUTHN_PRIVATE_KEYS_JSON", "").strip()
     priv_file = os.environ.get("CAGE_E2E_WEBAUTHN_PRIVATE_KEYS_FILE", "").strip()
     if not raw_priv and priv_file:
@@ -87,8 +91,10 @@ def _webauthn_binding_payload(deferred_id: str, slot: int) -> dict[str, str]:
                 slot,
                 credential_id=entry.get("credential_id"),
                 private_key_pem=entry.get("private_key_pem"),
+                rp_id=rp_id,
+                origin=origin,
             )
-    return build_webauthn_binding_payload(deferred_id, slot)
+    return build_webauthn_binding_payload(deferred_id, slot, rp_id=rp_id, origin=origin)
 
 
 @dataclass
@@ -117,9 +123,17 @@ class Live:
         )
         resp.raise_for_status()
         result = resp.json()
-        return str(
-            result.get("output") if result.get("status") == "SUCCESS" else result
-        )
+        if result.get("status") == "SUCCESS":
+            return str(result.get("output"))
+        outcome_status = str((result.get("outcome") or {}).get("status", "")).upper()
+        if (
+            result.get("status") == "ERROR"
+            and not result.get("may_have_executed")
+            and isinstance(result.get("output"), str)
+            and outcome_status in {"REFUSED", "DEFERRED", ""}
+        ):
+            return str(result["output"])
+        return str(result)
 
     async def approve(self, deferred_id: str) -> None:
         """Record the two-human-operator quorum through the compliance bridge."""
