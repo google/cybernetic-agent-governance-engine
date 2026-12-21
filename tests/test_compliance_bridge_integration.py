@@ -1830,6 +1830,12 @@ class TestDeferQueueEndpoints:
             "must be configured to verify signed escalate 404 check (POAM-2026-196 / POAM-2026-210)"
         )
 
+        from tests.e2e.run_gke_e2e_suite import (
+            build_webauthn_binding_payload,
+            resolve_webauthn_rp_and_origin,
+        )
+
+        rp_id, webauthn_origin = resolve_webauthn_rp_and_origin()
         probe_defer_id = f"definitely-not-real-{_uid()}"
         digest = hashlib.sha256(f"{probe_defer_id}:0".encode()).digest()
         challenge_b64 = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
@@ -1839,7 +1845,7 @@ class TestDeferQueueEndpoints:
                     {
                         "type": "webauthn.get",
                         "challenge": challenge_b64,
-                        "origin": "https://console.cage.example",
+                        "origin": webauthn_origin,
                         "crossOrigin": False,
                     },
                     separators=(",", ":"),
@@ -1859,7 +1865,6 @@ class TestDeferQueueEndpoints:
         assert r_partial.status_code in (400, 404), (
             f"Unexpected status for partial escalate probe: {r_partial.status_code}"
         )
-        from tests.e2e.run_gke_e2e_suite import build_webauthn_binding_payload
 
         parsed = json.loads(raw_priv)
         slots = parsed.get("slots") if isinstance(parsed, dict) else parsed
@@ -1871,6 +1876,8 @@ class TestDeferQueueEndpoints:
             0,
             credential_id=slots[0].get("credential_id"),
             private_key_pem=slots[0].get("private_key_pem"),
+            rp_id=rp_id,
+            origin=webauthn_origin,
         )
         r = session.post(
             f"{BASE_URL}/v1/defer/{probe_defer_id}/escalate",

@@ -81,10 +81,64 @@ _DEFAULT_KID = "cage-e2e-op-1"
 _DEFAULT_ISSUER = "https://idp.cage.example"
 _DEFAULT_AUDIENCE = "cage-compliance-bridge"
 _DEFAULT_OPERATORS = (
-    "risk-officer-primary@example.com",
-    "risk-officer-secondary@example.com",
+    "risk-officer-primary@hitl-test.internal",
+    "risk-officer-secondary@hitl-test.internal",
 )
+_DEFAULT_WEBAUTHN_RP_ID = "console.hitl-test.internal"
+_DEFAULT_WEBAUTHN_ORIGIN = "https://console.hitl-test.internal"
 _DEFAULT_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
+
+
+def parse_operator_identities(raw: str | None = None) -> tuple[str, ...]:
+    """Resolve comma-separated operator identities from an explicit arg or CAGE_E2E_OPERATORS."""
+    raw_val = raw if raw is not None else os.environ.get("CAGE_E2E_OPERATORS", "")
+    parsed = tuple(x.strip() for x in raw_val.split(",") if x.strip())
+    return parsed or _DEFAULT_OPERATORS
+
+
+def resolve_webauthn_rp_and_origin(
+    *,
+    rp_id: str | None = None,
+    origin: str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> tuple[str, str]:
+    """Resolve WebAuthn RP ID and origin from explicit args, CAGE_WEBAUTHN_* env, or defaults."""
+    source = os.environ if env is None else env
+    explicit_rp = (rp_id or "").strip()
+    explicit_origin = next(
+        (
+            part.strip().rstrip("/")
+            for part in (origin or "").split(",")
+            if part.strip()
+        ),
+        "",
+    )
+    if explicit_rp or explicit_origin:
+        if not explicit_rp and explicit_origin:
+            explicit_rp = (
+                urllib.parse.urlparse(explicit_origin).hostname
+                or _DEFAULT_WEBAUTHN_RP_ID
+            )
+        if not explicit_origin:
+            explicit_origin = f"https://{explicit_rp}"
+        return explicit_rp, explicit_origin
+
+    env_rp = source.get("CAGE_WEBAUTHN_RP_ID", "").strip()
+    env_origin = next(
+        (
+            part.strip().rstrip("/")
+            for part in source.get("CAGE_WEBAUTHN_ALLOWED_ORIGINS", "").split(",")
+            if part.strip()
+        ),
+        "",
+    )
+    resolved_rp = env_rp
+    if not resolved_rp and env_origin:
+        resolved_rp = urllib.parse.urlparse(env_origin).hostname or ""
+    if not resolved_rp:
+        resolved_rp = _DEFAULT_WEBAUTHN_RP_ID
+    resolved_origin = env_origin or f"https://{resolved_rp}"
+    return resolved_rp, resolved_origin
 
 
 def validate_http_url(url: str) -> str:
@@ -236,18 +290,21 @@ def build_webauthn_binding_payload(
     *,
     credential_id: str | None = None,
     private_key_pem: str | bytes | None = None,
-    rp_id: str = "console.cage.example",
-    origin: str = "https://console.cage.example",
+    rp_id: str | None = None,
+    origin: str | None = None,
     sign_count: int = 1,
 ) -> dict[str, str]:
     """Construct a cryptographically signed W3C `webauthn.get` approval body."""
+    resolved_rp_id, resolved_origin = resolve_webauthn_rp_and_origin(
+        rp_id=rp_id, origin=origin
+    )
     digest = hashlib.sha256(f"{deferred_id}:{slot}".encode()).digest()
     challenge_b64 = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
     client_data_bytes = json.dumps(
         {
             "type": "webauthn.get",
             "challenge": challenge_b64,
-            "origin": origin,
+            "origin": resolved_origin,
             "crossOrigin": False,
         },
         separators=(",", ":"),
@@ -271,7 +328,7 @@ def build_webauthn_binding_payload(
                 "Expected ECDSA P-256 private key for E2E WebAuthn signing"
             )
         auth_data_bytes = (
-            hashlib.sha256(rp_id.encode("utf-8")).digest()
+            hashlib.sha256(resolved_rp_id.encode("utf-8")).digest()
             + b"\x05"
             + struct.pack(">I", sign_count)
         )
@@ -862,6 +919,12 @@ def _resolve_cluster_config(namespace: str) -> dict[str, Any]:
     audience = (
         cb_env.get("CAGE_OPERATOR_OIDC_AUDIENCE", "").strip() or _DEFAULT_AUDIENCE
     )
+    webauthn_rp_id = cb_env.get("CAGE_WEBAUTHN_RP_ID", "").strip()
+    webauthn_allowed_origins = tuple(
+        o.strip().rstrip("/")
+        for o in cb_env.get("CAGE_WEBAUTHN_ALLOWED_ORIGINS", "").split(",")
+        if o.strip()
+    )
 
     return {
         "workload_image": workload_image,
@@ -871,6 +934,8 @@ def _resolve_cluster_config(namespace: str) -> dict[str, Any]:
         "operators": operators,
         "issuer": issuer,
         "audience": audience,
+        "webauthn_rp_id": webauthn_rp_id,
+        "webauthn_allowed_origins": webauthn_allowed_origins,
     }
 
 
@@ -1065,8 +1130,14 @@ def _submit_two_human_approvals(
     deferred_ids: Sequence[str],
     operator_tokens: tuple[str, str],
     webauthn_slots: Sequence[Mapping[str, str]] | None = None,
+    *,
+    rp_id: str | None = None,
+    origin: str | None = None,
 ) -> None:
     base = validate_http_url(bridge_url)
+    resolved_rp_id, resolved_origin = resolve_webauthn_rp_and_origin(
+        rp_id=rp_id, origin=origin
+    )
     with httpx.Client(base_url=base, timeout=20.0) as client:
         for deferred_id in deferred_ids:
             statuses: list[str] = []
@@ -1083,6 +1154,8 @@ def _submit_two_human_approvals(
                         slot,
                         credential_id=slot_key.get("credential_id"),
                         private_key_pem=slot_key.get("private_key_pem"),
+                        rp_id=resolved_rp_id,
+                        origin=resolved_origin,
                     ),
                     headers={"Authorization": f"Bearer {token}"},
                 )
@@ -1150,6 +1223,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--kid", default=_DEFAULT_KID, help="Key ID for ephemeral operator JWKS."
     )
     parser.add_argument(
+        "--operators",
+        default=os.environ.get("CAGE_E2E_OPERATORS", ""),
+        help="Comma-separated pair of human operator URNs for ephemeral WebAuthn credentials.",
+    )
+    parser.add_argument(
         "--namespace", default="governance-stack", help="Target Kubernetes namespace."
     )
     parser.add_argument(
@@ -1191,7 +1269,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise SystemExit(
                 "--generate-ephemeral-webauthn requires --webauthn-private-keys-out <path>"
             )
-        priv_bundle, pub_json = generate_ephemeral_webauthn_credentials()
+        priv_bundle, pub_json = generate_ephemeral_webauthn_credentials(
+            identities=parse_operator_identities(args.operators)
+        )
         write_private_key_secure(Path(args.webauthn_private_keys_out), priv_bundle)
         sys.stdout.write(pub_json + "\n")
         return 0
@@ -1286,6 +1366,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     _verify_s0_unmeshed_refusal(args.gateway_url)
     deferred_ids: dict[str, str] = phase_a["deferred_ids"]
+    e2e_rp_id, e2e_origin = resolve_webauthn_rp_and_origin(
+        rp_id=(
+            os.environ.get("CAGE_WEBAUTHN_RP_ID", "").strip()
+            or cluster_cfg.get("webauthn_rp_id")
+            or None
+        ),
+        origin=(
+            os.environ.get("CAGE_WEBAUTHN_ALLOWED_ORIGINS", "").strip()
+            or (cluster_cfg.get("webauthn_allowed_origins") or (None,))[0]
+        ),
+    )
     _submit_two_human_approvals(
         args.bridge_url,
         [
@@ -1295,6 +1386,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         ],
         tokens,
         webauthn_slots=webauthn_slots,
+        rp_id=e2e_rp_id,
+        origin=e2e_origin,
     )
     phase_b = _run_in_mesh_phase(
         job_name="cage-verify-trade-e2e-b",
