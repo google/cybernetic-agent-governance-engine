@@ -170,11 +170,31 @@ def _key(suffix: str) -> str:
     return f"live-tests/state-commitment/{uuid.uuid4()}/{suffix}"
 
 
-def test_bucket_retention_policy_is_locked(raw_bucket: Any) -> None:
-    """Precondition: this is the locked staging WORM bucket, not a dev bucket."""
-    raw_bucket.reload()
-    assert raw_bucket.retention_period and raw_bucket.retention_period >= 86400
-    assert raw_bucket.retention_policy_locked is True
+def test_bucket_retention_enforces_minimum_period(raw_bucket: Any) -> None:
+    """Precondition: live objects receive >= 86400s retention and refuse deletion.
+
+    ``cage-live-verifier`` intentionally omits ``roles/storage.legacyBucketReader``
+    (``storage.buckets.get``), so bucket lock metadata (``is_locked``) is enforced
+    by Terraform tests (``retention_posture.tftest.hcl``) rather than read via
+    ``raw_bucket.reload()``. Inspecting a freshly uploaded probe object via
+    ``storage.objects.get`` proves active ``>= 86400s`` retention enforcement and
+    delete refusal under least-privilege IAM.
+    """
+    from google.api_core import exceptions as gexc
+
+    probe = raw_bucket.blob(_key("retention-probe.json"))
+    probe.upload_from_string(b'{"retentionProbe":true}', if_generation_match=0)
+    probe.reload()
+    assert probe.time_created is not None
+    assert probe.retention_expiration_time is not None
+    retention_seconds = (
+        probe.retention_expiration_time - probe.time_created
+    ).total_seconds()
+    assert retention_seconds >= 86400, (
+        f"Expected >= 86400s WORM retention on uploaded object, got {retention_seconds}s"
+    )
+    with pytest.raises(gexc.Forbidden):
+        probe.delete()
 
 
 @pytest.mark.asyncio

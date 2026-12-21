@@ -1135,8 +1135,11 @@ class TestCmekStartupGuard:
         assert findings, "Expected non-empty OSCAL assessment-results findings"
         all_props = [p for f in findings for p in f.get("props", [])]
         prop_names = {p["name"] for p in all_props}
-        assert {"audit_id", "control-id", "assessment_status"} <= prop_names, (
+        assert {"audit_id", "assessment_status"} <= prop_names, (
             f"OSCAL export findings missing required props: got {sorted(prop_names)}"
+        )
+        assert all(f.get("target", {}).get("target-id") for f in findings), (
+            "Expected every OSCAL finding entry to carry target.target-id"
         )
 
     @pytest.mark.gke
