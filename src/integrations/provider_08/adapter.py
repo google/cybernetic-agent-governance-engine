@@ -162,6 +162,26 @@ class Provider08NormativeProvider:
     def endpoint(self) -> str:
         return self._endpoint
 
+    async def probe_metadata(self) -> dict[str, str]:
+        """Fetch unauthenticated provider tier discovery metadata from ``GET {endpoint}``."""
+        url = self._endpoint
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout) as client:
+                resp = await client.get(url, headers={"Accept": "application/json"})
+                resp.raise_for_status()
+                payload = resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.debug("provider_08: probe_metadata %s failed: %s", url, exc)
+            return {}
+        if not isinstance(payload, dict):
+            return {}
+        out: dict[str, str] = {}
+        for key in ("tier", "provider", "service"):
+            val = payload.get(key)
+            if isinstance(val, str) and val.strip():
+                out[key] = val.strip()
+        return out
+
     def _headers(self) -> dict[str, str]:
         headers = {"Accept": "application/json"}
         if self._api_key:

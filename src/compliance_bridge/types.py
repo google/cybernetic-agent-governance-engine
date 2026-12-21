@@ -63,7 +63,7 @@ import math
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from src.gateway.governance.jurisdiction.catalog import (
     load_catalog,
@@ -184,6 +184,26 @@ class Cm6ThresholdsPosture(BaseModel):
     decisions_checked: int = Field(default=0, ge=0)
     digest_mismatches: int = Field(default=0, ge=0)
     loaded_at_utc: str | None = None
+    _stream_records: list[dict[str, Any]] | None = PrivateAttr(default=None)
+
+
+NormativeProviderTier = Literal[
+    "static_stub",
+    "reference_non_production",
+    "partner_sandbox",
+    "external_partner",
+    "unverified",
+]
+
+VALID_NORMATIVE_PROVIDER_TIERS: frozenset[str] = frozenset(
+    {
+        "static_stub",
+        "reference_non_production",
+        "partner_sandbox",
+        "external_partner",
+        "unverified",
+    }
+)
 
 
 class RegionPostureReport(BaseModel):
@@ -197,6 +217,8 @@ class RegionPostureReport(BaseModel):
     registry_control_ids: list[str] = Field(default_factory=list)
     jurisdiction_tiers: list[str] = Field(default_factory=list)
     normative_provider: str = "static"
+    normative_provider_tier: NormativeProviderTier = "unverified"
+    normative_substantive_review_evaluated: bool | None = None
     normative_endpoint_configured: bool = False
     jurisdiction_requirements_valid: bool = True
     jurisdiction_requirement_errors: list[str] = Field(default_factory=list)
@@ -602,11 +624,13 @@ __all__ = [
     "STATISTICAL_TRACE_LULA_SPECS",
     "SUPPORTED_CONTROLS",
     "SUPPORTED_FRAMEWORKS",
+    "VALID_NORMATIVE_PROVIDER_TIERS",
     "ZERO_TOLERANCE_RESIDUAL_RISK_BOUND",
     "AssurancePosture",
     "AssuranceStatus",
     "Cm6ThresholdsPosture",
     "ComplianceMetrics",
+    "NormativeProviderTier",
     "OscalFinding",
     "OscalResult",
     "RegionPostureReport",

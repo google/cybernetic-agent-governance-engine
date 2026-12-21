@@ -375,3 +375,36 @@ def test_from_env_defaults_are_hermetic(monkeypatch: pytest.MonkeyPatch) -> None
     p = Provider08NormativeProvider.from_env()
     assert p.endpoint == "http://localhost:8088"
     assert "Authorization" not in p._headers()
+
+
+@pytest.mark.asyncio
+async def test_probe_metadata_extracts_tier_and_provider(
+    provider: Provider08NormativeProvider,
+) -> None:
+    with respx.mock:
+        respx.get(BASE).mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "service": "verdict.systems CAGE adapter",
+                    "provider": "verdict.systems",
+                    "tier": "public_sandbox",
+                },
+            )
+        )
+        meta = await provider.probe_metadata()
+    assert meta == {
+        "tier": "public_sandbox",
+        "provider": "verdict.systems",
+        "service": "verdict.systems CAGE adapter",
+    }
+
+
+@pytest.mark.asyncio
+async def test_probe_metadata_fails_safe_to_empty_dict(
+    provider: Provider08NormativeProvider,
+) -> None:
+    with respx.mock:
+        respx.get(BASE).mock(return_value=httpx.Response(503, json={"error": "down"}))
+        meta = await provider.probe_metadata()
+    assert meta == {}

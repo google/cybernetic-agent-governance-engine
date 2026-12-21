@@ -209,6 +209,7 @@ async def _gateway_lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
 
         # External Normative Provider integration (§2.5)
         provider_name = os.getenv("CAGE_NORMATIVE_PROVIDER", "static")
+        daemon = None
 
         if provider_name != "static":
             from src.gateway.governance.normative_provider import (
@@ -221,8 +222,9 @@ async def _gateway_lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
                 daemon.start_polling()
             )
             logger.info(
-                "✅ Normative provider '%s' initialized with background polling",
+                "✅ Normative provider '%s' (tier=%s) initialized with background polling",
                 provider_name,
+                daemon.provider_tier,
             )
 
         # ── Actuator Registry Initialization ────────────────────────────────────
@@ -247,6 +249,8 @@ async def _gateway_lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
         from src.gateway.governance.schemas.thresholds import publish_thresholds_loaded
 
         await publish_thresholds_loaded(evidence_sink)
+        if daemon is not None:
+            await daemon.publish_posture(evidence_sink)
 
         # ── State-commitment service (POST /governance/state-commitments) ──────
         # Retains sanitized state preimages through the evidence sink above; the

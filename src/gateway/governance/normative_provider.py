@@ -66,10 +66,15 @@ import json
 import logging
 import os
 import tempfile
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
-from cage_jurisdiction_spi.normative import register_normative_provider_hooks
+from cage_jurisdiction_spi.normative import (
+    register_fria_observation_hook,
+    register_normative_provider_hooks,
+)
 
 from src.gateway.governance.env_posture import resolve_deployment_region
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
@@ -130,6 +135,197 @@ def _baseline_read_path(region: str) -> Path:
     if _COMPLIANCE_DIR != _DEFAULT_COMPLIANCE_DIR:
         return Path(_COMPLIANCE_DIR) / f"{region}_BASELINE.json"
     return resolve_artifact(region, f"config/compliance/{region}_BASELINE.json")
+
+
+NormativeProviderTier = Literal[
+    "static_stub",
+    "reference_non_production",
+    "partner_sandbox",
+    "external_partner",
+    "unverified",
+]
+
+_PROVIDER_ALIAS_MAP: dict[str, str] = {
+    "p01": "provider_01",
+    "p03": "provider_03",
+    "p06": "provider_06",
+    "p07": "provider_07",
+    "agent_integrity": "provider_06",
+    "agentintegrity": "provider_06",
+    "p08": "provider_08",
+}
+
+_FINDING_CODE_LEAD_CHARS: frozenset[str] = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+)
+_FINDING_CODE_CHARS: frozenset[str] = _FINDING_CODE_LEAD_CHARS | frozenset("_:-")
+_NO_SUBSTANTIVE_REVIEW_CODES: frozenset[str] = frozenset(
+    {"SUBSTANTIVE_REVIEW_NOT_EVALUATED"}
+)
+
+# Best-effort per-process tier cache populated at boot_fetch() discovery.
+_DISCOVERED_PROVIDER_TIERS: dict[str, NormativeProviderTier] = {}
+
+
+def canonicalize_normative_provider_name(raw_name: str | None) -> str:
+    """Normalize provider identifier aliases (e.g. ``p08`` → ``provider_08``)."""
+    cleaned = (raw_name or "static").split("#")[0].strip().lower() or "static"
+    return _PROVIDER_ALIAS_MAP.get(cleaned, cleaned)
+
+
+def _infer_provider_name(provider: object) -> str:
+    if isinstance(provider, StubNormativeProvider):
+        return "static"
+    explicit = getattr(provider, "provider_name", None)
+    if isinstance(explicit, str) and explicit.strip():
+        return canonicalize_normative_provider_name(explicit)
+    cls_name = type(provider).__name__
+    for prefix, canonical in (
+        ("Provider01", "provider_01"),
+        ("Provider03", "provider_03"),
+        ("Provider06", "provider_06"),
+        ("Provider07", "provider_07"),
+        ("Provider08", "provider_08"),
+    ):
+        if cls_name.startswith(prefix):
+            return canonical
+    return canonicalize_normative_provider_name(
+        os.environ.get("CAGE_NORMATIVE_PROVIDER", _PROVIDER_NAME)
+    )
+
+
+def normalize_provider_tier(
+    raw_tier: str | None,
+    *,
+    provider_name: str = "",
+    is_stub: bool = False,
+) -> NormativeProviderTier:
+    """Map provider discovery metadata onto ``RegionPostureReport`` tier semantics.
+
+    External providers without verified discovery metadata default to
+    ``"unverified"`` rather than assuming production standing.
+    """
+    canonical_name = canonicalize_normative_provider_name(provider_name)
+    if is_stub or canonical_name == "static":
+        return "static_stub"
+    normalized = (raw_tier or "").strip().lower().replace("-", "_")
+    if normalized in {"public_sandbox", "sandbox", "partner_sandbox"}:
+        return "partner_sandbox"
+    if normalized in {
+        "reference",
+        "reference_non_production",
+        "self_hosted_reference",
+        "non_production",
+    }:
+        return "reference_non_production"
+    if normalized in {"production", "external_partner", "prod"}:
+        return "external_partner"
+    return "unverified"
+
+
+def normative_provider_posture_event(
+    provider_name: str,
+    provider_tier: NormativeProviderTier,
+    *,
+    region: str | None = None,
+) -> dict[str, Any]:
+    """Build ``NORMATIVE_PROVIDER_POSTURE`` stream payload for Compliance Bridge."""
+    return {
+        "type": "NORMATIVE_PROVIDER_POSTURE",
+        "schema_version": 1,
+        "region": (region or resolve_deployment_region()).strip().upper(),
+        "normative_provider": canonicalize_normative_provider_name(provider_name),
+        "normative_provider_tier": provider_tier,
+        "timestamp_utc": datetime.now(tz=timezone.utc).isoformat(),
+    }
+
+
+def _is_safe_finding_code(token: str) -> bool:
+    return (
+        bool(token)
+        and len(token) <= 64
+        and token[0] in _FINDING_CODE_LEAD_CHARS
+        and all(ch in _FINDING_CODE_CHARS for ch in token[1:])
+    )
+
+
+def _extract_safe_finding_codes(
+    findings: Sequence[Mapping[str, Any]] | None,
+) -> list[str]:
+    codes: list[str] = []
+    if not findings:
+        return codes
+    for item in findings:
+        if not isinstance(item, Mapping):
+            continue
+        raw_code = item.get("code")
+        if not isinstance(raw_code, str):
+            continue
+        token = raw_code.strip().upper()
+        if _is_safe_finding_code(token) and token not in codes:
+            codes.append(token)
+    return codes
+
+
+def fria_observation_event(
+    *,
+    provider: object,
+    region: str,
+    admitted: bool,
+    findings: Sequence[Mapping[str, Any]] | None,
+) -> dict[str, Any]:
+    """Build non-secret ``GOVERNANCE_FRIA_OBSERVATION`` stream payload."""
+    provider_name = _infer_provider_name(provider)
+    is_stub = is_stub_provider(provider) or provider_name == "static"
+    finding_codes = _extract_safe_finding_codes(findings)
+    substantive_review_evaluated = (not is_stub) and not any(
+        code in _NO_SUBSTANTIVE_REVIEW_CODES for code in finding_codes
+    )
+    event: dict[str, Any] = {
+        "type": "GOVERNANCE_FRIA_OBSERVATION",
+        "schema_version": 1,
+        "region": region.strip().upper(),
+        "normative_provider": provider_name,
+        "substantive_review_evaluated": substantive_review_evaluated,
+        "admitted": bool(admitted),
+        "finding_codes": finding_codes,
+        "timestamp_utc": datetime.now(tz=timezone.utc).isoformat(),
+    }
+    cached_tier = (
+        "static_stub" if is_stub else _DISCOVERED_PROVIDER_TIERS.get(provider_name)
+    )
+    if cached_tier is not None and cached_tier != "unverified":
+        event["normative_provider_tier"] = cached_tier
+    return event
+
+
+def _record_fria_observation(
+    *,
+    provider: object,
+    region: str,
+    admitted: bool,
+    findings: Sequence[Mapping[str, Any]],
+) -> None:
+    """Enqueue ``GOVERNANCE_FRIA_OBSERVATION`` best-effort via running EvidenceSink."""
+    try:
+        from src.gateway.governance.evidence.stream import get_evidence_sink
+
+        sink = get_evidence_sink()
+        if getattr(sink, "_redis", None) is None and not getattr(
+            sink, "is_running", False
+        ):
+            return
+        event = fria_observation_event(
+            provider=provider,
+            region=region,
+            admitted=admitted,
+            findings=findings,
+        )
+        submit_fn = getattr(sink, "submit", None)
+        if callable(submit_fn):
+            submit_fn(event)
+    except Exception as exc:  # noqa: BLE001 - telemetry never affects decision
+        logger.debug("normative_provider: skipped FRIA observation enqueue: %s", exc)
 
 
 # ---------------------------------------------------------------------------
@@ -330,12 +526,81 @@ class NormativeProviderDaemon:
         region: str | None = None,
         poll_interval: float = _POLL_INTERVAL_HOURS * 3600,
         boot_timeout: float = _BOOT_TIMEOUT_SECONDS,
+        provider_name: str | None = None,
     ) -> None:
         self._provider = provider
         self._region = region if region is not None else resolve_deployment_region()
         self._poll_interval = poll_interval
         self._boot_timeout = boot_timeout
         self._last_hash: str = ""
+        self._provider_name = (
+            canonicalize_normative_provider_name(provider_name)
+            if provider_name
+            else _infer_provider_name(provider)
+        )
+        self._provider_tier: NormativeProviderTier = normalize_provider_tier(
+            None,
+            provider_name=self._provider_name,
+            is_stub=is_stub_provider(provider),
+        )
+
+    @property
+    def provider_tier(self) -> NormativeProviderTier:
+        return self._provider_tier
+
+    async def _discover_provider_tier(self) -> NormativeProviderTier:
+        if is_stub_provider(self._provider) or self._provider_name == "static":
+            self._provider_tier = "static_stub"
+            return self._provider_tier
+        raw_tier: str | None = None
+        probe_fn = getattr(self._provider, "probe_metadata", None)
+        if callable(probe_fn):
+            try:
+                meta = await asyncio.wait_for(
+                    probe_fn(),
+                    timeout=min(self._boot_timeout, 5.0),
+                )
+                if isinstance(meta, Mapping):
+                    raw_val = meta.get("tier")
+                    if isinstance(raw_val, str) and raw_val.strip():
+                        raw_tier = raw_val.strip()
+            except Exception as exc:  # noqa: BLE001 - discovery never blocks boot
+                logger.debug("[NormativeDaemon] probe_metadata failed: %s", exc)
+        tier = normalize_provider_tier(
+            raw_tier,
+            provider_name=self._provider_name,
+            is_stub=False,
+        )
+        if tier == "unverified":
+            env_tier = normalize_provider_tier(
+                os.environ.get("CAGE_NORMATIVE_PROVIDER_TIER"),
+                provider_name=self._provider_name,
+                is_stub=False,
+            )
+            # Env may downgrade/self-identify non-production, never assert production.
+            if env_tier in {"reference_non_production", "partner_sandbox"}:
+                tier = env_tier
+        self._provider_tier = tier
+        if tier != "unverified":
+            _DISCOVERED_PROVIDER_TIERS[self._provider_name] = tier
+        return tier
+
+    async def publish_posture(self, sink: Any = None) -> str | None:
+        """Publish ``NORMATIVE_PROVIDER_POSTURE`` to the evidence stream at startup."""
+        from src.gateway.governance.evidence.stream import get_evidence_sink
+
+        target_sink = sink if sink is not None else get_evidence_sink()
+        if getattr(target_sink, "_redis", None) is None and not getattr(
+            target_sink, "is_running", False
+        ):
+            return None
+        event = normative_provider_posture_event(
+            self._provider_name,
+            self._provider_tier,
+            region=self._region,
+        )
+        result = await target_sink.ingest(event)
+        return str(result) if result is not None else None
 
     async def boot_fetch(self) -> None:
         """Fetch the baseline at container startup.
@@ -352,6 +617,8 @@ class NormativeProviderDaemon:
             self._region,
             self._boot_timeout,
         )
+
+        await self._discover_provider_tier()
 
         try:
             baseline = await asyncio.wait_for(
@@ -648,3 +915,4 @@ register_normative_provider_hooks(
     get_provider=get_normative_provider,
     is_stub=is_stub_provider,
 )
+register_fria_observation_hook(_record_fria_observation)
