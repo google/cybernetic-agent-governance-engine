@@ -285,3 +285,59 @@ def test_apac_mas_regional_active_floor_ratchet() -> None:
         "lula-validation-mas-n655-custody.yaml",
     } <= apac_active
     assert not (apac_manifests & active & set(skipped))
+
+
+def test_rfc_0001_gvisor_unwired_disclosure_matches_infra() -> None:
+    """RFC 0001 Part 2 + SC-39 SSP disclosure must move in lockstep when Terraform enables gVisor.
+
+    Scope limit (proxy check): inspects non-comment lines across ``infra/`` only for
+    ``sandbox_config`` or ``runtime_class_name``/``runtimeClassName: gvisor`` — it does
+    not prove whether a cluster or external Helm chart enforces a gVisor RuntimeClass at
+    runtime.
+    """
+    rfc_text = (
+        REPO_ROOT / "docs" / "rfcs" / "0001-modularizing-jurisdictional-content.md"
+    ).read_text(encoding="utf-8")
+    assert (
+        "GKE Sandbox (`gVisor` / `runsc`) is not yet wired in Terraform today"
+        in rfc_text
+    )
+    assert (
+        "`sandbox_config` and `runtimeClassName: gvisor` remain\n  unconfigured"
+        in rfc_text
+    )
+
+    ssp_text = (
+        REPO_ROOT
+        / "packages"
+        / "cage-jurisdiction-us-fed"
+        / "src"
+        / "cage_jurisdiction_us_fed"
+        / "data"
+        / "oscal"
+        / "system-security-plan.yaml"
+    ).read_text(encoding="utf-8")
+    assert "GKE Sandbox (gVisor) is not enabled" in ssp_text
+
+    infra_root = REPO_ROOT / "infra"
+    configured_hits: list[str] = []
+    for path in sorted(infra_root.rglob("*")):
+        if not path.is_file() or path.suffix not in {".tf", ".yaml", ".yml", ".tpl"}:
+            continue
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            stripped = line.split("#", 1)[0].split("//", 1)[0].strip()
+            if not stripped:
+                continue
+            if re.match(r"^sandbox_config\b", stripped) or re.search(
+                r"\b(?:runtime_class_name|runtimeClassName)\s*[:=]\s*[\"']?gvisor\b",
+                stripped,
+            ):
+                configured_hits.append(
+                    f"{path.relative_to(REPO_ROOT)}:{lineno}: {stripped}"
+                )
+
+    assert configured_hits == [], (
+        "gVisor sandbox_config/runtimeClassName is now configured in infra/; update "
+        "RFC 0001 Part 2 and US_FED SSP SC-39 before updating this parity guard: "
+        + ", ".join(configured_hits)
+    )
