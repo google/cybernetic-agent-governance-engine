@@ -399,3 +399,88 @@ class TestContractB9JurisdictionFilter:
         assert result.contract_id == "B9"
         assert result.severity == ContractSeverity.HARD_BLOCK
         assert len(result.findings) == 0
+
+    def test_b9_disallowed_instrument_rejects(self):
+        """B9 rejects fail-closed when symbol is outside allowed_instruments."""
+        config = BoundingContractConfig(
+            allowed_instruments=["AAPL", "GOOGL"],
+            allowed_venues=["NYSE", "NASDAQ"],
+            allowed_counterparties=["GOLDMAN_SACHS"],
+        )
+        enforcer = BoundingContractEnforcer(config)
+
+        request = BoundedTradeRequest(
+            symbol="GME",
+            amount=1000.0,
+            side="buy",
+            venue="NYSE",
+            counterparty="GOLDMAN_SACHS",
+            jurisdiction="US_FED",
+            idempotency_key="test-tx-b9-10",
+        )
+
+        result = contract_b9_jurisdiction_filter(request, enforcer)
+
+        assert result.admitted is False
+        assert result.contract_id == "B9"
+        assert result.severity == ContractSeverity.HARD_BLOCK
+        assert len(result.findings) == 1
+        assert (
+            result.findings[0]["reason"]
+            == "Instrument not allowed in current regulatory jurisdiction"
+        )
+        assert result.findings[0]["symbol"] == "GME"
+        assert "Regional compliance filter (B9)" in result.findings[0]["note"]
+
+    def test_b9_empty_instrument_whitelist_permits_all(self):
+        """B9 permits all instruments when allowed_instruments is empty."""
+        config = BoundingContractConfig(
+            allowed_instruments=[],
+            allowed_venues=["NYSE"],
+            allowed_counterparties=["GOLDMAN_SACHS"],
+        )
+        enforcer = BoundingContractEnforcer(config)
+
+        request = BoundedTradeRequest(
+            symbol="ANY_SYMBOL",
+            amount=1000.0,
+            side="buy",
+            venue="NYSE",
+            counterparty="GOLDMAN_SACHS",
+            jurisdiction="US_FED",
+            idempotency_key="test-tx-b9-11",
+        )
+
+        result = contract_b9_jurisdiction_filter(request, enforcer)
+
+        assert result.admitted is True
+        assert result.contract_id == "B9"
+        assert len(result.findings) == 0
+
+    def test_b9_disallowed_instrument_and_venue_reports_both(self):
+        """B9 reports both findings when both instrument and venue are disallowed."""
+        config = BoundingContractConfig(
+            allowed_instruments=["AAPL"],
+            allowed_venues=["NYSE"],
+        )
+        enforcer = BoundingContractEnforcer(config)
+
+        request = BoundedTradeRequest(
+            symbol="GME",
+            amount=1000.0,
+            side="buy",
+            venue="HKEX",
+            jurisdiction="US_FED",
+            idempotency_key="test-tx-b9-12",
+        )
+
+        result = contract_b9_jurisdiction_filter(request, enforcer)
+
+        assert result.admitted is False
+        assert result.contract_id == "B9"
+        assert result.severity == ContractSeverity.HARD_BLOCK
+        assert len(result.findings) == 2
+        assert {f["reason"] for f in result.findings} == {
+            "Instrument not allowed in current regulatory jurisdiction",
+            "Venue not allowed in current regulatory jurisdiction",
+        }

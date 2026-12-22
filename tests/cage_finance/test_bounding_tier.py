@@ -344,3 +344,80 @@ async def test_closed_window_parks_an_approval_token(defer_redis) -> None:
     assert result["deferred_id"]
     async with defer_redis.open_defer_queue() as queue:
         assert await queue.get(result["deferred_id"]) is not None
+
+
+class TestB9InstrumentAllowlistEnforcement:
+    """B9 enforces configured allowed_instruments end-to-end through the bounding tier."""
+
+    @pytest.mark.asyncio
+    async def test_b9_tier_rejects_disallowed_instrument_and_admits_allowed(
+        self,
+    ) -> None:
+        from src.cage_finance.safety.bounding.contract import (
+            BoundingContractConfig,
+            BoundingContractEnforcer,
+        )
+
+        thresholds = {"bounding": {"enabled_contracts": ["B9"]}}
+        enforcer = BoundingContractEnforcer(
+            BoundingContractConfig(
+                allowed_instruments={"AAPL", "MSFT"},
+                allowed_venues={"NYSE"},
+            )
+        )
+        tier = BoundingContractTierPlugin(
+            BoundingContractRegistry(thresholds, enforcer=enforcer)
+        )
+
+        allowed = await tier.evaluate(
+            "execute_trade_bounded",
+            {"symbol": "AAPL", "amount": 100.0, "side": "buy", "venue": "NYSE"},
+        )
+        assert allowed == []
+
+        rejected = await tier.evaluate(
+            "execute_trade_bounded",
+            {"symbol": "GME", "amount": 100.0, "side": "buy", "venue": "NYSE"},
+        )
+        assert [(v.code, v.kind) for v in rejected] == [
+            ("BOUNDING_B9_HARD_BLOCK", ViolationKind.HARD)
+        ]
+        assert "GME" in rejected[0].message
+
+    @pytest.mark.asyncio
+    async def test_finance_plugin_default_tiers_enforce_allowed_instruments(
+        self,
+    ) -> None:
+        from src.cage_finance import create_finance_tiers
+
+        tiers = create_finance_tiers(
+            cbf=MagicMock(),
+            fiscal_guard=MagicMock(),
+            consensus_gate=MagicMock(),
+            include_causal=False,
+        )
+        bounding_tier = next(
+            t for t in tiers if isinstance(t, BoundingContractTierPlugin)
+        )
+        base_params = {
+            "amount": 100.0,
+            "side": "buy",
+            "venue": "NYSE",
+            "counterparty": "BROKER_A",
+            "drawdown": 0.0,
+            "rollback_window_seconds": 300,
+        }
+
+        assert (
+            await bounding_tier.evaluate(
+                "execute_trade_bounded", {**base_params, "symbol": "AAPL"}
+            )
+            == []
+        )
+
+        rejected = await bounding_tier.evaluate(
+            "execute_trade_bounded", {**base_params, "symbol": "GME"}
+        )
+        assert [(v.code, v.kind) for v in rejected] == [
+            ("BOUNDING_B9_HARD_BLOCK", ViolationKind.HARD)
+        ]

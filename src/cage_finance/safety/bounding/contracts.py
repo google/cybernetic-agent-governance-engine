@@ -1122,32 +1122,31 @@ def contract_b9_jurisdiction_filter(
     Per Phase 5 Master Plan Section 4.9:
     - Severity: HARD_BLOCK (compliance invariant)
     - Enforcer: BoundingContractEnforcer (from FTRA boundary)
-    - Validates venue against jurisdictional allowlist
+    - Validates instrument and venue against jurisdictional allowlists
 
     Args:
         request: Bounded trade request to validate
-        enforcer: Bounding contract enforcer with venue allowlist
+        enforcer: Bounding contract enforcer with instrument/venue allowlists
 
     Returns:
-        ContractResult with admitted=True if venue is allowed, else False
+        ContractResult with admitted=True if instrument and venue are allowed, else False
     """
     contract_id = "B9"
+    findings: list[dict[str, Any]] = []
 
-    # Validate venue against enforcer allowlist
-    if enforcer.validate_venue(request.venue):
-        return ContractResult(
-            contract_id=contract_id,
-            admitted=True,
-            severity=ContractSeverity.HARD_BLOCK,
-            findings=[],
+    if not enforcer.validate_instrument(request.symbol):
+        findings.append(
+            {
+                "reason": "Instrument not allowed in current regulatory jurisdiction",
+                "symbol": request.symbol,
+                "venue": request.venue,
+                "jurisdiction": request.jurisdiction,
+                "note": "Regional compliance filter (B9) rejected instrument",
+            }
         )
 
-    # Venue not in allowlist → block
-    return ContractResult(
-        contract_id=contract_id,
-        admitted=False,
-        severity=ContractSeverity.HARD_BLOCK,
-        findings=[
+    if not enforcer.validate_venue(request.venue):
+        findings.append(
             {
                 "reason": "Venue not allowed in current regulatory jurisdiction",
                 "symbol": request.symbol,
@@ -1155,7 +1154,13 @@ def contract_b9_jurisdiction_filter(
                 "jurisdiction": request.jurisdiction,
                 "note": "Regional compliance filter (B9) rejected execution venue",
             }
-        ],
+        )
+
+    return ContractResult(
+        contract_id=contract_id,
+        admitted=not findings,
+        severity=ContractSeverity.HARD_BLOCK,
+        findings=findings,
     )
 
 
