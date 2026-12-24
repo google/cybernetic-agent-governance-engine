@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "detector_sha256": "dce1c74712f162ed14e93e634b8f9c572e34b4429b8ecbaddc6d9325910c2d26",
-  "baseline": 149,
+  "baseline": 145,
   "standing_debt_policy": "Non-regression ratchet over standing standards-citation debt (POAM-2026-247). New violation identities fail immediately. Corrections are a follow-up, ordered: generated sources (config/oscal/framework_mappings, iso_control.py maps) first, then OSCAL/Lula/census, then prose and tests; each correction lowers the baseline with --update-baseline.",
   "counts": {
     "dora": {
@@ -11,7 +11,7 @@
     },
     "eu-ai-act": {
       "EXACT_TITLE_MISMATCH": 14,
-      "WRONG_TITLE": 4
+      "WRONG_TITLE": 3
     },
     "gdpr": {
       "EXACT_TITLE_MISMATCH": 2,
@@ -20,7 +20,7 @@
     "iso-iec-42001-2023": {
       "EXACT_TITLE_MISMATCH": 7,
       "NONEXISTENT": 2,
-      "WRONG_TITLE": 54
+      "WRONG_TITLE": 51
     },
     "mas-feat": {
       "EXACT_TITLE_MISMATCH": 3
@@ -73,7 +73,6 @@
     "eu-ai-act|14|EXACT_TITLE_MISMATCH|3d0bbf09cd2496e7": 1,
     "eu-ai-act|17|EXACT_TITLE_MISMATCH|fc83de5d5b8c3477": 1,
     "eu-ai-act|27|WRONG_TITLE|a4ad65f5a5496db3": 1,
-    "eu-ai-act|61|WRONG_TITLE|afe3e1e5f424b459": 1,
     "eu-ai-act|61|WRONG_TITLE|ccabf40418efad19": 1,
     "eu-ai-act|61|WRONG_TITLE|e186b3ab93654c96": 1,
     "eu-ai-act|9(2)(b)|EXACT_TITLE_MISMATCH|6b147c5d1b37f278": 1,
@@ -92,11 +91,9 @@
     "iso-iec-42001-2023|A.4|WRONG_TITLE|b6148b59847b7c97": 1,
     "iso-iec-42001-2023|A.5.2|EXACT_TITLE_MISMATCH|43445968db13e802": 1,
     "iso-iec-42001-2023|A.5.2|WRONG_TITLE|5046403d7a5d35d2": 1,
-    "iso-iec-42001-2023|A.5.2|WRONG_TITLE|8464f671c0e81765": 1,
     "iso-iec-42001-2023|A.5.2|WRONG_TITLE|bb2540f288de8212": 1,
     "iso-iec-42001-2023|A.5.2|WRONG_TITLE|eac9d059b405155a": 1,
     "iso-iec-42001-2023|A.5.3 §b|NONEXISTENT|801e79892a4d10d5": 1,
-    "iso-iec-42001-2023|A.5.3|WRONG_TITLE|0129dc1126d5f4d1": 1,
     "iso-iec-42001-2023|A.5.3|WRONG_TITLE|012b7ff5d45a4555": 1,
     "iso-iec-42001-2023|A.5.3|WRONG_TITLE|4b54feca5b779593": 1,
     "iso-iec-42001-2023|A.5.3|WRONG_TITLE|6acc1a4e2d925fd8": 1,
@@ -105,7 +102,6 @@
     "iso-iec-42001-2023|A.5.3|WRONG_TITLE|874abe2ad5841198": 1,
     "iso-iec-42001-2023|A.5.3|WRONG_TITLE|a4f01c3ebf03b55b": 1,
     "iso-iec-42001-2023|A.5.3|WRONG_TITLE|b8419d5dc01a1a11": 1,
-    "iso-iec-42001-2023|A.5.3|WRONG_TITLE|cdffa58539c188dd": 1,
     "iso-iec-42001-2023|A.5.3|WRONG_TITLE|dfef229d2c85dc81": 1,
     "iso-iec-42001-2023|A.5.3|WRONG_TITLE|e864bbad36a9aa32": 1,
     "iso-iec-42001-2023|A.5.3|WRONG_TITLE|e9dc4a3585d9217c": 1,
@@ -1101,6 +1097,114 @@
         }
       },
       "reason": "lower baseline after corrections"
+    },
+    {
+      "event": "update",
+      "date": "2026-12-22",
+      "detector_sha256": "dce1c74712f162ed14e93e634b8f9c572e34b4429b8ecbaddc6d9325910c2d26",
+      "before_detector_sha256": "dce1c74712f162ed14e93e634b8f9c572e34b4429b8ecbaddc6d9325910c2d26",
+      "before_baseline": 149,
+      "after_baseline": 146,
+      "counts": {
+        "dora": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "NONEXISTENT": 4,
+          "WRONG_TITLE": 10
+        },
+        "eu-ai-act": {
+          "EXACT_TITLE_MISMATCH": 14,
+          "WRONG_TITLE": 3
+        },
+        "gdpr": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 1
+        },
+        "iso-iec-42001-2023": {
+          "EXACT_TITLE_MISMATCH": 7,
+          "NONEXISTENT": 2,
+          "WRONG_TITLE": 52
+        },
+        "mas-feat": {
+          "EXACT_TITLE_MISMATCH": 3
+        },
+        "mas-notice-655": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "WRONG_TITLE": 1
+        },
+        "mas-trm": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 4
+        },
+        "nist-ai-600-1": {
+          "NONEXISTENT": 17,
+          "WRONG_TITLE": 1
+        },
+        "nist-ai-rmf-1.0": {
+          "WRONG_TITLE": 2
+        },
+        "nist-sp-800-53-r5": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "ID_COLLISION": 6,
+          "NONEXISTENT": 1,
+          "WITHDRAWN": 8,
+          "WRONG_TITLE": 2
+        }
+      },
+      "reason": "Reconciled 149 -> 146 during OSCAL UUIDv5 migration (-3): (1) fixed eu-ai-act|61|WRONG_TITLE|afe3e1e5f424b459 at compliance/oscal/evidence_claim_census.jsonl:61 (Art. 9(4)/draft Art. 61 clarification); (2) fixed iso-iec-42001-2023|A.5.2|WRONG_TITLE|8464f671c0e81765 at compliance/oscal/evidence_claim_census.jsonl:163 (Social impact -> AI system impact assessment process); (3) dropped iso-iec-42001-2023|A.5.3|WRONG_TITLE|0129dc1126d5f4d1 at packages/cage-jurisdiction-us-fed/.../system-security-plan.yaml:1666 (not a content fix: description->remarks schema migration shortened indent by 4 chars, pulling 'monitoring' onto the line and dropping fuzzy score below threshold; A.5.3 logging wording stays open under POAM-2026-247)."
+    },
+    {
+      "event": "update",
+      "date": "2026-12-24",
+      "detector_sha256": "dce1c74712f162ed14e93e634b8f9c572e34b4429b8ecbaddc6d9325910c2d26",
+      "before_detector_sha256": "dce1c74712f162ed14e93e634b8f9c572e34b4429b8ecbaddc6d9325910c2d26",
+      "before_baseline": 146,
+      "after_baseline": 145,
+      "counts": {
+        "dora": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "NONEXISTENT": 4,
+          "WRONG_TITLE": 10
+        },
+        "eu-ai-act": {
+          "EXACT_TITLE_MISMATCH": 14,
+          "WRONG_TITLE": 3
+        },
+        "gdpr": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 1
+        },
+        "iso-iec-42001-2023": {
+          "EXACT_TITLE_MISMATCH": 7,
+          "NONEXISTENT": 2,
+          "WRONG_TITLE": 51
+        },
+        "mas-feat": {
+          "EXACT_TITLE_MISMATCH": 3
+        },
+        "mas-notice-655": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "WRONG_TITLE": 1
+        },
+        "mas-trm": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 4
+        },
+        "nist-ai-600-1": {
+          "NONEXISTENT": 17,
+          "WRONG_TITLE": 1
+        },
+        "nist-ai-rmf-1.0": {
+          "WRONG_TITLE": 2
+        },
+        "nist-sp-800-53-r5": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "ID_COLLISION": 6,
+          "NONEXISTENT": 1,
+          "WITHDRAWN": 8,
+          "WRONG_TITLE": 2
+        }
+      },
+      "reason": "Fix ISO 42001 A.5.3 title on docs/POAM.md:54 during OSCAL UUIDv5 companion migration (cdffa58539c188dd)"
     }
   ]
 }

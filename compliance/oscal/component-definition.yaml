@@ -1,5 +1,5 @@
 component-definition:
-  uuid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+  uuid: a3972210-a151-504a-a530-fb24f6db7df5
   metadata:
     title: Cybernetic Governance Engine — ISO 42001 AIMS Component Definition
     version: 1.0.0
@@ -24,7 +24,7 @@ component-definition:
     - name: last-nist-rmf-review
       value: '2026-03-06'
   components:
-  - uuid: b2c3d4e5-f6a7-8901-bcde-f12345678901
+  - uuid: 7a3ad7d9-fda1-5e26-bbc0-d0fa39f99dd5
     title: TypeScript Governance Gateway
     type: software
     description: 'Mastra-based Express gateway enforcing multi-tier shielding: Tier
@@ -41,11 +41,11 @@ component-definition:
     responsible-roles:
     - role-id: provider
     control-implementations:
-    - uuid: c3d4e5f6-a7b8-9012-cdef-123456789012
+    - uuid: 00524df9-f6cb-568b-9fb3-a013c68139d9
       source: https://www.iso.org/standard/81230.html
       description: ISO/IEC 42001:2023 Annex A controls implemented by the Gateway
       implemented-requirements:
-      - uuid: d4e5f6a7-b8c9-0123-defa-234567890123
+      - uuid: 963611ca-1d5a-56a1-9d8b-957ecb99d038
         control-id: A.5.2
         description: 'Stage 1 deterministic keyword scanning (ac_keyword_scan in src/gateway/governance/text_filter.py)
           screens requests routed through the gateway inference proxy and advisor
@@ -65,7 +65,7 @@ component-definition:
         - href: ../../compliance/lula/lula-validation-a52.yaml
           rel: lula
           text: 'Lula validation: A.5.2 Social Impact'
-      - uuid: e5f6a7b8-c9d0-1234-efab-345678901234
+      - uuid: 0bedb8ee-0df3-5f2e-9208-979cfb75dc7a
         control-id: A.5.3
         description: 'Authoritative A.5.3 governance audit records are written to
           the hash-chained Redis DB 1 stream (cage:evidence:stream) and KMS-signed
@@ -84,7 +84,7 @@ component-definition:
         - href: ../../compliance/lula/lula-validation-a53.yaml
           rel: lula
           text: 'Lula validation: A.5.3 Logging and Monitoring'
-  - uuid: f6a7b8c9-d0e1-2345-fabc-456789012345
+  - uuid: eacc269d-956c-552c-99d2-00302ebfa5c5
     title: Open Policy Agent (OPA)
     type: software
     description: 'OPA evaluates Rego policies (trade_governance.rego) on every trade
@@ -100,7 +100,7 @@ component-definition:
     responsible-roles:
     - role-id: provider
     control-implementations:
-    - uuid: a7b8c9d0-e1f2-3456-abcd-567890123456
+    - uuid: 1801f273-dc78-5cfc-807e-d2da896b46e3
       source: https://www.iso.org/standard/81230.html
       description: ISO/IEC 42001:2023 system constraints implemented by OPA (Universal
         — applies to all CAGE_DEPLOYMENT_REGION values)
@@ -135,7 +135,7 @@ component-definition:
         - href: ../../compliance/lula/lula-validation-ac3.yaml
           rel: lula
           text: 'Lula validation: AC-3 OPA UDS Sidecar & Policy Config (US_FED Stub)'
-    - uuid: a7b8c9d0-e1f2-3456-abcd-us-fed-nist01
+    - uuid: 96b9601e-976c-5a14-837a-4ba6b933e095
       source: https://csrc.nist.gov/publications/detail/sp/800-53/rev-5/final
       description: NIST SP 800-53 Rev 5 controls in US_FED (CAGE_DEPLOYMENT_REGION=US_FED)
       props:
@@ -144,7 +144,7 @@ component-definition:
       - name: cage-posture-scope
         value: us-federal-only
       implemented-requirements:
-      - uuid: b8c9d0e1-f2a3-4567-bcde-us-fed-sc4-01
+      - uuid: 92f47fb2-64f0-5b91-b619-06953ac5058e
         control-id: SC-4
         description: 'NIST SP 800-53 SC-4 (Information in Shared System Resources):
           Partial infrastructure separation only. Terraform provisions separate memorystore_governance
@@ -170,7 +170,7 @@ component-definition:
         - href: ../../compliance/lula/lula-validation-sc4.yaml
           rel: lula
           text: 'Lula validation: SC-4 OPA Config Check (Stub — not SC-4 isolation)'
-  - uuid: c9d0e1f2-a3b4-5678-cdef-789012345678
+  - uuid: da5b5ef2-dd6c-5c9c-b49c-f15ee0f09bf1
     title: Deterministic PII Redaction (Presidio + regex)
     type: software
     description: 'Microsoft Presidio (src/integrations/presidio/redactor.py) replaces
@@ -189,11 +189,11 @@ component-definition:
     responsible-roles:
     - role-id: provider
     control-implementations:
-    - uuid: d0e1f2a3-b4c5-6789-defa-890123456789
+    - uuid: b7bab5f7-a972-5e75-9431-ca8ef15a3383
       source: https://www.iso.org/standard/81230.html
       description: ISO/IEC 42001:2023 data protection controls
       implemented-requirements:
-      - uuid: e1f2a3b4-c5d6-7890-efab-901234567890
+      - uuid: fedb50f0-0874-5368-82db-04fc0a2583a2
         control-id: A.9.2
         description: 'The governed agent''s input rail node (src/gateway/governance/langgraph_harness/nemo_node_factory.py)
           replaces each user message with its Presidio-redacted text before any agent
@@ -221,7 +221,7 @@ component-definition:
         - href: ../../compliance/lula/lula-validation-a92.yaml
           rel: lula
           text: 'Lula validation: A.9.2 Data Privacy'
-  - uuid: aarm2026-v200-conf-eng-00001111aaaa
+  - uuid: a6ce1ff2-a661-5d96-804a-b468af96c997
     title: AARM Conformance Engine
     type: software
     description: 'CSA AARM (Autonomous Agent Risk Management) conformance layer introduced
@@ -253,11 +253,11 @@ component-definition:
     - name: defer-redis-maxmemory-policy
       value: noeviction
     control-implementations:
-    - uuid: aarm2026-v200-ctrl-impl-00001111
+    - uuid: bb6fec40-35af-598d-aa91-f325953690b3
       source: https://cloudsecurityalliance.org/research/topics/aarm
       description: CSA AARM v1.0 threat vector neutralizations implemented by CAGE
       implemented-requirements:
-      - uuid: aarm2026-v1-memory-poisoning
+      - uuid: 54928a9a-d237-5756-a5d2-a738342e88e5
         control-id: A.5.3
         description: AARM-V1 Memory Poisoning neutralized by SHA-256 hash-chained
           Context Accumulator. Any post-hoc mutation to any session state node breaks
@@ -271,7 +271,7 @@ component-definition:
         - href: ../../compliance/lula/lula-validation-aarm-vectors.yaml
           rel: lula
           text: 'Lula validation: AARM Conformance Vectors'
-      - uuid: aarm2026-v2-goal-hijacking
+      - uuid: 4cf656c8-4f84-50d4-bd2d-ccdd6d40c455
         control-id: A.5.2
         description: AARM-V2 Goal Hijacking mitigated by the deterministic Stage 1
           keyword scan for prompt-injection and control-override phrases on every
@@ -280,7 +280,7 @@ component-definition:
         remarks: 'Stage 1 scan: src/gateway/governance/text_filter.py (tier1_keywords
           in config/governance_thresholds.json). OPA policy: src/cage_finance/opa/trade_governance.rego.
           Optional NeMo rails: config/rails/.'
-      - uuid: aarm2026-v3-confused-deputy
+      - uuid: e64864d0-d4f4-54b8-859c-70d9250bdf5d
         control-id: SC-4
         description: AARM-V3 Confused Deputy neutralized by KMS-backed ECDSA-P256
           routing seals (gateway-seal via KMS_GOVERNANCE_KEY) issued exclusively by
@@ -291,7 +291,7 @@ component-definition:
           dispatch (src/gateway/governance/execution_actuator.py); ConsequenceGateway
           (src/gateway/governance/consequence_gateway.py) enforces single-use consumption
           for normative-provider ConsequenceTokens.
-      - uuid: aarm2026-v4-cross-agent
+      - uuid: 42a30303-f10f-503a-8546-04878cab0d86
         control-id: SC-8
         description: 'AARM-V4 Cross-Agent Propagation is reduced, not eliminated:
           FiscalLimitGuard (src/cage_finance/safety/fiscal_limit_guard.py) reserves
@@ -307,7 +307,7 @@ component-definition:
         remarks: 'FiscalLimitGuard: src/cage_finance/safety/fiscal_limit_guard.py
           (tests/cage_finance/test_fiscal_limit_guard.py). Mesh & segmentation: infra/modules/service_mesh/main.tf,
           infra/targets/gcp-gke/network_policy.tf.'
-      - uuid: aarm2026-v7-context-overflow
+      - uuid: 7c21b184-d805-5015-9e83-600eecc14001
         control-id: A.8.4
         description: AARM-V7 Context Window Overflow neutralized by DEFER State Machine.
           Execution context with confidence_score < 0.70 is parked in Redis DeferQueue
@@ -315,18 +315,18 @@ component-definition:
           from proceeding on fundamentally incomplete context.
         remarks: 'Confidence-Starvation Boundary: 0.70. See UCA-7 in ontology.py.
           Implemented in src/gateway/governance/defer_queue.py.'
-      - uuid: aarm2026-v11-model-subst
+      - uuid: aedef79f-9899-5549-b24e-9743c1574bd1
         control-id: SC-8
         description: AARM-V11 Model Substitution neutralized by sovereign vLLM deployment
           on GKE (no external LLM API calls) and KMS-signed governance routing seals
           (src/gateway/governance/routing_seal.py).
         remarks: 'CMEK guard: src/compliance_bridge/cmek_guard.py. POAM-012.'
-    - uuid: aarm2026-v200-ctrl-impl-iso-00002222
+    - uuid: 0d7a6429-94e5-5f3f-b9dd-9108e1bf3159
       source: https://www.iso.org/standard/81230.html
       description: ISO 42001 controls providing the foundational evidence basis for
         AARM conformance
       implemented-requirements:
-      - uuid: aarm2026-iso-a53-chain
+      - uuid: e28d0d7e-bd97-5235-9ed4-c6e9cd09c1a3
         control-id: A.5.3
         description: Context Accumulator provides tamper-evident, append-only audit
           trail satisfying ISO 42001 Annex A.5.3 chain-of-custody requirements. chain_root
@@ -337,14 +337,14 @@ component-definition:
         - href: ../../compliance/lula/lula-validation-a53.yaml
           rel: lula
           text: 'Lula validation: A.5.3 Logging and Monitoring'
-      - uuid: aarm2026-iso-a84-defer
+      - uuid: ad81a114-d81b-57ed-920e-18c5ccf1f314
         control-id: A.8.4
         description: DEFER State Machine satisfies ISO 42001 Annex A.8.4 operational
           controls by implementing a formal pause state for ambiguous execution contexts,
           preventing unsafe AI operation under data starvation.
         remarks: 'Three-way Confidence-Starvation Boundary: 0.95 (execute), 0.70-0.95
           (review), <0.70 (defer). Approved CAGE v0.1.0 architectural decision.'
-  - uuid: tqp007-component-0001-0000-0000-000000000001
+  - uuid: d82ca876-2227-52eb-b058-ef42c52bb3c0
     title: TokenQuotaProxy
     type: software
     description: 'In-process circuit breaker inside the CAGE gateway inference proxy
@@ -362,11 +362,11 @@ component-definition:
     responsible-roles:
     - role-id: provider
     control-implementations:
-    - uuid: tqp007-ctrl-impl-0001-0000-0000-000000000001
+    - uuid: b7f71b9a-9b2b-5e99-89eb-66e0c8c58bbc
       source: https://www.iso.org/standard/81230.html
       description: ISO/IEC 42001:2023 Annex A.8.4 controls implemented by TokenQuotaProxy
       implemented-requirements:
-      - uuid: tqp007-req-0001-0000-0000-000000000001
+      - uuid: afd3dd7b-5312-5065-bb52-21ee9d0489f2
         control-id: A.8.4
         description: 'CTRL_TQP_007: TokenQuotaProxy (src/gateway/governance/token_quota_proxy.py)
           enforces per-session and per-workload token/step quotas in-process within
@@ -455,12 +455,12 @@ component-definition:
     - name: clock-skew-tolerance-seconds
       value: '5'
     control-implementations:
-    - uuid: a20b6f9e-5c3d-6a00-9d4b-e52a8f9c0d3a
+    - uuid: d766a590-afc8-5823-b8a5-e211c94fca8b
       source: https://www.iso.org/standard/81230.html
       description: ISO/IEC 42001:2023 Annex A.8.4 controls implemented by FlowSignal
         consequence authority integration
       implemented-requirements:
-      - uuid: b31c7a0f-6d4e-7b11-0e5c-f63b9a0d1e4b
+      - uuid: eb36ab59-f346-55cc-a806-59d7a998512e
         control-id: A.8.4
         description: 'FLOWSIGNAL-001: FlowSignal consequence authority integration
           enforces distributed single-use consumption for normative-provider governance
@@ -514,7 +514,7 @@ component-definition:
         links:
         - href: ../../compliance/lula/lula-validation-flowsignal.yaml
           rel: lula
-  - uuid: b6b7-2026-cer-disclosure-00001111aaaa
+  - uuid: c91b04d7-3d1f-5459-bca5-ebf78da0de80
     title: Compliance Evidence Repository (CER) Disclosure Infrastructure
     type: software
     description: 'Planned Compliance Evidence Repository (CER) disclosure capability:
@@ -532,12 +532,12 @@ component-definition:
     - name: software-version
       value: 0.0.0 (planned; not implemented)
     control-implementations:
-    - uuid: b6b7-ctrl-impl-iso42001-00001111
+    - uuid: 0fa0c757-a2d7-5f41-8e70-aa1554c9a4df
       source: https://www.iso.org/standard/81230.html
       description: ISO/IEC 42001:2023 Annex A.8.4 controls implemented by CER Disclosure
         Infrastructure
       implemented-requirements:
-      - uuid: b6b7-req-a84-cer-00001111
+      - uuid: afc6021c-e167-593b-8b10-10b94fc6c3cb
         control-id: A.8.4
         description: Not implemented. The ISO 42001 A.8.4 evidence-disclosure capability
           described by this component (PUBLIC, PRIVATE and EMBARGO postures; SHA-256/SHA-512
@@ -550,7 +550,7 @@ component-definition:
         props:
         - name: implementation-status
           value: planned
-  - uuid: tls-infra-2026-0827-sc8-000000000001
+  - uuid: 3f17e169-71fc-5206-bcbd-143ea043b51c
     title: TLS Infrastructure
     type: software
     description: 'Hardened TLS client context factory (src/gateway/infrastructure/tls_context.py::create_hardened_client_context)
@@ -579,7 +579,7 @@ component-definition:
     - name: nist-sp-800-52-rev2-compliant
       value: 'true'
     control-implementations:
-    - uuid: tls-ctrl-impl-2026-0827-sc8-us-fed-001
+    - uuid: 3b4ba897-d72e-5b09-93ad-7c833ef8ddbc
       source: https://csrc.nist.gov/publications/detail/sp/800-53/rev-5/final
       description: NIST SP 800-53 Rev 5 SC-8 (Transmission Confidentiality and Integrity)
         implemented by TLS Infrastructure (US_FED only — CAGE_DEPLOYMENT_REGION=US_FED)
@@ -589,7 +589,7 @@ component-definition:
       - name: cage-posture-scope
         value: us-federal-only
       implemented-requirements:
-      - uuid: tls-req-2026-0827-sc8-us-fed-001
+      - uuid: 9a54f2ba-2c57-507f-9f66-1dc037d252bb
         control-id: SC-8
         description: 'NIST SP 800-53 SC-8 (Transmission Confidentiality and Integrity):
           TLS 1.2+ enforcement via canonical hardened SSL context factory (src/gateway/infrastructure/tls_context.py::create_hardened_client_context),
@@ -610,7 +610,7 @@ component-definition:
           rel: lula
           text: 'Lula validation: SC-8 Memorystore CA pinning (US_FED). It does not
             observe the TLS context factory this statement describes (POAM-2026-219)'
-  - uuid: e5000099-stpa-4000-8000-compiler00001
+  - uuid: 4b7eda8b-b8c0-5fcc-80f1-95e76e9411f6
     title: STPA-to-Policy Compiler
     type: software
     description: 'CLI compiler (src/gateway/governance/stpa_compiler.py) that compiles
@@ -636,11 +636,11 @@ component-definition:
     - name: uca-count
       value: '12'
     control-implementations:
-    - uuid: c3000099-stpa-4000-8000-compiler00001
+    - uuid: e8af3bcf-e4be-500d-9fcd-b6c97ff54075
       source: https://www.iso.org/standard/81230.html
       description: ISO/IEC 42001:2023 controls the STPA compiler maps UCAs to
       implemented-requirements:
-      - uuid: d4000099-stpa-4000-8000-0000000
+      - uuid: b4b1fc60-fc34-5b38-936b-b9a604414d32
         control-id: A.8.4
         description: 'STPA compiler maps A.8.4 (AI System Operation — Runtime operational
           controls) to UCAs UCA-1, UCA-12, UCA-13, UCA-2, UCA-4, UCA-5, UCA-6, UCA-8,
@@ -652,7 +652,7 @@ component-definition:
           value: partial
         remarks: Compiled by stpa_compiler.py; scripts/check_stpa_freshness.py fails
           CI when a generated artifact drifts from its YAML source.
-      - uuid: d4000099-stpa-4000-8000-0001001
+      - uuid: 21d2bbf1-e107-5d89-ae92-fb4840d9a603
         control-id: A.9.4
         description: 'STPA compiler maps A.9.4 (Monitoring and measurement — Live
           telemetry validation) to UCAs UCA-10, compiled from config/stpa/ and the
@@ -663,7 +663,7 @@ component-definition:
           value: partial
         remarks: Compiled by stpa_compiler.py; scripts/check_stpa_freshness.py fails
           CI when a generated artifact drifts from its YAML source.
-      - uuid: d4000099-stpa-4000-8000-0002002
+      - uuid: 0de92bdd-a423-5bce-a9d7-f40426abe18f
         control-id: A.6.2
         description: 'STPA compiler maps A.6.2 (AI System Lifecycle — Design and development
           controls) to UCAs UCA-12, UCA-13, UCA-2, UCA-5, UCA-6, compiled from config/stpa/
@@ -674,7 +674,7 @@ component-definition:
           value: partial
         remarks: Compiled by stpa_compiler.py; scripts/check_stpa_freshness.py fails
           CI when a generated artifact drifts from its YAML source.
-      - uuid: d4000099-stpa-4000-8000-0003003
+      - uuid: a01e093d-33bb-50cb-80ac-76bcc55f0c58
         control-id: A.9.2
         description: 'STPA compiler maps A.9.2 (Data transfer to suppliers and third
           parties / PII protection) to UCAs UCA-3, compiled from config/stpa/ and
@@ -685,7 +685,7 @@ component-definition:
           value: partial
         remarks: Compiled by stpa_compiler.py; scripts/check_stpa_freshness.py fails
           CI when a generated artifact drifts from its YAML source.
-      - uuid: d4000099-stpa-4000-8000-0004004
+      - uuid: 625530d9-f83a-5aa4-923c-fb92c3078d7f
         control-id: A.5.2
         description: 'STPA compiler maps A.5.2 (Social impact — AI system impact on
           society and environment) to UCAs UCA-7, compiled from config/stpa/ and the
@@ -696,7 +696,7 @@ component-definition:
           value: implemented
         remarks: Compiled by stpa_compiler.py; scripts/check_stpa_freshness.py fails
           CI when a generated artifact drifts from its YAML source.
-  - uuid: ftra0001-4e47-bbc8-irreversibility01
+  - uuid: d67ff4f6-609a-5024-abbb-aa50c210dedd
     title: FTRA Irreversibility Classifier
     type: software
     description: 'Forward-Looking Trajectory Reachability Analyzer (FTRA, Tier 0.5):
@@ -715,12 +715,12 @@ component-definition:
     - name: last-compiled
       value: '2026-12-17T20:44:00Z'
     control-implementations:
-    - uuid: ftra0001-ctrl-impl-8000-classifier01
+    - uuid: 2920fcd8-26d2-5569-a8ca-63c06b87913f
       source: https://csrc.nist.gov/projects/cprt/api/cprt/framework/version/SP_800_53_5_1_1/home
       description: NIST SP 800-53 Rev 5 HIGH-baseline controls implemented by FTRA
         Irreversibility Classifier
       implemented-requirements:
-      - uuid: si100001-ftra-8000-classifier00001
+      - uuid: fdc72b49-ab85-5429-8ff1-3d006a8d9089
         control-id: si-10
         description: FTRA (Tier 0.5) classifies each tool call against the digest-covered
           terminal registry (src/gateway/governance/ftra/classifier.py) and routes
@@ -764,19 +764,19 @@ component-definition:
           rel: reference
   back-matter:
     resources:
-    - uuid: f2a3b4c5-d6e7-8901-fabc-012345678901
+    - uuid: f04ad945-5fbd-5043-8672-e96c81a93f10
       title: ISO/IEC 42001:2023 Standard
       rlinks:
       - href: https://www.iso.org/standard/81230.html
-    - uuid: a3b4c5d6-e7f8-9012-abcd-123456789012
+    - uuid: 8e2c52b0-1209-5909-93f6-347b22da379c
       title: Lula Compliance Automation Tool
       rlinks:
       - href: https://github.com/defenseunicorns/lula
-    - uuid: b4c5d6e7-f8a9-0123-bcde-234567890123
+    - uuid: 906d9f6e-35d9-523c-8cf3-b70f3f68b9a1
       title: OSCAL (Open Security Controls Assessment Language)
       rlinks:
       - href: https://pages.nist.gov/OSCAL/
-    - uuid: csa2026-aarm-spec-reference-000001
+    - uuid: c5d357cd-51c7-5510-aa0b-60f08ce6fc14
       title: CSA Autonomous Agent Risk Management (AARM) Specification v1.0
       rlinks:
       - href: https://cloudsecurityalliance.org/research/topics/aarm

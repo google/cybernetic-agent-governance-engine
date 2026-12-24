@@ -167,6 +167,7 @@ def build_oscal_assessment_results(
     now_utc = datetime.now(tz=timezone.utc).isoformat()
     result_uuid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"cage-result-{audit_id}"))
     doc_uuid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"cage-ar-{audit_id}"))
+    ap_uuid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"cage-ap-{audit_id}"))
     party_uuid = str(uuid.uuid5(uuid.NAMESPACE_URL, "cage-compliance-bridge"))
 
     # Build frameworks cross-reference map for props annotation (includes AARM)
@@ -304,40 +305,43 @@ def build_oscal_assessment_results(
 
     # Phase 1.2: Inject AssurancePosture into metadata
     from src.gateway.governance.jurisdiction.catalog import (
+        build_jurisdiction_disclosure_props,
         current_jurisdiction_disclosure,
     )
 
-    from .types import AssurancePosture
+    from .types import AssurancePosture, build_assurance_posture_props
 
     posture = AssurancePosture()
     disclosure = current_jurisdiction_disclosure(resolve_deployment_region())
+    sar_props = build_assurance_posture_props(posture)
+    sar_props.extend(build_jurisdiction_disclosure_props(disclosure))
 
     sar_metadata: dict[str, Any] = {
         "title": f"CAGE Compliance Assessment Results — {system_name}",
         "last-modified": now_utc,
         "version": "1.0.0",
         "oscal-version": "1.1.2",
-        "assurance-posture": posture.model_dump(mode="json"),
+        "props": sar_props,
         "parties": [
             {
                 "uuid": party_uuid,
-                "type": "tool",
+                "type": "organization",
                 "name": assessor,
-                "remarks": "Automated assessor — CAGE Compliance Bridge",
+                "remarks": "Automated assessor tool — CAGE Compliance Bridge",
             }
         ],
     }
-    if disclosure is not None:
-        sar_metadata["jurisdiction-disclosure"] = disclosure
 
     return {
         "assessment-results": {
             "uuid": doc_uuid,
             "metadata": sar_metadata,
+            "import-ap": {"href": f"#{ap_uuid}"},
             "results": [
                 {
                     "uuid": result_uuid,
                     "title": f"Assessment Run {audit_id}",
+                    "description": f"Automated CAGE compliance assessment run {audit_id} for {system_name}.",
                     "start": now_utc,
                     "end": now_utc,
                     "reviewed-controls": {

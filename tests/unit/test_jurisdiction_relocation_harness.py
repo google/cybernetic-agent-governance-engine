@@ -59,6 +59,7 @@ def test_artifact_map_keeps_legacy_basenames_under_the_package_data_dir() -> Non
 def test_each_planted_defect_applies_once_and_keeps_the_file_parseable(
     mutation: jr.Mutation,
 ) -> None:
+    """Verify every text-anchor Mutation still matches once (review anchors on YAML/JSON re-serialization)."""
     path = _existing_path(jr.ARTIFACTS_BY_KEY[mutation.artifact_key])
     original = path.read_text(encoding="utf-8")
     mutated = mutation.apply(original)

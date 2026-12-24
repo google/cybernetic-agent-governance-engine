@@ -83,6 +83,7 @@ import shutil
 import sys
 import tempfile
 import textwrap
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -152,19 +153,27 @@ def mask_volatile_stamps(text: str) -> str:
     return _VOLATILE_STAMP_RE.sub(r"\1<ts>", text)
 
 
+_CAGE_OSCAL_UUID_NS = uuid.UUID("c49e05ca-1000-4000-8000-000000000001")
+
+
+def _oscal_uuid5(legacy_id: str) -> str:
+    """Return a deterministic RFC-4122 v5 UUID derived from *legacy_id*."""
+    return str(uuid.uuid5(_CAGE_OSCAL_UUID_NS, legacy_id))
+
+
 # Stable UUIDs for the STPA compiler artifacts — deterministic so the SSP diff
-# is minimal across re-runs (no UUID churn).
-_STPA_COMPONENT_UUID = "e5000099-stpa-4000-8000-compiler00001"
-_STPA_IMPL_UUID = "g7000099-stpa-4000-8000-compiler00001"
-_STPA_BY_COMP_UUID = "h8000099-stpa-4000-8000-compiler00001"
-_STPA_CTRL_IMPL_UUID = "c3000099-stpa-4000-8000-compiler00001"
+# is minimal across re-runs (no UUID churn) and compliant with OSCAL uuid_pattern.
+_STPA_COMPONENT_UUID = _oscal_uuid5("e5000099-stpa-4000-8000-compiler00001")
+_STPA_IMPL_UUID = _oscal_uuid5("g7000099-stpa-4000-8000-compiler00001")
+_STPA_BY_COMP_UUID = _oscal_uuid5("h8000099-stpa-4000-8000-compiler00001")
+_STPA_CTRL_IMPL_UUID = _oscal_uuid5("c3000099-stpa-4000-8000-compiler00001")
 _STPA_REQ_UUID_PREFIX = "d4000099-stpa-4000-8000"
 
 # Stable UUIDs for the FTRA Irreversibility Classifier component — deterministic so the
-# SSP diff is minimal across re-runs (no UUID churn).
-_FTRA_COMPONENT_UUID = "ftra0001-4e47-bbc8-irreversibility01"
-_FTRA_CTRL_IMPL_UUID = "ftra0001-ctrl-impl-8000-classifier01"
-_FTRA_SI10_IMPL_UUID = "si100001-ftra-8000-classifier00001"
+# SSP diff is minimal across re-runs (no UUID churn) and compliant with OSCAL uuid_pattern.
+_FTRA_COMPONENT_UUID = _oscal_uuid5("ftra0001-4e47-bbc8-irreversibility01")
+_FTRA_CTRL_IMPL_UUID = _oscal_uuid5("ftra0001-ctrl-impl-8000-classifier01")
+_FTRA_SI10_IMPL_UUID = _oscal_uuid5("si100001-ftra-8000-classifier00001")
 
 #: SI-10 statement for the FTRA component. FTRA validates no parameter values
 #: (docs/governance/FTRA_SCOPE.md); it names where value validation lives.
@@ -305,10 +314,10 @@ def _detect_deployment_platform() -> str:
 # ---------------------------------------------------------------------------
 
 # Stable UUIDs for platform control narratives
-_PLATFORM_SC7_IMPL_UUID = "p7000001-plat-sc7-8000-platform0001"
-_PLATFORM_SC8_IMPL_UUID = "p8000001-plat-sc8-8000-platform0001"
-_PLATFORM_SC39_IMPL_UUID = "p9000001-plat-sc39-8000-platform001"
-_PLATFORM_SI3_IMPL_UUID = "s3000001-plat-si3-8000-platform0001"
+_PLATFORM_SC7_IMPL_UUID = _oscal_uuid5("p7000001-plat-sc7-8000-platform0001")
+_PLATFORM_SC8_IMPL_UUID = _oscal_uuid5("p8000001-plat-sc8-8000-platform0001")
+_PLATFORM_SC39_IMPL_UUID = _oscal_uuid5("p9000001-plat-sc39-8000-platform001")
+_PLATFORM_SI3_IMPL_UUID = _oscal_uuid5("s3000001-plat-si3-8000-platform0001")
 
 TIER3_COMMERCIAL_LEDGER_CUSTOMER_RESPONSIBILITY = (
     "Customer Responsibility (Tier-3 Commercial Deployment Interface — Retail-Banking, "
@@ -523,7 +532,6 @@ def generate_platform_control_narratives(
             {
                 "uuid": meta["uuid"],
                 "control-id": control_id,
-                "description": meta["narrative"],
                 "props": [
                     {"name": "implementation-status", "value": meta["status"]},
                     {"name": "deployment-platform", "value": platform},
@@ -535,6 +543,7 @@ def generate_platform_control_narratives(
                     ),
                 ],
                 "responsible-roles": [{"role-id": "system-administrator"}],
+                "remarks": meta["narrative"],
             }
         )
 
@@ -988,112 +997,34 @@ def _build_metadata(region: str = "US_FED") -> dict[str, Any]:
         region: Deployment region (US_FED, EU_ECB, APAC_MAS, UK_DSIT).
 
     Returns:
-        OSCAL metadata dict with assurance posture props and root assurance-posture block.
+        OSCAL metadata dict with assurance posture and jurisdiction disclosure
+        serialized as schema-compliant ``props``.
     """
     # Lazy import to avoid Layer 1 → Layer 3 boundary violation (Gate G3)
-    from src.compliance_bridge.types import AssurancePosture
+    from src.compliance_bridge.types import (
+        AssurancePosture,
+        build_assurance_posture_props,
+    )
 
     posture = AssurancePosture()
 
-    # Convert AssurancePosture to OSCAL props format
-    props = [
-        {
-            "name": "assurance_status",
-            "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
-            "value": posture.status.value,
-            "class": "assurance-lifecycle",
-        },
-        {
-            "name": "attestation_boundary",
-            "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
-            "value": posture.attestation_boundary,
-            "class": "assurance-lifecycle",
-        },
-        {
-            "name": "disclaimer",
-            "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
-            "value": posture.disclaimer,
-            "class": "legal-notice",
-        },
+    props = build_assurance_posture_props(posture)
+    props.append(
         {
             "name": "customer_responsibility_tier3_ledger_apis",
             "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
             "value": TIER3_COMMERCIAL_LEDGER_CUSTOMER_RESPONSIBILITY,
             "class": "customer-responsibility",
-        },
-    ]
-
-    if posture.third_party_certificate_url:
-        props.append(
-            {
-                "name": "third_party_certificate_url",
-                "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
-                "value": posture.third_party_certificate_url,
-                "class": "assurance-evidence",
-            }
-        )
+        }
+    )
 
     from src.gateway.governance.jurisdiction.catalog import (
+        build_jurisdiction_disclosure_props,
         current_jurisdiction_disclosure,
     )
 
     disclosure = current_jurisdiction_disclosure(region)
-    if disclosure is not None:
-        prov = disclosure["provenance"]
-        att = disclosure["attestation"]
-        end = disclosure["endorsement"]
-        props.extend(
-            [
-                {
-                    "name": "jurisdiction_trust_tier",
-                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
-                    "value": str(disclosure["trust_tier"]),
-                    "class": "jurisdiction-disclosure",
-                },
-                {
-                    "name": "jurisdiction_provenance_author",
-                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
-                    "value": str(prov["author"]),
-                    "class": "jurisdiction-disclosure",
-                },
-                {
-                    "name": "jurisdiction_provenance_publisher",
-                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
-                    "value": str(prov["publisher"]),
-                    "class": "jurisdiction-disclosure",
-                },
-                {
-                    "name": "jurisdiction_maintainer_standing",
-                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
-                    "value": str(prov["maintainer_standing"]),
-                    "class": "jurisdiction-disclosure",
-                },
-                {
-                    "name": "jurisdiction_attestation_mode",
-                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
-                    "value": str(att["mode"]),
-                    "class": "jurisdiction-disclosure",
-                },
-                {
-                    "name": "jurisdiction_attestation_evidence_basis",
-                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
-                    "value": str(att["evidence_basis"]),
-                    "class": "jurisdiction-disclosure",
-                },
-                {
-                    "name": "jurisdiction_endorsement_level",
-                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
-                    "value": str(end["level"]),
-                    "class": "jurisdiction-disclosure",
-                },
-                {
-                    "name": "jurisdiction_endorsement_legal_warranty",
-                    "ns": "https://cage.laah.cybernetics.dev/ns/oscal",
-                    "value": str(end["legal_warranty"]).lower(),
-                    "class": "jurisdiction-disclosure",
-                },
-            ]
-        )
+    props.extend(build_jurisdiction_disclosure_props(disclosure))
 
     metadata: dict[str, Any] = {
         "title": f"CAGE System Security Plan — {region}",
@@ -1101,10 +1032,7 @@ def _build_metadata(region: str = "US_FED") -> dict[str, Any]:
         "version": "4.1.1",
         "oscal-version": "1.0.4",
         "props": props,
-        "assurance-posture": posture.model_dump(mode="json"),
     }
-    if disclosure is not None:
-        metadata["jurisdiction-disclosure"] = disclosure
 
     return metadata
 
@@ -1174,7 +1102,7 @@ def generate_ssp_patch(
         by_components.append(
             {
                 "component-uuid": _STPA_COMPONENT_UUID,
-                "uuid": f"{_STPA_BY_COMP_UUID[:-4]}{i:04d}",
+                "uuid": _oscal_uuid5(f"h8000099-stpa-4000-8000-compiler0{i:04d}"),
                 "description": (
                     router.format_narrative(ctrl, cs.unsafe_control_actions)
                     + " "
@@ -1225,7 +1153,30 @@ def generate_ssp_patch(
     requirement: dict[str, Any] = {
         "uuid": _STPA_IMPL_UUID,
         "control-id": "sa-11",  # SA-11 Developer Testing — closest NIST anchor for compiler-as-control
-        "description": textwrap.dedent(f"""\
+        "props": [
+            {"name": "implementation-status", "value": overall_status},
+            {"name": "stpa-compiler-version", "value": cs.system.version},
+            {"name": "uca-count", "value": str(len(cs.unsafe_control_actions))},
+            {"name": "enforcing-uca-count", "value": str(len(enforcing_ucas))},
+            {"name": "advisory-uca-count", "value": str(len(advisory_ucas))},
+            {"name": "hazard-count", "value": str(len(cs.hazards))},
+            {"name": "target-framework", "value": framework_label},
+            *nemo_artifact_props,
+            {
+                "name": "artifact-python",
+                "value": "src/gateway/governance/stpa_validator.py",
+            },
+            {
+                "name": "artifact-sandbox",
+                "value": "config/sandbox/generated_sandbox_policy.yaml",
+            },
+            {
+                "name": "compiler-source",
+                "value": "src/gateway/governance/stpa_compiler.py",
+            },
+        ],
+        "responsible-roles": [{"role-id": "compliance-engineer"}],
+        "remarks": textwrap.dedent(f"""\
             The STPA-to-Policy Compiler deterministically compiles the merged STAMP/STPA
             Unsafe Control Action (UCA) specifications into governance artifacts whose
             freshness CI checks (scripts/check_stpa_freshness.py). A UCA's Python rule
@@ -1250,29 +1201,6 @@ def generate_ssp_patch(
             UCA-to-Control mapping ({framework_label}):
             {uca_prose}
         """).strip(),
-        "props": [
-            {"name": "implementation-status", "value": overall_status},
-            {"name": "stpa-compiler-version", "value": cs.system.version},
-            {"name": "uca-count", "value": str(len(cs.unsafe_control_actions))},
-            {"name": "enforcing-uca-count", "value": str(len(enforcing_ucas))},
-            {"name": "advisory-uca-count", "value": str(len(advisory_ucas))},
-            {"name": "hazard-count", "value": str(len(cs.hazards))},
-            {"name": "target-framework", "value": framework_label},
-            *nemo_artifact_props,
-            {
-                "name": "artifact-python",
-                "value": "src/gateway/governance/stpa_validator.py",
-            },
-            {
-                "name": "artifact-sandbox",
-                "value": "config/sandbox/generated_sandbox_policy.yaml",
-            },
-            {
-                "name": "compiler-source",
-                "value": "src/gateway/governance/stpa_compiler.py",
-            },
-        ],
-        "responsible-roles": [{"role-id": "compliance-engineer"}],
         "by-components": by_components,
     }
     return requirement
@@ -1316,7 +1244,7 @@ def generate_component_entry(
         ]
         impl_requirements.append(
             {
-                "uuid": f"{_STPA_REQ_UUID_PREFIX}-{i:04d}00{i}",
+                "uuid": _oscal_uuid5(f"{_STPA_REQ_UUID_PREFIX}-{i:04d}00{i}"),
                 "control-id": ctrl,
                 "description": (
                     f"STPA compiler maps {ctrl} ({iso_router.describe(ctrl)}) to "
@@ -1726,23 +1654,27 @@ def _apply_ssp_patch(
     if not old_version.endswith("+stpa"):
         ssp["system-security-plan"]["metadata"]["version"] = f"{old_version}+stpa"
 
-    # Inject AssurancePosture (v3.1.5 Phase 1.2)
+    # Inject AssurancePosture as schema-compliant metadata.props (v3.1.5 Phase 1.2)
     # Lazy import to avoid Layer 1 → Layer 3 boundary violation (Gate G3)
-    from src.compliance_bridge.types import AssurancePosture
+    from src.compliance_bridge.types import (
+        AssurancePosture,
+        build_assurance_posture_props,
+    )
 
-    # Convert to dict with mode='json' to ensure enums serialize as strings
-    posture_dict = AssurancePosture().model_dump(mode="json")
-    ssp["system-security-plan"]["metadata"]["assurance-posture"] = posture_dict
+    ssp["system-security-plan"]["metadata"].pop("assurance-posture", None)
+    ssp["system-security-plan"]["metadata"].pop("jurisdiction-disclosure", None)
+    posture_props = build_assurance_posture_props(AssurancePosture())
+    replaced_prop_names = {p["name"] for p in posture_props} | {
+        "customer_responsibility_tier3_ledger_apis"
+    }
 
     # Inject Tier-3 commercial retail-banking ledger API customer-responsibility statement (§6 Step 6f)
-    meta_props: list[dict[str, Any]] = list(
-        ssp["system-security-plan"]["metadata"].get("props") or []
-    )
-    meta_props = [
+    meta_props: list[dict[str, Any]] = [
         p
-        for p in meta_props
-        if p.get("name") != "customer_responsibility_tier3_ledger_apis"
+        for p in (ssp["system-security-plan"]["metadata"].get("props") or [])
+        if p.get("name") not in replaced_prop_names
     ]
+    meta_props.extend(posture_props)
     meta_props.append(
         {
             "name": "customer_responsibility_tier3_ledger_apis",

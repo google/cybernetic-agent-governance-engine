@@ -19,24 +19,26 @@
 #
 # Status: STUB — full EU AI Act control catalog to be implemented
 # Reference: Regulation (EU) 2024/1689 of the European Parliament
-oscal-version: "1.0.4"
 profile:
-  uuid: "eu-ai-act-profile-stub-001"
+  uuid: 8a1a19bd-417f-5a4c-b264-2f759ca33ebb
   metadata:
-    title: "EU AI Act (Reg 2024/1689) + GDPR Compliance Profile"
-    version: "0.1.0-stub"
-    oscal-version: "1.0.4"
-    remarks: |
-      STUB PROFILE — EU AI Act control catalog not yet fully implemented.
+    title: EU AI Act (Reg 2024/1689) + GDPR Compliance Profile
+    last-modified: '2026-12-21T00:20:46Z'
+    version: 0.1.0-stub
+    oscal-version: 1.0.4
+    remarks: 'STUB PROFILE — EU AI Act control catalog not yet fully implemented.
+
       This profile covers EU_ECB deployments only (CAGE_DEPLOYMENT_REGION=EU_ECB).
+
       Key frameworks: EU AI Act Reg 2024/1689, GDPR Art. 44, DORA Art. 10.
+
+      '
   imports:
-    - href: ""
-      include-all: {}
-  modify:
-    set-parameters: []
+  - href: '#43aca2d7-335e-5eae-8753-e550b56dc286'
+    include-all: {}
   back-matter:
     resources:
-      - uuid: "eu-ai-act-catalog-stub"
-        title: "EU AI Act (Reg 2024/1689) Control Catalog Stub"
-        description: "Placeholder back-matter resource referenced by this stub profile until the full EU AI Act OSCAL catalog is authored."
+    - uuid: 43aca2d7-335e-5eae-8753-e550b56dc286
+      title: EU AI Act (Reg 2024/1689) Control Catalog Stub
+      description: Placeholder back-matter resource referenced by this stub profile
+        until the full EU AI Act OSCAL catalog is authored.

@@ -601,21 +601,21 @@ async def test_external_data_wheel_loads_without_import_surfaces_disclosure_and_
     assert env_disc["endorsement"]["legal_warranty"] is False
 
     ssp_meta = _build_metadata(EXT_REGION)
-    assert ssp_meta["jurisdiction-disclosure"]["trust_tier"] == "external"
-    assert ssp_meta["jurisdiction-disclosure"]["endorsement"]["legal_warranty"] is False
-    assert any(
-        p["name"] == "jurisdiction_endorsement_level"
-        and p["value"] == "unendorsed_third_party"
-        for p in ssp_meta["props"]
-    )
+    assert "assurance-posture" not in ssp_meta
+    assert "jurisdiction-disclosure" not in ssp_meta
+    ssp_props = {p["name"]: p["value"] for p in ssp_meta["props"]}
+    assert ssp_props["jurisdiction_trust_tier"] == "external"
+    assert ssp_props["jurisdiction_endorsement_legal_warranty"] == "false"
+    assert ssp_props["jurisdiction_endorsement_level"] == "unendorsed_third_party"
     sar = build_oscal_assessment_results(
         [OscalFinding(control_id="A.5.2", result="PASS", finding_id="f-ext-1")],
         audit_id="audit-ext-1",
     )
-    assert (
-        sar["assessment-results"]["metadata"]["jurisdiction-disclosure"]["trust_tier"]
-        == "external"
-    )
+    sar_meta = sar["assessment-results"]["metadata"]
+    assert "assurance-posture" not in sar_meta
+    assert "jurisdiction-disclosure" not in sar_meta
+    sar_props = {p["name"]: p["value"] for p in sar_meta["props"]}
+    assert sar_props["jurisdiction_trust_tier"] == "external"
     assert EXT_IMPORT_PKG not in sys.modules
 
 

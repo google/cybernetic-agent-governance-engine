@@ -562,12 +562,14 @@ def test_update_baseline_only_lowers(
     capsys.readouterr()
     assert _run(root, TABLES_DIR) == 1
     assert "--update-baseline" in capsys.readouterr().err
-    assert _run(root, TABLES_DIR, "--update-baseline") == 0
+    assert _run(root, TABLES_DIR, "--update-baseline") == 1
+    assert _run(root, TABLES_DIR, "--update-baseline", "--reason", "too short") == 1
+    assert _run(root, TABLES_DIR, "--update-baseline", "--reason", REASON) == 0
     assert _run(root, TABLES_DIR) == 0
     state, err = gate.read_baseline(root / "baseline.json")
     assert err is None and state is not None and state.total == 1
     (root / "docs" / "a.md").write_text(BAD_A + BAD_B, encoding="utf-8")
-    assert _run(root, TABLES_DIR, "--update-baseline") == 1
+    assert _run(root, TABLES_DIR, "--update-baseline", "--reason", REASON) == 1
     state, _ = gate.read_baseline(root / "baseline.json")
     assert state is not None and state.total == 1
 

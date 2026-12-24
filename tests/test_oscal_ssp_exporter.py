@@ -173,7 +173,7 @@ system-security-plan:
     implemented-requirements:
       - uuid: "existing-req-0001"
         control-id: "ac-2"
-        description: "An existing requirement"
+        remarks: "An existing requirement"
         props:
           - name: implementation-status
             value: "implemented"
@@ -237,7 +237,8 @@ class TestGenerateSspPatch:
         block = generate_ssp_patch(minimal_cs)
         assert "uuid" in block
         assert "control-id" in block
-        assert "description" in block
+        assert "remarks" in block
+        assert "description" not in block
         assert "props" in block
         assert "by-components" in block
 
@@ -249,7 +250,7 @@ class TestGenerateSspPatch:
         self, minimal_cs: ControlStructureModel
     ) -> None:
         block = generate_ssp_patch(minimal_cs)
-        assert "Exporter Test" in block["description"]
+        assert "Exporter Test" in block["remarks"]
 
     def test_uca_count_in_props(self, minimal_cs: ControlStructureModel) -> None:
         block = generate_ssp_patch(minimal_cs)
@@ -275,7 +276,7 @@ class TestGenerateSspPatch:
         block = generate_ssp_patch(minimal_cs)
         props = {p["name"]: p["value"] for p in block["props"]}
         assert "artifact-nemo" not in props
-        assert _NEMO_ARTIFACT not in block["description"]
+        assert _NEMO_ARTIFACT not in block["remarks"]
         for entry in block["by-components"]:
             assert _NEMO_ARTIFACT not in entry["description"]
 
@@ -285,7 +286,7 @@ class TestGenerateSspPatch:
         block = generate_ssp_patch(nemo_cs)
         props = {p["name"]: p["value"] for p in block["props"]}
         assert props["artifact-nemo"] == _NEMO_ARTIFACT
-        assert f"{_NEMO_ARTIFACT}     (NeMo Colang — 1 UCAs)" in block["description"]
+        assert f"{_NEMO_ARTIFACT}     (NeMo Colang — 1 UCAs)" in block["remarks"]
         assert all(_NEMO_ARTIFACT in e["description"] for e in block["by-components"])
 
     def test_by_components_non_empty(self, minimal_cs: ControlStructureModel) -> None:
@@ -1031,7 +1032,7 @@ class TestUcaMappings:
         prefix = f"→ {framework_id}:"
         lines = [
             line.strip()
-            for line in sa11["description"].splitlines()
+            for line in sa11["remarks"].splitlines()
             if line.strip().startswith(prefix)
         ]
         assert lines
@@ -1047,7 +1048,7 @@ class TestUcaMappings:
         nist_mappings = FrameworkRouter.get("NIST").uca_mappings
         assert nist_mappings, "NIST UCA mappings must be non-empty"
         for ctrl in {c for ucas in nist_mappings.values() for c in ucas}:
-            assert ctrl in sa11["description"], (
+            assert ctrl in sa11["remarks"], (
                 f"Mapped NIST control {ctrl!r} missing from committed SA-11 narrative"
             )
 
@@ -1092,7 +1093,7 @@ class TestFtraTelemetryToOscalTraceability:
         lists implemented requirements for:
         (a) Deterministic Input Screening and PII Redaction component
             (3d19fa63-7253-4563-b757-23c89ea461ce, sp800-53-component-definition.yaml)
-        (b) FTRA Irreversibility Classifier component (ftra0001-4e47-bbc8-irreversibility01)
+        (b) FTRA Irreversibility Classifier component (d67ff4f6-609a-5024-abbb-aa50c210dedd)
 
         This multi-component control implementation demonstrates defense-in-depth:
         - Input screening: Presidio PII redaction and the Stage 1 keyword scan
@@ -1247,16 +1248,16 @@ class TestPhaseEPlatformNarratives:
 
         # Verify SC-7 mentions Cilium
         sc7_req = next(r for r in impl_reqs if r["control-id"] == "sc-7")
-        assert "Cilium" in sc7_req["description"]
+        assert "Cilium" in sc7_req["remarks"]
 
         # Verify SC-8 mentions Linkerd
         sc8_req = next(r for r in impl_reqs if r["control-id"] == "sc-8")
-        assert "Linkerd" in sc8_req["description"]
+        assert "Linkerd" in sc8_req["remarks"]
 
         # Verify SC-39 mentions GKE Pod Security Standards and gVisor sandboxing (and not retired GEAP Agent Runtime)
         sc39_req = next(r for r in impl_reqs if r["control-id"] == "sc-39")
-        assert "gvisor" in sc39_req["description"].lower()
-        assert "GEAP Agent Runtime" not in sc39_req["description"]
+        assert "gvisor" in sc39_req["remarks"].lower()
+        assert "GEAP Agent Runtime" not in sc39_req["remarks"]
 
 
 # ---------------------------------------------------------------------------
@@ -1302,7 +1303,7 @@ class TestRegionalSspExportAndCheck:
                 f"{ssp_path.name} missing _STPA_IMPL_UUID ({_STPA_IMPL_MARKER})"
             )
             assert stpa_block["control-id"] == "sa-11"
-            assert expected_marker in stpa_block["description"]
+            assert expected_marker in stpa_block["remarks"]
             props = {p["name"]: p["value"] for p in stpa_block.get("props", [])}
             assert expected_fw in props.get("target-framework", "")
             assert props.get("uca-count") == "12"
@@ -1494,7 +1495,7 @@ class TestServerBoundAndAdvisoryOscalExport:
         props = {p["name"]: p["value"] for p in block["props"]}
         assert props["enforcing-uca-count"] == "6"
         assert props["advisory-uca-count"] == "6"
-        assert "config/opa/generated_stpa_policy.rego" not in block["description"]
+        assert "config/opa/generated_stpa_policy.rego" not in block["remarks"]
         controls = FrameworkRouter.get("NIST").all_controls(
             full_cs.unsafe_control_actions
         )
@@ -1539,7 +1540,7 @@ class TestServerBoundAndAdvisoryOscalExport:
         assert props["enforcing-uca-count"] == "0"
         assert props["advisory-uca-count"] == "1"
         assert props["implementation-status"] == "planned"
-        assert "[unregistered server_bound — planned]" in block["description"]
+        assert "[unregistered server_bound — planned]" in block["remarks"]
         for bc in block["by-components"]:
             assert bc["implementation-status"]["state"] == "planned"
 
@@ -1729,7 +1730,7 @@ class TestNarrativeSources:
                 {
                     "nodes": {
                         "existing-req-0001": {
-                            "description": "Restated.",
+                            "remarks": "Restated.",
                             "props": [
                                 {"name": "implementation-status", "value": "partial"}
                             ],
@@ -1742,7 +1743,7 @@ class TestNarrativeSources:
         req = yaml.safe_load(ssp_file.read_text())["system-security-plan"][
             "control-implementation"
         ]["implemented-requirements"][0]
-        assert req["description"] == "Restated."
+        assert req["remarks"] == "Restated."
         assert req["props"] == [{"name": "implementation-status", "value": "partial"}]
 
     def test_platform_block_cannot_be_overridden(self, tmp_path: Path) -> None:

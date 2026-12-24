@@ -28,15 +28,19 @@ on:
       - 'src/**'
       - 'infra/**'
       - 'compliance/lula/**'
+      - 'compliance/oscal/**'
       - 'packages/**'
       - 'config/jurisdictions*'
+      - '.github/workflows/lula-validate.yml'
   pull_request:
     paths:
       - 'src/**'
       - 'infra/**'
       - 'compliance/lula/**'
+      - 'compliance/oscal/**'
       - 'packages/**'
       - 'config/jurisdictions*'
+      - '.github/workflows/lula-validate.yml'
 
 # Default least-privilege permissions for every job in this workflow.
 permissions:
@@ -63,6 +67,59 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --locked --only-group dev
+
+      - name: Install pinned Lula CLI (v0.16.0)
+        run: |
+          LULA_VERSION="0.16.0"
+          LULA_SHA256="5581257b6d0bf446e0a6ca3598de1697565f343f40e73055d0320a11d3a8c25e"
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 5 --retry-connrefused \
+            -o "${RUNNER_TEMP}/lula" \
+            "https://github.com/defenseunicorns-labs/lula1/releases/download/v${LULA_VERSION}/lula_v${LULA_VERSION}_Linux_amd64"
+          echo "${LULA_SHA256}  ${RUNNER_TEMP}/lula" | sha256sum -c -
+          chmod 0755 "${RUNNER_TEMP}/lula"
+          sudo mv "${RUNNER_TEMP}/lula" /usr/local/bin/lula
+          lula version
+
+      - name: Validate OSCAL schemas and Lula manifests with lula tools lint
+        run: |
+          uv run --no-sync python - << 'EOF'
+          import glob
+          import pathlib
+          import subprocess
+          import sys
+          import tempfile
+          import yaml
+
+          oscal_files = [
+              "compliance/oscal/component-definition.yaml",
+              "compliance/oscal/sp800-53-component-definition.yaml",
+              "compliance/oscal/common-controls-catalog.yaml",
+              "compliance/oscal/components/cage_client_sdk.yaml",
+              *sorted(glob.glob("packages/cage-jurisdiction-*/src/*/data/oscal/*.yaml")),
+          ]
+          lula_files = sorted([
+              *glob.glob("compliance/lula/lula-validation-*.yaml"),
+              *glob.glob("packages/cage-jurisdiction-*/src/*/data/lula/lula-validation-*.yaml"),
+          ])
+          targets = oscal_files + lula_files
+          assert len(oscal_files) == 10, f"Expected 10 OSCAL documents, found {len(oscal_files)}: {oscal_files}"
+          assert len(lula_files) == 34, f"Expected 34 Lula manifests, found {len(lula_files)}: {lula_files}"
+
+          with tempfile.TemporaryDirectory() as tmpdir:
+              result_path = pathlib.Path(tmpdir) / "lula-lint-results.yaml"
+              subprocess.run(
+                  ["lula", "tools", "lint", "-l", "warn", "-f", ",".join(targets), "-r", str(result_path)],
+                  check=True,
+              )
+              report = yaml.safe_load(result_path.read_text(encoding="utf-8"))
+          results = report.get("results", []) if isinstance(report, dict) else []
+          assert len(results) == len(targets), f"Expected {len(targets)} lint results, got {len(results)}"
+          invalid = [r for r in results if not r.get("valid", False)]
+          if invalid:
+              print(f"ERROR: {len(invalid)} invalid OSCAL/Lula document(s): {invalid}", file=sys.stderr)
+              sys.exit(1)
+          print(f"OK: lula tools lint validated {len(results)}/{len(targets)} OSCAL/Lula documents.")
+          EOF
 
       - name: Validate Lula manifest structure and POAM alignment
         run: |

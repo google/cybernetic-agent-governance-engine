@@ -36,7 +36,7 @@ def test_committed_census_passes_validation_and_counts() -> None:
     assert errors == [], f"Unexpected census validation errors: {errors}"
 
     assert (
-        "components/cage_client_sdk.yaml#1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d"
+        "components/cage_client_sdk.yaml#b9d11ef8-e661-5317-949b-e1b73bf107c8"
         in extracted
     )
     assert len(extracted) == 215
@@ -469,14 +469,14 @@ def test_poam_2026_260_workstream_b_opa_sc4_ac3_restated() -> None:
     extracted = census_mod.extract_all_oscal_claims(oscal_dir)
 
     target_ids = (
-        "system-security-plan.yaml#g7000002-0000-4000-8000-000000000002",
-        "system-security-plan.yaml#h8000002-0000-4000-8000-000000000002",
-        "system-security-plan.yaml#g7000012-0000-4000-8000-000000000012",
+        "system-security-plan.yaml#d3f75668-c5b0-5b10-8216-30688efb2712",
+        "system-security-plan.yaml#48188945-d64f-54d6-bf5e-6752b67058d2",
+        "system-security-plan.yaml#8462c6dc-73a3-54f6-ae5c-4cf0faac2814",
         "sp800-53-component-definition.yaml#12e40b44-a5eb-4e0d-b319-42bab7d5d10a",
         "sp800-53-component-definition.yaml#d3a6a007-74a4-4c0f-b2ba-d68bb2c395ff",
         "sp800-53-component-definition.yaml#f919c0a0-f04d-4925-8605-6a759f9ee94e",
         "component-definition.yaml#b8c9d0e1-f2a3-4567-bcde-678901234567",
-        "component-definition.yaml#b8c9d0e1-f2a3-4567-bcde-us-fed-sc4-01",
+        "component-definition.yaml#92f47fb2-64f0-5b91-b619-06953ac5058e",
     )
     stale_phrases = (
         "opa-compliance-status",
@@ -511,23 +511,23 @@ def test_poam_2026_277_nonholding_oscal_claims_restated() -> None:
     by_id = {row["id"]: row for row in census_rows}
     extracted = census_mod.extract_all_oscal_claims(oscal_dir)
     restated_ids = (
-        "system-security-plan.yaml#g7000003-0000-4000-8000-000000000003",
-        "system-security-plan.yaml#h8000003-0000-4000-8000-000000000003",
-        "system-security-plan.yaml#h8000003-0000-4000-8000-000000000004",
-        "system-security-plan.yaml#g7000004-0000-4000-8000-000000000004",
-        "system-security-plan.yaml#h8000004-0000-4000-8000-000000000005",
-        "system-security-plan.yaml#g7000005-0000-4000-8000-000000000005",
-        "system-security-plan.yaml#g7000006-0000-4000-8000-000000000006",
-        "system-security-plan.yaml#h8000006-0000-4000-8000-000000000007",
-        "system-security-plan.yaml#g7000007-0000-4000-8000-000000000007",
-        "system-security-plan.yaml#g7000008-0000-4000-8000-000000000008",
-        "component-definition.yaml#d4e5f6a7-b8c9-0123-defa-234567890123",
-        "component-definition.yaml#e5f6a7b8-c9d0-1234-efab-345678901234",
-        "component-definition.yaml#aarm2026-v3-confused-deputy",
-        "component-definition.yaml#aarm2026-v4-cross-agent",
-        "component-definition.yaml#tqp007-req-0001-0000-0000-000000000001",
-        "component-definition.yaml#b31c7a0f-6d4e-7b11-0e5c-f63b9a0d1e4b",
-        "component-definition.yaml#b6b7-req-a84-cer-00001111",
+        "system-security-plan.yaml#f39cafd3-2f2f-5d75-96ab-e9bfb35a2df7",
+        "system-security-plan.yaml#97b8a13e-8dbe-587c-a8e6-35081aa0330a",
+        "system-security-plan.yaml#a174b8e7-e0b4-5323-b603-6fa74c4d2ef5",
+        "system-security-plan.yaml#466baa77-e877-502a-93da-45756482cc5d",
+        "system-security-plan.yaml#ab2aaebe-8043-5bec-8b06-768e85c6a8dc",
+        "system-security-plan.yaml#23ba7bd8-420e-578b-8b3e-8e435934bb5b",
+        "system-security-plan.yaml#abcd055f-25ce-51c6-a0d4-03316cbc9a70",
+        "system-security-plan.yaml#d344229c-0702-570b-bf00-0816c31c1c4f",
+        "system-security-plan.yaml#97f923e9-0fd5-5043-a948-9441f59113d5",
+        "system-security-plan.yaml#6087ab9f-327b-5e03-b1e9-44bf15e6dfe5",
+        "component-definition.yaml#963611ca-1d5a-56a1-9d8b-957ecb99d038",
+        "component-definition.yaml#0bedb8ee-0df3-5f2e-9208-979cfb75dc7a",
+        "component-definition.yaml#e64864d0-d4f4-54b8-859c-70d9250bdf5d",
+        "component-definition.yaml#42a30303-f10f-503a-8546-04878cab0d86",
+        "component-definition.yaml#afd3dd7b-5312-5065-bb52-21ee9d0489f2",
+        "component-definition.yaml#eb36ab59-f346-55cc-a806-59d7a998512e",
+        "component-definition.yaml#afc6021c-e167-593b-8b10-10b94fc6c3cb",
     )
     stale_phrases = (
         "nist.control_id",

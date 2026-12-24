@@ -28,12 +28,12 @@ The Cybernetic Agent Governance Engine (CAGE) splits its internal control framew
 
 | System Layer | Component / Routine | Governing Framework | CAGE Control ID | Census Claim ID | Technical Artifact |
 | --- | --- | --- | --- | --- | --- |
-| **Autonomous Engine** | LLM Routers & Execution Trust Thresholds | **ISO/IEC 42001 §A.5.2** (AI Management System) | `CTRL_AGT_001` | `component-definition.yaml#d4e5f6a7-b8c9-0123-defa-234567890123` (partially-implemented) | `src/gateway/governance/governor/governor.py` |
-| **Autonomous Engine** | LangGraph SAGA WAL Router + Atomic Rollback Patterns | **ISO/IEC 42001 §A.8.4** | `CTRL_WAL_002` | `component-definition.yaml#d4000099-stpa-4000-8000-0000000` (partially-implemented) | `src/cage_finance/stpa/saga_nodes.py` |
+| **Autonomous Engine** | LLM Routers & Execution Trust Thresholds | **ISO/IEC 42001 §A.5.2** (AI Management System) | `CTRL_AGT_001` | `component-definition.yaml#963611ca-1d5a-56a1-9d8b-957ecb99d038` (partially-implemented) | `src/gateway/governance/governor/governor.py` |
+| **Autonomous Engine** | LangGraph SAGA WAL Router + Atomic Rollback Patterns | **ISO/IEC 42001 §A.8.4** | `CTRL_WAL_002` | `component-definition.yaml#b4b1fc60-fc34-5b38-936b-b9a604414d32` (partially-implemented) | `src/cage_finance/stpa/saga_nodes.py` |
 | **Autonomous Engine** | DoWhy Live Telemetry Placebo Simulation (50-run loop) | **ISO/IEC 42001 §A.9.4** | `CTRL_TEL_003` | `sp800-53-component-definition.yaml#6020e394-0647-480b-b9e5-2f05b6cb360c` (partially-implemented) | `src/gateway/governance/causal/gatekeeper.py` |
-| **AARM Primitives** | Cryptographic Hash-Chained Context Accumulator | **CSA AARM-V1** · **ISO/IEC 42001 §A.5.3** | `CTRL_CTX_007` | `component-definition.yaml#aarm2026-v1-memory-poisoning` (partially-implemented) | `src/compliance_bridge/context_accumulator.py` |
-| **AARM Primitives** | DEFER State Machine (Confidence-Starvation Boundary) | **CSA AARM-V7** · **ISO/IEC 42001 §A.8.4** | `CTRL_DFR_008` | `component-definition.yaml#aarm2026-v7-context-overflow` (partially-implemented) | `src/gateway/governance/defer_queue.py` |
-| **AARM Primitives** | 11-Vector AARM Threat Conformance Report | **CSA AARM v1.0** | `CTRL_AARM_009` | `component-definition.yaml#aarm2026-v2-goal-hijacking` (partially-implemented) | `src/compliance_bridge/aarm_mapper.py` |
+| **AARM Primitives** | Cryptographic Hash-Chained Context Accumulator | **CSA AARM-V1** · **ISO/IEC 42001 §A.5.3** | `CTRL_CTX_007` | `component-definition.yaml#54928a9a-d237-5756-a5d2-a738342e88e5` (partially-implemented) | `src/compliance_bridge/context_accumulator.py` |
+| **AARM Primitives** | DEFER State Machine (Confidence-Starvation Boundary) | **CSA AARM-V7** · **ISO/IEC 42001 §A.8.4** | `CTRL_DFR_008` | `component-definition.yaml#7c21b184-d805-5015-9e83-600eecc14001` (partially-implemented) | `src/gateway/governance/defer_queue.py` |
+| **AARM Primitives** | 11-Vector AARM Threat Conformance Report | **CSA AARM v1.0** | `CTRL_AARM_009` | `component-definition.yaml#4cf656c8-4f84-50d4-bd2d-ccdd6d40c455` (partially-implemented) | `src/compliance_bridge/aarm_mapper.py` |
 | **Security Gates** | Open Policy Agent (OPA) Guardrail & Constraints | **ISO/IEC 42001 §A.6.1** (Enterprise Policy) | `CTRL_OPA_005` | `component-definition.yaml#b8c9d0e1-f2a3-4567-bcde-678901234567` | `src/gateway/governance/governor/stages/opa.py` |
 
 ### 1.2 US_FED Only Controls (NIST SP 800-53 / SR 26-2)
@@ -44,7 +44,7 @@ The Cybernetic Agent Governance Engine (CAGE) splits its internal control framew
 | --- | --- | --- | --- | --- | --- |
 | **Statistical Code** | Control Barrier Function ($h(x)$ formula & $\gamma$ decay) | **SR 26-2 §IV.B** (Model Risk Management) | `CTRL_MRM_004` | `sp800-53-component-definition.yaml#42c2150e-0256-4ef0-b49b-8a7ee847f9cc` (partially-implemented) | `src/gateway/governance/safety/cbf_engine.py` |
 | **Statistical Code** | DoWhy Causal Inference Model Graph & Regression Coefficients | **SR 26-2 §IV.B** (Model Risk Management) | `CTRL_MRM_004` | `sp800-53-component-definition.yaml#6020e394-0647-480b-b9e5-2f05b6cb360c` (partially-implemented) | `src/gateway/governance/causal/gatekeeper.py` |
-| **Infrastructure** | GKE Clusters, Workload Identity, Pod Networking | **NIST RMF (SP 800-37)** · **FedRAMP HIGH** | *Out of Code Scope* | `system-security-plan.yaml#g7000001-0000-4000-8000-000000000001` (partially-implemented) | `infra/modules/gcp_gke_cluster/` |
+| **Infrastructure** | GKE Clusters, Workload Identity, Pod Networking | **NIST RMF (SP 800-37)** · **FedRAMP HIGH** | *Out of Code Scope* | `system-security-plan.yaml#8f726f1a-54a5-56fe-9e6d-0c9dce82d199` (partially-implemented) | `infra/modules/gcp_gke_cluster/` |
 
 > **Note:** SR 26-2 has no legal force outside the US Federal Reserve system. The `EU_ECB_BASELINE.json` and `APAC_MAS_BASELINE.json` profiles suppress SR 26-2 telemetry via the `_NO_LEGAL_FORCE_MARKER` sentinel (see docs/compliance/cross-region/JURISDICTIONAL_SEPARATION_ANALYSIS.md).
 
@@ -54,9 +54,9 @@ The Cybernetic Agent Governance Engine (CAGE) splits its internal control framew
 
 | System Layer | Component / Routine | Governing Framework | CAGE Control ID | Census Claim ID | Technical Artifact |
 | --- | --- | --- | --- | --- | --- |
-| **Autonomous Engine** | `fria` tier — Fundamental Rights Impact Assessment (FRIA) currency + provider validation (phase 1, after `causal`) | **EU AI Act Art. 27** | `CTRL_FRIA_006` | `system-security-plan-eu-ecb.yaml#eu-ecb-req-0004-4000-8000-000000000004` | `packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py` |
-| **Autonomous Engine** | LangGraph SAGA WAL Router (DORA operational resilience) | **DORA Article 12** | `CTRL_WAL_002` | `component-definition.yaml#d4000099-stpa-4000-8000-0000000` (partially-implemented) | `src/cage_finance/stpa/saga_nodes.py` |
-| **Autonomous Engine** | DoWhy Live Telemetry (DORA ICT continuity; compliance-bridge endpoint open under `EU-DORA-001`) | **DORA Article 10** | `CTRL_TEL_003` | `system-security-plan-eu-ecb.yaml#eu-ecb-req-0003-4000-8000-000000000003` | `src/gateway/governance/causal/gatekeeper.py` |
+| **Autonomous Engine** | `fria` tier — Fundamental Rights Impact Assessment (FRIA) currency + provider validation (phase 1, after `causal`) | **EU AI Act Art. 27** | `CTRL_FRIA_006` | `system-security-plan-eu-ecb.yaml#c62575e7-4483-56b1-9116-e9906224eebb` | `packages/cage-jurisdiction-eu-ecb/src/cage_jurisdiction_eu_ecb/fria_tier.py` |
+| **Autonomous Engine** | LangGraph SAGA WAL Router (DORA operational resilience) | **DORA Article 12** | `CTRL_WAL_002` | `component-definition.yaml#b4b1fc60-fc34-5b38-936b-b9a604414d32` (partially-implemented) | `src/cage_finance/stpa/saga_nodes.py` |
+| **Autonomous Engine** | DoWhy Live Telemetry (DORA ICT continuity; compliance-bridge endpoint open under `EU-DORA-001`) | **DORA Article 10** | `CTRL_TEL_003` | `system-security-plan-eu-ecb.yaml#2122ef84-b364-5a1d-b6b2-ca1c9ec66218` | `src/gateway/governance/causal/gatekeeper.py` |
 
 ### 1.4 APAC_MAS Only Controls (MAS FEAT / MAS Notice 655 / MAS TRM)
 
@@ -64,8 +64,8 @@ The Cybernetic Agent Governance Engine (CAGE) splits its internal control framew
 
 | System Layer | Component / Routine | Governing Framework | CAGE Control ID | Census Claim ID | Technical Artifact |
 | --- | --- | --- | --- | --- | --- |
-| **Statistical Code** | Control Barrier Function (MAS FEAT fairness boundary) | **MAS FEAT Principles** | `CTRL_MRM_004` | `system-security-plan-apac-mas.yaml#h8000099-stpa-4000-8000-compiler00001` | `src/gateway/governance/safety/cbf_engine.py` |
-| **Statistical Code** | DoWhy Causal Inference (MAS FEAT accountability) | **MAS FEAT Principles** | `CTRL_MRM_004` | `system-security-plan-apac-mas.yaml#h8000099-stpa-4000-8000-compiler00000` | `src/gateway/governance/causal/gatekeeper.py` |
+| **Statistical Code** | Control Barrier Function (MAS FEAT fairness boundary) | **MAS FEAT Principles** | `CTRL_MRM_004` | `system-security-plan-apac-mas.yaml#bc8dee4b-8ef8-576c-ae08-b8c07fad3b3f` | `src/gateway/governance/safety/cbf_engine.py` |
+| **Statistical Code** | DoWhy Causal Inference (MAS FEAT accountability) | **MAS FEAT Principles** | `CTRL_MRM_004` | `system-security-plan-apac-mas.yaml#f0a0df85-26f0-5998-9c8d-b2f6d61b0e03` | `src/gateway/governance/causal/gatekeeper.py` |
 
 ### 1.5 Summary Mapping for Examiners
 
@@ -271,7 +271,7 @@ Full STPA hazard analysis (UCAs 1–9, Saga pattern, FiscalLimitGuard): [`docs/s
 
 ### G. NIST AI 600-1 Generative AI Risk Management (Universal Runtime Controls; `US_FED` SSP / Lula Packaging)
 *   **Status:** Phase 0 Scaffolding Complete (2026-06-15). Full assertions target Phase 2–3 per [`docs/compliance/us_fed/AI_600_1_IMPLEMENTATION_PLAN.md`](docs/compliance/us_fed/AI_600_1_IMPLEMENTATION_PLAN.md).
-*   **Jurisdiction:** Implemented runtime controls (§2.1 CBRN, §2.2 confabulation, §2.4 PII sanitization, §2.7 HITL/DEFER, §2.9 prompt injection) execute across **all deployment regions** (`US_FED`, `EU_ECB`, `APAC_MAS`), matching [`docs/POAM.md`](docs/POAM.md); their five Lula placeholders and OSCAL SSP claims (`g7000021`–`g7000025`) remain packaged under `packages/cage-jurisdiction-us-fed/`.
+*   **Jurisdiction:** Implemented runtime controls (§2.1 CBRN, §2.2 confabulation, §2.4 PII sanitization, §2.7 HITL/DEFER, §2.9 prompt injection) execute across **all deployment regions** (`US_FED`, `EU_ECB`, `APAC_MAS`), matching [`docs/POAM.md`](docs/POAM.md); their five Lula placeholders and OSCAL SSP claims (`078dff5b-f53d-5d45-bab5-08c10bcf1760`, `8e8e5d9e-42d6-58fe-8b72-3d468f11d45c`, `c8c5008d-0667-5bf7-80ae-231e5d492c69`, `f34708fe-40a3-5b80-b48c-f01f3500c2ac`, `8704571c-95af-5e69-88d4-059e523b2152`) remain packaged under `packages/cage-jurisdiction-us-fed/`.
 *   **Mechanism:** NIST AI 600-1 ("Artificial Intelligence Risk Management Framework: Generative Artificial Intelligence Profile") defines risk controls specific to generative AI systems. CAGE implements the following AI 600-1 risk domains as runtime controls across all regions, each paired with a `US_FED`-packaged Lula validation stub:
 
     | AI 600-1 Section | Risk Domain | CAGE Implementation | Lula Manifest | POAM |

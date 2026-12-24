@@ -1066,3 +1066,62 @@ def test_cli_jurisdiction_exit_codes_and_stdin(
         )
         == 2
     )
+
+
+def test_oscal_shape_accepts_remarks_and_by_components_narrative() -> None:
+    """OSCAL 1.0.4 SSP implemented-requirements may carry narrative in remarks or by-components[].description."""
+    for variant in ("remarks", "by_components"):
+        bundle = _fresh_vector()
+        reqs = bundle["oscal"]["ssp"]["system-security-plan"]["control-implementation"][
+            "implemented-requirements"
+        ]
+        assert reqs
+        req0 = dict(reqs[0])
+        narrative = str(
+            req0.pop("description", "") or req0.pop("remarks", "") or "narrative"
+        )
+        req0.pop("description", None)
+        req0.pop("remarks", None)
+        if variant == "remarks":
+            req0["remarks"] = narrative
+        else:
+            req0["by-components"] = [
+                {
+                    "component-uuid": "11111111-1111-4111-8111-111111111111",
+                    "description": narrative,
+                }
+            ]
+        reqs[0] = req0
+        _rehash_package_bundle(bundle)
+        report = cc.verify_jurisdiction(
+            bundle,
+            provenance=_jurisdiction_provenance(),
+            inputs=(cc.InputDigest.of_bytes(f"{variant}.json", jcs_bytes(bundle)),),
+        )
+        assert report.conformant is True, [
+            f"{a.assertion_id}: {a.detail}" for a in report.assertions if not a.passed
+        ]
+
+    # Missing all of description, remarks, and non-empty by-components description fails oscal_shape
+    bad = _fresh_vector()
+    req_bad = dict(
+        bad["oscal"]["ssp"]["system-security-plan"]["control-implementation"][
+            "implemented-requirements"
+        ][0]
+    )
+    req_bad.pop("description", None)
+    req_bad.pop("remarks", None)
+    req_bad["by-components"] = [
+        {"component-uuid": "11111111-1111-4111-8111-111111111111", "description": "  "}
+    ]
+    bad["oscal"]["ssp"]["system-security-plan"]["control-implementation"][
+        "implemented-requirements"
+    ][0] = req_bad
+    _rehash_package_bundle(bad)
+    bad_report = cc.verify_jurisdiction(
+        bad,
+        provenance=_jurisdiction_provenance(),
+        inputs=(cc.InputDigest.of_bytes("missing_narrative.json", jcs_bytes(bad)),),
+    )
+    failed = {a.assertion_id for a in bad_report.assertions if not a.passed}
+    assert "oscal_shape" in failed

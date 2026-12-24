@@ -796,6 +796,68 @@ def current_jurisdiction_disclosure(
     return resolve_jurisdiction_disclosure_optional(region, catalog_path=target_catalog)
 
 
+def build_jurisdiction_disclosure_props(
+    disclosure: Mapping[str, Any] | None,
+) -> list[dict[str, str]]:
+    """Serialize a D2 disclosure payload as standard OSCAL ``metadata.props`` entries."""
+    if disclosure is None:
+        return []
+    ns = "https://cage.laah.cybernetics.dev/ns/oscal"
+    prov = disclosure["provenance"]
+    att = disclosure["attestation"]
+    end = disclosure["endorsement"]
+    return [
+        {
+            "name": "jurisdiction_trust_tier",
+            "ns": ns,
+            "value": str(disclosure["trust_tier"]),
+            "class": "jurisdiction-disclosure",
+        },
+        {
+            "name": "jurisdiction_provenance_author",
+            "ns": ns,
+            "value": str(prov["author"]),
+            "class": "jurisdiction-disclosure",
+        },
+        {
+            "name": "jurisdiction_provenance_publisher",
+            "ns": ns,
+            "value": str(prov["publisher"]),
+            "class": "jurisdiction-disclosure",
+        },
+        {
+            "name": "jurisdiction_maintainer_standing",
+            "ns": ns,
+            "value": str(prov["maintainer_standing"]),
+            "class": "jurisdiction-disclosure",
+        },
+        {
+            "name": "jurisdiction_attestation_mode",
+            "ns": ns,
+            "value": str(att["mode"]),
+            "class": "jurisdiction-disclosure",
+        },
+        {
+            "name": "jurisdiction_attestation_evidence_basis",
+            "ns": ns,
+            "value": str(att["evidence_basis"]),
+            "class": "jurisdiction-disclosure",
+        },
+        {
+            "name": "jurisdiction_endorsement_level",
+            "ns": ns,
+            "value": str(end["level"]),
+            "class": "jurisdiction-disclosure",
+        },
+        {
+            "name": "jurisdiction_endorsement_legal_warranty",
+            "ns": ns,
+            "value": str(end["legal_warranty"]).lower(),
+            "class": "jurisdiction-disclosure",
+        },
+    ]
+
+
 def _normalize_logical_path(logical_path: str | Path) -> str:
     """Validate and normalize a repo-relative POSIX logical artifact path."""
     raw = (

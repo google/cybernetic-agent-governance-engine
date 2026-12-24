@@ -438,9 +438,17 @@ def links_of(node: dict[str, Any]) -> list[str]:
     ]
 
 
-def text_of(node: dict[str, Any]) -> str:
-    """Return normalized description, statements, and non-status props text."""
-    parts = [str(node.get("description", "") or "")]
+def text_of(node: dict[str, Any], *, include_remarks: bool = False) -> str:
+    """Return normalized description, statements, and non-status props text.
+
+    OSCAL 1.0.4 forbids ``description`` on SSP ``implemented-requirement`` nodes,
+    so ``include_remarks=True`` falls back to ``remarks`` when ``description`` is
+    absent while keeping all component-definition hashes unchanged.
+    """
+    raw_desc = node.get("description")
+    if not raw_desc and include_remarks:
+        raw_desc = node.get("remarks")
+    parts = [str(raw_desc or "")]
     for st in node.get("statements", []) or []:
         if isinstance(st, dict):
             parts.append(str(st.get("description", "") or ""))
@@ -482,7 +490,7 @@ def extract_ssp(
         cid = req.get("control-id")
         rstat = status_of(req)
         ruuid = req.get("uuid")
-        rtext = text_of(req)
+        rtext = text_of(req, include_remarks=True)
         rlinks = links_of(req)
         out.append(
             {
@@ -538,9 +546,16 @@ def extract_generic(
                 if "control-implementations" in node
                 else comp
             )
-            if "control-id" in node and ("description" in node or "statements" in node):
+            if "control-id" in node and (
+                "description" in node
+                or "statements" in node
+                or (file_key == "stpa_compiler_ssp_patch.yaml" and "remarks" in node)
+            ):
                 uid = node.get("uuid") or f"path:{trail}"
-                ntext = text_of(node)
+                ntext = text_of(
+                    node,
+                    include_remarks=(file_key == "stpa_compiler_ssp_patch.yaml"),
+                )
                 nlinks = links_of(node)
                 out.append(
                     {
@@ -1396,16 +1411,16 @@ def render_register_markdown(rows: list[dict[str, Any]]) -> str:
     )
     lines.append("|---|---|---|---|---|---|")
     lines.append(
-        f"| **`POAM-2026-011`** | `SC-8` | `2026-08-27` ([`docs/POAM.md:L178`](../POAM.md#L178)) | **Dead-code closure** (mechanism exists in `src/`; nothing in production calls it) | `component-definition.yaml#tls-req-2026-0827-sc8-us-fed-001` | Closed on `create_hardened_client_context()` ([`tls_context.py:L35`]({rel_root}/src/gateway/infrastructure/tls_context.py#L35)) and [`test_tls_enforcement.py`]({rel_root}/tests/test_tls_enforcement.py). Zero production call sites in `src/` call `create_hardened_client_context()`, and the cited commit `c8d66189…` resolves nowhere (`POAM-2026-119`, `F-104`). |"
+        f"| **`POAM-2026-011`** | `SC-8` | `2026-08-27` ([`docs/POAM.md:L178`](../POAM.md#L178)) | **Dead-code closure** (mechanism exists in `src/`; nothing in production calls it) | `component-definition.yaml#9a54f2ba-2c57-507f-9f66-1dc037d252bb` | Closed on `create_hardened_client_context()` ([`tls_context.py:L35`]({rel_root}/src/gateway/infrastructure/tls_context.py#L35)) and [`test_tls_enforcement.py`]({rel_root}/tests/test_tls_enforcement.py). Zero production call sites in `src/` call `create_hardened_client_context()`, and the cited commit `c8d66189…` resolves nowhere (`POAM-2026-119`, `F-104`). |"
     )
     lines.append(
-        f"| **`POAM-2026-072`** | `AC-3` / `SC-4` | `2026-09-14` ([`docs/POAM.md:L229`](../POAM.md#L229)) | **Dead-code closure** (mechanism exists in `src/`; nothing in production calls it) | `system-security-plan.yaml#g7000009-5000-4000-8000-000000000017` (`sc-17`), `sp800-53-component-definition.yaml#c3-au10-attestation-2026-0909` (`au-10`, restated onto `RelianceRecord` in `#669`) | Closed on `BrokerActuator` + `sp800-53-component-definition.yaml` updates; `CredentialBrokerAdapter` ([`credential_broker.py:L110`]({rel_root}/src/gateway/governance/seams/credential_broker.py#L110)) is a `Protocol` with zero concrete implementations in `src/`, [`broker_actuator.py:L57`]({rel_root}/src/cage_finance/actuators/broker_actuator.py#L57) reads `BROKER_API_KEY` directly, and [`adapter.py:L411-L421`]({rel_root}/src/integrations/actuator_01/adapter.py#L411-L421) skips the broker gate when `broker=None` (`F-104`). |"
+        f"| **`POAM-2026-072`** | `AC-3` / `SC-4` | `2026-09-14` ([`docs/POAM.md:L229`](../POAM.md#L229)) | **Dead-code closure** (mechanism exists in `src/`; nothing in production calls it) | `system-security-plan.yaml#d92663cf-045a-5a25-b54f-6d3bfe91af0c` (`sc-17`), `sp800-53-component-definition.yaml#ce6cc017-ba7f-54d9-87a0-7c8628e0b00a` (`au-10`, restated onto `RelianceRecord` in `#669`) | Closed on `BrokerActuator` + `sp800-53-component-definition.yaml` updates; `CredentialBrokerAdapter` ([`credential_broker.py:L110`]({rel_root}/src/gateway/governance/seams/credential_broker.py#L110)) is a `Protocol` with zero concrete implementations in `src/`, [`broker_actuator.py:L57`]({rel_root}/src/cage_finance/actuators/broker_actuator.py#L57) reads `BROKER_API_KEY` directly, and [`adapter.py:L411-L421`]({rel_root}/src/integrations/actuator_01/adapter.py#L411-L421) skips the broker gate when `broker=None` (`F-104`). |"
     )
     lines.append(
-        "| **`POAM-021`** | `SI-4` | `2026-05-27` ([`docs/compliance/us_fed/POAM_US_FED.md:L76`](us_fed/POAM_US_FED.md#L76)) | **Out-of-state closure** (artifact outside Terraform state) | `system-security-plan.yaml#h8000003-0000-4000-8000-000000000004` (`au-2`), `sp800-53-component-definition.yaml#42c2150e-0256-4ef0-b49b-8a7ee847f9cc` (`si-4`) | Closed on unmanaged AgentSight daemon config (out of Terraform state, unbuilt `agentsight-bpf` image, posts to `/v1/infra/events` `F-85`). |"
+        "| **`POAM-021`** | `SI-4` | `2026-05-27` ([`docs/compliance/us_fed/POAM_US_FED.md:L76`](us_fed/POAM_US_FED.md#L76)) | **Out-of-state closure** (artifact outside Terraform state) | `system-security-plan.yaml#a174b8e7-e0b4-5323-b603-6fa74c4d2ef5` (`au-2`), `sp800-53-component-definition.yaml#42c2150e-0256-4ef0-b49b-8a7ee847f9cc` (`si-4`) | Closed on unmanaged AgentSight daemon config (out of Terraform state, unbuilt `agentsight-bpf` image, posts to `/v1/infra/events` `F-85`). |"
     )
     lines.append(
-        "| **`POAM-2026-080`** | `IA-9` / `AC-3` / `SC-8` | `2026-09-27` ([`docs/POAM.md:L235`](../POAM.md#L235)) | **Out-of-state closure** (shadow manifest + loopback identity bypass) | `system-security-plan.yaml#g7000010-0000-4000-8000-000000000010`, `system-security-plan.yaml#p8000001-plat-sc8-8000-platform0001`; `sp800-53-component-definition.yaml#230de322-4b76-4a0d-b07d-267f4fa23769` (`sc-8`) | Closed citing unmanaged `de5534ac:deployment/k8s/linkerd-mtls-policy.yaml` (out of Terraform state; `infra/modules/service_mesh` omits OPA and NeMo `Server`/`AuthorizationPolicy`, `F-17`/`F-19`) and `WorkloadIdentityMiddleware` loopback header trust (`F-38`/`F-39`, `F-106`, remediated in `#684`). |"
+        "| **`POAM-2026-080`** | `IA-9` / `AC-3` / `SC-8` | `2026-09-27` ([`docs/POAM.md:L235`](../POAM.md#L235)) | **Out-of-state closure** (shadow manifest + loopback identity bypass) | `system-security-plan.yaml#96c43ef5-76cb-5e9c-a953-ee2f88ed3ef4`, `system-security-plan.yaml#8d6fe9d6-a673-5422-a37f-169660240647`; `sp800-53-component-definition.yaml#230de322-4b76-4a0d-b07d-267f4fa23769` (`sc-8`) | Closed citing unmanaged `de5534ac:deployment/k8s/linkerd-mtls-policy.yaml` (out of Terraform state; `infra/modules/service_mesh` omits OPA and NeMo `Server`/`AuthorizationPolicy`, `F-17`/`F-19`) and `WorkloadIdentityMiddleware` loopback header trust (`F-38`/`F-39`, `F-106`, remediated in `#684`). |"
     )
     lines.append(
         f"| **`POAM-2026-096`** | `CA-7` / `SI-10` | `2026-10-03` ([`docs/POAM.md:L245`](../POAM.md#L245)) | **Out-of-state / simulated closure** | `sp800-53-component-definition.yaml#17537e23-e213-4c9c-b583-68992eb29794` (`ca-7`) | Closed on unmanaged `de5534ac:deployment/k8s/reconciliation-worker.yaml` (reconciler KSA and workload moved into Terraform in `#664` at [`iam.tf:L341-L345`]({rel_root}/infra/targets/gcp-gke/iam.tf#L341-L345)), while `ReconciliationDaemon.from_env()` ([`daemon.py:L1015`]({rel_root}/src/gateway/governance/reconciliation/daemon.py#L1015)) defaults to `_DefaultSimulatedProvider` and discrepancy fencing emits no chained DB 1 evidence record (`F-86`). |"

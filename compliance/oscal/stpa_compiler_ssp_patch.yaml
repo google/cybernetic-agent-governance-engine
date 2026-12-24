@@ -1,15 +1,38 @@
 stpa-compiler-ssp-patch:
-  generated: '2026-11-15T04:48:19Z'
+  generated: '2026-12-22T19:42:44Z'
   source: config/stpa/
   system: CAGE Financial Advisor
   version: 1.1.0
   implemented-requirement:
-    uuid: g7000099-stpa-4000-8000-compiler00001
+    uuid: b086cf9a-54cf-53fb-97f1-c5d59252d2b4
     control-id: sa-11
-    description: "The STPA-to-Policy Compiler deterministically compiles the merged\
-      \ STAMP/STPA\n          Unsafe Control Action (UCA) specifications into governance\
-      \ artifacts whose\n          freshness CI checks (scripts/check_stpa_freshness.py).\
-      \ A UCA's Python rule\n          enforces at runtime only when every input it\
+    props:
+    - name: implementation-status
+      value: partial
+    - name: stpa-compiler-version
+      value: 1.1.0
+    - name: uca-count
+      value: '12'
+    - name: enforcing-uca-count
+      value: '6'
+    - name: advisory-uca-count
+      value: '6'
+    - name: hazard-count
+      value: '7'
+    - name: target-framework
+      value: NIST SP 800-53 Rev 5 (FedRAMP baseline)
+    - name: artifact-python
+      value: src/gateway/governance/stpa_validator.py
+    - name: artifact-sandbox
+      value: config/sandbox/generated_sandbox_policy.yaml
+    - name: compiler-source
+      value: src/gateway/governance/stpa_compiler.py
+    responsible-roles:
+    - role-id: compliance-engineer
+    remarks: "The STPA-to-Policy Compiler deterministically compiles the merged STAMP/STPA\n\
+      \          Unsafe Control Action (UCA) specifications into governance artifacts\
+      \ whose\n          freshness CI checks (scripts/check_stpa_freshness.py). A\
+      \ UCA's Python rule\n          enforces at runtime only when every input it\
       \ reads is bound server-side by a\n          ServerInputResolver registered\
       \ in assemble_governor(); rules keyed on\n          caller-asserted flags are\
       \ advisory, so this control is implemented only\n          when every UCA enforces.\n\
@@ -58,32 +81,9 @@ stpa-compiler-ssp-patch:
       \ Testing and Evaluation)\nUCA-9 (wrong_timing) [advisory — partial]: Agent\
       \ executes trade with compliance check bypassed.\n  → NIST: ac-3 (Access Enforcement),\
       \ cm-6 (Configuration Settings)"
-    props:
-    - name: implementation-status
-      value: partial
-    - name: stpa-compiler-version
-      value: 1.1.0
-    - name: uca-count
-      value: '12'
-    - name: enforcing-uca-count
-      value: '6'
-    - name: advisory-uca-count
-      value: '6'
-    - name: hazard-count
-      value: '7'
-    - name: target-framework
-      value: NIST SP 800-53 Rev 5 (FedRAMP baseline)
-    - name: artifact-python
-      value: src/gateway/governance/stpa_validator.py
-    - name: artifact-sandbox
-      value: config/sandbox/generated_sandbox_policy.yaml
-    - name: compiler-source
-      value: src/gateway/governance/stpa_compiler.py
-    responsible-roles:
-    - role-id: compliance-engineer
     by-components:
-    - component-uuid: e5000099-stpa-4000-8000-compiler00001
-      uuid: h8000099-stpa-4000-8000-compiler00000
+    - component-uuid: 4b7eda8b-b8c0-5fcc-80f1-95e76e9411f6
+      uuid: f0a0df85-26f0-5998-9c8d-b2f6d61b0e03
       description: 'STPA compiler maps AC-3 (Access Enforcement) via generated artifacts:
         src/cage_finance/stpa/uca_rules.py (generated Python UCA rules), src/gateway/governance/stpa_validator.py
         (STPA validator). UCAs covered: UCA-1, UCA-12, UCA-3, UCA-5, UCA-8, UCA-9.
@@ -98,8 +98,8 @@ stpa-compiler-ssp-patch:
       - href: ../../src/gateway/governance/stpa_validator.py
         rel: reference
         text: STPA Python validator
-    - component-uuid: e5000099-stpa-4000-8000-compiler00001
-      uuid: h8000099-stpa-4000-8000-compiler00001
+    - component-uuid: 4b7eda8b-b8c0-5fcc-80f1-95e76e9411f6
+      uuid: bc8dee4b-8ef8-576c-ae08-b8c07fad3b3f
       description: 'STPA compiler maps SC-4 (Information in Shared System Resources
         / Fiscal Limits) via generated artifacts: src/cage_finance/stpa/uca_rules.py
         (generated Python UCA rules), src/gateway/governance/stpa_validator.py (STPA
@@ -115,8 +115,8 @@ stpa-compiler-ssp-patch:
       - href: ../../src/gateway/governance/stpa_validator.py
         rel: reference
         text: STPA Python validator
-    - component-uuid: e5000099-stpa-4000-8000-compiler00001
-      uuid: h8000099-stpa-4000-8000-compiler00002
+    - component-uuid: 4b7eda8b-b8c0-5fcc-80f1-95e76e9411f6
+      uuid: 535d3cc6-eddf-57b6-bcdd-f72ed81b566b
       description: 'STPA compiler maps CM-6 (Configuration Settings) via generated
         artifacts: src/cage_finance/stpa/uca_rules.py (generated Python UCA rules),
         src/gateway/governance/stpa_validator.py (STPA validator). UCAs covered: UCA-10,
@@ -131,8 +131,8 @@ stpa-compiler-ssp-patch:
       - href: ../../src/gateway/governance/stpa_validator.py
         rel: reference
         text: STPA Python validator
-    - component-uuid: e5000099-stpa-4000-8000-compiler00001
-      uuid: h8000099-stpa-4000-8000-compiler00003
+    - component-uuid: 4b7eda8b-b8c0-5fcc-80f1-95e76e9411f6
+      uuid: e8920d59-35d3-588d-8162-7c48fe353128
       description: 'STPA compiler maps SI-4 (System Monitoring) via generated artifacts:
         src/cage_finance/stpa/uca_rules.py (generated Python UCA rules), src/gateway/governance/stpa_validator.py
         (STPA validator). UCAs covered: UCA-10. Server-bound enforcing UCAs: none;
@@ -146,8 +146,8 @@ stpa-compiler-ssp-patch:
       - href: ../../src/gateway/governance/stpa_validator.py
         rel: reference
         text: STPA Python validator
-    - component-uuid: e5000099-stpa-4000-8000-compiler00001
-      uuid: h8000099-stpa-4000-8000-compiler00004
+    - component-uuid: 4b7eda8b-b8c0-5fcc-80f1-95e76e9411f6
+      uuid: 9cf6b5d8-b980-5a01-809f-dec74900c39e
       description: 'STPA compiler maps SA-11 (Developer Testing and Evaluation) via
         generated artifacts: src/cage_finance/stpa/uca_rules.py (generated Python
         UCA rules), src/gateway/governance/stpa_validator.py (STPA validator). UCAs
@@ -162,8 +162,8 @@ stpa-compiler-ssp-patch:
       - href: ../../src/gateway/governance/stpa_validator.py
         rel: reference
         text: STPA Python validator
-    - component-uuid: e5000099-stpa-4000-8000-compiler00001
-      uuid: h8000099-stpa-4000-8000-compiler00005
+    - component-uuid: 4b7eda8b-b8c0-5fcc-80f1-95e76e9411f6
+      uuid: b529f1e5-c8bd-523a-99bc-bc6f6a4eed39
       description: 'STPA compiler maps SC-28 (Protection of Information at Rest) via
         generated artifacts: src/cage_finance/stpa/uca_rules.py (generated Python
         UCA rules), src/gateway/governance/stpa_validator.py (STPA validator). UCAs
@@ -178,8 +178,8 @@ stpa-compiler-ssp-patch:
       - href: ../../src/gateway/governance/stpa_validator.py
         rel: reference
         text: STPA Python validator
-    - component-uuid: e5000099-stpa-4000-8000-compiler00001
-      uuid: h8000099-stpa-4000-8000-compiler00006
+    - component-uuid: 4b7eda8b-b8c0-5fcc-80f1-95e76e9411f6
+      uuid: ebdd7a7f-565b-507d-8e0c-27b589b0e35f
       description: 'STPA compiler maps SI-7 (Software, Firmware, and Information Integrity)
         via generated artifacts: src/cage_finance/stpa/uca_rules.py (generated Python
         UCA rules), src/gateway/governance/stpa_validator.py (STPA validator). UCAs
@@ -194,8 +194,8 @@ stpa-compiler-ssp-patch:
       - href: ../../src/gateway/governance/stpa_validator.py
         rel: reference
         text: STPA Python validator
-    - component-uuid: e5000099-stpa-4000-8000-compiler00001
-      uuid: h8000099-stpa-4000-8000-compiler00007
+    - component-uuid: 4b7eda8b-b8c0-5fcc-80f1-95e76e9411f6
+      uuid: c2e2179c-ba5f-55cb-8f62-8cce2ac9fa04
       description: 'STPA compiler maps AU-10 (Non-Repudiation) via generated artifacts:
         src/cage_finance/stpa/uca_rules.py (generated Python UCA rules), src/gateway/governance/stpa_validator.py
         (STPA validator). UCAs covered: UCA-4. Server-bound enforcing UCAs: none;
@@ -209,8 +209,8 @@ stpa-compiler-ssp-patch:
       - href: ../../src/gateway/governance/stpa_validator.py
         rel: reference
         text: STPA Python validator
-    - component-uuid: e5000099-stpa-4000-8000-compiler00001
-      uuid: h8000099-stpa-4000-8000-compiler00008
+    - component-uuid: 4b7eda8b-b8c0-5fcc-80f1-95e76e9411f6
+      uuid: 65991a2a-a59d-5008-961b-49ecf9a27500
       description: 'STPA compiler maps SI-3 (Malicious Code Protection) via generated
         artifacts: src/cage_finance/stpa/uca_rules.py (generated Python UCA rules),
         src/gateway/governance/stpa_validator.py (STPA validator). UCAs covered: UCA-6,
@@ -226,7 +226,7 @@ stpa-compiler-ssp-patch:
         rel: reference
         text: STPA Python validator
   new-component:
-    uuid: e5000099-stpa-4000-8000-compiler00001
+    uuid: 4b7eda8b-b8c0-5fcc-80f1-95e76e9411f6
     title: STPA-to-Policy Compiler
     type: software
     description: 'CLI compiler (src/gateway/governance/stpa_compiler.py) that compiles
@@ -248,15 +248,15 @@ stpa-compiler-ssp-patch:
     - name: control-structure-input
       value: config/stpa/
     - name: last-compiled
-      value: '2026-11-15T04:48:19Z'
+      value: '2026-12-22T19:42:44Z'
     - name: uca-count
       value: '12'
     control-implementations:
-    - uuid: c3000099-stpa-4000-8000-compiler00001
+    - uuid: e8af3bcf-e4be-500d-9fcd-b6c97ff54075
       source: https://www.iso.org/standard/81230.html
       description: ISO/IEC 42001:2023 controls the STPA compiler maps UCAs to
       implemented-requirements:
-      - uuid: d4000099-stpa-4000-8000-0000000
+      - uuid: b4b1fc60-fc34-5b38-936b-b9a604414d32
         control-id: A.8.4
         description: 'STPA compiler maps A.8.4 (AI System Operation — Runtime operational
           controls) to UCAs UCA-1, UCA-12, UCA-13, UCA-2, UCA-4, UCA-5, UCA-6, UCA-8,
@@ -268,7 +268,7 @@ stpa-compiler-ssp-patch:
           value: partial
         remarks: Compiled by stpa_compiler.py; scripts/check_stpa_freshness.py fails
           CI when a generated artifact drifts from its YAML source.
-      - uuid: d4000099-stpa-4000-8000-0001001
+      - uuid: 21d2bbf1-e107-5d89-ae92-fb4840d9a603
         control-id: A.9.4
         description: 'STPA compiler maps A.9.4 (Monitoring and measurement — Live
           telemetry validation) to UCAs UCA-10, compiled from config/stpa/ and the
@@ -279,7 +279,7 @@ stpa-compiler-ssp-patch:
           value: partial
         remarks: Compiled by stpa_compiler.py; scripts/check_stpa_freshness.py fails
           CI when a generated artifact drifts from its YAML source.
-      - uuid: d4000099-stpa-4000-8000-0002002
+      - uuid: 0de92bdd-a423-5bce-a9d7-f40426abe18f
         control-id: A.6.2
         description: 'STPA compiler maps A.6.2 (AI System Lifecycle — Design and development
           controls) to UCAs UCA-12, UCA-13, UCA-2, UCA-5, UCA-6, compiled from config/stpa/
@@ -290,7 +290,7 @@ stpa-compiler-ssp-patch:
           value: partial
         remarks: Compiled by stpa_compiler.py; scripts/check_stpa_freshness.py fails
           CI when a generated artifact drifts from its YAML source.
-      - uuid: d4000099-stpa-4000-8000-0003003
+      - uuid: a01e093d-33bb-50cb-80ac-76bcc55f0c58
         control-id: A.9.2
         description: 'STPA compiler maps A.9.2 (Data transfer to suppliers and third
           parties / PII protection) to UCAs UCA-3, compiled from config/stpa/ and
@@ -301,7 +301,7 @@ stpa-compiler-ssp-patch:
           value: partial
         remarks: Compiled by stpa_compiler.py; scripts/check_stpa_freshness.py fails
           CI when a generated artifact drifts from its YAML source.
-      - uuid: d4000099-stpa-4000-8000-0004004
+      - uuid: 625530d9-f83a-5aa4-923c-fb92c3078d7f
         control-id: A.5.2
         description: 'STPA compiler maps A.5.2 (Social impact — AI system impact on
           society and environment) to UCAs UCA-7, compiled from config/stpa/ and the
