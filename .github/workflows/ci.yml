@@ -290,6 +290,23 @@ jobs:
         # root uv.lock suppressions remain bounded before 2027-01-15.
         run: |
           uv run python scripts/check_orjson_closure.py
+      - name: Control caller-reachability ratchet gate
+        # Pure stdlib AST gate deriving active controls from OSCAL, census,
+        # Lula manifests, active *_enabled thresholds, and allowed_*/validate_*
+        # pairs. Ratcheted to tests/.control-reachability-baseline.json (5
+        # standing entries bound to POA&M rows, 2 allowlisted); fails closed on
+        # any new unreachable control/dead island, stale resolved entry, or
+        # newly closed/re-closed baselined POA&M row without shrinking the baseline.
+        run: |
+          python3 scripts/derive_controls_manifest.py \
+            --repo-root . \
+            --output "${RUNNER_TEMP}/derived_controls_manifest.json"
+          python3 scripts/check_control_reachability.py \
+            --repo-root . \
+            --manifest "${RUNNER_TEMP}/derived_controls_manifest.json" \
+            --allowlist tests/.control-reachability-allowlist.json \
+            --baseline tests/.control-reachability-baseline.json \
+            --only-failures
       - name: Conformance package sync check (W4)
         # packages/cage-conformance must apply exactly proof/'s checks: its
         # copies of model.py, trace_conformance.py and stream_invariants.py are

@@ -1,0 +1,13 @@
+{
+  "description": "Explicitly allowlisted non-control / polymorphic noise entries for check_control_reachability.py.",
+  "entries": [
+    {
+      "symbol": "governed_node",
+      "reason": "Public SDK API exported by packages/cage-client for external adopter LangGraph graphs (not an internal gateway control)."
+    },
+    {
+      "symbol": "inject_fault",
+      "reason": "Polymorphic test-harness fault-injection method on simulated ground-truth providers; AST flags base/subclass cycles as DEAD_ISLAND."
+    }
+  ]
+}
