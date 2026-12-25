@@ -99,6 +99,16 @@ from scripts.check_orjson_closure import (  # noqa: E402
 
 SUPPRESSED_ORJSON_VERSIONS = frozenset({UNPATCHED_ORJSON_VERSION})
 SUPPRESSED_ORJSON_GRYPE_IDS = SUPPRESSED_ORJSON_CVES | SUPPRESSED_ORJSON_GHSAS
+
+# POAM-2026-328: explicit, unfixed-only acceptance for pillow==13.0.0 across
+# pip-audit, Grype, and Trivy (not dependent on current MEDIUM severity score).
+# 2027-03-25 is a 90-day re-review date, NOT a fix-by date (fix_versions: []).
+PILLOW_POAM_ID = "POAM-2026-328"
+PILLOW_VULN_ID = "CVE-2026-137940"
+PILLOW_ALIAS_ID = "GHSA-rr9w-vmjp-9cg9"
+LOCKED_PILLOW_VERSION = "13.0.0"
+PILLOW_RE_REVIEW_DATE = datetime.date(2027, 3, 25)
+SUPPRESSED_PILLOW_GRYPE_IDS = frozenset({PILLOW_VULN_ID, PILLOW_ALIAS_ID})
 DEFAULT_UV_LOCK_PATH = REPO_ROOT / "uv.lock"
 UV_LOCK_FLOOR_RATIO = 0.90
 
@@ -560,6 +570,41 @@ def _is_suppressed_orjson_match(
     )
 
 
+def _is_suppressed_pillow_match(
+    item: dict[str, Any],
+    *,
+    as_of: datetime.date | None = None,
+) -> bool:
+    """Return True iff a Grype match is an active, unfixed POAM-2026-328 pillow entry."""
+    check_date = as_of or datetime.datetime.now(datetime.UTC).date()
+    return (
+        check_date <= PILLOW_RE_REVIEW_DATE
+        and item["package"] == "pillow"
+        and item["version"] == LOCKED_PILLOW_VERSION
+        and item["id"] in SUPPRESSED_PILLOW_GRYPE_IDS
+        and not item["fix_versions"]
+    )
+
+
+def _suppression_tag(
+    item: dict[str, Any],
+    *,
+    as_of: datetime.date | None = None,
+) -> str | None:
+    """Return the audit tag if a Grype match is actively suppressed, else None."""
+    if _is_suppressed_orjson_match(item, as_of=as_of):
+        return (
+            f" [SUPPRESSED until {DEFAULT_SUPPRESSION_EXPIRY.isoformat()} "
+            f"per {GATE_FINDING}]"
+        )
+    if _is_suppressed_pillow_match(item, as_of=as_of):
+        return (
+            f" [SUPPRESSED re-review {PILLOW_RE_REVIEW_DATE.isoformat()} "
+            f"per {PILLOW_POAM_ID}]"
+        )
+    return None
+
+
 def run_grype_scan(
     sbom_path: Path,
     *,
@@ -590,36 +635,37 @@ def run_grype_scan(
         grype_output = json.loads(result.stdout)
         matches = grype_output.get("matches", [])
         summarized = [_summarize_grype_match(m) for m in matches if isinstance(m, dict)]
-        suppressed_count = 0
+        suppressed_orjson_count = 0
+        suppressed_pillow_count = 0
         has_critical = False
         for item in summarized:
-            suppressed = _is_suppressed_orjson_match(item, as_of=as_of)
-            if suppressed:
-                suppressed_count += 1
+            if _is_suppressed_orjson_match(item, as_of=as_of):
+                suppressed_orjson_count += 1
+            elif _is_suppressed_pillow_match(item, as_of=as_of):
+                suppressed_pillow_count += 1
             elif item["is_critical"]:
                 has_critical = True
 
         logger.info(
-            "Grype scan complete: %d vulnerabilities found (%d suppressed per %s until %s), critical=%s",
+            "Grype scan complete: %d vulnerabilities found (%d suppressed per %s until %s, %d suppressed per %s re-review %s), critical=%s",
             len(matches),
-            suppressed_count,
+            suppressed_orjson_count,
             GATE_FINDING,
             DEFAULT_SUPPRESSION_EXPIRY.isoformat(),
+            suppressed_pillow_count,
+            PILLOW_POAM_ID,
+            PILLOW_RE_REVIEW_DATE.isoformat(),
             has_critical,
         )
         for item in summarized:
             fix_desc = (
                 ", ".join(item["fix_versions"]) if item["fix_versions"] else "none"
             )
-            suppressed = _is_suppressed_orjson_match(item, as_of=as_of)
-            tag = (
-                f" [SUPPRESSED until {DEFAULT_SUPPRESSION_EXPIRY.isoformat()} per {GATE_FINDING}]"
-                if suppressed
-                else ""
-            )
+            suppressed_tag = _suppression_tag(item, as_of=as_of)
+            tag = suppressed_tag or ""
             log_fn = (
                 logger.error
-                if (item["is_critical"] and not suppressed)
+                if (item["is_critical"] and suppressed_tag is None)
                 else logger.warning
             )
             log_fn(
