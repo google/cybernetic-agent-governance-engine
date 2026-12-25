@@ -888,6 +888,29 @@ def _detector_sha256() -> str:
     return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
+# Explicit schema v2 baseline classifications (prevents silent unmarked debt).
+VALID_BASELINE_CATEGORIES = frozenset(
+    {
+        "dead_code_closure",
+        "reopened_dead_code_closure",
+        "unwired_config_control",
+        "citation_update_only",
+        "ast_dynamic_dispatch",
+        "non_runtime_eval_or_script",
+        "dead_helper_or_future_seam",
+        "untriaged",
+        "legacy",
+    }
+)
+CLOSURE_GUARD_EXEMPT_CATEGORIES = frozenset(
+    {
+        "citation_update_only",
+        "ast_dynamic_dispatch",
+        "non_runtime_eval_or_script",
+    }
+)
+
+
 def _load_poam_closed_dates(poam_path: Path) -> dict[str, str]:
     """Return {poam_id: closed_col} for rows inside `## Closed Findings`."""
     if not poam_path.is_file():
@@ -922,10 +945,16 @@ def _parse_baseline_entries(raw_entries: list[Any]) -> dict[str, dict[str, Any]]
             }
         elif isinstance(item, dict):
             eid = str(item["id"])
+            category = str(item.get("category") or "untriaged")
+            if category not in VALID_BASELINE_CATEGORIES:
+                raise ValueError(
+                    f"Baseline entry {eid!r} has invalid category {category!r}; "
+                    f"expected one of {sorted(VALID_BASELINE_CATEGORIES)}"
+                )
             out[eid] = {
                 "id": eid,
                 "poam": [str(p) for p in item.get("poam", [])],
-                "category": str(item.get("category") or "unclassified"),
+                "category": category,
                 "known_closed_dates": {
                     str(k): str(v)
                     for k, v in (item.get("known_closed_dates") or {}).items()
@@ -994,17 +1023,21 @@ def _apply_ratchet(
                 {
                     "id": eid,
                     "poam": [],
-                    "category": "unclassified",
+                    "category": "untriaged",
                     "known_closed_dates": {},
                     "note": "",
                 },
             )
             for eid in current_ids
         ]
+        untriaged_count = sum(
+            1 for e in serialized_entries if e["category"] == "untriaged"
+        )
         payload = {
             "schema_version": 2,
             "detector_sha256": det_sha,
             "count": len(current_ids),
+            "max_untriaged": untriaged_count,
             "entries": serialized_entries,
             "reason": recompute_reason or existing_reason,
         }
@@ -1032,14 +1065,14 @@ def _apply_ratchet(
     resolved = sorted(base_ids - cur_set)
 
     # Refuse closing or re-closing any POA&M row bound to a standing baseline entry
-    # (other than citation_update_only entries whose enforcement is live elsewhere)
+    # (other than live citation/dynamic-dispatch/non-runtime categories)
     # until the symbol is wired and removed from the baseline.
     poam_closure_violations: list[str] = []
     if repo_root is not None:
         closed_dates = _load_poam_closed_dates(repo_root / "docs" / "POAM.md")
         for eid in sorted(base_ids & cur_set):
             meta = base_meta[eid]
-            if meta["category"] == "citation_update_only":
+            if meta["category"] in CLOSURE_GUARD_EXEMPT_CATEGORIES:
                 continue
             known = meta["known_closed_dates"]
             for poam_id in meta["poam"]:
@@ -1057,20 +1090,40 @@ def _apply_ratchet(
                         f"{eid} remains unreachable in baseline"
                     )
 
+    max_untriaged = int(base.get("max_untriaged", 0))
+    untriaged_count = sum(
+        1 for meta in base_meta.values() if meta["category"] == "untriaged"
+    )
+    untriaged_violations = (
+        [
+            f"untriaged count {untriaged_count} exceeds max_untriaged {max_untriaged}; "
+            "classify baseline entries before landing"
+        ]
+        if untriaged_count > max_untriaged
+        else []
+    )
+
     report["ratchet"] = {
         "mode": "enforced",
         "baseline_path": str(baseline_path),
         "baseline_count": len(base_ids),
         "current_count": len(cur_set),
+        "untriaged_count": untriaged_count,
+        "max_untriaged": max_untriaged,
+        "untriaged_violations": untriaged_violations,
         "new_failures": new_failures,
         "resolved_since_baseline": resolved,
         "poam_closure_violations": poam_closure_violations,
         "detector_changed": base.get("detector_sha256") != det_sha,
     }
     # Fail on ANY new unreachable symbol (regression), stale resolved entry
-    # (so the baseline shrinks monotonically), OR POA&M closure without shrinking.
+    # (so the baseline shrinks monotonically), POA&M closure without shrinking,
+    # or untriaged entries exceeding max_untriaged.
     report["ratchet_ok"] = (
-        (not new_failures) and (not resolved) and (not poam_closure_violations)
+        (not new_failures)
+        and (not resolved)
+        and (not poam_closure_violations)
+        and (not untriaged_violations)
     )
     return report
 
@@ -1186,7 +1239,9 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"  ratchet ({rt['mode']}): baseline={rt['baseline_count']}"
                 + (
-                    f", current={rt['current_count']}, new={rt['new_failures']}, "
+                    f", current={rt['current_count']}, "
+                    f"untriaged={rt.get('untriaged_count', 0)}/{rt.get('max_untriaged', 0)}, "
+                    f"new={rt['new_failures']}, "
                     f"resolved={rt['resolved_since_baseline']}, "
                     f"poam_closure_violations={rt.get('poam_closure_violations', [])}"
                     if rt["mode"] == "enforced"

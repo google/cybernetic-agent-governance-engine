@@ -292,11 +292,13 @@ jobs:
           uv run python scripts/check_orjson_closure.py
       - name: Control caller-reachability ratchet gate
         # Pure stdlib AST gate deriving active controls from OSCAL, census,
-        # Lula manifests, active *_enabled thresholds, and allowed_*/validate_*
-        # pairs. Ratcheted to tests/.control-reachability-baseline.json (5
-        # standing entries bound to POA&M rows, 2 allowlisted); fails closed on
-        # any new unreachable control/dead island, stale resolved entry, or
-        # newly closed/re-closed baselined POA&M row without shrinking the baseline.
+        # Lula manifests, active *_enabled thresholds, allowed_*/validate_*
+        # pairs, and Closed POA&M fn() citations. Ratcheted to
+        # tests/.control-reachability-baseline.json (30 classified entries,
+        # 0 untriaged, every entry bound to POA&M rows; 5 allowlisted); fails
+        # closed on any new unreachable control/dead island, stale resolved
+        # entry, untriaged entry above max_untriaged, or closing/re-closing a
+        # baselined POA&M row without shrinking the baseline.
         run: |
           python3 scripts/derive_controls_manifest.py \
             --repo-root . \

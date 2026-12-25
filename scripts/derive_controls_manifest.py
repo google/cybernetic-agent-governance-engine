@@ -26,6 +26,8 @@ actually claimed active in the repository:
      `pii_audit_log_enabled` -> `pii_audit_log`).
   5. Configured allowlists (`allowed_<plural>` fields with companion `validate_<singular>` methods
      defined in the same module, e.g. `allowed_instruments` -> `validate_instrument`).
+  6. Closed POA&M evidence (`docs/POAM.md` `## Closed Findings` summary rows and their detail
+     sections citing backticked `fn()` tokens, skipping negative/historical prose clauses).
 """
 
 from __future__ import annotations
@@ -190,7 +192,24 @@ def _derive_from_allowlists(
                 )
 
 
-def derive_manifest(repo_root: Path) -> dict[str, Any]:
+def _derive_from_poam_closed(
+    repo_root: Path,
+    entries: dict[str, dict[str, Any]],
+    sources_seen: dict[str, set[str]],
+) -> int:
+    """Derive symbols cited as `fn()` tokens in Closed POA&M summary + detail rows."""
+    poam_path = repo_root / "docs" / "POAM.md"
+    if not poam_path.is_file():
+        return 0
+    hits = gate._extract_poam_closed_symbols(poam_path, include_details=True)
+    for row_id, sym in hits:
+        _add_entry(entries, sym, f"poam:{row_id}", sources_seen)
+    return len(hits)
+
+
+def derive_manifest(
+    repo_root: Path, *, include_poam_closed: bool = True
+) -> dict[str, Any]:
     graph = gate.ShippingCallGraph(repo_root)
     entries: dict[str, dict[str, Any]] = {}
     sources_seen: dict[str, set[str]] = {}
@@ -198,6 +217,7 @@ def derive_manifest(repo_root: Path) -> dict[str, Any]:
         "oscal_files": 0,
         "census_active_rows": 0,
         "lula_manifests": 0,
+        "poam_closed_hits": 0,
     }
 
     # 1. OSCAL YAML definitions & SSPs
@@ -268,6 +288,12 @@ def derive_manifest(repo_root: Path) -> dict[str, Any]:
     # 5. Same-module allowed_<plural> -> validate_<singular> pairs
     _derive_from_allowlists(repo_root, graph, entries, sources_seen)
 
+    # 6. Closed POA&M rows + detail sections citing backticked fn() tokens
+    if include_poam_closed:
+        stats["poam_closed_hits"] = _derive_from_poam_closed(
+            repo_root, entries, sources_seen
+        )
+
     # Keep only symbols that resolve to a shipping Python definition so the
     # denominator reflects enforceable shipping controls (record unresolved count separately).
     # Deduplicate when both `Cls.method` and bare `method` resolve to the exact same def set.
@@ -303,8 +329,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--no-poam-closed",
+        action="store_true",
+        help="Exclude docs/POAM.md Closed Findings fn() tokens from derivation.",
+    )
     args = parser.parse_args(argv)
-    manifest = derive_manifest(args.repo_root.resolve())
+    manifest = derive_manifest(
+        args.repo_root.resolve(), include_poam_closed=(not args.no_poam_closed)
+    )
     args.output.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(
         f"Derived manifest -> {args.output}: "

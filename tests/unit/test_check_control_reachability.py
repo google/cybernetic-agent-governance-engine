@@ -406,6 +406,72 @@ def test_closing_or_reclosing_baselined_poam_row_fails_without_shrink() -> None:
         assert not any("POAM-2026-233" in v for v in viols)
 
 
+def test_untriaged_baseline_entries_exceeding_cap_fail_closed() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(root, "src/pkg/ctrl.py", "def dead_x():\n    return 1\n")
+        base = root / "baseline.json"
+        base.write_text(
+            json.dumps(
+                {
+                    "schema_version": 2,
+                    "detector_sha256": gate._detector_sha256(),
+                    "count": 1,
+                    "max_untriaged": 0,
+                    "entries": [
+                        {
+                            "id": "dead_x|UNREACHABLE",
+                            "poam": ["POAM-2026-999"],
+                            "category": "untriaged",
+                            "known_closed_dates": {},
+                            "note": "not yet classified",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        rep = gate.run_gate(root, symbols=["dead_x"])
+        rep = gate._apply_ratchet(
+            rep,
+            allowlist={},
+            baseline_path=base,
+            update_baseline=False,
+            recompute_reason=None,
+            repo_root=root,
+        )
+        assert rep["ratchet_ok"] is False
+        assert rep["ratchet"]["untriaged_count"] == 1
+        assert rep["ratchet"]["untriaged_violations"]
+
+
+def test_derive_manifest_includes_poam_closed_detail_fn_tokens() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(
+            root,
+            "src/pkg/reconciler.py",
+            "def reconcile_orphan():\n    return True\n",
+        )
+        _write(
+            root,
+            "docs/POAM.md",
+            "## Closed Findings\n\n"
+            "| ID | Control | Description | Closed |\n"
+            "|----|---------|-------------|--------|\n"
+            "| POAM-2026-999 | SC-4 | Fixed via reconciler module (detail section) | 2026-12-01 |\n"
+            "\n## Detail\n\n"
+            "### POAM-2026-999: Orphan reconciler\n"
+            "Criterion 1 keeps `reconcile_orphan()` visible.\n",
+        )
+        with_poam = deriv.derive_manifest(root, include_poam_closed=True)
+        without_poam = deriv.derive_manifest(root, include_poam_closed=False)
+        syms_with = {c["symbol"] for c in with_poam["controls"]}
+        syms_without = {c["symbol"] for c in without_poam["controls"]}
+        assert "reconcile_orphan" in syms_with
+        assert "reconcile_orphan" not in syms_without
+
+
 def test_repository_passes_enforced_caller_reachability_ratchet(
     tmp_path: Path,
 ) -> None:
