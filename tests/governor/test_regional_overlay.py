@@ -388,11 +388,11 @@ def test_default_jurisdiction_matches_pinned_region(each_region: str) -> None:
 _SSP_BY_REGION = {
     "EU_ECB": (
         "system-security-plan-eu-ecb.yaml",
-        "eu-ecb-comp-0005-4000-8000-000000000005",
+        "5072c1de-23b7-5aaa-8205-4ecdbd2abe0d",
     ),
     "APAC_MAS": (
         "system-security-plan-apac-mas.yaml",
-        "apac-mas-comp-0004-4000-8000-000000000004",
+        "b0b4e735-cdf2-5249-8a73-e3025653766f",
     ),
 }
 

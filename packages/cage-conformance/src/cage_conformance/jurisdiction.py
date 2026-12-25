@@ -1057,6 +1057,18 @@ def _check_digest_integrity(
     )
 
 
+def _has_ssp_requirement_narrative(req: Mapping[str, Any]) -> bool:
+    if _is_nonempty_str(req.get("description")) or _is_nonempty_str(req.get("remarks")):
+        return True
+    bcs = req.get("by-components")
+    if isinstance(bcs, list):
+        return any(
+            isinstance(bc, Mapping) and _is_nonempty_str(bc.get("description"))
+            for bc in bcs
+        )
+    return False
+
+
 def _check_oscal_shape(
     bundle: Mapping[str, Any], region: str | None
 ) -> tuple[bool, str]:
@@ -1164,13 +1176,15 @@ def _check_oscal_shape(
                 )
             else:
                 for idx, req in enumerate(reqs):
-                    if not isinstance(req, Mapping) or not all(
-                        _is_nonempty_str(req.get(k))
-                        for k in ("uuid", "control-id", "description")
+                    if (
+                        not isinstance(req, Mapping)
+                        or not _is_nonempty_str(req.get("uuid"))
+                        or not _is_nonempty_str(req.get("control-id"))
+                        or not _has_ssp_requirement_narrative(req)
                     ):
                         errors.append(
                             "oscal.ssp.control-implementation.implemented-requirements"
-                            f"[{idx}] missing uuid/control-id/description"
+                            f"[{idx}] missing uuid/control-id/narrative"
                         )
 
     prof_doc = oscal.get("profile")

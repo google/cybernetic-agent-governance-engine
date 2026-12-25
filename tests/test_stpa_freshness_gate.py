@@ -175,8 +175,8 @@ def test_planted_divergence_in_us_fed_ssp_reported_by_check_stpa_freshness(
     original_text = real_ssp.read_text(encoding="utf-8")
 
     diverged = original_text.replace(
-        "uuid: g7000099-stpa-4000-8000-compiler00001\n      control-id: sa-11",
-        "uuid: g7000099-stpa-4000-8000-compiler00001\n      control-id: sa-999",
+        "uuid: b086cf9a-54cf-53fb-97f1-c5d59252d2b4\n      control-id: sa-11",
+        "uuid: b086cf9a-54cf-53fb-97f1-c5d59252d2b4\n      control-id: sa-999",
         1,
     )
     assert diverged != original_text

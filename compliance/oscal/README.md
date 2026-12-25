@@ -60,7 +60,7 @@ The [`component-definition.yaml`](./component-definition.yaml) covers these ISO 
 | A.9.2   | Data Transfer to Suppliers | Deterministic PII Redaction (Presidio + regex) | partially-implemented |
 | SC-4    | Fiscal Limits (custom)     | OPA Policy Engine                         | partially-implemented |
 
-> **ISO 42001 `A.5.2` / `A.5.3` / `A.9.2` status note:** [`system-security-plan.yaml`](./system-security-plan.yaml) (`g7000016`, `g7000017`, `g7000019`) records all three as `partially-implemented` (`WEAKER` in [`evidence_claim_census.jsonl`](./evidence_claim_census.jsonl)). Because CAGE is a non-operating reference architecture with no production deployment (`system-security-plan*.yaml` `metadata.remarks` / `assurance-posture`), these controls are permanently *demonstrated* in mechanism rather than continuously satisfied at rest (`not-satisfied` / `insufficient_traffic` on idle staging; permanent architectural acceptance [`POAM-2026-297`](../../docs/POAM.md#accepted-risks)).
+> **ISO 42001 `A.5.2` / `A.5.3` / `A.9.2` status note:** [`system-security-plan.yaml`](./system-security-plan.yaml) (`b4147fa0-1218-5bec-ac26-e865c97860bb`, `f6727939-02e8-5e7e-89ba-c8eca86b1328`, `2e49d4f3-0953-5b30-8140-207868d2645c`) records all three as `partially-implemented` (`WEAKER` in [`evidence_claim_census.jsonl`](./evidence_claim_census.jsonl)). Because CAGE is a non-operating reference architecture with no production deployment (`system-security-plan*.yaml` `metadata.remarks` / `assurance-posture`), these controls are permanently *demonstrated* in mechanism rather than continuously satisfied at rest (`not-satisfied` / `insufficient_traffic` on idle staging; permanent architectural acceptance [`POAM-2026-297`](../../docs/POAM.md#accepted-risks)).
 
 ---
 
@@ -79,6 +79,14 @@ lula validate --input compliance/oscal/sp800-53-component-definition.yaml
 lula validate \
   --input compliance/oscal/sp800-53-component-definition.yaml \
   --output compliance/oscal/assessment-results.yaml
+```
+
+### Using Lula schema linter (offline OSCAL schema validation, enforced in CI)
+
+```bash
+# Lint OSCAL YAML/JSON documents against embedded OSCAL schemas (comma-separated)
+lula tools lint -l warn -f \
+  compliance/oscal/component-definition.yaml,compliance/oscal/sp800-53-component-definition.yaml,compliance/oscal/common-controls-catalog.yaml,compliance/oscal/components/cage_client_sdk.yaml
 ```
 
 ### Using oscal-cli (offline schema validation)

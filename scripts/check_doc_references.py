@@ -2498,9 +2498,9 @@ def _audit_line_references_and_contextual_symbols(
     line_uuids = [m.group("uuid") for m in UUID_PATTERN.finditer(line)]
     if (
         "_STPA_IMPL_UUID" in line
-        and "g7000099-stpa-4000-8000-compiler00001" not in line_uuids
+        and "b086cf9a-54cf-53fb-97f1-c5d59252d2b4" not in line_uuids
     ):
-        line_uuids.append("g7000099-stpa-4000-8000-compiler00001")
+        line_uuids.append("b086cf9a-54cf-53fb-97f1-c5d59252d2b4")
 
     for pm in (
         PROSE_LINE_REF_PATTERN.finditer(line) if not STRICT_SYMBOL_ANCHORS else ()

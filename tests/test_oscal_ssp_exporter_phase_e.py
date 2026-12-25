@@ -130,12 +130,13 @@ class TestPlatformNarrativeGeneration:
             assert len(narratives) == 4
 
     def test_each_narrative_has_required_oscal_keys(self) -> None:
-        """Each generated narrative block has uuid, control-id, description, props."""
+        """Each generated narrative block has uuid, control-id, remarks, props."""
         narratives = generate_platform_control_narratives("gcp-gke")
         for narrative in narratives:
             assert "uuid" in narrative
             assert "control-id" in narrative
-            assert "description" in narrative
+            assert "remarks" in narrative
+            assert "description" not in narrative
             assert "props" in narrative
             assert "responsible-roles" in narrative
 
@@ -151,7 +152,7 @@ class TestPlatformNarrativeGeneration:
         for narrative in narratives:
             props = {p["name"]: p["value"] for p in narrative["props"]}
             assert props["implementation-status"] == "partial"
-            assert "Open gap" in narrative["description"], narrative["control-id"]
+            assert "Open gap" in narrative["remarks"], narrative["control-id"]
 
     def test_props_include_deployment_platform(self) -> None:
         """Each narrative props include deployment-platform tag."""
@@ -182,7 +183,7 @@ class TestPlatformNarrativeGeneration:
             props = {p["name"]: p["value"] for p in narrative["props"]}
             refs = _POAM_ID_RE.findall(props.get("poam-refs", ""))
             assert "poam-refs" not in props or refs, narrative["control-id"]
-            for poam_id in refs + _POAM_ID_RE.findall(narrative["description"]):
+            for poam_id in refs + _POAM_ID_RE.findall(narrative["remarks"]):
                 assert f"| {poam_id} |" in registers, poam_id
                 cited += 1
         assert cited
@@ -191,7 +192,7 @@ class TestPlatformNarrativeGeneration:
         """Every repository path a narrative or its evidence prop names exists."""
         for narrative in generate_platform_control_narratives("gcp-gke"):
             props = {p["name"]: p["value"] for p in narrative["props"]}
-            text = narrative["description"] + " " + props["evidence-file"]
+            text = narrative["remarks"] + " " + props["evidence-file"]
             paths = _REPO_PATH_RE.findall(text)
             assert paths, narrative["control-id"]
             missing = [p for p in paths if not (_REPO_ROOT / p).exists()]
@@ -214,12 +215,12 @@ class TestNarrativeContent:
         sc39 = next(n for n in narratives if n["control-id"] == "sc-39")
         si3 = next(n for n in narratives if n["control-id"] == "si-3")
 
-        assert "Cilium" in sc7["description"]
-        assert "network_policy.tf" in sc7["description"]
-        assert "Linkerd" in sc8["description"]
-        assert "governed_advisor" in sc39["description"]
-        assert "GEAP Agent Runtime" not in sc39["description"]
-        assert "Binary Authorization" in si3["description"]
+        assert "Cilium" in sc7["remarks"]
+        assert "network_policy.tf" in sc7["remarks"]
+        assert "Linkerd" in sc8["remarks"]
+        assert "governed_advisor" in sc39["remarks"]
+        assert "GEAP Agent Runtime" not in sc39["remarks"]
+        assert "Binary Authorization" in si3["remarks"]
 
     def test_gke_narratives_disclose_the_gaps_terraform_leaves(self) -> None:
         """Each narrative states the deployed gap instead of claiming the control.
@@ -229,9 +230,7 @@ class TestNarrativeContent:
         on every container, none of which infra/ deploys.
         """
         narratives = generate_platform_control_narratives("gcp-gke")
-        by_ctrl = {
-            n["control-id"]: " ".join(n["description"].split()) for n in narratives
-        }
+        by_ctrl = {n["control-id"]: " ".join(n["remarks"].split()) for n in narratives}
         assert "POAM-2026-195" in by_ctrl["sc-7"]
         assert "POAM-2026-191" in by_ctrl["sc-7"]
         assert "memorystore_app" in by_ctrl["sc-8"]

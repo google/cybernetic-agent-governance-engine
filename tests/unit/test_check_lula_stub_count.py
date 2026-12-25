@@ -750,7 +750,7 @@ class TestGdprArt22Posture:
         comp = next(
             c
             for c in ssp["system-implementation"]["components"]
-            if c["uuid"] == "eu-ecb-comp-0002-4000-8000-000000000002"
+            if c["uuid"] == "407aa77b-77f0-55d3-b0db-8c46de2f6175"
         )
         comp_desc = comp["description"]
         assert "REQUIRE_APPROVAL" in comp_desc
@@ -769,7 +769,7 @@ class TestGdprArt22Posture:
             for r in ssp["control-implementation"]["implemented-requirements"]
             if r["control-id"] == "gdpr-art22"
         )
-        assert req["uuid"] == "eu-ecb-req-0002-4000-8000-000000000002"
+        assert req["uuid"] == "73e8bfea-7509-5ea2-94da-cbe3a98228ee"
         props = {p["name"]: p["value"] for p in req["props"]}
         assert props["implementation-status"] == "partially-implemented"
         assert props["system-triggered-oversight-status"] == "implemented"
@@ -778,8 +778,8 @@ class TestGdprArt22Posture:
             props["lula-gdpr-art22-validation-status"]
             == "implemented-via-region-posture"
         )
-        assert "REQUIRE_APPROVAL" in req["description"]
-        assert "EU-006" in req["description"]
+        assert "REQUIRE_APPROVAL" in req["remarks"]
+        assert "EU-006" in req["remarks"]
 
         assert len(req["by-components"]) == 2
         by_comp_impl = req["by-components"][0]

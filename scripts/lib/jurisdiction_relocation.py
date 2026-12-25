@@ -132,12 +132,22 @@ def path_for(artifact: Artifact, tree_kind: str) -> str:
 
 # ---------------------------------------------------------------------------
 # Planted defects (one per artifact)
+#
+# NOTE (serialization fragility — e.g. lula_gdpr_art22, *_oscal_profile):
+# Mutation.pattern matches serialized YAML/JSON text literally. Whenever an
+# artifact's formatting, quoting, indentation, or YAML/JSON dumper changes,
+# review these anchors (and test_jurisdiction_relocation_harness.py) rather
+# than assuming semantic invariance.
 # ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class Mutation:
-    """A planted defect: replace exactly one regex match in one artifact."""
+    """A planted defect: replace exactly one regex match in one artifact.
+
+    Regex anchors match serialized file text literally and must be reviewed
+    whenever an artifact's serialization or formatting changes.
+    """
 
     artifact_key: str
     title: str
@@ -235,7 +245,7 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         artifact_key="oscal_profile",
         title="Duplicate YAML mapping key (`metadata.version` declared twice)",
-        pattern=r'^    version: "0\.1\.0-stub"\n',
+        pattern=r'^    version: "?0\.1\.0-stub"?\n',
         replacement='    version: "0.1.0-stub"\n    version: "0.2.0-stub"\n',
         intended_check="scripts/check_yaml_unique_keys.py (duplicate-key rejection)",
         rationale=(
@@ -401,7 +411,7 @@ EU_ECB_MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         artifact_key="eu_oscal_profile",
         title="Duplicate YAML version key in eu-ai-act-profile.yaml",
-        pattern=r'^    version: "0\.1\.0-stub"\n',
+        pattern=r'^    version: "?0\.1\.0-stub"?\n',
         replacement='    version: "0.1.0-stub"\n    version: "0.2.0-stub"\n',
         intended_check="scripts/check_yaml_unique_keys.py",
         rationale="Duplicate mapping key in EU profile must be rejected after relocation.",
@@ -575,7 +585,7 @@ US_FED_MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         artifact_key="us_oscal_profile",
         title="Duplicate YAML version key in sp800053-profile.yaml",
-        pattern=r'^    version: "1\.0\.0-draft"\n',
+        pattern=r'^    version: "?1\.0\.0-draft"?\n',
         replacement='    version: "1.0.0-draft"\n    version: "2.0.0-draft"\n',
         intended_check="scripts/check_yaml_unique_keys.py",
         rationale="Duplicate mapping key in US_FED SP 800-53 profile must remain rejected after relocation.",

@@ -406,6 +406,46 @@ class AssurancePosture(BaseModel):
     model_config = ConfigDict(frozen=True)
 
 
+_CAGE_OSCAL_PROPS_NS = "https://cage.laah.cybernetics.dev/ns/oscal"
+
+
+def build_assurance_posture_props(
+    posture: AssurancePosture | None = None,
+) -> list[dict[str, str]]:
+    """Serialize ``AssurancePosture`` as standard OSCAL ``metadata.props`` entries."""
+    resolved = posture or AssurancePosture()
+    props: list[dict[str, str]] = [
+        {
+            "name": "assurance_status",
+            "ns": _CAGE_OSCAL_PROPS_NS,
+            "value": resolved.status.value,
+            "class": "assurance-lifecycle",
+        },
+        {
+            "name": "attestation_boundary",
+            "ns": _CAGE_OSCAL_PROPS_NS,
+            "value": resolved.attestation_boundary,
+            "class": "assurance-lifecycle",
+        },
+        {
+            "name": "disclaimer",
+            "ns": _CAGE_OSCAL_PROPS_NS,
+            "value": resolved.disclaimer,
+            "class": "legal-notice",
+        },
+    ]
+    if resolved.third_party_certificate_url:
+        props.append(
+            {
+                "name": "third_party_certificate_url",
+                "ns": _CAGE_OSCAL_PROPS_NS,
+                "value": resolved.third_party_certificate_url,
+                "class": "assurance-evidence",
+            }
+        )
+    return props
+
+
 # ---------------------------------------------------------------------------
 # FINDING-01 (CRITICAL) — Region-keyed control metadata
 #

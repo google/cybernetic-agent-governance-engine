@@ -1320,7 +1320,7 @@ class TestOSCALStep6fCompliance:
             "implemented-requirements"
         ]
         sc7 = next(req for req in impl_reqs if req["control-id"] == "sc-7")
-        desc = sc7["description"]
+        desc = sc7["remarks"]
 
         assert "FQDNNetworkPolicy" in desc
         assert "NetworkPolicy" in desc

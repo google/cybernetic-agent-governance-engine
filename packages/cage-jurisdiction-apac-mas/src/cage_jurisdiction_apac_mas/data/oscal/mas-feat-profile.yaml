@@ -19,24 +19,26 @@
 #
 # Status: STUB — full MAS FEAT control catalog to be implemented
 # Reference: MAS FEAT Principles (2018), MAS Notice 655, MAS TRM Guidelines
-oscal-version: "1.0.4"
 profile:
-  uuid: "mas-feat-profile-stub-001"
+  uuid: 156a783f-e98c-5253-be5a-0486b60d4425
   metadata:
-    title: "MAS FEAT Principles + MAS Notice 655 Compliance Profile"
-    version: "0.1.0-stub"
-    oscal-version: "1.0.4"
-    remarks: |
-      STUB PROFILE — MAS FEAT control catalog not yet fully implemented.
+    title: MAS FEAT Principles + MAS Notice 655 Compliance Profile
+    last-modified: '2026-12-21T00:20:46Z'
+    version: 0.1.0-stub
+    oscal-version: 1.0.4
+    remarks: 'STUB PROFILE — MAS FEAT control catalog not yet fully implemented.
+
       This profile covers APAC_MAS deployments only (CAGE_DEPLOYMENT_REGION=APAC_MAS).
+
       Key frameworks: MAS FEAT Principles (2018), MAS Notice 655, MAS TRM §4.2.
+
+      '
   imports:
-    - href: ""
-      include-all: {}
-  modify:
-    set-parameters: []
+  - href: '#c331dc18-155d-5d8d-9afc-1f400d18a1dc'
+    include-all: {}
   back-matter:
     resources:
-      - uuid: "mas-feat-catalog-stub"
-        title: "MAS FEAT Principles & Notice 655 Control Catalog Stub"
-        description: "Placeholder back-matter resource referenced by this stub profile until the full MAS FEAT OSCAL catalog is authored."
+    - uuid: c331dc18-155d-5d8d-9afc-1f400d18a1dc
+      title: MAS FEAT Principles & Notice 655 Control Catalog Stub
+      description: Placeholder back-matter resource referenced by this stub profile
+        until the full MAS FEAT OSCAL catalog is authored.

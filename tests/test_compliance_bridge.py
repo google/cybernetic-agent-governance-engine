@@ -748,11 +748,10 @@ class TestAssurancePostureInOSCAL:
 
         assert assurance_status_prop is not None
         assert assurance_status_prop["value"] == "ILLUSTRATIVE_REFERENCE"
-        assert "jurisdiction-disclosure" in metadata
-        assert (
-            metadata["jurisdiction-disclosure"]["endorsement"]["legal_warranty"]
-            is False
-        )
+        assert "assurance-posture" not in metadata
+        assert "jurisdiction-disclosure" not in metadata
+        props_by_name = {p["name"]: p["value"] for p in props}
+        assert props_by_name["jurisdiction_endorsement_legal_warranty"] == "false"
         assert any(p["name"] == "jurisdiction_trust_tier" for p in props)
 
     def test_apac_mas_ssp_includes_assurance_posture(self):
@@ -773,9 +772,8 @@ class TestAssurancePostureInOSCAL:
 
         assert assurance_status_prop is not None
         assert assurance_status_prop["value"] == "ILLUSTRATIVE_REFERENCE"
-        assert "jurisdiction-disclosure" in metadata
-        assert (
-            metadata["jurisdiction-disclosure"]["endorsement"]["legal_warranty"]
-            is False
-        )
+        assert "assurance-posture" not in metadata
+        assert "jurisdiction-disclosure" not in metadata
+        props_by_name = {p["name"]: p["value"] for p in props}
+        assert props_by_name["jurisdiction_endorsement_legal_warranty"] == "false"
         assert any(p["name"] == "jurisdiction_trust_tier" for p in props)

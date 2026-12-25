@@ -50,9 +50,13 @@ violation as ``standard|id|class|context-hash`` (the hash is over the path and
 the whitespace-normalised line text, never the line number) with a count, bound
 to ``detector_sha256`` (the detector code plus the canonical content of every
 reference table). Any violation identity whose count exceeds the baseline
-fails, even when the total falls. ``--update-baseline`` only lowers counts
+fails, even when the total falls. ``--update-baseline --reason`` only lowers counts
 under an unchanged fingerprint; ``--recompute-baseline --reason`` is allowed
-only when the fingerprint changed; history is append-only.
+only when the fingerprint changed; history is append-only. Because line
+wrapping and formatting changes can alter context hashes or push proximity and
+``fuzzy_title_violation`` checks below threshold without fixing underlying
+prose, a falling baseline count is not proof of remediation; every reduction
+must be verified against the underlying text edits rather than counted down.
 """
 
 from __future__ import annotations
@@ -1731,13 +1735,19 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.update_baseline:
+        if len(args.reason.strip()) < MIN_RECOMPUTE_REASON_LEN:
+            print(
+                f"FAIL: --update-baseline requires --reason (>= {MIN_RECOMPUTE_REASON_LEN} chars)",
+                file=sys.stderr,
+            )
+            return 1
         hist = [
             *state.history,
             history_entry(
                 "update",
                 sha,
                 current,
-                args.reason.strip() or "lower baseline after corrections",
+                args.reason.strip(),
                 state,
             ),
         ]
@@ -1750,7 +1760,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"FAIL: standards-citation ratchet slack ({state.total} -> "
             f"{sum(current.values())}, {fixed} cleared); run "
-            "--update-baseline to tighten tests/.standard-citation-baseline.",
+            "--update-baseline --reason '<why>' to tighten tests/.standard-citation-baseline.",
             file=sys.stderr,
         )
         return 1

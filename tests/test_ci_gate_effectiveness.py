@@ -3036,3 +3036,40 @@ def test_security_scan_syft_excludes_ephemeral_venv_only() -> None:
     grype_step = steps["Check for critical CVEs with Grype (RA-5 / POAM-010)"]
     assert "--ignore" not in grype_step["run"]
     assert "--exclude" not in grype_step["run"]
+
+
+def test_lula_validate_workflow_runs_pinned_lula_tools_lint() -> None:
+    """lula-validate.yml must install SHA-256 verified Lula v0.16.0 and lint all 10 OSCAL + 34 Lula documents."""
+    lula_wf = yaml.safe_load(
+        (WORKFLOWS_DIR / "lula-validate.yml").read_text(encoding="utf-8")
+    )
+    wf_on = lula_wf.get("on") or lula_wf.get(True) or {}
+    for trigger_name in ("push", "pull_request"):
+        paths = set(wf_on[trigger_name]["paths"])
+        assert "compliance/oscal/**" in paths
+        assert ".github/workflows/lula-validate.yml" in paths
+
+    steps = lula_wf["jobs"]["lula-validate"]["steps"]
+    install_step = next(
+        s for s in steps if s.get("name") == "Install pinned Lula CLI (v0.16.0)"
+    )
+    assert 'LULA_VERSION="0.16.0"' in install_step["run"]
+    assert (
+        'LULA_SHA256="5581257b6d0bf446e0a6ca3598de1697565f343f40e73055d0320a11d3a8c25e"'
+        in install_step["run"]
+    )
+    assert "sha256sum -c -" in install_step["run"]
+
+    lint_step = next(
+        s
+        for s in steps
+        if s.get("name")
+        == "Validate OSCAL schemas and Lula manifests with lula tools lint"
+    )
+    assert "lula" in lint_step["run"] and "lint" in lint_step["run"]
+    assert "len(oscal_files) == 10" in lint_step["run"]
+    assert "len(lula_files) == 34" in lint_step["run"]
+    assert (
+        'invalid = [r for r in results if not r.get("valid", False)]'
+        in lint_step["run"]
+    )

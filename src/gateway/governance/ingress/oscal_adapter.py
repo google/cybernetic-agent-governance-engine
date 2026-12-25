@@ -124,7 +124,11 @@ def _map_implemented_requirement(
         return None
 
     req_uuid = req.get("uuid", f"oscal-req-{req_index:04d}")
-    description = req.get("description") or f"OSCAL control {control_id} implementation"
+    description = (
+        req.get("description")
+        or req.get("remarks")
+        or f"OSCAL control {control_id} implementation"
+    )
     props = req.get("props") or []
 
     # Derive uca_type from implementation-status prop
