@@ -21,6 +21,11 @@ from pathlib import Path
 
 import pytest
 
+from scripts.check_orjson_closure import (
+    DEFAULT_SUPPRESSION_EXPIRY,
+    TRIVYIGNORE_ORJSON_CVES,
+)
+
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -58,12 +63,18 @@ def test_all_wolfi_dockerfiles_pin_same_patched_digest() -> None:
     assert next(iter(digests.values())) == EXPECTED_WOLFI_DIGEST
 
 
-def test_trivyignore_has_zero_active_suppressions() -> None:
-    """Confirm POAM-2026-287 resolved via base bump rather than .trivyignore."""
+def test_trivyignore_contains_only_dated_orjson_suppressions() -> None:
+    """Allow only POAM-2026-311 dated orjson entries in .trivyignore (no Wolfi base CVEs)."""
     trivyignore = (REPO_ROOT / ".trivyignore").read_text(encoding="utf-8")
     active = [
         line.strip()
         for line in trivyignore.splitlines()
         if line.strip() and not line.strip().startswith("#")
     ]
-    assert active == [], f"Unexpected active .trivyignore suppressions: {active}"
+    expected = sorted(
+        f"{cve} exp:{DEFAULT_SUPPRESSION_EXPIRY.isoformat()}"
+        for cve in TRIVYIGNORE_ORJSON_CVES
+    )
+    assert sorted(active) == expected, (
+        f"Unexpected active .trivyignore suppressions: {active} (expected {expected})"
+    )
