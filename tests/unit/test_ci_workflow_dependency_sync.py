@@ -352,6 +352,35 @@ def test_run_grype_scan_suppresses_only_unfixed_bounded_orjson_cves(
         )
         assert has_critical_ver is True
 
+    # GHSA alias emitted alongside CVE-2026-120506 by Grype DB follows the same
+    # unfixed + version + expiry boundary.
+    unfixed_ghsa = {
+        "matches": [
+            {
+                "vulnerability": {
+                    "id": "GHSA-x24x-6cph-g679",
+                    "severity": "Critical",
+                    "cvss": [{"metrics": {"baseScore": 9.8}}],
+                    "fix": {"state": "not-fixed", "versions": []},
+                },
+                "artifact": {"name": "orjson", "version": "3.11.9"},
+            }
+        ]
+    }
+    ghsa_proc = subprocess.CompletedProcess(
+        args=["grype"], returncode=1, stdout=json.dumps(unfixed_ghsa), stderr=""
+    )
+    with patch("scripts.generate_sbom.subprocess.run", return_value=ghsa_proc):
+        _, has_critical_ghsa = run_grype_scan(
+            sbom_file, as_of=DEFAULT_SUPPRESSION_EXPIRY
+        )
+        assert has_critical_ghsa is False
+
+        _, has_critical_ghsa_expired = run_grype_scan(
+            sbom_file, as_of=date(2027, 1, 16)
+        )
+        assert has_critical_ghsa_expired is True
+
 
 def test_run_grype_scan_logs_matched_cve_package_and_fix_details(
     tmp_path: Path, caplog: pytest.LogCaptureFixture

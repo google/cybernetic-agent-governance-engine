@@ -112,6 +112,15 @@ TRIVYIGNORE_ORJSON_CVES = frozenset(
         "CVE-2026-111182",
     }
 )
+# Exact GHSA aliases emitted by Grype alongside SUPPRESSED_ORJSON_CVES
+# (CVE-2026-120506, CVE-2026-111182, CVE-2026-111189; see POAM-2026-311).
+SUPPRESSED_ORJSON_GHSAS = frozenset(
+    {
+        "GHSA-x24x-6cph-g679",
+        "GHSA-8w9h-qcf8-jg86",
+        "GHSA-xx49-6mph-j9xm",
+    }
+)
 PRODUCTION_IMAGE_DOCKERFILES: tuple[str, ...] = (
     "src/gateway/Dockerfile",
     "src/compliance_bridge/Dockerfile",
