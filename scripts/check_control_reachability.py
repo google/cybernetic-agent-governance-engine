@@ -909,6 +909,13 @@ CLOSURE_GUARD_EXEMPT_CATEGORIES = frozenset(
         "non_runtime_eval_or_script",
     }
 )
+REAL_DEBT_CATEGORIES = frozenset(
+    {
+        "dead_code_closure",
+        "reopened_dead_code_closure",
+        "unwired_config_control",
+    }
+)
 
 
 def _load_poam_closed_dates(poam_path: Path) -> dict[str, str]:
@@ -1030,14 +1037,16 @@ def _apply_ratchet(
             )
             for eid in current_ids
         ]
-        untriaged_count = sum(
-            1 for e in serialized_entries if e["category"] == "untriaged"
-        )
+        category_counts: dict[str, int] = defaultdict(int)
+        for e in serialized_entries:
+            category_counts[e["category"]] += 1
+        untriaged_count = category_counts.get("untriaged", 0)
         payload = {
             "schema_version": 2,
             "detector_sha256": det_sha,
             "count": len(current_ids),
             "max_untriaged": untriaged_count,
+            "category_caps": {k: category_counts[k] for k in sorted(category_counts)},
             "entries": serialized_entries,
             "reason": recompute_reason or existing_reason,
         }
@@ -1090,10 +1099,18 @@ def _apply_ratchet(
                         f"{eid} remains unreachable in baseline"
                     )
 
+    base_category_counts: dict[str, int] = defaultdict(int)
+    for meta in base_meta.values():
+        base_category_counts[meta["category"]] += 1
+    current_category_counts: dict[str, int] = defaultdict(int)
+    for eid in cur_set:
+        if eid in base_meta:
+            current_category_counts[base_meta[eid]["category"]] += 1
+        else:
+            current_category_counts["untriaged"] += 1
+
     max_untriaged = int(base.get("max_untriaged", 0))
-    untriaged_count = sum(
-        1 for meta in base_meta.values() if meta["category"] == "untriaged"
-    )
+    untriaged_count = base_category_counts.get("untriaged", 0)
     untriaged_violations = (
         [
             f"untriaged count {untriaged_count} exceeds max_untriaged {max_untriaged}; "
@@ -1103,11 +1120,42 @@ def _apply_ratchet(
         else []
     )
 
+    category_caps = base.get("category_caps")
+    category_violations: list[str] = []
+    if isinstance(category_caps, dict):
+        all_cats = sorted(set(category_caps) | set(current_category_counts))
+        for cat in all_cats:
+            cap = int(category_caps.get(cat, 0))
+            actual_cat = current_category_counts.get(cat, 0)
+            if actual_cat > cap:
+                category_violations.append(
+                    f"category {cat!r} grew to {actual_cat} (cap {cap})"
+                )
+            elif actual_cat < cap:
+                category_violations.append(
+                    f"category {cat!r} shrank to {actual_cat} (stale cap {cap}); "
+                    "run --update-baseline to tighten category_caps"
+                )
+
+    real_debt_count = sum(
+        current_category_counts.get(c, 0) for c in REAL_DEBT_CATEGORIES
+    )
+
     report["ratchet"] = {
         "mode": "enforced",
         "baseline_path": str(baseline_path),
         "baseline_count": len(base_ids),
         "current_count": len(cur_set),
+        "real_debt_count": real_debt_count,
+        "category_counts": {
+            k: current_category_counts[k] for k in sorted(current_category_counts)
+        },
+        "category_caps": (
+            {str(k): int(v) for k, v in sorted(category_caps.items())}
+            if isinstance(category_caps, dict)
+            else None
+        ),
+        "category_violations": category_violations,
         "untriaged_count": untriaged_count,
         "max_untriaged": max_untriaged,
         "untriaged_violations": untriaged_violations,
@@ -1118,12 +1166,13 @@ def _apply_ratchet(
     }
     # Fail on ANY new unreachable symbol (regression), stale resolved entry
     # (so the baseline shrinks monotonically), POA&M closure without shrinking,
-    # or untriaged entries exceeding max_untriaged.
+    # untriaged entries exceeding max_untriaged, or per-category cap drift.
     report["ratchet_ok"] = (
         (not new_failures)
         and (not resolved)
         and (not poam_closure_violations)
         and (not untriaged_violations)
+        and (not category_violations)
     )
     return report
 
@@ -1236,18 +1285,20 @@ def main(argv: list[str] | None = None) -> int:
                 )
         if report.get("ratchet"):
             rt = report["ratchet"]
-            print(
-                f"  ratchet ({rt['mode']}): baseline={rt['baseline_count']}"
-                + (
-                    f", current={rt['current_count']}, "
+            if rt["mode"] == "enforced":
+                cats = rt.get("category_counts") or {}
+                cat_str = ", ".join(f"{k}={v}" for k, v in cats.items())
+                print(
+                    f"  ratchet (enforced): real_debt={rt.get('real_debt_count', 0)}, "
+                    f"total={rt['current_count']}/{rt['baseline_count']} [{cat_str}], "
                     f"untriaged={rt.get('untriaged_count', 0)}/{rt.get('max_untriaged', 0)}, "
                     f"new={rt['new_failures']}, "
                     f"resolved={rt['resolved_since_baseline']}, "
+                    f"category_violations={rt.get('category_violations', [])}, "
                     f"poam_closure_violations={rt.get('poam_closure_violations', [])}"
-                    if rt["mode"] == "enforced"
-                    else ""
                 )
-            )
+            else:
+                print(f"  ratchet ({rt['mode']}): baseline={rt['baseline_count']}")
 
     if report.get("ratchet") is not None:
         return 0 if report.get("ratchet_ok") else 1

@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "detector_sha256": "063b28b4e4ae378f6cfba763fa0d9adae3a5b1ce163632420b75a7b01038719d",
+  "detector_sha256": "4c0e77f5c16c722aff02e4cba06553a8f2e40907b1a720b91416ba1d92dc3e3b",
   "count": 30,
   "entries": [
     {
@@ -358,6 +358,15 @@
       "note": "Zero shipping callers (upper_bound_guard.py:250, cbf_engine.py:697)."
     }
   ],
-  "reason": "Auto-derived standing baseline at 66d291f2 including docs/POAM.md Closed Findings fn() evidence (all 30 entries classified and POA&M-bound; max_untriaged=0).",
-  "max_untriaged": 0
+  "reason": "Auto-derived standing baseline at 66d291f2 with per-category shrink-only caps (real_debt=5: dead_code_closure=3, reopened=1, unwired_config=1; citation_update_only=4; ast_dynamic_dispatch=7; non_runtime_eval_or_script=5; dead_helper_or_future_seam=9; max_untriaged=0).",
+  "max_untriaged": 0,
+  "category_caps": {
+    "ast_dynamic_dispatch": 7,
+    "citation_update_only": 4,
+    "dead_code_closure": 3,
+    "dead_helper_or_future_seam": 9,
+    "non_runtime_eval_or_script": 5,
+    "reopened_dead_code_closure": 1,
+    "unwired_config_control": 1
+  }
 }

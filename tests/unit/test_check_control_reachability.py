@@ -445,6 +445,52 @@ def test_untriaged_baseline_entries_exceeding_cap_fail_closed() -> None:
         assert rep["ratchet"]["untriaged_violations"]
 
 
+def test_per_category_caps_fail_on_growth_or_stale_cap() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(root, "src/pkg/ctrl.py", "def dead_a():\n    return 1\n")
+        base = root / "baseline.json"
+        base.write_text(
+            json.dumps(
+                {
+                    "schema_version": 2,
+                    "detector_sha256": gate._detector_sha256(),
+                    "count": 1,
+                    "max_untriaged": 0,
+                    "category_caps": {
+                        "dead_code_closure": 1,
+                        "ast_dynamic_dispatch": 1,
+                    },
+                    "entries": [
+                        {
+                            "id": "dead_a|UNREACHABLE",
+                            "poam": ["POAM-2026-025"],
+                            "category": "dead_code_closure",
+                            "known_closed_dates": {},
+                            "note": "real debt",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        rep = gate.run_gate(root, symbols=["dead_a"])
+        rep = gate._apply_ratchet(
+            rep,
+            allowlist={},
+            baseline_path=base,
+            update_baseline=False,
+            recompute_reason=None,
+            repo_root=root,
+        )
+        assert rep["ratchet_ok"] is False
+        assert rep["ratchet"]["real_debt_count"] == 1
+        assert any(
+            "ast_dynamic_dispatch" in v and "stale cap 1" in v
+            for v in rep["ratchet"]["category_violations"]
+        )
+
+
 def test_derive_manifest_includes_poam_closed_detail_fn_tokens() -> None:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
