@@ -1,14 +1,16 @@
 {
   "schema_version": 2,
-  "detector_sha256": "e019da82916441cd842b88509b6373e5b8c956d41d2912ea9a6725450c730578",
-  "count": 5,
+  "detector_sha256": "4c0e77f5c16c722aff02e4cba06553a8f2e40907b1a720b91416ba1d92dc3e3b",
+  "count": 30,
   "entries": [
     {
       "id": "BoundingContractEnforcer.validate_instrument|UNREACHABLE",
-      "poam": [],
+      "poam": [
+        "POAM-2026-329"
+      ],
       "category": "unwired_config_control",
       "known_closed_dates": {},
-      "note": "allowed_instruments config field has zero shipping callers of validate_instrument(); no POA&M row assigned yet."
+      "note": "allowed_instruments config field has zero shipping callers of validate_instrument(); fix held on fix/bounding-allowed-instruments pending #1087 superset_required decision."
     },
     {
       "id": "DeferQueue.consume_approval|UNREACHABLE",
@@ -28,6 +30,74 @@
       "note": "Enforcement is live under check_redemption()/consume_redemption(); OSCAL/Lula citations still name dead wrapper."
     },
     {
+      "id": "_classify_terminal_path|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-228",
+        "POAM-2026-233"
+      ],
+      "category": "ast_dynamic_dispatch",
+      "known_closed_dates": {
+        "POAM-2026-228": "2026-11-26",
+        "POAM-2026-233": "2026-11-24"
+      },
+      "note": "Called by Provider02AttestationCallback.get_bundle() (LangGraph callback lifecycle)."
+    },
+    {
+      "id": "_content_hash|UNREACHABLE",
+      "poam": [
+        "POAM-2026-041"
+      ],
+      "category": "dead_helper_or_future_seam",
+      "known_closed_dates": {
+        "POAM-2026-041": "2026-08-06"
+      },
+      "note": "Zero shipping callers (context_accumulator.py:144); dead helper leftover."
+    },
+    {
+      "id": "_derive_idempotency_key|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-270"
+      ],
+      "category": "non_runtime_eval_or_script",
+      "known_closed_dates": {
+        "POAM-2026-270": "2026-12-01"
+      },
+      "note": "Called by generated STPA saga code (saga_nodes.py:184, emitted by stpa_compiler.py:1965,2014)."
+    },
+    {
+      "id": "_extract_signals|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-228"
+      ],
+      "category": "ast_dynamic_dispatch",
+      "known_closed_dates": {
+        "POAM-2026-228": "2026-11-26"
+      },
+      "note": "Called by Provider02AttestationCallback.on_chain_end() (LangGraph callback hook)."
+    },
+    {
+      "id": "_get_fence_epoch|UNREACHABLE",
+      "poam": [
+        "POAM-2026-154"
+      ],
+      "category": "dead_helper_or_future_seam",
+      "known_closed_dates": {
+        "POAM-2026-154": "2026-10-29"
+      },
+      "note": "Zero shipping callers (cbf_engine.py:945); POAM-2026-154 detail cites pre-fix behavior."
+    },
+    {
+      "id": "_load_attestation_provider|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-175"
+      ],
+      "category": "dead_helper_or_future_seam",
+      "known_closed_dates": {
+        "POAM-2026-175": "2026-11-02"
+      },
+      "note": "Called only by AttestationAggregator.from_env() (attestation_aggregator.py:163), itself uncalled in src/."
+    },
+    {
       "id": "ac_cbrn_keyword_scan|UNREACHABLE",
       "poam": [
         "POAM-2026-025"
@@ -39,6 +109,56 @@
       "note": "Closed 2026-12-17 citing direct unit tests; zero shipping call sites. Re-closing without wiring and shrinking baseline fails CI."
     },
     {
+      "id": "call_commit_tool|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-249",
+        "POAM-2026-253",
+        "POAM-2026-255"
+      ],
+      "category": "dead_helper_or_future_seam",
+      "known_closed_dates": {
+        "POAM-2026-249": "2026-11-26",
+        "POAM-2026-253": "2026-11-25",
+        "POAM-2026-255": "2026-11-25"
+      },
+      "note": "Called only by MCPBoundTool.ainvoke_commit() (mcp_client.py:795), which has zero callers inside src/."
+    },
+    {
+      "id": "confirm|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-092",
+        "POAM-2026-232"
+      ],
+      "category": "ast_dynamic_dispatch",
+      "known_closed_dates": {
+        "POAM-2026-092": "2026-10-03",
+        "POAM-2026-232": "2026-11-24"
+      },
+      "note": "Dynamic governor stage/tier confirm() dispatch (FiscalLimitGuard.confirm called at fiscal_tier.py:193)."
+    },
+    {
+      "id": "confirm_barrier|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-092"
+      ],
+      "category": "ast_dynamic_dispatch",
+      "known_closed_dates": {
+        "POAM-2026-092": "2026-10-03"
+      },
+      "note": "Called by CBFTierPlugin.confirm, DoseBarrierTier.confirm, KinematicBarrierTier.confirm (dynamic tier dispatch)."
+    },
+    {
+      "id": "confirm_debit|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-092"
+      ],
+      "category": "ast_dynamic_dispatch",
+      "known_closed_dates": {
+        "POAM-2026-092": "2026-10-03"
+      },
+      "note": "Called by confirm_barrier() (barrier_tier.py:345) and ControlBarrierFunction.confirm_debit() (cbf_engine.py:2285)."
+    },
+    {
       "id": "create_hardened_client_context|UNREACHABLE",
       "poam": [
         "POAM-2026-011"
@@ -46,6 +166,89 @@
       "category": "reopened_dead_code_closure",
       "known_closed_dates": {},
       "note": "Reopened 2026-11-05 (F-104); zero shipping call sites. Moving POAM-2026-011 to Closed Findings without wiring and shrinking baseline fails CI."
+    },
+    {
+      "id": "evaluate_policy_dry_run|UNREACHABLE",
+      "poam": [
+        "POAM-2026-227"
+      ],
+      "category": "dead_helper_or_future_seam",
+      "known_closed_dates": {
+        "POAM-2026-227": "2026-11-16"
+      },
+      "note": "Zero shipping callers (gateway_client.py:268); dead method with zero compliance citations."
+    },
+    {
+      "id": "fetch_refusal_receipts|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-233",
+        "POAM-2026-253"
+      ],
+      "category": "non_runtime_eval_or_script",
+      "known_closed_dates": {
+        "POAM-2026-233": "2026-11-24",
+        "POAM-2026-253": "2026-11-25"
+      },
+      "note": "Eval-harness method called by BigQueryTrajectoryHarvester.harvest_and_export_dpo_dataset() (bq_harvester.py:487)."
+    },
+    {
+      "id": "get_estate_provider|UNREACHABLE",
+      "poam": [
+        "POAM-2026-175"
+      ],
+      "category": "dead_helper_or_future_seam",
+      "known_closed_dates": {
+        "POAM-2026-175": "2026-11-02"
+      },
+      "note": "Zero shipping callers (estate_provider.py:219); future provider_09 seam."
+    },
+    {
+      "id": "get_last_passing_lula_audit_age_seconds|UNREACHABLE",
+      "poam": [
+        "POAM-2026-201",
+        "POAM-2026-244"
+      ],
+      "category": "dead_helper_or_future_seam",
+      "known_closed_dates": {
+        "POAM-2026-201": "2026-11-22",
+        "POAM-2026-244": "2026-11-22"
+      },
+      "note": "Q2 helper uncalled in src/ (metrics.py:2392); companion Q1 get_last_healthy_lula_audit_age_seconds() is live (sla_monitor.py:211)."
+    },
+    {
+      "id": "get_latest_data|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-088"
+      ],
+      "category": "ast_dynamic_dispatch",
+      "known_closed_dates": {
+        "POAM-2026-088": "2026-10-03"
+      },
+      "note": "Called dynamically on telemetry provider fallback (langfuse/provider.py:230,318)."
+    },
+    {
+      "id": "get_presidio_engines|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-248"
+      ],
+      "category": "non_runtime_eval_or_script",
+      "known_closed_dates": {
+        "POAM-2026-248": "2026-11-23"
+      },
+      "note": "Called by eval_harness/gepa_optimizer.py:804 (offline optimizer)."
+    },
+    {
+      "id": "harvest_refusal_receipts|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-233",
+        "POAM-2026-253"
+      ],
+      "category": "non_runtime_eval_or_script",
+      "known_closed_dates": {
+        "POAM-2026-233": "2026-11-24",
+        "POAM-2026-253": "2026-11-25"
+      },
+      "note": "Eval-harness method called by scripts/run_eval_benchmark.py:533 and bq_harvester.py:488."
     },
     {
       "id": "pii_audit_log|UNREACHABLE",
@@ -59,7 +262,111 @@
         "POAM-2026-306": "2026-12-07"
       },
       "note": "Closed 2026-07-31 / 2026-12-07 citing direct unit tests; zero shipping call sites. Re-closing without wiring and shrinking baseline fails CI."
+    },
+    {
+      "id": "reconcile_unknown_actuations|UNREACHABLE",
+      "poam": [
+        "POAM-2026-252",
+        "POAM-2026-232"
+      ],
+      "category": "dead_code_closure",
+      "known_closed_dates": {
+        "POAM-2026-252": "2026-11-25",
+        "POAM-2026-232": "2026-11-24"
+      },
+      "note": "Auto-derived from Closed POA&M evidence; zero shipping call sites. Re-closing POAM-2026-232 or POAM-2026-252 without wiring and shrinking baseline fails CI."
+    },
+    {
+      "id": "record_debit|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-087"
+      ],
+      "category": "ast_dynamic_dispatch",
+      "known_closed_dates": {
+        "POAM-2026-087": "2026-10-03"
+      },
+      "note": "Called by broker_actuator.py:364 and cage_healthcare/tools/tool_provider.py:87 (Ledger protocol dispatch)."
+    },
+    {
+      "id": "redeemable_token|UNREACHABLE",
+      "poam": [
+        "POAM-2026-245"
+      ],
+      "category": "citation_update_only",
+      "known_closed_dates": {
+        "POAM-2026-245": "2026-11-23"
+      },
+      "note": "Enforcement is live under check_redemption()/consume_redemption(); citations name dead wrapper."
+    },
+    {
+      "id": "sanitize_mcp_tool_response|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-253",
+        "POAM-2026-254",
+        "POAM-2026-255"
+      ],
+      "category": "citation_update_only",
+      "known_closed_dates": {
+        "POAM-2026-253": "2026-11-25",
+        "POAM-2026-254": "2026-11-25",
+        "POAM-2026-255": "2026-11-25"
+      },
+      "note": "Dead wrapper chain (governance_middleware.py:500 -> mcp_tracing.py:90); replacement evaluate_post_execution_output() is live (mcp_tracing.py:203, mcp_tool_server.py:953)."
+    },
+    {
+      "id": "verify_commit_outcome_wire|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-249"
+      ],
+      "category": "dead_helper_or_future_seam",
+      "known_closed_dates": {
+        "POAM-2026-249": "2026-11-26"
+      },
+      "note": "Called only by GatewayMCPClient.call_commit_tool() (mcp_client.py:561)."
+    },
+    {
+      "id": "verify_proof_hash|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-233"
+      ],
+      "category": "non_runtime_eval_or_script",
+      "known_closed_dates": {
+        "POAM-2026-233": "2026-11-24"
+      },
+      "note": "Called by eval harness (harness.py:1826) and BigQuery harvester (bq_harvester.py:253)."
+    },
+    {
+      "id": "verify_seal_against_evidence|UNREACHABLE",
+      "poam": [
+        "POAM-2026-104"
+      ],
+      "category": "citation_update_only",
+      "known_closed_dates": {
+        "POAM-2026-104": "2026-10-10"
+      },
+      "note": "Offline audit helper; runtime binding is live via _index_evidence_binding() and verify_and_consume_seal() (EU_ECB SSP citation update pending)."
+    },
+    {
+      "id": "verify_trajectory|UNREACHABLE",
+      "poam": [
+        "POAM-2026-305"
+      ],
+      "category": "dead_helper_or_future_seam",
+      "known_closed_dates": {
+        "POAM-2026-305": "2026-12-07"
+      },
+      "note": "Zero shipping callers (upper_bound_guard.py:250, cbf_engine.py:697)."
     }
   ],
-  "reason": "Initial POA&M-bound ratchet baseline at 9e1c4f27 after allowlisting governed_node and inject_fault (note: POAM-2026-232 / reconcile_unknown_actuations is caught via --scan-poam rather than the derived manifest)."
+  "reason": "Auto-derived standing baseline at 66d291f2 with per-category shrink-only caps (real_debt=5: dead_code_closure=3, reopened=1, unwired_config=1; citation_update_only=4; ast_dynamic_dispatch=7; non_runtime_eval_or_script=5; dead_helper_or_future_seam=9; max_untriaged=0).",
+  "max_untriaged": 0,
+  "category_caps": {
+    "ast_dynamic_dispatch": 7,
+    "citation_update_only": 4,
+    "dead_code_closure": 3,
+    "dead_helper_or_future_seam": 9,
+    "non_runtime_eval_or_script": 5,
+    "reopened_dead_code_closure": 1,
+    "unwired_config_control": 1
+  }
 }

@@ -1,5 +1,5 @@
 {
-  "description": "Explicitly allowlisted non-control / polymorphic noise entries for check_control_reachability.py.",
+  "description": "Explicitly allowlisted non-control / framework-hook / script-only / polymorphic noise entries for check_control_reachability.py.",
   "entries": [
     {
       "symbol": "governed_node",
@@ -8,6 +8,18 @@
     {
       "symbol": "inject_fault",
       "reason": "Polymorphic test-harness fault-injection method on simulated ground-truth providers; AST flags base/subclass cycles as DEAD_ISLAND."
+    },
+    {
+      "symbol": "handle_async_request",
+      "reason": "httpx.AsyncBaseTransport override dispatched by httpx.AsyncClient at runtime (framework hook)."
+    },
+    {
+      "symbol": "render_default_oscal_artifacts",
+      "reason": "Invoked by scripts/check_stpa_freshness.py (outside shipping roots src/, packages/, contrib/)."
+    },
+    {
+      "symbol": "reset_governance_signer",
+      "reason": "Test-only singleton reset helper referenced in POAM-2026-291 prose (not a runtime control)."
     }
   ]
 }
