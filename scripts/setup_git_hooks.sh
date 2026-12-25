@@ -145,6 +145,9 @@ fi
 if [[ -f "scripts/generate_agent_state_schema.py" ]]; then
   gates_total=$((gates_total + 1))
 fi
+if [[ -f "scripts/derive_controls_manifest.py" && -f "scripts/check_control_reachability.py" ]]; then
+  gates_total=$((gates_total + 1))
+fi
 
 gates_passed=0
 current_gate="setup"
@@ -353,6 +356,26 @@ if failures:
 POOL_PY
   : > "${inline_progress_file}"
   gates_passed=$((gates_passed + ${#pool_specs[@]}))
+fi
+
+if [[ -f "scripts/derive_controls_manifest.py" && -f "scripts/check_control_reachability.py" ]]; then
+  current_gate="check_control_reachability.py"
+  reach_manifest="$(mktemp "${TMPDIR:-/tmp}/cage-reach-manifest.XXXXXX")"
+  "${repo_py}" scripts/derive_controls_manifest.py \
+    --repo-root . \
+    --output "${reach_manifest}" >/dev/null
+  reach_rc=0
+  "${repo_py}" scripts/check_control_reachability.py \
+    --repo-root . \
+    --manifest "${reach_manifest}" \
+    --allowlist tests/.control-reachability-allowlist.json \
+    --baseline tests/.control-reachability-baseline.json \
+    --only-failures || reach_rc=$?
+  rm -f "${reach_manifest}"
+  if [[ "${reach_rc}" -ne 0 ]]; then
+    exit "${reach_rc}"
+  fi
+  gates_passed=$((gates_passed + 1))
 fi
 
 INLINE_PROGRESS_FILE="${inline_progress_file}" "${repo_py}" - <<'PY'

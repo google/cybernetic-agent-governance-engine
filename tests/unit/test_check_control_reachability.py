@@ -1,0 +1,428 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# Regression coverage binding: POAM-2026-011, POAM-2026-025, POAM-2026-035, POAM-2026-306
+
+"""Unit tests for scripts/check_control_reachability.py and derive_controls_manifest.py."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
+
+import pytest
+
+import scripts.check_control_reachability as gate
+import scripts.derive_controls_manifest as deriv
+
+pytestmark = [pytest.mark.unit, pytest.mark.local]
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _write(root: Path, rel: str, content: str) -> None:
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(content, encoding="utf-8")
+
+
+def test_unit_test_only_caller_is_unreachable() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(root, "src/pkg/guard.py", "def enforce_x():\n    return True\n")
+        _write(
+            root,
+            "src/pkg/__init__.py",
+            "from pkg.guard import enforce_x\n__all__ = ['enforce_x']\n",
+        )
+        _write(
+            root,
+            "tests/test_guard.py",
+            "from pkg.guard import enforce_x\ndef test_ok():\n    assert enforce_x()\n",
+        )
+        rep = gate.run_gate(root, symbols=["enforce_x"])
+        assert rep["failing_count"] == 1
+        assert rep["results"][0]["status"] == "UNREACHABLE"
+
+
+def test_dead_island_detected() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(root, "src/pkg/helper.py", "def helper_fn():\n    return 1\n")
+        _write(
+            root,
+            "src/pkg/worker.py",
+            "from pkg.helper import helper_fn\ndef dead_worker():\n    return helper_fn()\n",
+        )
+        rep = gate.run_gate(root, symbols=["dead_worker", "helper_fn"])
+        statuses = {r["symbol"]: r["status"] for r in rep["results"]}
+        assert statuses["dead_worker"] == "UNREACHABLE"
+        assert statuses["helper_fn"] == "DEAD_ISLAND"
+
+
+def test_live_module_caller_and_framework_entrypoint_pass() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(root, "src/pkg/guard.py", "def active_guard():\n    return True\n")
+        _write(
+            root,
+            "src/pkg/server.py",
+            "from pkg.guard import active_guard\n"
+            "@app.post('/run')\n"
+            "def handler():\n"
+            "    return active_guard()\n",
+        )
+        rep = gate.run_gate(root, symbols=["active_guard"])
+        assert rep["failing_count"] == 0
+        assert rep["results"][0]["status"] == "REACHABLE"
+
+
+def test_self_recursion_does_not_count_as_caller() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(
+            root,
+            "src/pkg/rec.py",
+            "def loop_only(n):\n    return 0 if n <= 0 else loop_only(n - 1)\n",
+        )
+        rep = gate.run_gate(root, symbols=["loop_only"])
+        assert rep["failing_count"] == 1
+        assert rep["results"][0]["status"] == "UNREACHABLE"
+
+
+def test_poam_closed_scanner_catches_uncalled_and_skips_deleted_prose() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(
+            root,
+            "src/pkg/ctrl.py",
+            "def dead_control():\n    return True\ndef live_control():\n    return True\n",
+        )
+        _write(
+            root,
+            "src/pkg/main.py",
+            "from pkg.ctrl import live_control\nlive_control()\n",
+        )
+        _write(
+            root,
+            "docs/POAM.md",
+            "## Closed Findings\n\n"
+            "| ID | Control | Description | Closed |\n"
+            "|----|---------|-------------|--------|\n"
+            "| POAM-2026-900 | AC-1 | Enforced via `dead_control()` | 2026-12-01 |\n"
+            "| POAM-2026-901 | AC-2 | Enforced via `live_control()` | 2026-12-01 |\n"
+            "| POAM-2026-902 | AC-3 | Deleted `dead_control()` replaced by `live_control()` | 2026-12-01 |\n"
+            "\n## Deliberate No-Change Decisions\n",
+        )
+        rep = gate.run_gate(root, scan_poam=True)
+        by_src = {(r["source"], r["symbol"]): r["status"] for r in rep["results"]}
+        assert by_src[("poam:POAM-2026-900", "dead_control")] == "UNREACHABLE"
+        assert by_src[("poam:POAM-2026-901", "live_control")] == "REACHABLE"
+        assert ("poam:POAM-2026-902", "dead_control") not in by_src
+
+
+def test_default_arg_in_dead_function_is_dead_island() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(root, "src/pkg/lookup.py", "def helper_lookup():\n    return None\n")
+        _write(
+            root,
+            "src/pkg/reconciler.py",
+            "from pkg.lookup import helper_lookup\n"
+            "def dead_reconciler(lookup_fn=helper_lookup):\n"
+            "    return lookup_fn()\n",
+        )
+        rep = gate.run_gate(root, symbols=["dead_reconciler", "helper_lookup"])
+        statuses = {r["symbol"]: r["status"] for r in rep["results"]}
+        assert statuses["dead_reconciler"] == "UNREACHABLE"
+        assert statuses["helper_lookup"] == "DEAD_ISLAND"
+
+
+def test_poam_detail_section_and_dunder_skip() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(
+            root,
+            "src/pkg/ctrl.py",
+            "class Foo:\n    def __init__(self):\n        pass\ndef detail_only_dead():\n    return 1\n",
+        )
+        _write(
+            root,
+            "docs/POAM.md",
+            "## Closed Findings\n\n"
+            "| ID | Control | Description | Closed |\n"
+            "|----|---------|-------------|--------|\n"
+            "| POAM-2026-910 | SC-4 | Remediated via `Foo.__init__()` (detail section) | 2026-12-01 |\n"
+            "\n## Detail\n\n"
+            "### POAM-2026-910 — Test\n"
+            "Verified by unit test calling `detail_only_dead()` directly.\n",
+        )
+        rep = gate.run_gate(root, scan_poam=True)
+        by_src = {(r["source"], r["symbol"]): r["status"] for r in rep["results"]}
+        assert by_src[("poam:POAM-2026-910", "detail_only_dead")] == "UNREACHABLE"
+        assert ("poam:POAM-2026-910", "__init__") not in by_src
+
+
+def test_import_alias_counts_as_caller() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(root, "src/pkg/factory.py", "def init_rails():\n    return True\n")
+        _write(
+            root,
+            "src/pkg/app.py",
+            "from pkg.factory import init_rails as _init\n_init()\n",
+        )
+        rep = gate.run_gate(root, symbols=["init_rails"])
+        assert rep["failing_count"] == 0
+        assert rep["results"][0]["status"] == "REACHABLE"
+
+
+def test_allowlist_and_monotonic_ratchet() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(
+            root,
+            "src/pkg/ctrl.py",
+            "def dead_a():\n    return 1\ndef noise_api():\n    return 2\n",
+        )
+        allow = root / "allowlist.json"
+        allow.write_text(
+            json.dumps({"entries": [{"symbol": "noise_api", "reason": "public SDK"}]}),
+            encoding="utf-8",
+        )
+        base = root / "baseline.json"
+
+        rc = gate.main(
+            [
+                "--repo-root",
+                str(root),
+                "--symbol",
+                "dead_a",
+                "--symbol",
+                "noise_api",
+                "--allowlist",
+                str(allow),
+                "--baseline",
+                str(base),
+                "--update-baseline",
+                "--reason",
+                "seed",
+            ]
+        )
+        assert rc == 0
+        assert json.loads(base.read_text(encoding="utf-8"))["count"] == 1
+
+        rc = gate.main(
+            [
+                "--repo-root",
+                str(root),
+                "--symbol",
+                "dead_a",
+                "--symbol",
+                "noise_api",
+                "--allowlist",
+                str(allow),
+                "--baseline",
+                str(base),
+            ]
+        )
+        assert rc == 0
+
+        _write(
+            root,
+            "src/pkg/ctrl.py",
+            "def dead_a():\n    return 1\ndef dead_b():\n    return 3\ndef noise_api():\n    return 2\n",
+        )
+        rc = gate.main(
+            [
+                "--repo-root",
+                str(root),
+                "--symbol",
+                "dead_a",
+                "--symbol",
+                "dead_b",
+                "--symbol",
+                "noise_api",
+                "--allowlist",
+                str(allow),
+                "--baseline",
+                str(base),
+            ]
+        )
+        assert rc == 1
+        rc = gate.main(
+            [
+                "--repo-root",
+                str(root),
+                "--symbol",
+                "dead_a",
+                "--symbol",
+                "dead_b",
+                "--symbol",
+                "noise_api",
+                "--allowlist",
+                str(allow),
+                "--baseline",
+                str(base),
+                "--update-baseline",
+            ]
+        )
+        assert rc == 2
+
+        _write(root, "src/pkg/main.py", "from pkg.ctrl import dead_a\ndead_a()\n")
+        rc = gate.main(
+            [
+                "--repo-root",
+                str(root),
+                "--symbol",
+                "dead_a",
+                "--symbol",
+                "noise_api",
+                "--allowlist",
+                str(allow),
+                "--baseline",
+                str(base),
+            ]
+        )
+        assert rc == 1
+        rc = gate.main(
+            [
+                "--repo-root",
+                str(root),
+                "--symbol",
+                "dead_a",
+                "--symbol",
+                "noise_api",
+                "--allowlist",
+                str(allow),
+                "--baseline",
+                str(base),
+                "--update-baseline",
+            ]
+        )
+        assert rc == 0
+        assert json.loads(base.read_text(encoding="utf-8"))["count"] == 0
+
+
+def test_class_method_qualification_and_protocol_skip() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(
+            root,
+            "src/pkg/enforcer.py",
+            "from typing import Protocol\n"
+            "class Broker(Protocol):\n"
+            "    def send_order(self): ...\n"
+            "class Enforcer:\n"
+            "    def validate_instrument(self, x):\n"
+            "        return bool(x)\n",
+        )
+        rep = gate.run_gate(
+            root, symbols=["Enforcer.validate_instrument", "Broker.send_order"]
+        )
+        statuses = {r["symbol"]: r["status"] for r in rep["results"]}
+        assert statuses["Enforcer.validate_instrument"] == "UNREACHABLE"
+        assert statuses["Broker.send_order"] == "SKIPPED_ABSTRACT"
+
+
+def test_closing_or_reclosing_baselined_poam_row_fails_without_shrink() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(
+            root,
+            "src/pkg/ctrl.py",
+            "def dead_open():\n    return 1\ndef dead_closed():\n    return 2\ndef dead_cite():\n    return 3\n",
+        )
+        base = root / "baseline.json"
+        base.write_text(
+            json.dumps(
+                {
+                    "schema_version": 2,
+                    "detector_sha256": gate._detector_sha256(),
+                    "count": 3,
+                    "entries": [
+                        {
+                            "id": "dead_open|UNREACHABLE",
+                            "poam": ["POAM-2026-011"],
+                            "category": "reopened_dead_code_closure",
+                            "known_closed_dates": {},
+                            "note": "open",
+                        },
+                        {
+                            "id": "dead_closed|UNREACHABLE",
+                            "poam": ["POAM-2026-025"],
+                            "category": "dead_code_closure",
+                            "known_closed_dates": {"POAM-2026-025": "2026-12-17"},
+                            "note": "previously closed",
+                        },
+                        {
+                            "id": "dead_cite|UNREACHABLE",
+                            "poam": ["POAM-2026-233"],
+                            "category": "citation_update_only",
+                            "known_closed_dates": {"POAM-2026-233": "2026-11-24"},
+                            "note": "live under other path",
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        # Moving POAM-2026-011 to Closed Findings and re-closing POAM-2026-025
+        # without wiring and shrinking fails closed; citation_update_only is exempt.
+        _write(
+            root,
+            "docs/POAM.md",
+            "## Closed Findings\n\n"
+            "| ID | Control | Description | Closed |\n"
+            "|----|---------|-------------|--------|\n"
+            "| POAM-2026-011 | SC-8 | Closed on unit test | 2026-12-26 |\n"
+            "| POAM-2026-025 | AI600 | Re-closed | 2026-12-26 |\n"
+            "| POAM-2026-233 | AC-3 | Citation updated | 2026-12-26 |\n",
+        )
+        rep = gate.run_gate(root, symbols=["dead_open", "dead_closed", "dead_cite"])
+        rep = gate._apply_ratchet(
+            rep,
+            allowlist={},
+            baseline_path=base,
+            update_baseline=False,
+            recompute_reason=None,
+            repo_root=root,
+        )
+        assert rep["ratchet_ok"] is False
+        viols = rep["ratchet"]["poam_closure_violations"]
+        assert any("POAM-2026-011 moved to Closed Findings" in v for v in viols)
+        assert any("POAM-2026-025 re-closed" in v for v in viols)
+        assert not any("POAM-2026-233" in v for v in viols)
+
+
+def test_repository_passes_enforced_caller_reachability_ratchet(
+    tmp_path: Path,
+) -> None:
+    manifest_path = tmp_path / "derived_controls_manifest.json"
+    manifest = deriv.derive_manifest(REPO_ROOT)
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    rc = gate.main(
+        [
+            "--repo-root",
+            str(REPO_ROOT),
+            "--manifest",
+            str(manifest_path),
+            "--allowlist",
+            str(REPO_ROOT / "tests" / ".control-reachability-allowlist.json"),
+            "--baseline",
+            str(REPO_ROOT / "tests" / ".control-reachability-baseline.json"),
+            "--only-failures",
+        ]
+    )
+    assert rc == 0
