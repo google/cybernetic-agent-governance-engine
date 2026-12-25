@@ -441,11 +441,11 @@ def test_trivyignore_missing_expiry_wrong_cve_or_stale_version_fails(
     _edit(
         copy / ".trivyignore",
         "CVE-2026-120506",
-        "CVE-2026-120506 exp:2027-01-15\nCVE-2026-120505 exp:2027-01-15",
+        "CVE-2026-120506 exp:2027-01-15\nCVE-2026-111186 exp:2027-01-15",
     )
     violations_extra = gate.check(copy, as_of=_BEFORE_EXPIRY)
     assert any(
-        ".trivyignore: unexpected orjson suppression CVE-2026-120505" in v
+        ".trivyignore: unexpected orjson suppression CVE-2026-111186" in v
         for v in violations_extra
     )
 

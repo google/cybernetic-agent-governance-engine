@@ -16,11 +16,20 @@
 # nemo-guardrails images only (absent from base install, gateway,
 # compliance-bridge, inference-stub, lula, and packages/cage-client/uv.lock).
 # No upstream patch forthcoming (3.13.0 unfixed; CERT/CC VU#691395).
-# Extends the existing 2027-01-15 hard re-decision deadline already enforced
-# across scripts/check_orjson_closure.py, root pip-audit, and run_grype_scan()
-# so all scanners share one acceptance decision and one expiry date.
+# Matches the full SUPPRESSED_ORJSON_CVES set across scripts/check_orjson_closure.py,
+# root pip-audit (PYSEC-2026-4405/4403/4406), and run_grype_scan() so all three
+# scanners share one acceptance decision and one 2027-01-15 deadline even if
+# Trivy adds or rescores CVE-2026-111189 or CVE-2026-120505.
 # Checked via scripts/check_orjson_closure.py and tests/unit/test_wolfi_base_pin.py.
-# Note: pillow==13.0.0 (CVE-2026-137940, POAM-2026-328) currently reports 0
-# Trivy CRITICAL/HIGH findings in sbom.yml, so no entry is added for it here.
+CVE-2026-120505 exp:2027-01-15
 CVE-2026-120506 exp:2027-01-15
 CVE-2026-111182 exp:2027-01-15
+CVE-2026-111189 exp:2027-01-15
+
+# POAM-2026-328 — pillow==13.0.0 in root uv.lock (alias GHSA-rr9w-vmjp-9cg9;
+# ImageMath INT32_MIN / -1 or % -1 SIGFPE on crafted mode-I TIFF; fix_versions: []).
+# Explicit decision across pip-audit, Grype, and Trivy (not gated on Trivy
+# scoring it below HIGH), paired with the PIL/ImageMath zero-import guard.
+# 2027-03-25 is a 90-day re-review date, NOT a fix-by date.
+# Checked via tests/unit/test_pillow_suppression.py and tests/unit/test_wolfi_base_pin.py.
+CVE-2026-137940 exp:2027-03-25

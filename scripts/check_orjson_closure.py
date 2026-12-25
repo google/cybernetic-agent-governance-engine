@@ -106,12 +106,9 @@ SUPPRESSED_ORJSON_CVES = frozenset(
         "CVE-2026-111189",
     }
 )
-TRIVYIGNORE_ORJSON_CVES = frozenset(
-    {
-        "CVE-2026-120506",
-        "CVE-2026-111182",
-    }
-)
+TRIVYIGNORE_ORJSON_CVES = SUPPRESSED_ORJSON_CVES
+# 3.12.0-3.13.0-only advisory; never permitted in root uv.lock (3.11.9) .trivyignore.
+UNSCOPED_ORJSON_CVES = frozenset({"CVE-2026-111186"})
 # Exact GHSA aliases emitted by Grype alongside SUPPRESSED_ORJSON_CVES
 # (CVE-2026-120506, CVE-2026-111182, CVE-2026-111189; see POAM-2026-311).
 SUPPRESSED_ORJSON_GHSAS = frozenset(
@@ -431,7 +428,7 @@ def evaluate(
             if not tokens:
                 continue
             vuln_id = tokens[0]
-            if vuln_id in SUPPRESSED_ORJSON_CVES:
+            if vuln_id in (SUPPRESSED_ORJSON_CVES | UNSCOPED_ORJSON_CVES):
                 trivy_orjson[vuln_id] = tokens[1:]
         if trivy_orjson:
             expected_exp = f"exp:{expiry.isoformat()}"

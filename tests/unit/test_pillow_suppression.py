@@ -26,25 +26,32 @@ actively revisited rather than left indefinitely in root ``pip-audit``.
 from __future__ import annotations
 
 import ast
+import json
 import re
 import shutil
+import subprocess
 from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import yaml
 
 from scripts.check_model_free_install import _load_lock
 from scripts.check_orjson_closure import _iter_run_scripts, _strip_shell_comments
+from scripts.generate_sbom import (
+    LOCKED_PILLOW_VERSION,
+    PILLOW_ALIAS_ID,
+    PILLOW_POAM_ID,
+    PILLOW_RE_REVIEW_DATE,
+    PILLOW_VULN_ID,
+    run_grype_scan,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-POAM_ID = "POAM-2026-328"
-PILLOW_VULN_ID = "CVE-2026-137940"
-LOCKED_PILLOW_VERSION = "13.0.0"
-# 90-day re-review cadence from 2026-12-25 (NOT a fix-by date; fix_versions: []).
-PILLOW_RE_REVIEW_DATE = date(2027, 3, 25)
+POAM_ID = PILLOW_POAM_ID
 SUPPRESSION_WORKFLOWS: tuple[str, ...] = (
     ".github/workflows/dependency-review.yml",
     ".github/workflows/security-scan.yml",
@@ -161,12 +168,36 @@ def evaluate_pillow_suppression(
                 f"{expected}: missing bounded {PILLOW_VULN_ID} suppression ({POAM_ID})"
             )
 
+    trivyignore_path = root / ".trivyignore"
+    if trivyignore_path.is_file():
+        trivy_lines = trivyignore_path.read_text(encoding="utf-8").splitlines()
+        trivy_comments = "\n".join(
+            line for line in trivy_lines if line.strip().startswith("#")
+        )
+        expected_line = f"{PILLOW_VULN_ID} exp:{re_review_date.isoformat()}"
+        active = [
+            line.strip()
+            for line in trivy_lines
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        if expected_line not in active:
+            violations.append(
+                f".trivyignore: missing explicit {expected_line!r} ({POAM_ID}; "
+                "must rest on an acceptance decision, not current Trivy severity)"
+            )
+        if POAM_ID not in trivy_comments or "re-review" not in trivy_comments.lower():
+            violations.append(
+                f".trivyignore: comment must cite {POAM_ID} and label "
+                f"{re_review_date.isoformat()} as a re-review date"
+            )
+
     return violations
 
 
 @pytest.fixture
 def repo_copy(tmp_path: Path) -> Path:
     shutil.copyfile(REPO_ROOT / "uv.lock", tmp_path / "uv.lock")
+    shutil.copyfile(REPO_ROOT / ".trivyignore", tmp_path / ".trivyignore")
     client_lock = tmp_path / "packages" / "cage-client" / "uv.lock"
     client_lock.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(REPO_ROOT / "packages" / "cage-client" / "uv.lock", client_lock)
@@ -231,3 +262,69 @@ def test_pillow_suppression_fails_on_client_sdk_or_missing_label(
         for v in violations
     )
     assert any("must label 2027-03-25 as a re-review date" in v for v in violations)
+
+
+def test_pillow_suppression_requires_trivyignore_entry(repo_copy: Path) -> None:
+    trivy = repo_copy / ".trivyignore"
+    trivy.write_text(
+        trivy.read_text(encoding="utf-8").replace(
+            "CVE-2026-137940 exp:2027-03-25\n", ""
+        ),
+        encoding="utf-8",
+    )
+    violations = evaluate_pillow_suppression(repo_copy, as_of=date(2026, 12, 25))
+    assert any(".trivyignore: missing explicit" in v for v in violations)
+
+
+def test_pillow_grype_suppression_survives_rescore_and_fails_closed(
+    tmp_path: Path,
+) -> None:
+    """Decision holds if rescored CRITICAL while unfixed & <= re-review date, fails otherwise."""
+    sbom_file = tmp_path / "python-deps.cdx.json"
+    sbom_file.write_text(
+        '{"bomFormat": "CycloneDX", "components": []}', encoding="utf-8"
+    )
+
+    rescored = {
+        "matches": [
+            {
+                "vulnerability": {
+                    "id": vuln_id,
+                    "severity": "Critical",
+                    "cvss": [{"metrics": {"baseScore": 9.8}}],
+                    "fix": {"state": "not-fixed", "versions": []},
+                },
+                "artifact": {"name": "pillow", "version": LOCKED_PILLOW_VERSION},
+            }
+            for vuln_id in (PILLOW_VULN_ID, PILLOW_ALIAS_ID)
+        ]
+    }
+    proc = subprocess.CompletedProcess(
+        args=["grype"], returncode=1, stdout=json.dumps(rescored), stderr=""
+    )
+    with patch("scripts.generate_sbom.subprocess.run", return_value=proc):
+        _, has_critical = run_grype_scan(sbom_file, as_of=PILLOW_RE_REVIEW_DATE)
+        assert has_critical is False
+
+        _, has_critical_expired = run_grype_scan(sbom_file, as_of=date(2027, 3, 26))
+        assert has_critical_expired is True
+
+    fixed = {
+        "matches": [
+            {
+                "vulnerability": {
+                    "id": PILLOW_ALIAS_ID,
+                    "severity": "Critical",
+                    "cvss": [{"metrics": {"baseScore": 9.8}}],
+                    "fix": {"state": "fixed", "versions": ["13.0.1"]},
+                },
+                "artifact": {"name": "pillow", "version": LOCKED_PILLOW_VERSION},
+            }
+        ]
+    }
+    fixed_proc = subprocess.CompletedProcess(
+        args=["grype"], returncode=1, stdout=json.dumps(fixed), stderr=""
+    )
+    with patch("scripts.generate_sbom.subprocess.run", return_value=fixed_proc):
+        _, has_critical_fixed = run_grype_scan(sbom_file, as_of=PILLOW_RE_REVIEW_DATE)
+        assert has_critical_fixed is True

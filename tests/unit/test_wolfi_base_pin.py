@@ -25,6 +25,7 @@ from scripts.check_orjson_closure import (
     DEFAULT_SUPPRESSION_EXPIRY,
     TRIVYIGNORE_ORJSON_CVES,
 )
+from scripts.generate_sbom import PILLOW_RE_REVIEW_DATE, PILLOW_VULN_ID
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
@@ -63,8 +64,8 @@ def test_all_wolfi_dockerfiles_pin_same_patched_digest() -> None:
     assert next(iter(digests.values())) == EXPECTED_WOLFI_DIGEST
 
 
-def test_trivyignore_contains_only_dated_orjson_suppressions() -> None:
-    """Allow only POAM-2026-311 dated orjson entries in .trivyignore (no Wolfi base CVEs)."""
+def test_trivyignore_contains_only_dated_poam_suppressions() -> None:
+    """Allow only POAM-2026-311 (orjson) and POAM-2026-328 (pillow) entries in .trivyignore."""
     trivyignore = (REPO_ROOT / ".trivyignore").read_text(encoding="utf-8")
     active = [
         line.strip()
@@ -72,8 +73,13 @@ def test_trivyignore_contains_only_dated_orjson_suppressions() -> None:
         if line.strip() and not line.strip().startswith("#")
     ]
     expected = sorted(
-        f"{cve} exp:{DEFAULT_SUPPRESSION_EXPIRY.isoformat()}"
-        for cve in TRIVYIGNORE_ORJSON_CVES
+        [
+            *(
+                f"{cve} exp:{DEFAULT_SUPPRESSION_EXPIRY.isoformat()}"
+                for cve in TRIVYIGNORE_ORJSON_CVES
+            ),
+            f"{PILLOW_VULN_ID} exp:{PILLOW_RE_REVIEW_DATE.isoformat()}",
+        ]
     )
     assert sorted(active) == expected, (
         f"Unexpected active .trivyignore suppressions: {active} (expected {expected})"
