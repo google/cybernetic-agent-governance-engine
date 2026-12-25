@@ -42,7 +42,8 @@ for `packages/cage-client` via:
    engagement ceased after `2026-08-26`, and CERT/CC confirmed no patches were
    produced. Therefore `DEFAULT_SUPPRESSION_EXPIRY` (`2027-01-15`) is a hard
    re-decision / remediation deadline (failing closed inside required `Lint` on
-   `2027-01-16`): workflow `pip-audit` (`--ignore-vuln` on root `uv.lock`) and
+   `2027-01-16`): workflow `pip-audit` (`--ignore-vuln` on root `uv.lock`),
+   `.trivyignore` (`exp:2027-01-15` for `sbom.yml` advisor/nemo legs), and
    `scripts/generate_sbom.py` `run_grype_scan()` fail closed on expiry, version
    drift (`3.11.9`), or any upstream fix.
 
@@ -103,6 +104,21 @@ SUPPRESSED_ORJSON_CVES = frozenset(
         "CVE-2026-120506",
         "CVE-2026-111182",
         "CVE-2026-111189",
+    }
+)
+TRIVYIGNORE_ORJSON_CVES = frozenset(
+    {
+        "CVE-2026-120506",
+        "CVE-2026-111182",
+    }
+)
+# Exact GHSA aliases emitted by Grype alongside SUPPRESSED_ORJSON_CVES
+# (CVE-2026-120506, CVE-2026-111182, CVE-2026-111189; see POAM-2026-311).
+SUPPRESSED_ORJSON_GHSAS = frozenset(
+    {
+        "GHSA-x24x-6cph-g679",
+        "GHSA-8w9h-qcf8-jg86",
+        "GHSA-xx49-6mph-j9xm",
     }
 )
 PRODUCTION_IMAGE_DOCKERFILES: tuple[str, ...] = (
@@ -398,6 +414,62 @@ def evaluate(
                 violations.append(
                     f"{expected_wf}: expected exact suppression set "
                     f"{sorted(SUPPRESSED_ORJSON_VULNS)}, got {sorted(actual)}"
+                )
+
+    trivyignore_path = root / ".trivyignore"
+    if trivyignore_path.is_file():
+        trivy_lines = trivyignore_path.read_text(encoding="utf-8").splitlines()
+        trivy_comments = "\n".join(
+            line for line in trivy_lines if line.strip().startswith("#")
+        )
+        trivy_orjson: dict[str, list[str]] = {}
+        for raw_line in trivy_lines:
+            stripped = raw_line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            tokens = stripped.split("#", 1)[0].split()
+            if not tokens:
+                continue
+            vuln_id = tokens[0]
+            if vuln_id in SUPPRESSED_ORJSON_CVES:
+                trivy_orjson[vuln_id] = tokens[1:]
+        if trivy_orjson:
+            expected_exp = f"exp:{expiry.isoformat()}"
+            for vuln_id, trivy_extras in sorted(trivy_orjson.items()):
+                if vuln_id not in TRIVYIGNORE_ORJSON_CVES:
+                    violations.append(
+                        f".trivyignore: unexpected orjson suppression {vuln_id}; "
+                        f"expected subset of {sorted(TRIVYIGNORE_ORJSON_CVES)}"
+                    )
+                if expected_exp not in trivy_extras:
+                    violations.append(
+                        f".trivyignore: {vuln_id} must carry exact expiry {expected_exp}"
+                    )
+            if GATE_FINDING not in trivy_comments:
+                violations.append(f".trivyignore: comment must cite {GATE_FINDING}")
+            if expiry.isoformat() not in trivy_comments:
+                violations.append(
+                    f".trivyignore: comment must record expiry {expiry.isoformat()}"
+                )
+            days_remaining = (expiry - check_date).days
+            if check_date > expiry:
+                violations.append(
+                    f"orjson .trivyignore suppression expired on {expiry.isoformat()} "
+                    f"(checked as-of {check_date.isoformat()}); remove orjson "
+                    f"or re-authorize {GATE_FINDING}"
+                )
+            elif days_remaining <= warning_window_days and not suppressed_by_workflow:
+                hard_stop = (expiry + timedelta(days=1)).isoformat()
+                warnings.append(
+                    f"orjson .trivyignore suppression ({GATE_FINDING}) expires in "
+                    f"{days_remaining} day(s) on {expiry.isoformat()} and will fail "
+                    f"closed on {hard_stop}; remove orjson or renew {GATE_FINDING}"
+                )
+            if locked_orjson != [UNPATCHED_ORJSON_VERSION]:
+                violations.append(
+                    f"stale orjson suppression in .trivyignore: "
+                    f"uv.lock has orjson={locked_orjson or ['absent']} instead of "
+                    f"[{UNPATCHED_ORJSON_VERSION!r}]"
                 )
 
     return violations, warnings

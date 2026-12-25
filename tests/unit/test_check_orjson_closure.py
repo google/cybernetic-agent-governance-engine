@@ -43,6 +43,7 @@ _STATIC_INPUTS = (
     "pyproject.toml",
     "uv.lock",
     "packages/cage-client/uv.lock",
+    ".trivyignore",
     *gate.PRODUCTION_IMAGE_DOCKERFILES,
 )
 
@@ -420,4 +421,46 @@ def test_workflow_suppression_drift_or_missing_expiry_comment_fails(
         ".github/workflows/security-scan.yml: --ignore-vuln comment must record expiry 2027-01-15"
         in v
         for v in violations_no_expiry
+    )
+
+
+def test_trivyignore_missing_expiry_wrong_cve_or_stale_version_fails(
+    copy: Path,
+) -> None:
+    _edit(
+        copy / ".trivyignore",
+        "CVE-2026-120506 exp:2027-01-15",
+        "CVE-2026-120506",
+    )
+    violations_no_exp = gate.check(copy, as_of=_BEFORE_EXPIRY)
+    assert any(
+        ".trivyignore: CVE-2026-120506 must carry exact expiry exp:2027-01-15" in v
+        for v in violations_no_exp
+    )
+
+    _edit(
+        copy / ".trivyignore",
+        "CVE-2026-120506",
+        "CVE-2026-120506 exp:2027-01-15\nCVE-2026-120505 exp:2027-01-15",
+    )
+    violations_extra = gate.check(copy, as_of=_BEFORE_EXPIRY)
+    assert any(
+        ".trivyignore: unexpected orjson suppression CVE-2026-120505" in v
+        for v in violations_extra
+    )
+
+    violations_expired = gate.check(copy, as_of=_AFTER_EXPIRY)
+    assert any(
+        "orjson .trivyignore suppression expired on 2027-01-15" in v
+        for v in violations_expired
+    )
+
+    _edit(
+        copy / "uv.lock",
+        'name = "orjson"\nversion = "3.11.9"',
+        'name = "orjson"\nversion = "3.14.0"',
+    )
+    violations_stale = gate.check(copy, as_of=_BEFORE_EXPIRY)
+    assert any(
+        "stale orjson suppression in .trivyignore" in v for v in violations_stale
     )

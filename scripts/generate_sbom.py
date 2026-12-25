@@ -93,10 +93,12 @@ from scripts.check_orjson_closure import (  # noqa: E402
     DEFAULT_SUPPRESSION_EXPIRY,
     GATE_FINDING,
     SUPPRESSED_ORJSON_CVES,
+    SUPPRESSED_ORJSON_GHSAS,
     UNPATCHED_ORJSON_VERSION,
 )
 
 SUPPRESSED_ORJSON_VERSIONS = frozenset({UNPATCHED_ORJSON_VERSION})
+SUPPRESSED_ORJSON_GRYPE_IDS = SUPPRESSED_ORJSON_CVES | SUPPRESSED_ORJSON_GHSAS
 DEFAULT_UV_LOCK_PATH = REPO_ROOT / "uv.lock"
 UV_LOCK_FLOOR_RATIO = 0.90
 
@@ -553,7 +555,7 @@ def _is_suppressed_orjson_match(
         check_date <= DEFAULT_SUPPRESSION_EXPIRY
         and item["package"] == "orjson"
         and item["version"] in SUPPRESSED_ORJSON_VERSIONS
-        and item["id"] in SUPPRESSED_ORJSON_CVES
+        and item["id"] in SUPPRESSED_ORJSON_GRYPE_IDS
         and not item["fix_versions"]
     )
 

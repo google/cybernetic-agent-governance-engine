@@ -11,3 +11,16 @@
 # open POAM item, a justification, and a review date in the comment above it,
 # and must be added in its own PR. Prefer fixing the image (base bump, dropping
 # the package) over suppressing.
+
+# POAM-2026-311 — orjson==3.11.9 in governed-financial-advisor and
+# nemo-guardrails images only (absent from base install, gateway,
+# compliance-bridge, inference-stub, lula, and packages/cage-client/uv.lock).
+# No upstream patch forthcoming (3.13.0 unfixed; CERT/CC VU#691395).
+# Extends the existing 2027-01-15 hard re-decision deadline already enforced
+# across scripts/check_orjson_closure.py, root pip-audit, and run_grype_scan()
+# so all scanners share one acceptance decision and one expiry date.
+# Checked via scripts/check_orjson_closure.py and tests/unit/test_wolfi_base_pin.py.
+# Note: pillow==13.0.0 (CVE-2026-137940, POAM-2026-328) currently reports 0
+# Trivy CRITICAL/HIGH findings in sbom.yml, so no entry is added for it here.
+CVE-2026-120506 exp:2027-01-15
+CVE-2026-111182 exp:2027-01-15

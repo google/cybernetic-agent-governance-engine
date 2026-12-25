@@ -101,10 +101,18 @@ jobs:
           # POAM-2026-321 closed via cage-client 0.7.0), advisor checkpointer uses
           # ormsgpack, AgentState has zero numpy fields, and root 3.11.9 sits outside
           # 3.12.0-3.13.0 (bounding root uv.lock CI/dev acceptance to dev/opt-in tracing).
+          #
+          # CVE-2026-137940 (alias GHSA-rr9w-vmjp-9cg9) — pillow==13.0.0 in root uv.lock
+          # (ImageMath INT32_MIN / -1 or % -1 SIGFPE on crafted mode-I TIFF; fix_versions: []);
+          # re-review 2027-03-25 (re-review date, not a fix-by date), POAM-2026-328:
+          # transitive via nemoguardrails -> fastembed and causal-learn -> matplotlib;
+          # absent from packages/cage-client/uv.lock; zero PIL/ImageMath imports in
+          # src/, scripts/, deployment/, or packages/ (enforced by tests/unit/test_pillow_suppression.py).
           uv run pip-audit \
             --ignore-vuln PYSEC-2026-4405 \
             --ignore-vuln PYSEC-2026-4403 \
             --ignore-vuln PYSEC-2026-4406 \
+            --ignore-vuln CVE-2026-137940 \
             --format json --output pip-audit-results.json || EXIT_CODE=$?
           cat pip-audit-results.json
           exit $EXIT_CODE
