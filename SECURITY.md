@@ -73,8 +73,10 @@ We follow a **coordinated disclosure** model:
 
 ### When this flow applies vs. a direct public PR
 
-- **Use the private-fork `T=0` advisory flow below** whenever a fix alters a security, authentication, authorization, cryptographic, PII-redaction, or governance-tier boundary in a distributed artifact (`cage-client`, `cage-conformance`, container images) or in `main` enforcement/policy code, and the PR diff itself exposes a real bypass or forgeability gap in prior commits or releases.
-- **Use a direct public PR (no advisory)** for hygiene cleanups, test-only or CI-gate additions, documentation/compliance updates, or structural refactors that close no bypass in any shipped artifact or `main` enforcement path. When uncertain whether an exposure warrants an advisory, default to the `T=0` flow.
+The test is not product-versus-reference-architecture — it is whether there is an exposure window for a deployer or consumer to manage before public disclosure:
+
+- **Use the private-fork `T=0` advisory flow below** whenever a defect is exploitable against a deployed instance or a distributed artifact (`cage-client` / `cage-conformance` via GitHub Releases, or container images via GHCR — not PyPI), or alters a security, authentication, authorization, cryptographic, PII-redaction, or governance-tier boundary in `main` enforcement/policy code such that the PR diff exposes a real bypass or forgeability gap in prior commits or releases (for example, `GHSA-gg2p-q2qw-3wx3` or `GHSA-348p-gfpg-qqm9`).
+- **Use a direct public PR and POA&M row (no advisory)** for unwired controls or false/stale compliance claims (no attacker, no victim, no exploitable runtime target — the injured party is a reader of an assessor-facing artifact, remediated openly by wiring the control, correcting the claim, and shrinking the caller-reachability ratchet), as well as hygiene cleanups, test-only or CI-gate additions, documentation updates, or structural refactors that close no bypass in any shipped artifact or `main` enforcement path. When uncertain whether an exposure warrants an advisory, default to the `T=0` flow.
 
 ### Procedure
 
