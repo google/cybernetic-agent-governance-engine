@@ -1,17 +1,8 @@
 {
   "schema_version": 2,
   "detector_sha256": "4c0e77f5c16c722aff02e4cba06553a8f2e40907b1a720b91416ba1d92dc3e3b",
-  "count": 30,
+  "count": 29,
   "entries": [
-    {
-      "id": "BoundingContractEnforcer.validate_instrument|UNREACHABLE",
-      "poam": [
-        "POAM-2026-329"
-      ],
-      "category": "unwired_config_control",
-      "known_closed_dates": {},
-      "note": "allowed_instruments config field has zero shipping callers of validate_instrument(); fix held on fix/bounding-allowed-instruments pending #1087 superset_required decision."
-    },
     {
       "id": "_classify_terminal_path|DEAD_ISLAND",
       "poam": [
@@ -358,7 +349,7 @@
       "note": "Zero shipping callers (upper_bound_guard.py:250, cbf_engine.py:697)."
     }
   ],
-  "reason": "Auto-derived standing baseline at 66d291f2 with per-category shrink-only caps (real_debt=5: dead_code_closure=3, reopened=1, unwired_config=1; citation_update_only=4; ast_dynamic_dispatch=7; non_runtime_eval_or_script=5; dead_helper_or_future_seam=9; max_untriaged=0). Note on citation_update_only=4 after #1179: all live citations are already updated, so further citation edits will NOT move this count — 3 entries (consume_approval, redeemable_token, sanitize_mcp_tool_response) remain derived from historical Closed Findings prose until their compatibility wrapper defs are deleted, and verify_seal_against_evidence is a retained stateless offline audit helper cited in the EU_ECB SSP.",
+  "reason": "Auto-derived standing baseline at 66d291f2, tightened 30 -> 29 on 2026-12-26 after wiring BoundingContractEnforcer.validate_instrument() in contract_b9_jurisdiction_filter() (POAM-2026-329 closed alongside companion open rows POAM-2026-330 [latent empty allowed_instruments fail-open] and POAM-2026-331 [enabled_contracts delta-only superset guard / direct-caller bypass]). Per-category shrink-only caps: real_debt=4 (dead_code_closure=3, reopened=1, unwired_config=0), citation_update_only=4, ast_dynamic_dispatch=7, non_runtime_eval_or_script=5, dead_helper_or_future_seam=9, max_untriaged=0. Note on citation_update_only=4 after #1179: all live citations are already updated, so further citation edits will NOT move this count — 3 entries (consume_approval, redeemable_token, sanitize_mcp_tool_response) remain derived from historical Closed Findings prose until their compatibility wrapper defs are deleted, and verify_seal_against_evidence is a retained stateless offline audit helper cited in the EU_ECB SSP.",
   "max_untriaged": 0,
   "category_caps": {
     "ast_dynamic_dispatch": 7,
@@ -367,6 +358,6 @@
     "dead_helper_or_future_seam": 9,
     "non_runtime_eval_or_script": 5,
     "reopened_dead_code_closure": 1,
-    "unwired_config_control": 1
+    "unwired_config_control": 0
   }
 }

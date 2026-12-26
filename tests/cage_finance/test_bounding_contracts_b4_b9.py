@@ -484,3 +484,6 @@ class TestContractB9JurisdictionFilter:
             "Instrument not allowed in current regulatory jurisdiction",
             "Venue not allowed in current regulatory jurisdiction",
         }
+
+
+# Regression coverage binding: POAM-2026-329
