@@ -34,6 +34,7 @@ import math
 import os
 import threading
 import time
+import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -60,7 +61,10 @@ _DEFAULT_KMS_SIGN_TIMEOUT_SECONDS: float = 5.0
 _IN_KMS_EXECUTOR = threading.local()
 _KMS_EXECUTOR_LOCK = threading.Lock()
 _KMS_EXECUTORS: dict[int, ThreadPoolExecutor] = {}
-_KMS_SEMAPHORES: dict[tuple[int, int], asyncio.Semaphore] = {}
+_KMS_SEMAPHORE_LOCK = threading.Lock()
+_KMS_SEMAPHORES: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[int, asyncio.Semaphore]
+] = weakref.WeakKeyDictionary()
 
 
 def _resolve_kms_max_concurrency() -> int:
@@ -102,12 +106,16 @@ def _get_kms_executor(max_workers: int) -> ThreadPoolExecutor:
 def _get_kms_semaphore(
     loop: asyncio.AbstractEventLoop, max_concurrency: int
 ) -> asyncio.Semaphore:
-    key = (id(loop), max_concurrency)
-    sem = _KMS_SEMAPHORES.get(key)
-    if sem is None:
-        sem = asyncio.Semaphore(max_concurrency)
-        _KMS_SEMAPHORES[key] = sem
-    return sem
+    with _KMS_SEMAPHORE_LOCK:
+        per_loop = _KMS_SEMAPHORES.get(loop)
+        if per_loop is None:
+            per_loop = {}
+            _KMS_SEMAPHORES[loop] = per_loop
+        sem = per_loop.get(max_concurrency)
+        if sem is None:
+            sem = asyncio.Semaphore(max_concurrency)
+            per_loop[max_concurrency] = sem
+        return sem
 
 
 def _guard_no_running_loop(method_name: str, *, is_software: bool = False) -> None:

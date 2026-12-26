@@ -986,4 +986,101 @@ class TestGetComplianceMetricsAndAuditWorkflow:
         assert mock_query.call_count == 2
 
 
+class TestIdentityKeyedCachesAvoidIdReuse:
+    """Regression coverage for bare `id()` cache-key elimination (POAM-2026-326)."""
+
+    def test_cold_store_cache_rejects_reused_callable_address_and_stays_bounded(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gc
+
+        import src.compliance_bridge.metrics as metrics_mod
+
+        metrics_mod.invalidate_compliance_metrics_cache()
+        monkeypatch.setenv("EVIDENCE_COLD_STORE", "gcs")
+        monkeypatch.setenv("EVIDENCE_ARCHIVE_BUCKET", "bucket-id-reuse")
+        monkeypatch.delenv("EVIDENCE_COLD_STORE_S3_ENDPOINT", raising=False)
+
+        store_a = _FakeColdStore({"a.ndjson": b"{}\n"})
+        store_b = _FakeColdStore({"b.ndjson": b"{}\n"})
+        with patch(
+            "src.compliance_bridge.metrics.get_cold_store",
+            return_value=store_a,
+        ) as mock_a:
+            assert metrics_mod._resolve_metrics_cold_store() is store_a
+            # Same callable identity hits cache and does not re-invoke factory.
+            assert metrics_mod._resolve_metrics_cold_store() is store_a
+            assert mock_a.call_count == 1
+        gc.collect()
+
+        # Re-patch with a new callable (even if CPython reuses mock_a's address).
+        with patch(
+            "src.compliance_bridge.metrics.get_cold_store",
+            return_value=store_b,
+        ) as mock_b:
+            resolved = metrics_mod._resolve_metrics_cold_store()
+            assert resolved is store_b
+            assert resolved is not store_a
+            assert mock_b.call_count == 1
+            assert len(metrics_mod._cold_store_cache) == 1
+        metrics_mod.invalidate_compliance_metrics_cache()
+
+    def test_identity_token_is_monotonic_across_gc_and_safe_for_non_weakref(
+        self,
+    ) -> None:
+        import gc
+
+        import src.compliance_bridge.metrics as metrics_mod
+
+        class _WeakRefable:
+            pass
+
+        class _SlottedNoWeakRef:
+            __slots__ = ("v",)
+
+            def __init__(self, v: int) -> None:
+                self.v = v
+
+        assert metrics_mod._identity_token(None) == 0
+
+        obj_a = _WeakRefable()
+        tok_a = metrics_mod._identity_token(obj_a)
+        assert metrics_mod._identity_token(obj_a) == tok_a
+        addr_a = id(obj_a)
+        del obj_a
+        gc.collect()
+
+        # Even if a newly allocated object lands on addr_a, its token differs.
+        candidates = [_WeakRefable() for _ in range(32)]
+        reused = next((c for c in candidates if id(c) == addr_a), candidates[0])
+        tok_b = metrics_mod._identity_token(reused)
+        assert tok_b != tok_a
+
+        s1 = _SlottedNoWeakRef(1)
+        assert metrics_mod._identity_token(s1) != metrics_mod._identity_token(s1)
+
+    def test_async_metrics_lock_uses_weak_loop_key_and_drops_closed_loop(self) -> None:
+        import asyncio
+        import gc
+
+        import src.compliance_bridge.metrics as metrics_mod
+
+        metrics_mod._async_metrics_locks.clear()
+
+        async def _grab() -> asyncio.Lock:
+            lk1 = metrics_mod._get_async_metrics_lock(24)
+            lk2 = metrics_mod._get_async_metrics_lock(24)
+            assert lk1 is lk2
+            return lk1
+
+        lk_first = asyncio.run(_grab())
+        gc.collect()
+        assert len(metrics_mod._async_metrics_locks) == 0
+
+        lk_second = asyncio.run(_grab())
+        assert lk_second is not lk_first
+        gc.collect()
+        assert len(metrics_mod._async_metrics_locks) == 0
+
+
 # Regression coverage binding: POAM-2026-146
