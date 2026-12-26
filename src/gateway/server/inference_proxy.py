@@ -49,7 +49,7 @@ import os
 import re
 import time
 import uuid as _uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from datetime import datetime, timezone
 from typing import Any
 
@@ -1186,6 +1186,134 @@ async def _emit_proxy_evidence(
             ) from exc
 
 
+async def _scrub_outbound_body(body: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Deterministically scrub PII from outbound prompt/message fields (GHSA-3m8h-v8pc-2g7q).
+
+    Returns a new request payload dict without mutating ``body`` so Stage 1/3
+    scanners continue to inspect raw ingress while upstream model backends
+    never receive unredacted prompt PII.
+    """
+    outbound = dict(body)
+    redacted = False
+
+    def _scrub_str(text: str) -> str:
+        nonlocal redacted
+        cleaned = scrub_pii(text)
+        if not isinstance(cleaned, str):
+            cleaned = str(cleaned)
+        if cleaned != text:
+            redacted = True
+        return cleaned
+
+    raw_prompt = outbound.get("prompt")
+    if isinstance(raw_prompt, str):
+        outbound["prompt"] = _scrub_str(raw_prompt)
+    elif isinstance(raw_prompt, list):
+        outbound["prompt"] = [
+            _scrub_str(item) if isinstance(item, str) else item for item in raw_prompt
+        ]
+
+    raw_messages = outbound.get("messages")
+    if isinstance(raw_messages, list):
+        scrubbed_messages: list[Any] = []
+        for msg in raw_messages:
+            if not isinstance(msg, Mapping):
+                scrubbed_messages.append(msg)
+                continue
+            new_msg = dict(msg)
+            content = new_msg.get("content")
+            if isinstance(content, str):
+                new_msg["content"] = _scrub_str(content)
+            elif isinstance(content, list):
+                new_parts: list[Any] = []
+                for part in content:
+                    if isinstance(part, Mapping) and isinstance(part.get("text"), str):
+                        new_part = dict(part)
+                        new_part["text"] = _scrub_str(part["text"])
+                        new_parts.append(new_part)
+                    elif isinstance(part, str):
+                        new_parts.append(_scrub_str(part))
+                    else:
+                        new_parts.append(part)
+                new_msg["content"] = new_parts
+            if isinstance(new_msg.get("name"), str):
+                new_msg["name"] = _scrub_str(new_msg["name"])
+            fn_call = new_msg.get("function_call")
+            if isinstance(fn_call, Mapping) and isinstance(
+                fn_call.get("arguments"), str
+            ):
+                new_fn = dict(fn_call)
+                masked_args, modified = await _mask_tool_arguments(
+                    None, fn_call["arguments"]
+                )
+                new_fn["arguments"] = masked_args
+                redacted = redacted or modified
+                new_msg["function_call"] = new_fn
+            tool_calls = new_msg.get("tool_calls")
+            if isinstance(tool_calls, list):
+                new_tcs: list[Any] = []
+                for tc in tool_calls:
+                    if not isinstance(tc, Mapping):
+                        new_tcs.append(tc)
+                        continue
+                    tc_fn = tc.get("function")
+                    if isinstance(tc_fn, Mapping) and isinstance(
+                        tc_fn.get("arguments"), str
+                    ):
+                        new_tc = dict(tc)
+                        new_tc_fn = dict(tc_fn)
+                        masked_args, modified = await _mask_tool_arguments(
+                            None, tc_fn["arguments"]
+                        )
+                        new_tc_fn["arguments"] = masked_args
+                        redacted = redacted or modified
+                        new_tc["function"] = new_tc_fn
+                        new_tcs.append(new_tc)
+                    else:
+                        new_tcs.append(tc)
+                new_msg["tool_calls"] = new_tcs
+            scrubbed_messages.append(new_msg)
+        outbound["messages"] = scrubbed_messages
+
+    return outbound, redacted
+
+
+async def _emit_proxy_scrub_fail(
+    request: Request,
+    *,
+    span: Any,
+    body: Any,
+    model_id: str,
+    agent_id: str | None = None,
+    stage: str,
+    reason: str,
+) -> None:
+    """Emit a non-effective A.9.2 failure record so /v1/metrics/A.9.2 is falsifiable."""
+    try:
+        await _emit_proxy_evidence(
+            request,
+            span=span,
+            body=body,
+            event_type="INFERENCE_PROXY_PII_SCRUB_FAIL",
+            control_id="A.9.2",
+            status_code=503,
+            reason=reason,
+            model_id=model_id,
+            agent_id=agent_id,
+            extra={
+                "decision": "FAIL",
+                "iso42001_control": "A.9.2",
+                "scrub_stage": stage,
+            },
+        )
+    except Exception as emit_exc:
+        logger.error(
+            "Failed to emit INFERENCE_PROXY_PII_SCRUB_FAIL (stage=%s): %s",
+            stage,
+            emit_exc,
+        )
+
+
 async def _emit_proxy_pass_evidence(
     request: Request,
     *,
@@ -1194,6 +1322,7 @@ async def _emit_proxy_pass_evidence(
     model_id: str,
     agent_id: str | None = None,
     pii_redacted: bool = False,
+    outbound_pii_redacted: bool = False,
     output_fields_dropped: int = 0,
 ) -> None:
     """Commit hash-chained A.5.2 (Stage 1) and A.9.2 (Stage 4 PII) pass records.
@@ -1247,6 +1376,7 @@ async def _emit_proxy_pass_evidence(
         "status_code": 200,
         "model": model_id,
         "pii_redacted": bool(pii_redacted),
+        "outbound_pii_redacted": bool(outbound_pii_redacted),
         "output_fields_dropped": int(output_fields_dropped),
         "reason": "Stage 4 output PII sanitization verified",
         "timestamp": now_iso,
@@ -1623,6 +1753,30 @@ async def chat_completions(
             await _shielded_quota_rollback(quota_session_id, agent_id, token_delta)
             raise
 
+        # 4b. Deterministically scrub PII from outbound prompt/message fields
+        # before sending any payload to the upstream model backend (GHSA-3m8h-v8pc-2g7q).
+        try:
+            outbound_body, outbound_pii_redacted = await _scrub_outbound_body(body)
+        except Exception as exc:
+            await _rollback_quota_step(quota_session_id, agent_id, token_delta)
+            await _emit_proxy_scrub_fail(
+                request,
+                span=span,
+                body=body,
+                model_id=model_id,
+                agent_id=agent_id,
+                stage="outbound_prompt",
+                reason=f"Outbound prompt PII scrubbing failed: {type(exc).__name__}",
+            )
+            logger.error("Outbound prompt PII scrubbing failed closed: %s", exc)
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error": "pii_scrub_failed",
+                    "message": "Outbound prompt PII scrubbing failed; request blocked.",
+                },
+            )
+
         # Respect the caller's streaming preference. When stream=True the proxy
         # buffers the whole upstream stream, projects it through the egress
         # allowlist and answers with newly serialized SSE frames (decision D5).
@@ -1638,7 +1792,7 @@ async def chat_completions(
         if want_stream:
             stamp_iso_control(span, ingress_stage=4, control="A.5.3", outcome="STREAM")
             logger.info("Streaming response: model=%s", model_id)
-            upstream_stream_body = dict(body)
+            upstream_stream_body = dict(outbound_body)
             raw_stream_opts = upstream_stream_body.get("stream_options")
             if raw_stream_opts is None:
                 upstream_stream_body["stream_options"] = {"include_usage": True}
@@ -1779,7 +1933,17 @@ async def chat_completions(
                     fallback_model=model_id,
                     now=int(time.time()),
                 )
-            except BaseException:
+            except BaseException as exc:
+                if isinstance(exc, Exception):
+                    await _emit_proxy_scrub_fail(
+                        request,
+                        span=span,
+                        body=body,
+                        model_id=model_id,
+                        agent_id=agent_id,
+                        stage="streaming_output",
+                        reason=f"Streaming output PII masking failed: {type(exc).__name__}",
+                    )
                 await _shielded_quota_rollback(quota_session_id, agent_id, token_delta)
                 raise
 
@@ -1799,6 +1963,7 @@ async def chat_completions(
                     model_id=model_id,
                     agent_id=agent_id,
                     pii_redacted=stream_report.pii_redacted,
+                    outbound_pii_redacted=outbound_pii_redacted,
                     output_fields_dropped=stream_report.fields_dropped,
                 )
             except EvidenceChainUnavailableError as exc:
@@ -1846,7 +2011,7 @@ async def chat_completions(
         try:
             resp = await client.post(
                 target_url,
-                json=body,
+                json=outbound_body,
                 headers={"Authorization": f"Bearer {api_key}"},
             )
             if resp.status_code >= 400:
@@ -1888,7 +2053,17 @@ async def chat_completions(
                 fallback_model=model_id,
                 now=int(time.time()),
             )
-        except BaseException:
+        except BaseException as exc:
+            if isinstance(exc, Exception):
+                await _emit_proxy_scrub_fail(
+                    request,
+                    span=span,
+                    body=body,
+                    model_id=model_id,
+                    agent_id=agent_id,
+                    stage="output",
+                    reason=f"Output PII masking failed: {type(exc).__name__}",
+                )
             await _shielded_quota_rollback(quota_session_id, agent_id, token_delta)
             raise
 
@@ -1907,6 +2082,7 @@ async def chat_completions(
                 model_id=model_id,
                 agent_id=agent_id,
                 pii_redacted=report.pii_redacted,
+                outbound_pii_redacted=outbound_pii_redacted,
                 output_fields_dropped=report.fields_dropped,
             )
         except EvidenceChainUnavailableError as exc:
