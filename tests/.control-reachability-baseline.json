@@ -13,23 +13,6 @@
       "note": "allowed_instruments config field has zero shipping callers of validate_instrument(); fix held on fix/bounding-allowed-instruments pending #1087 superset_required decision."
     },
     {
-      "id": "DeferQueue.consume_approval|UNREACHABLE",
-      "poam": [
-        "POAM-2026-233",
-        "POAM-2026-240",
-        "POAM-2026-245",
-        "POAM-2026-253"
-      ],
-      "category": "citation_update_only",
-      "known_closed_dates": {
-        "POAM-2026-233": "2026-11-24",
-        "POAM-2026-240": "2026-11-23",
-        "POAM-2026-245": "2026-11-23",
-        "POAM-2026-253": "2026-11-25"
-      },
-      "note": "Enforcement is live under check_redemption()/consume_redemption(); OSCAL/Lula citations still name dead wrapper."
-    },
-    {
       "id": "_classify_terminal_path|DEAD_ISLAND",
       "poam": [
         "POAM-2026-228",
@@ -157,6 +140,23 @@
         "POAM-2026-092": "2026-10-03"
       },
       "note": "Called by confirm_barrier() (barrier_tier.py:345) and ControlBarrierFunction.confirm_debit() (cbf_engine.py:2285)."
+    },
+    {
+      "id": "consume_approval|UNREACHABLE",
+      "poam": [
+        "POAM-2026-233",
+        "POAM-2026-240",
+        "POAM-2026-245",
+        "POAM-2026-253"
+      ],
+      "category": "citation_update_only",
+      "known_closed_dates": {
+        "POAM-2026-233": "2026-11-24",
+        "POAM-2026-240": "2026-11-23",
+        "POAM-2026-245": "2026-11-23",
+        "POAM-2026-253": "2026-11-25"
+      },
+      "note": "Enforcement is live under DeferQueue.check_redemption()/consume_redemption(); active OSCAL/Lula/doc/comment citations updated — derived only from historical docs/POAM.md Closed Findings prose while compatibility wrapper remains."
     },
     {
       "id": "create_hardened_client_context|UNREACHABLE",
@@ -296,7 +296,7 @@
       "known_closed_dates": {
         "POAM-2026-245": "2026-11-23"
       },
-      "note": "Enforcement is live under check_redemption()/consume_redemption(); citations name dead wrapper."
+      "note": "Enforcement is live under DeferQueue.check_redemption()/consume_redemption(); active docs updated — derived only from historical docs/POAM.md Closed Findings prose while compatibility wrapper remains."
     },
     {
       "id": "sanitize_mcp_tool_response|DEAD_ISLAND",
@@ -311,7 +311,7 @@
         "POAM-2026-254": "2026-11-25",
         "POAM-2026-255": "2026-11-25"
       },
-      "note": "Dead wrapper chain (governance_middleware.py:500 -> mcp_tracing.py:90); replacement evaluate_post_execution_output() is live (mcp_tracing.py:203, mcp_tool_server.py:953)."
+      "note": "Compatibility wrapper chain (governance_middleware.py:500 -> mcp_tracing.py:90); replacement evaluate_post_execution_output() is live (mcp_tracing.py:203, mcp_tool_server.py:953); active docstrings updated — derived only from historical docs/POAM.md Closed Findings prose."
     },
     {
       "id": "verify_commit_outcome_wire|DEAD_ISLAND",
@@ -344,7 +344,7 @@
       "known_closed_dates": {
         "POAM-2026-104": "2026-10-10"
       },
-      "note": "Offline audit helper; runtime binding is live via _index_evidence_binding() and verify_and_consume_seal() (EU_ECB SSP citation update pending)."
+      "note": "Offline audit helper; EU_ECB SSP and architecture docs now cite live runtime binding (_index_evidence_binding(), verify_and_consume_seal(), proof/stream_invariants.py) alongside this stateless helper."
     },
     {
       "id": "verify_trajectory|UNREACHABLE",

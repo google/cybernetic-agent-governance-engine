@@ -636,7 +636,7 @@ async def measure_governor_latency(
                 f"expected REQUIRE_APPROVAL (violations={verdict.get('violations')!r})"
             )
         # The benchmark holds no DeferQueue: the approval is spent in memory,
-        # once, which is what the gateway's consume_approval() CAS guarantees.
+        # once, which is what the gateway's consume_redemption() CAS guarantees.
         spent = {"done": False}
 
         async def _spend(_evaluated: Any) -> bool:

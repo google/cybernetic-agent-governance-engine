@@ -56,7 +56,7 @@ component-definition:
       - DeferQueue (6f4d2e1b-8c3a-4d9f-9a1b-2c3d4e5f6a7b): Server-side persistent
       queue (src/gateway/governance/defer_queue.py) for deferred governance decisions
       requiring human review; CageClient surfaces deferral ticket IDs via DeferralPending
-      while single-use approval consumption is enforced server-side by DeferQueue.consume_approval().'
+      while single-use approval consumption is enforced server-side by DeferQueue.consume_redemption().'
   components:
   - uuid: 7c8e9f1a-3d4b-5c6e-8f9a-1b2c3d4e5f6a
     title: CAGE Client SDK

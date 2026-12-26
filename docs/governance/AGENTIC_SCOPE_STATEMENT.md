@@ -86,7 +86,7 @@ from turn-terminal holds (`DEFER`):
    (`DeferReason.HITL_REQUIRED`) in `DeferQueue` (`src/gateway/governance/defer_queue.py`,
    Redis `db=1`, `noeviction` policy, key prefix `DEFER:`, default TTL 4 hours). Distinct
    human reviewers satisfy quorum via `DeferQueue.approve()`, and the committing run
-   spends the approval once via `DeferQueue.consume_approval()`.
+   spends the approval once via `DeferQueue.consume_redemption()`.
 2. **Turn-terminal hold (`DEFER`)**: When confidence is `< 0.70`
    (`ViolationKind.DEFERRABLE` → `DeferReason.CONFIDENCE_BELOW_THRESHOLD`) or a required
    warrant is ineligible (`DeferReason.WARRANT_INELIGIBLE`), `SymbolicGovernor` parks a

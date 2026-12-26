@@ -761,7 +761,7 @@ in the gateway's DeferQueue), `DEFER`, or 403 `DENIED`. The single
 committing run happens inside the `execute_trade_action` tool: without a
 `deferred_id` it is `SymbolicGovernor.govern()` (FULL profile); with one, the
 gateway consumes the quorum-approved token exactly once
-(`DeferQueue.consume_approval`) and runs `SymbolicGovernor.revalidate_post_hitl()`
+(`DeferQueue.consume_redemption`) and runs `SymbolicGovernor.revalidate_post_hitl()`
 (POST_HITL profile) on the fresh params. Approvals are recorded only through
 the compliance bridge `POST /v1/defer/{defer_id}/escalate` (operator identity
 required). There is no `/governance/revalidate-post-hitl` endpoint.

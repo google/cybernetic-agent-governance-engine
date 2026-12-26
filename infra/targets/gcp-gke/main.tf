@@ -1186,7 +1186,7 @@ module "gateway" {
   cage_kms_provider          = "gcp"
 
   # POAM-2026-210: Out-of-band WebAuthn Relying Party and public-key credentials
-  # so DeferToken deserialization at consume_approval() verifies WebAuthn signatures.
+  # so DeferToken deserialization at consume_redemption() verifies WebAuthn signatures.
   webauthn_rp_id                = var.operator_webauthn_rp_id
   webauthn_allowed_origins      = var.operator_webauthn_allowed_origins
   webauthn_credentials_json     = (var.enable_e2e_advisor && !contains(["prod", "production"], lower(var.environment)) && trimspace(var.e2e_webauthn_credentials_json) != "") ? trimspace(var.e2e_webauthn_credentials_json) : trimspace(var.operator_webauthn_credentials_json)
