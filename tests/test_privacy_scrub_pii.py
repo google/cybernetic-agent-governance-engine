@@ -86,3 +86,72 @@ def test_privacy_shares_single_canonical_patterns_with_pii_sanitizer() -> None:
     )
     assert privacy._COMPILED_PII_PATTERNS["EMAIL"] is pii_sanitizer.EMAIL_PATTERN
     assert privacy._COMPILED_PII_PATTERNS["PHONE"] is pii_sanitizer.PHONE_PATTERN
+
+
+@pytest.mark.unit
+@pytest.mark.local
+@pytest.mark.parametrize(
+    ("payload", "token", "leaked_fragment"),
+    [
+        ("contact ali\u200bce@example.com", "[REDACTED-EMAIL-UCA-3]", "ali"),
+        ("contact \u200balice@example.com", "[REDACTED-EMAIL-UCA-3]", "alice"),
+        ("contact alice\uff20example.com", "[REDACTED-EMAIL-UCA-3]", "alice"),
+        ("ssn 123\u200b-45-6789", "[REDACTED-SSN-UCA-3]", "123"),
+        ("ssn 123\u00ad-45-6789", "[REDACTED-SSN-UCA-3]", "6789"),
+        ("ssn 123\uff0d45\uff0d6789", "[REDACTED-SSN-UCA-3]", "123"),
+        ("ssn 123\u2800-45-6789", "[REDACTED-SSN-UCA-3]", "6789"),
+        ("tel 555\u200b-123-4567", "[REDACTED-PHONE-UCA-3]", "555"),
+        ("card 41\u200b11-1111-1111-1111", "[REDACTED-CREDIT_CARD-UCA-3]", "41"),
+        (
+            "card 4111\uff0d1111\uff0d1111\uff0d1111",
+            "[REDACTED-CREDIT_CARD-UCA-3]",
+            "4111",
+        ),
+    ],
+)
+def test_scrub_pii_blocks_unicode_evasion_without_partial_redaction(
+    payload: str, token: str, leaked_fragment: str
+) -> None:
+    out = scrub_pii(payload)
+    assert token in out
+    assert leaked_fragment not in out
+
+
+@pytest.mark.unit
+@pytest.mark.local
+def test_pii_sanitizer_and_telemetry_scrub_obfuscated_credentials_and_bic() -> None:
+    import base64
+
+    from src.gateway.governance.pii_sanitizer import PIISanitizer
+    from src.gateway.infrastructure.telemetry_client import scrub_span_text
+
+    sanitizer = PIISanitizer()
+    bearer_out = sanitizer.sanitize("Bearer eyJ\u200babcdef.123456")
+    assert "[REDACTED_" in bearer_out
+    assert "eyJ" not in bearer_out
+    assert "[REDACTED_API_KEY]" in sanitizer.sanitize("sk-\u200babcdefghijklmnop123456")
+
+    # Failed Luhn PAN (dot-separated so it hits _redact_luhn_pan, not CREDIT_CARD_PATTERN)
+    # with zero-width char stays byte-identical (callable no-op), while valid Luhn redacts.
+    non_luhn = "ref 41\u200b11.1111.1111.1112 ok"
+    assert sanitizer.sanitize(non_luhn) == non_luhn
+    assert "[REDACTED_CC]" in sanitizer.sanitize("ref 41\u200b11.1111.1111.1111 ok")
+
+    # Dict and list standalone BIC keys redact across ZWSP.
+    sanitized = sanitizer.sanitize_dict(
+        {"bic": "DEUT\u200bDEFF", "swift_list": ["BNPA\u200bFRPPXXX"]}
+    )
+    assert sanitized["bic"] == "[REDACTED_SWIFT]"
+    assert sanitized["swift_list"] == ["[REDACTED_SWIFT]"]
+
+    # Base64-encoded SSN split by ZWSP is redacted.
+    b64_ssn = base64.b64encode(b"123-45-6789").decode("ascii")
+    obfuscated_b64 = b64_ssn[:4] + "\u200b" + b64_ssn[4:]
+    assert "[REDACTED_ENCODED_PII]" in sanitizer.sanitize(obfuscated_b64)
+
+    # Telemetry span scrubber redacts obfuscated Bearer headers before global_scrub.
+    span_out = scrub_span_text(
+        "Authorization: Bearer\u200b eyJhbGciOiJIUzI1NiJ9.abcdef"
+    )
+    assert "[REDACTED_BEARER_TOKEN]" in span_out
+    assert "eyJhbGciOi" not in span_out

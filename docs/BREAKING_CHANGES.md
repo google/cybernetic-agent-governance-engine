@@ -1552,4 +1552,14 @@ Retires dormant AgentSight frontend, compose, Terraform, IAM, mesh, and infrastr
 
 ---
 
-**Last updated:** December 19, 2026
+## Unreleased (`v4.1.3`) — `inference_proxy` Default Request Body Cap Tightened (`4 MB -> 128 KB`)
+
+Tightens `_DEFAULT_MAX_REQUEST_BODY_BYTES` in [`src/gateway/server/inference_proxy.py`](../src/gateway/server/inference_proxy.py) by 32× (from `4 * 1024 * 1024` to `128 * 1024` bytes) while retaining the `CAGE_INFERENCE_MAX_REQUEST_BYTES` environment-variable override.
+
+| Item | Area | Clean Break Description | Architectural Rationale | Failure Mode on Stale Caller |
+|---|---|---|---|---|
+| **IP-01** | `inference_proxy` default request cap ([`inference_proxy.py`](../src/gateway/server/inference_proxy.py)) | Lowers `_DEFAULT_MAX_REQUEST_BODY_BYTES` from `4 MiB` (`4,194,304` bytes) to `128 KiB` (`131,072` bytes). `CAGE_INFERENCE_MAX_REQUEST_BYTES` continues to override the default (minimum `1,024` bytes). | `128 KiB` is 2× the largest configured vLLM context window in the repo (`--max-model-len 16384` in [`main.tf`](../infra/targets/gcp-gke/main.tf)) and 2× `quarantine_guard._MAX_MCP_INSPECT_BYTES` (`64 KiB`), bounding worst-case dense `U+2800` `scrub_pii()` on `inference_proxy` to `365.7 ms` (`~18%` of the `2,000 ms` soft turn budget) instead of projecting `~11+ s` at `4 MiB`. Residual synchronous event-loop scrubbing, the `16 MiB` stream buffer, and uncapped direct `PIISanitizer.sanitize()` callers (`1,099.8 ms` at `128 KiB` `U+2800`) remain tracked in `POAM-2026-332`. | Callers posting JSON request bodies larger than `131,072` bytes to `/v1/chat/completions` without setting `CAGE_INFERENCE_MAX_REQUEST_BYTES` now receive HTTP `413` (`{"error": "payload_too_large", ...}`). Set `CAGE_INFERENCE_MAX_REQUEST_BYTES` explicitly if serving models with context windows exceeding `16K`–`32K` tokens (and track `POAM-2026-332` before raising it). |
+
+---
+
+**Last updated:** December 26, 2026

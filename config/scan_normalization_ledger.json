@@ -69,6 +69,10 @@
       "class": "structural",
       "reason": "Validates ingest field formats (timestamps, control IDs, idempotency keys, control chars) or classifies scrubbed Lula summaries from the trusted audit job."
     },
+    "src/compliance_bridge/main.py::_filename_token": {
+      "class": "structural",
+      "reason": "Allowlist regex replaces characters outside [A-Za-z0-9._-] with '_' for Content-Disposition filenames; invisible/Unicode chars are folded to '_'."
+    },
     "src/compliance_bridge/main.py::_handle_lula_audit_post_custody": {
       "class": "structural",
       "reason": "Validates ingest field formats (timestamps, control IDs, idempotency keys, control chars) or classifies scrubbed Lula summaries from the trusted audit job."
@@ -76,6 +80,10 @@
     "src/compliance_bridge/main.py::ingest_infra_event": {
       "class": "structural",
       "reason": "Validates ingest field formats (timestamps, control IDs, idempotency keys, control chars) or classifies scrubbed Lula summaries from the trusted audit job."
+    },
+    "src/compliance_bridge/metrics.py::_canonical_control_token": {
+      "class": "structural",
+      "reason": "Normalizes internal control IDs and Lula YAML filename stems by stripping punctuation."
     },
     "src/compliance_bridge/metrics.py::_classify_sandbox_ocsf_telemetry": {
       "class": "structural",
@@ -186,6 +194,10 @@
       "class": "structural",
       "reason": "Detects truncated JSON in model plan output; truncation fails closed to a parse error."
     },
+    "src/gateway/governance/ftra/node_factory.py::sanitize_llm_output": {
+      "class": "structural",
+      "reason": "Strips markdown code fences, trailing commas, and invalid unicode escapes from JSON output prior to parsing; not a security verdict."
+    },
     "src/gateway/governance/governor/verdicts.py::_control_payload": {
       "class": "structural",
       "reason": "Parses control IDs out of kernel-generated violation messages."
@@ -210,9 +222,13 @@
       "class": "structural",
       "reason": "Parses trusted STPA UCA composite conditions while exporting OSCAL."
     },
+    "src/gateway/governance/oscal_ssp_exporter.py::mask_volatile_stamps": {
+      "class": "structural",
+      "reason": "Masks wall-clock timestamps in generated OSCAL SSP artifacts for deterministic diffs."
+    },
     "src/gateway/governance/pii_sanitizer.py::_is_bic_key": {
       "class": "structural",
-      "reason": "Recognises BIC dict keys / canonical UUIDs to preserve during redaction; redaction itself is substitution, outside this gate."
+      "reason": "Recognises BIC dict keys to select contextual standalone-BIC redaction; redaction itself routes through sub_across_projections()."
     },
     "src/gateway/governance/pii_sanitizer.py::_redact_pem_private_keys": {
       "class": "content_scanner"
@@ -223,7 +239,7 @@
     },
     "src/gateway/governance/pii_sanitizer.py::redact_preserving_uuids": {
       "class": "structural",
-      "reason": "Recognises BIC dict keys / canonical UUIDs to preserve during redaction; redaction itself is substitution, outside this gate."
+      "reason": "Preserves canonical RFC-4122 UUIDs around transform_span; PII/credential redaction itself routes through sub_across_projections()."
     },
     "src/gateway/governance/plugin_loader.py::domain_config_of": {
       "class": "structural",
@@ -282,6 +298,14 @@
     "src/gateway/governance/text_filter.py::ac_keyword_scan": {
       "class": "content_scanner"
     },
+    "src/gateway/governance/vendor/jcs/_jcs.py::py_encode_basestring": {
+      "class": "structural",
+      "reason": "Vendored RFC 8785 JCS JSON string escaping over structured JSON values."
+    },
+    "src/gateway/governance/vendor/jcs/_jcs.py::py_encode_basestring_ascii": {
+      "class": "structural",
+      "reason": "Vendored RFC 8785 JCS ASCII JSON string escaping over structured JSON values."
+    },
     "src/gateway/governance/webauthn_verifier.py::decode_base64url_strict": {
       "class": "structural",
       "reason": "Validates WebAuthn RP ID, base64url and binding hex formats by fullmatch; malformed input is rejected."
@@ -293,6 +317,14 @@
     "src/gateway/governance/webauthn_verifier.py::verify_webauthn_assertion": {
       "class": "structural",
       "reason": "Validates WebAuthn RP ID, base64url and binding hex formats by fullmatch; malformed input is rejected."
+    },
+    "src/gateway/infrastructure/telemetry_client.py::is_sensitive_span_key": {
+      "class": "structural",
+      "reason": "Normalizes telemetry attribute key names to detect sensitive field labels prior to redaction."
+    },
+    "src/gateway/server/rate_limit.py::sanitize_principal": {
+      "class": "structural",
+      "reason": "Allowlist regex folds disallowed x-cage-principal header chars (including invisible/Unicode chars) to '_' and caps length."
     },
     "src/gateway/server/workload_identity.py::IdentityPolicy.__post_init__": {
       "class": "structural",
@@ -330,6 +362,10 @@
       "class": "structural",
       "reason": "Mock chat model routing for local demos and tests."
     },
+    "src/governed_financial_advisor/graph/nodes/supervisor_node.py::_parse_routing_intent": {
+      "class": "structural",
+      "reason": "Strips leading list numbering from supervisor LLM routing labels; not an enforcement verdict."
+    },
     "src/governed_financial_advisor/graph/nodes/supervisor_node.py::doer_node": {
       "class": "structural",
       "reason": "Advisor routing/ticker heuristics; no enforcement verdict, all actions are governed by the gateway."
@@ -349,6 +385,10 @@
     "src/governed_financial_advisor/infrastructure/auth.py::verify_user_oidc_token": {
       "class": "structural",
       "reason": "Validates an OIDC principal format by fullmatch."
+    },
+    "src/governed_financial_advisor/models/principal.py::principal_header_value": {
+      "class": "structural",
+      "reason": "Allowlist regex folds disallowed x-cage-principal header chars (including invisible/Unicode chars) to '_' and caps length."
     },
     "src/governed_financial_advisor/infrastructure/query_cache.py::QueryCache.is_cacheable": {
       "class": "structural",
@@ -401,6 +441,10 @@
     "src/integrations/inference_stub/scenarios.py::resolve_scenario": {
       "class": "structural",
       "reason": "Deterministic inference stub routing for hermetic tests and demos; never on an enforcing path."
+    },
+    "src/integrations/nemo/manager.py::validate_output_semantics": {
+      "class": "structural",
+      "reason": "Strips closed <think>...</think> blocks from semantic judge output; obfuscated or unclosed tags fail closed because only ASCII 'SAFE' passes."
     },
     "src/integrations/nemo/otel_exporter.py::_block_reason": {
       "class": "structural",

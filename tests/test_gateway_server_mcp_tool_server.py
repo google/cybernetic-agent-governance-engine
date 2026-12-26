@@ -27,12 +27,34 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import sys
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
+
+_MISSING = object()
+
+
+@pytest.fixture(autouse=True)
+def _restore_mcp_tool_server_parent_attr():
+    """Undo parent-package attribute binding left by patch.dict(sys.modules) imports."""
+    parent = sys.modules.get("src.gateway.server")
+    prev_attr = (
+        getattr(parent, "mcp_tool_server", _MISSING) if parent is not None else _MISSING
+    )
+    yield
+    live_parent = sys.modules.get("src.gateway.server")
+    if live_parent is None:
+        return
+    if prev_attr is _MISSING:
+        if hasattr(live_parent, "mcp_tool_server"):
+            delattr(live_parent, "mcp_tool_server")
+    else:
+        live_parent.mcp_tool_server = prev_attr
+
 
 # ---------------------------------------------------------------------------
 # Stub patches — minimum surface to allow import

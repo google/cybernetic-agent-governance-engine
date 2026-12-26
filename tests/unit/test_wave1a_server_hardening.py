@@ -619,6 +619,30 @@ class TestKC05AndKC09QuotaAndBounds:
             deps["quota"].rollback_step.assert_awaited_once()
             deps["evidence_sink"].ingest.assert_not_awaited()
 
+    @pytest.mark.asyncio
+    async def test_default_request_body_cap_128kb_returns_413(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        deps = _setup_proxy_env(monkeypatch)
+        monkeypatch.delenv("CAGE_INFERENCE_MAX_REQUEST_BYTES", raising=False)
+        assert inference_proxy._DEFAULT_MAX_REQUEST_BODY_BYTES == 128 * 1024
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=deps["app"]), base_url="http://test"
+        ) as client:
+            oversized = await client.post(
+                "/v1/chat/completions",
+                content=json.dumps(
+                    {
+                        "model": "m",
+                        "messages": [{"role": "user", "content": "a" * (128 * 1024)}],
+                    }
+                ).encode("utf-8"),
+                headers={"content-type": "application/json"},
+            )
+            assert oversized.status_code == 413
+            assert oversized.json()["error"] == "payload_too_large"
+
             # Malformed JSON, NaN constant, non-dict JSON, non-list messages -> 400
             for raw_bad in (
                 b"{not valid json",

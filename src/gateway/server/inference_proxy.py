@@ -92,7 +92,13 @@ logger = logging.getLogger("Gateway.InferenceProxy")
 
 inference_app = FastAPI(title="CAGE Inference Proxy")
 
-_DEFAULT_MAX_REQUEST_BODY_BYTES = 4 * 1024 * 1024
+# Default 128 KiB request cap: 2x the largest configured vLLM context window
+# (--max-model-len 16384 in infra/targets/gcp-gke/main.tf) and 2x
+# quarantine_guard._MAX_MCP_INSPECT_BYTES (64 KiB), keeping worst-case dense
+# Unicode scrub_pii() (U+2800 dual projection: 365.7 ms) under ~18% of the
+# 2,000 ms soft turn budget. Deployers with larger context models can raise CAGE_INFERENCE_MAX_REQUEST_BYTES.
+# Residual synchronous event-loop scrubbing & 16 MiB stream buffer: POAM-2026-332.
+_DEFAULT_MAX_REQUEST_BODY_BYTES = 128 * 1024
 _DEFAULT_MAX_STREAM_BUFFER_BYTES = 16 * 1024 * 1024
 _DEFAULT_RESERVED_COMPLETION_TOKENS = 1024
 
