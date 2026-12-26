@@ -60,6 +60,7 @@ from src.gateway.governance.env_posture import (
 from src.gateway.governance.scan_normalization import (
     scan_projections,
     sub_across_projections,
+    sub_sequence_across_projections,
 )
 
 # ---------------------------------------------------------------------------
@@ -654,20 +655,15 @@ def _try_decode_one_layer(token: str) -> str | None:
 
 def _apply_credential_patterns(text: str) -> str:
     result = _redact_pem_private_keys(text)
-    for pattern, replacement in _CREDENTIAL_PATTERNS:
-        result = sub_across_projections(
-            pattern, replacement, result, preserve_lines=True
-        )
-    return result
+    return sub_sequence_across_projections(
+        _CREDENTIAL_PATTERNS, result, preserve_lines=True
+    )
 
 
 def _apply_plaintext_span_pii_patterns(span: str) -> str:
-    result = span
-    for pattern, replacement in _SPAN_PII_PATTERNS:
-        result = sub_across_projections(
-            pattern, replacement, result, preserve_lines=True
-        )
-    return result
+    return sub_sequence_across_projections(
+        _SPAN_PII_PATTERNS, span, preserve_lines=True
+    )
 
 
 def _classify_decoded_layer(decoded: str) -> str | None:

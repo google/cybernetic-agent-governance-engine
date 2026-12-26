@@ -26,6 +26,7 @@ is emitted citing the applicable regulation (R-3, R-4).
 
 import logging
 import re
+from collections.abc import Callable
 
 from src.gateway.governance.env_posture import resolve_deployment_region
 from src.gateway.governance.pii_sanitizer import (
@@ -36,7 +37,7 @@ from src.gateway.governance.pii_sanitizer import (
     SSN_PATTERN,
     redact_preserving_uuids,
 )
-from src.gateway.governance.scan_normalization import sub_across_projections
+from src.gateway.governance.scan_normalization import sub_sequence_across_projections
 
 logger = logging.getLogger("GoverningFinancialAdvisor.Utils.Privacy")
 
@@ -70,15 +71,18 @@ from src.gateway.governance.jurisdiction.catalog import (
 
 
 def _scrub_span(span: str, seen_entities: set[str]) -> str:
-    scrubbed = span
-    for entity, pattern in _COMPILED_PII_PATTERNS.items():
-        new_text = sub_across_projections(
-            pattern, f"[REDACTED-{entity}-UCA-3]", scrubbed, preserve_lines=True
-        )
-        if new_text != scrubbed:
+    def _wrap_marker(entity: str, marker: str) -> Callable[[re.Match[str]], str]:
+        def _repl(_match: re.Match[str]) -> str:
             seen_entities.add(entity)
-        scrubbed = new_text
-    return scrubbed
+            return marker
+
+        return _repl
+
+    rules = [
+        (pattern, _wrap_marker(entity, f"[REDACTED-{entity}-UCA-3]"))
+        for entity, pattern in _COMPILED_PII_PATTERNS.items()
+    ]
+    return sub_sequence_across_projections(rules, span, preserve_lines=True)
 
 
 def scrub_pii(

@@ -391,3 +391,263 @@ def test_sub_across_projections_handles_blank_and_fullwidth_and_merges_overlaps(
     assert sub_across_projections(ssn_re, "[SSN]", "123\u2800-45\uff0d6789") == "[SSN]"
     # Overlapping hits from dual projections emit a single replacement token.
     assert sub_across_projections(re.compile(r"AB"), "[X]", "A\u2800B") == "[X]"
+
+
+# ---------------------------------------------------------------------------
+# Per-character reference oracle & Hypothesis property-based tests
+# ---------------------------------------------------------------------------
+
+
+def _oracle_strip_format_with_map(text: str) -> list[tuple[str, int, int]]:
+    """Slow, obviously-correct per-character reference mapper (test oracle)."""
+    from src.gateway.governance.scan_normalization import _ALWAYS_STRIP_RE
+
+    kept: list[tuple[str, int, int]] = []
+    for idx, ch in enumerate(text):
+        if _ALWAYS_STRIP_RE.fullmatch(ch) is not None:
+            continue
+        if unicodedata.category(ch) == "Cf":
+            continue
+        kept.append((ch, idx, idx + 1))
+
+    out: list[tuple[str, int, int]] = []
+    n = len(kept)
+    i = 0
+    while i < n:
+        j = i + 1
+        while j < n and unicodedata.combining(kept[j][0]) != 0:
+            j += 1
+        cluster = "".join(item[0] for item in kept[i:j])
+        orig_start = kept[i][1]
+        orig_end = kept[j - 1][2]
+        for norm_ch in unicodedata.normalize("NFKC", cluster):
+            if _ALWAYS_STRIP_RE.fullmatch(norm_ch) is not None:
+                continue
+            if unicodedata.category(norm_ch) == "Cf":
+                continue
+            out.append((norm_ch, orig_start, orig_end))
+        i = j
+    return out
+
+
+def _oracle_fold_with_map(
+    chars: list[tuple[str, int, int]], *, blank: str, preserve_lines: bool
+) -> tuple[str, list[tuple[int, int]]]:
+    from src.gateway.governance.scan_normalization import _TABLES
+
+    table = _TABLES[(blank, preserve_lines)]
+    out_chars: list[str] = []
+    spans: list[tuple[int, int]] = []
+    for ch, orig_start, orig_end in chars:
+        mapped = table.get(ord(ch), ch)
+        if not mapped:
+            continue
+        if mapped == " " and out_chars and out_chars[-1] == " ":
+            prev_start, _prev_end = spans[-1]
+            spans[-1] = (prev_start, orig_end)
+            continue
+        out_chars.append(mapped)
+        spans.append((orig_start, orig_end))
+    return "".join(out_chars), spans
+
+
+def _oracle_scan_projections_with_map(
+    text: str, *, preserve_lines: bool = False
+) -> tuple[tuple[str, list[tuple[int, int]]], ...]:
+    if not text:
+        return (("", []),)
+    cleaned = _oracle_strip_format_with_map(text)
+    spaced_text, spaced_map = _oracle_fold_with_map(
+        cleaned, blank=" ", preserve_lines=preserve_lines
+    )
+    if not any(ch in BLANK_GLYPHS for ch, _s, _e in cleaned):
+        return ((spaced_text, spaced_map),)
+    removed_text, removed_map = _oracle_fold_with_map(
+        cleaned, blank="", preserve_lines=preserve_lines
+    )
+    if removed_text == spaced_text:
+        return ((spaced_text, spaced_map),)
+    return ((spaced_text, spaced_map), (removed_text, removed_map))
+
+
+def _has_contiguous_run(needle: str, haystack: str, min_len: int) -> bool:
+    for idx in range(len(needle) - min_len + 1):
+        if needle[idx : idx + min_len] in haystack:
+            return True
+    return False
+
+
+def test_run_length_map_matches_oracle_on_unicode_boundaries() -> None:
+    """Hypothesis differential: run-length arithmetic matches per-char oracle exactly."""
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    from src.gateway.governance.scan_normalization import scan_projections_with_map
+
+    alphabet = [
+        "a",
+        "b",
+        "1",
+        " ",
+        "\n",
+        "\r",
+        "\t",
+        "\u00a0",
+        "\u2003",
+        "\u3000",
+        "\u2028",
+        "\u2029",
+        "\u0085",
+        "\u200b",
+        "\u200c",
+        "\u00ad",
+        "\u2060",
+        "\ufeff",
+        "\U000e0041",
+        "\u2800",
+        "\u3164",
+        "\u115f",
+        "\u1160",
+        "\uffa0",
+        "\uff20",
+        "\uff0d",
+        "\ufb01",
+        "\u00bd",
+        "\u0301",
+        "\u0308",
+        "\u0327",
+    ]
+
+    @settings(max_examples=400, deadline=None)
+    @given(
+        text=st.text(alphabet=st.sampled_from(alphabet), min_size=0, max_size=35),
+        preserve_lines=st.booleans(),
+    )
+    def check_differential(text: str, preserve_lines: bool) -> None:
+        actual = scan_projections_with_map(text, preserve_lines=preserve_lines)
+        expected = _oracle_scan_projections_with_map(
+            text, preserve_lines=preserve_lines
+        )
+        assert tuple(p.text for p in actual) == tuple(t for t, _ in expected)
+        assert tuple(p.text for p in actual) == scan_projections(
+            text, preserve_lines=preserve_lines
+        )
+        for proj, (exp_text, exp_map) in zip(actual, expected, strict=True):
+            assert list(proj.proj_starts) == sorted(set(proj.proj_starts))
+            if exp_text:
+                assert proj.proj_starts[0] == 0
+                assert proj.proj_starts[-1] < len(exp_text)
+            for start in range(len(exp_text)):
+                for end in range(start + 1, len(exp_text) + 1):
+                    assert proj.span_for_match(start, end) == (
+                        exp_map[start][0],
+                        exp_map[end - 1][1],
+                    ), (
+                        f"mismatch for {text!r} preserve_lines={preserve_lines} "
+                        f"span=[{start},{end}) proj={proj.text!r}"
+                    )
+
+    check_differential()
+    # Explicit regression cases for combining marks immediately following space runs.
+    for edge in (
+        " \u0301",
+        "  \u0301",
+        "   \u0301",
+        " \u200b \u0301",
+        "a\u200b \u0301",
+        "a  \u200b\u0301",
+    ):
+        for pl in (False, True):
+            actual = scan_projections_with_map(edge, preserve_lines=pl)
+            expected = _oracle_scan_projections_with_map(edge, preserve_lines=pl)
+            assert tuple(p.text for p in actual) == tuple(t for t, _ in expected)
+            for proj, (exp_text, exp_map) in zip(actual, expected, strict=True):
+                for start in range(len(exp_text)):
+                    for end in range(start + 1, len(exp_text) + 1):
+                        assert proj.span_for_match(start, end) == (
+                            exp_map[start][0],
+                            exp_map[end - 1][1],
+                        )
+
+
+def test_pii_redaction_property_no_surviving_fragment_and_idempotent() -> None:
+    """Hypothesis property: random obfuscation leaves no >=3-char fragment and rescans clean."""
+    import re
+
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    from src.gateway.governance.pii_sanitizer import PIISanitizer
+    from src.gateway.infrastructure.privacy import scrub_pii
+
+    sanitizer = PIISanitizer()
+    obfuscators = [
+        "\u200b",
+        "\u200c",
+        "\u00ad",
+        "\u2060",
+        "\ufeff",
+        "\u2800",
+        "\u3164",
+        "\u115f",
+        "\u1160",
+        "\uffa0",
+    ]
+    marker_re = re.compile(r"\[REDACTED[A-Z0-9_\-]*\]")
+    samples = [
+        ("email", "alice.smith@example.com", scrub_pii),
+        ("ssn", "123-45-6789", scrub_pii),
+        ("phone", "555-123-4567", scrub_pii),
+        ("card", "4111-1111-1111-1111", scrub_pii),
+        ("apikey", "sk-" + "abcd" * 6, sanitizer.sanitize),
+        ("bearer", "Bearer eyJhbGciOi.123456789", sanitizer.sanitize),
+        ("email_san", "alice.smith@example.com", sanitizer.sanitize),
+    ]
+
+    def _inject(base: str, placements: list[tuple[int, str]]) -> str:
+        buckets: dict[int, list[str]] = {}
+        for idx, ch in placements:
+            buckets.setdefault(idx % (len(base) + 1), []).append(ch)
+        parts: list[str] = []
+        for i in range(len(base) + 1):
+            if i in buckets:
+                parts.extend(buckets[i])
+            if i < len(base):
+                parts.append(base[i])
+        return "".join(parts)
+
+    @settings(max_examples=250, deadline=None)
+    @given(
+        sample_idx=st.integers(min_value=0, max_value=len(samples) - 1),
+        placements=st.lists(
+            st.tuples(
+                st.integers(min_value=0, max_value=64),
+                st.sampled_from(obfuscators),
+            ),
+            min_size=1,
+            max_size=12,
+        ),
+    )
+    def check_redaction(sample_idx: int, placements: list[tuple[int, str]]) -> None:
+        kind, secret, fn = samples[sample_idx]
+        payload = f"prefix {_inject(secret, placements)} suffix"
+        out = fn(payload)
+        assert "[REDACTED" in out, f"{kind}: missing marker for {payload!r} -> {out!r}"
+        # Strip redaction markers and normalize before checking for surviving runs
+        # (prevents single-char collisions with literal marker text while catching
+        # partial redactions like 'ali\u200b[REDACTED-EMAIL-UCA-3]').
+        residual_raw = marker_re.sub("", out)
+        for proj in scan_projections(residual_raw, preserve_lines=True):
+            assert not _has_contiguous_run(secret, proj, min_len=3), (
+                f"{kind}: >=3-char fragment of {secret!r} survived in {out!r} "
+                f"(input={payload!r})"
+            )
+        # Re-running redaction must be idempotent and find nothing further.
+        assert fn(out) == out, (
+            f"{kind}: non-idempotent redaction {out!r} -> {fn(out)!r}"
+        )
+        assert fn(residual_raw) == residual_raw, (
+            f"{kind}: residual match remained in {residual_raw!r}"
+        )
+
+    check_redaction()
