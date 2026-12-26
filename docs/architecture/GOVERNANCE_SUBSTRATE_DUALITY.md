@@ -496,8 +496,12 @@ exercised by
    runs the FULL profile. The seal's evidence record carries the reliance
    record under `record_hash`
    ([`routing_seal.py`](../../src/gateway/governance/routing_seal.py)), so
-   `verify_seal_against_evidence()` fails if the record is altered or
-   dropped. The tool verifies and consumes the seal, then dispatches through
+   runtime consumption fails if the record is altered or dropped
+   (`_index_evidence_binding()` + `verify_and_consume_seal()` in
+   `routing_seal.py`, checked across the stream by
+   [`proof/stream_invariants.py`](../../proof/stream_invariants.py); offline
+   single-record helper: `verify_seal_against_evidence()`). The tool verifies
+   and consumes the seal, then dispatches through
    the `ActuatorRegistry`.
 4. **Refuse without fabricating.** An ineligible warrant (revoked, expired,
    out of scope, version mismatch, tampered digest, missing, or stale past
@@ -526,7 +530,7 @@ exercised by
    and no phase-2 commit. The human approval is not spent. The governor
    receives it unspent as a
    [`PostHitlApproval`](../../src/gateway/governance/governor/approval.py)
-   and spends it (`DeferQueue.consume_approval()`, an atomic
+   and spends it (`DeferQueue.consume_redemption()`, an atomic
    `RESOLVED → CONSUMED` swap) through the `admit` hook of
    [`run_sealed()`](../../src/gateway/governance/governor/sealing.py): after
    every stage has passed, inside the `ReservationScope`, before the seal is

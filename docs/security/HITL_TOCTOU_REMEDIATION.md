@@ -95,7 +95,7 @@ sequenceDiagram
         else 0 <= drift_pct <= max_slippage_pct
             Revalidate-->>Exec: post_hitl_safety_status = PASSED
             Exec->>GW: execute_trade_action(deferred_id=...)
-            GW->>GW: DeferQueue.consume_approval() + revalidate_post_hitl()
+            GW->>GW: DeferQueue.consume_redemption() + revalidate_post_hitl()
             GW-->>Reviewer: Sealed actuation or evidenced refusal
         end
     end

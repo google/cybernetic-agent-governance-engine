@@ -94,9 +94,13 @@ async def sanitize_mcp_tool_response(
     *,
     post_exec_protected: bool = False,
 ) -> str | None:
-    """Sanitize an MCP tool response for indirect injection (AI 600-1 §2.9, AI600-003).
+    """Compatibility wrapper for post-execution indirect-injection scanning
+    (AI 600-1 §2.9, AI600-003).
 
-    Checks the tool response against ``detect_indirect_injection()`` using
+    Production call sites (``patch_mcp_tools`` below and
+    ``mcp_tool_server.execute_tool_endpoint``) invoke
+    :func:`evaluate_post_execution_output` instead. This wrapper checks the
+    tool response against ``detect_indirect_injection()`` using lightweight
     lightweight kernel imports (avoiding cold-importing FastAPI/middleware on
     the hot ``ToolManager.call_tool`` path) and skips ISO control stamping when
     *span* is non-recording. Stamps ISO 42001 ``A.9.2`` ``BLOCK`` only when

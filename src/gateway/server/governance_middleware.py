@@ -272,7 +272,7 @@ async def enforce_approved_governance(
 
     1. Check that the ``HITL_REQUIRED`` token ``deferred_id`` in the gateway's
        DeferQueue is redeemable by its state alone
-       (``DeferQueue.redeemable_token``, which takes no ``covers``): quorum-
+       (``DeferQueue.check_redemption``, which takes no ``covers``): quorum-
        approved, unspent, parked for ``tool_name`` and carrying approved
        params. This pre-check binds no server inputs and decides no coverage
        of its own. Nothing is spent yet.
@@ -286,7 +286,7 @@ async def enforce_approved_governance(
        approved params (``approval_covers(approved_params, evaluated)``)
        before any stage runs, and to a ``spend`` that consumes the token
        with the ``RESOLVED -> CONSUMED`` compare-and-swap
-       (``DeferQueue.consume_approval``) only if ``approval_covers`` holds
+       (``DeferQueue.consume_redemption``) only if ``approval_covers`` holds
        for the same evaluated params. The governor spends it only when it
        seals (a replayed or concurrent ``deferred_id`` loses the swap and
        seals nothing) or refuses; an uncovered request, an infrastructure
@@ -504,13 +504,16 @@ async def sanitize_mcp_tool_response(
     *,
     post_exec_protected: bool = False,
 ) -> str | None:
-    """Sanitize an MCP tool response for indirect injection (AI 600-1 §2.9, AI600-003).
+    """Compatibility wrapper for post-execution indirect-injection scanning
+    (AI 600-1 §2.9, AI600-003).
 
-    Checks the tool response against the indirect injection pattern set in
-    ``prompt_injection_detector.detect_indirect_injection()``.  Called in the
-    governance middleware after every MCP tool invocation, before the response
-    is returned to the agent pipeline. Stamps ISO 42001 ``A.9.2`` ``BLOCK``
-    only when ``not post_exec_protected`` (POAM-2026-253).
+    Production call sites invoke
+    ``post_execution_sanitizer.evaluate_post_execution_output()`` (in
+    ``mcp_tracing.py`` and ``mcp_tool_server.py``). Checks the tool response
+    against the indirect injection pattern set in
+    ``prompt_injection_detector.detect_indirect_injection()``. Stamps ISO
+    42001 ``A.9.2`` ``BLOCK`` only when ``not post_exec_protected``
+    (POAM-2026-253).
 
     Args:
         tool_name:           Name of the MCP tool that produced the response.

@@ -41,13 +41,13 @@ Pydantic model and [`DeferReason`](../../src/gateway/governance/defer_queue.py) 
 
 | `DeferReason` | Governance Disposition | Resolution Semantics |
 |---|---|---|
-| `HITL_REQUIRED` | `REQUIRE_APPROVAL` | Human dual-control approval via `DeferQueue.approve()` (`ApprovalRecord` quorum) and single-use consumption via `DeferQueue.consume_approval()` |
+| `HITL_REQUIRED` | `REQUIRE_APPROVAL` | Human dual-control approval via `DeferQueue.approve()` (`ApprovalRecord` quorum) and single-use consumption via `DeferQueue.consume_redemption()` |
 | `CONFIDENCE_BELOW_THRESHOLD` | `DEFER` | Turn-terminal hold when `confidence < 0.70` (`ViolationKind.DEFERRABLE`); not overridable by human dual-control approval |
 | `WARRANT_INELIGIBLE` | `DEFER` | Turn-terminal hold when a governing warrant is missing, expired, or revoked; requires warrant re-issuance and a fresh request |
 | `EXTERNAL_HOLD` | `DEFER` | External normative provider escalation (quorum = 3; routes to DLQ on TTL expiry via `DeferQueue.expire_stale()`) |
 | `FTRA_IRREVERSIBLE_TERMINAL` | `REQUIRE_APPROVAL` / graph park | Pre-execution FTRA terminal reachability hold (`CTRL_FTRA_001`) |
 
-Controller-boundary `REQUIRE_APPROVAL` verdicts (including notional/quorum consensus escalations from [`src/cage_finance/tiers/consensus_tier.py`](../../src/cage_finance/tiers/consensus_tier.py), `[0.70, 0.95)` confidence escalations from [`src/gateway/governance/governor/stages/confidence.py`](../../src/gateway/governance/governor/stages/confidence.py), and out-of-envelope or irreversible FTRA findings such as `FTRA_REGISTERED_IRREVERSIBLE`, `FTRA_REGISTERED_EXTERNALLY_REVERSIBLE`, `FTRA_UNREGISTERED_ACTION`, `FTRA_MAGNITUDE_EXCEEDS_ENVELOPE`, and `FTRA_CONFIDENCE_BELOW_ENVELOPE`) are parked by `SymbolicGovernor.validate_action()` as `DeferToken` records with `DeferReason.HITL_REQUIRED` in [`defer_queue.py`](../../src/gateway/governance/defer_queue.py), returning `deferred_id` for human approval via `DeferQueue.approve()` and single-use redemption via `DeferQueue.consume_approval()`.
+Controller-boundary `REQUIRE_APPROVAL` verdicts (including notional/quorum consensus escalations from [`src/cage_finance/tiers/consensus_tier.py`](../../src/cage_finance/tiers/consensus_tier.py), `[0.70, 0.95)` confidence escalations from [`src/gateway/governance/governor/stages/confidence.py`](../../src/gateway/governance/governor/stages/confidence.py), and out-of-envelope or irreversible FTRA findings such as `FTRA_REGISTERED_IRREVERSIBLE`, `FTRA_REGISTERED_EXTERNALLY_REVERSIBLE`, `FTRA_UNREGISTERED_ACTION`, `FTRA_MAGNITUDE_EXCEEDS_ENVELOPE`, and `FTRA_CONFIDENCE_BELOW_ENVELOPE`) are parked by `SymbolicGovernor.validate_action()` as `DeferToken` records with `DeferReason.HITL_REQUIRED` in [`defer_queue.py`](../../src/gateway/governance/defer_queue.py), returning `deferred_id` for human approval via `DeferQueue.approve()` and single-use redemption via `DeferQueue.consume_redemption()`.
 
 ---
 
@@ -98,7 +98,7 @@ FTRA uses the same floor to choose between `DEFER` and `REQUIRE_APPROVAL` on pla
 | Score | Violation | Disposition | Human Required? |
 |---|---|---|---|
 | score ≥ `confidence.agent_threshold` (0.95) | none | Confidence check clears | No |
-| `confidence.defer_floor` (0.70) ≤ score < 0.95 | `ViolationKind.HITL` (`CONFIDENCE_BELOW_THRESHOLD`) | `REQUIRE_APPROVAL` — parked in `DeferQueue` (`DeferReason.HITL_REQUIRED`) for human dual-control approval and consumed via `DeferQueue.consume_approval()` | **Yes** |
+| `confidence.defer_floor` (0.70) ≤ score < 0.95 | `ViolationKind.HITL` (`CONFIDENCE_BELOW_THRESHOLD`) | `REQUIRE_APPROVAL` — parked in `DeferQueue` (`DeferReason.HITL_REQUIRED`) for human dual-control approval and consumed via `DeferQueue.consume_redemption()` | **Yes** |
 | score < `confidence.defer_floor` (0.70) | `ViolationKind.DEFERRABLE` (`CONFIDENCE_BELOW_THRESHOLD`) | `DEFER` — turn-terminal hold parked in `DeferQueue` (`DeferReason.CONFIDENCE_BELOW_THRESHOLD`) | No (turn-terminal hold; not overridable by human approval) |
 
 On replay, `replay_evaluate()` in `defer_queue.py` re-checks the hydrated
@@ -206,7 +206,7 @@ telemetry staleness limit is `TELEMETRY_MAX_STALENESS_SECONDS` (300 s).
    evaluated params (`PostHitlApproval.covers`: same instrument, currency, side, trader and role,
    and an amount no larger than approved) before any stage runs; otherwise the run is refused
    `APPROVAL_NOT_REDEEMABLE` and the approval stays unspent.
-   The governor spends the approval exactly once (`DeferQueue.consume_approval`, an atomic CAS
+   The governor spends the approval exactly once (`DeferQueue.consume_redemption`, an atomic CAS
    that re-checks coverage of the same evaluated params) only when the run is about to mint a
    seal over those params. A DENY spends it; a `WARRANT_INELIGIBLE` DEFER
    leaves it redeemable (POAM-2026-104), and the tool reports `DEFERRED:`.
@@ -245,7 +245,7 @@ The LangGraph resume payload (`approved: true`) is not the approval authority: i
 
 Human oversight is **in scope** for:
 - Financial trade decisions > $10,000 USD (`ConsensusTierPlugin` in [`src/cage_finance/tiers/consensus_tier.py`](../../src/cage_finance/tiers/consensus_tier.py) / FTRA out-of-envelope `REQUIRE_APPROVAL` escalations)
-- Controller-boundary FTRA `REQUIRE_APPROVAL` escalations (`FTRA_REGISTERED_IRREVERSIBLE`, `FTRA_REGISTERED_EXTERNALLY_REVERSIBLE`, `FTRA_UNREGISTERED_ACTION`, `FTRA_MAGNITUDE_EXCEEDS_ENVELOPE`, `FTRA_CONFIDENCE_BELOW_ENVELOPE`) parked as `DeferReason.HITL_REQUIRED` and consumed via `DeferQueue.consume_approval()`
+- Controller-boundary FTRA `REQUIRE_APPROVAL` escalations (`FTRA_REGISTERED_IRREVERSIBLE`, `FTRA_REGISTERED_EXTERNALLY_REVERSIBLE`, `FTRA_UNREGISTERED_ACTION`, `FTRA_MAGNITUDE_EXCEEDS_ENVELOPE`, `FTRA_CONFIDENCE_BELOW_ENVELOPE`) parked as `DeferReason.HITL_REQUIRED` and consumed via `DeferQueue.consume_redemption()`
 - Governance decisions with confidence in `[0.70, 0.95)` (`ViolationKind.HITL`, `CONFIDENCE_BELOW_THRESHOLD`, parked as `DeferReason.HITL_REQUIRED`)
 - OPA policy `MANUAL_REVIEW` / `requires_hitl` decisions and EU AI Act Art. 27 `FRIA_EXTERNAL_HOLD` holds
 

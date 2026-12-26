@@ -231,7 +231,7 @@ class DeferReason(str, Enum):
     """The governor classified the action REQUIRE_APPROVAL. The token is the
     gateway-owned record of the pending approval: operators approve it via
     ``DeferQueue.approve()`` and the single committing run consumes it exactly
-    once via ``DeferQueue.consume_approval()``."""
+    once via ``DeferQueue.consume_redemption()``."""
 
 
 # ---------------------------------------------------------------------------
@@ -274,7 +274,7 @@ class ApprovalRecord(BaseModel):
     """The token's phase-2 ``barrier_preview`` (``PASS``/``FAIL``/``None``) this
     approval was given against. Stamped by :meth:`DeferQueue.approve` from the
     parked token — any client-supplied value is overwritten — and checked by
-    :meth:`DeferQueue.consume_approval`; the committing run refuses
+    :meth:`DeferQueue.consume_redemption`; the committing run refuses
     ``APPROVAL_CONTEXT_DRIFT`` if the barriers no longer match it."""
 
     # --- Optional until Phase 5 (WebAuthn) -------------------------------
@@ -1170,7 +1170,7 @@ class DeferQueue:
         return None
 
     # ------------------------------------------------------------------
-    # _atomic_resolve — private atomic CAS helper for consume_approval
+    # _atomic_resolve — private atomic CAS helper for consume_redemption
     # ------------------------------------------------------------------
 
     async def _atomic_resolve(
@@ -1183,7 +1183,7 @@ class DeferQueue:
     ) -> bool:
         """Private Lua compare-and-swap helper for single-use status transitions.
 
-        Invoked internally by :meth:`consume_approval` to atomically transition
+        Invoked internally by :meth:`consume_redemption` to atomically transition
         an approved ``HITL_REQUIRED`` token from ``RESOLVED`` to ``CONSUMED`` so
         that at most one concurrent caller can spend an approval. Not part of
         the public ``DeferQueue`` surface.
@@ -1267,7 +1267,7 @@ class DeferQueue:
             return False
 
     # ------------------------------------------------------------------
-    # redeemable_token / consume_approval — check state, then spend exactly once
+    # check_redemption / consume_redemption (and compatibility wrappers)
     # ------------------------------------------------------------------
 
     async def check_redemption(
@@ -1416,7 +1416,7 @@ class DeferQueue:
         Approval binding (D-H): the stored record keeps ``approver_urn`` and
         is stamped with ``approved_barrier_preview`` = the token's
         ``barrier_preview`` — what the reviewer was told the approved request
-        would hit. ``consume_approval`` and the committing run check it.
+        would hit. ``consume_redemption`` and the committing run check it.
 
         Concurrent approval safety: Uses revision-based CAS with bounded retry (3 attempts).
         On CAS conflict, retries with 5ms exponential jitter. On retry exhaustion, returns

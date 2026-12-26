@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "detector_sha256": "dce1c74712f162ed14e93e634b8f9c572e34b4429b8ecbaddc6d9325910c2d26",
-  "baseline": 145,
+  "baseline": 144,
   "standing_debt_policy": "Non-regression ratchet over standing standards-citation debt (POAM-2026-247). New violation identities fail immediately. Corrections are a follow-up, ordered: generated sources (config/oscal/framework_mappings, iso_control.py maps) first, then OSCAL/Lula/census, then prose and tests; each correction lowers the baseline with --update-baseline.",
   "counts": {
     "dora": {
@@ -45,7 +45,7 @@
       "ID_COLLISION": 6,
       "NONEXISTENT": 1,
       "WITHDRAWN": 8,
-      "WRONG_TITLE": 2
+      "WRONG_TITLE": 1
     }
   },
   "violations": {
@@ -173,7 +173,6 @@
     "nist-ai-600-1|4|NONEXISTENT|db6714693bd0ddd8": 1,
     "nist-ai-rmf-1.0|GOVERN 5|WRONG_TITLE|e85c0d8e3d4c63a3": 1,
     "nist-ai-rmf-1.0|MANAGE 2.4|WRONG_TITLE|c01cbc37d1a2932c": 1,
-    "nist-sp-800-53-r5|AC-3|WRONG_TITLE|df0ed0dbb037a4b8": 1,
     "nist-sp-800-53-r5|AU-10|EXACT_TITLE_MISMATCH|67304d8789e2696e": 1,
     "nist-sp-800-53-r5|CA-04|ID_COLLISION|272f13d15cdc804f": 1,
     "nist-sp-800-53-r5|CA-04|ID_COLLISION|f904ce8a74069f6f": 1,
@@ -1205,6 +1204,60 @@
         }
       },
       "reason": "Fix ISO 42001 A.5.3 title on docs/POAM.md:54 during OSCAL UUIDv5 companion migration (cdffa58539c188dd)"
+    },
+    {
+      "event": "update",
+      "date": "2026-12-26",
+      "detector_sha256": "dce1c74712f162ed14e93e634b8f9c572e34b4429b8ecbaddc6d9325910c2d26",
+      "before_detector_sha256": "dce1c74712f162ed14e93e634b8f9c572e34b4429b8ecbaddc6d9325910c2d26",
+      "before_baseline": 145,
+      "after_baseline": 144,
+      "counts": {
+        "dora": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "NONEXISTENT": 4,
+          "WRONG_TITLE": 10
+        },
+        "eu-ai-act": {
+          "EXACT_TITLE_MISMATCH": 14,
+          "WRONG_TITLE": 3
+        },
+        "gdpr": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 1
+        },
+        "iso-iec-42001-2023": {
+          "EXACT_TITLE_MISMATCH": 7,
+          "NONEXISTENT": 2,
+          "WRONG_TITLE": 51
+        },
+        "mas-feat": {
+          "EXACT_TITLE_MISMATCH": 3
+        },
+        "mas-notice-655": {
+          "EXACT_TITLE_MISMATCH": 1,
+          "WRONG_TITLE": 1
+        },
+        "mas-trm": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "WRONG_TITLE": 4
+        },
+        "nist-ai-600-1": {
+          "NONEXISTENT": 17,
+          "WRONG_TITLE": 1
+        },
+        "nist-ai-rmf-1.0": {
+          "WRONG_TITLE": 2
+        },
+        "nist-sp-800-53-r5": {
+          "EXACT_TITLE_MISMATCH": 2,
+          "ID_COLLISION": 6,
+          "NONEXISTENT": 1,
+          "WITHDRAWN": 8,
+          "WRONG_TITLE": 1
+        }
+      },
+      "reason": "Fixed AC-3 WRONG_TITLE on evidence_claim_census.jsonl:104 ('Three-layer AC-3: Linkerd mTLS' -> 'Three-layer AC-3 (Access Enforcement): Linkerd mTLS') while refreshing description_sha256 for stale-control citation updates (145 -> 144)."
     }
   ]
 }

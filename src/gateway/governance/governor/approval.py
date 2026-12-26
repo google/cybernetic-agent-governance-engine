@@ -28,7 +28,7 @@ against. The governor decides first and spends second:
 * **ALLOW** — the POST_HITL run is clean. ``spend(evaluated)`` runs inside
   the run's ``ReservationScope``, after every stage and before the seal is
   minted. It is the atomic, single-use consumption
-  (``DeferQueue.consume_approval()``: a ``RESOLVED -> CONSUMED``
+  (``DeferQueue.consume_redemption()``: a ``RESOLVED -> CONSUMED``
   compare-and-swap that re-checks coverage of the same evaluated params), so
   of any number of concurrent redemptions at most one is sealed. A
   redemption that loses the race seals nothing and its phase-2 commits roll

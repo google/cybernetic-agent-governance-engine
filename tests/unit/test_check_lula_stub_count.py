@@ -760,7 +760,7 @@ class TestGdprArt22Posture:
         assert "[0.70, 0.97)" in comp_desc
         assert "src/cage_finance/tiers/trade_confidence_tier.py" in comp_desc
         assert "DeferQueue.approve()" in comp_desc
-        assert "DeferQueue.consume_approval()" in comp_desc
+        assert "DeferQueue.consume_redemption()" in comp_desc
         assert "SymbolicGovernor.revalidate_post_hitl()" in comp_desc
         assert "adopter-controller responsibility" in comp_desc.lower()
 

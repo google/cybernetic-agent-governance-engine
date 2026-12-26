@@ -474,8 +474,10 @@ def detect_indirect_injection(tool_name: str, response_text: str) -> InjectionRe
     """Detect indirect prompt injection in an MCP tool response (AI 600-1 §2.9).
 
     Alias for ``detect_prompt_injection`` scoped to tool response sanitisation.
-    Called by ``governance_middleware.sanitize_mcp_tool_response()`` after every
-    MCP tool invocation to prevent tool-response-borne injection attacks.
+    Called via ``post_execution_sanitizer.scan_tool_response_text()`` from
+    ``evaluate_post_execution_output()`` (``mcp_tracing.py`` and
+    ``mcp_tool_server.py``) after every MCP tool invocation to prevent
+    tool-response-borne injection attacks.
 
     Args:
         tool_name:     Name of the MCP tool that produced the response (logged

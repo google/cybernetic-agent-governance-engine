@@ -127,7 +127,7 @@ component-definition:
           \ for\n     FTRA_IRREVERSIBLE_TERMINAL, EXTERNAL_VALIDATION, EXTERNAL_HOLD\
           \ and\n     WARRANT_INELIGIBLE, 2 for all others.\n   - Approval binding:\
           \ approve() stamps each ApprovalRecord with the token's\n     barrier snapshot\
-          \ (approved_barrier_preview); consume_approval() refuses\n     approvals\
+          \ (approved_barrier_preview); consume_redemption() refuses\n     approvals\
           \ bound to a different snapshot, and\n     SymbolicGovernor.revalidate_post_hitl()\
           \ refuses the committing run with\n     [APPROVAL_CONTEXT_DRIFT] when barriers\
           \ that passed at approval now refuse,\n     and mints no seal (tests/test_trade_governance_e2e.py).\n\
@@ -1594,7 +1594,7 @@ component-definition:
 
           decides first and spends second: a clean run spends the approval atomically
 
-          (DeferQueue.consume_approval()) before the seal is minted, a DENY spends
+          (DeferQueue.consume_redemption()) before the seal is minted, a DENY spends
           it, and
 
           a warrant-ineligible DEFER leaves it redeemable. The stages each profile

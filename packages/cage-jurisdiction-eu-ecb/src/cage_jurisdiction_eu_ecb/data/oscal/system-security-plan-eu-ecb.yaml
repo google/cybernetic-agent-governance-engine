@@ -3,7 +3,7 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (EU_ECB — EU AI Act / GDPR / DORA)
     published: '2026-06-15T00:00:00Z'
-    last-modified: '2026-12-22T19:43:08Z'
+    last-modified: '2026-12-26T01:32:17Z'
     version: 1.0.0-draft+stpa
     oscal-version: 1.0.4
     remarks: 'REFERENCE-ARCHITECTURE DECLARATION (PERMANENT NON-OPERATING END STATE):
@@ -239,7 +239,7 @@ system-security-plan:
       description: GDPR Art. 22 system-triggered human involvement is enforced via
         REQUIRE_APPROVAL parked in DeferQueue (src/gateway/governance/defer_queue.py)
         for distinct-principal dual-control quorum (DeferQueue.approve() / POST /v1/defer/{id}/escalate)
-        and spent single-use via DeferQueue.consume_approval() plus SymbolicGovernor.revalidate_post_hitl()
+        and spent single-use via DeferQueue.consume_redemption() plus SymbolicGovernor.revalidate_post_hitl()
         (POST_HITL drift check in src/gateway/governance/governor/governor.py). Since
         commit ecca70b9 trades at or above the EU_ECB consensus threshold (domains.finance.consensus.threshold_usd
         = 7500.0, documented as a EUR 7,500 equivalent; global value 10,000) deterministically
@@ -449,9 +449,11 @@ system-security-plan:
         (what the warrant declares)). The envelope WARRANT attestation is derived
         from the same record, its metadata equal to the record. ALLOW and NARROW seals
         carry it in their evidence record, covered by record_hash, so altering or
-        dropping it breaks seal verification (verify_seal_against_evidence, src/gateway/governance/routing_seal.py);
-        the ALLOW envelope carries a WARRANT ExternalAttestation with status matching
-        verification_status (VERIFIED under v0.2). Refusals are primary evidence:
+        dropping it breaks seal verification (runtime evidence binding via _index_evidence_binding()
+        and verify_and_consume_seal() in src/gateway/governance/routing_seal.py, audited
+        offline by proof/stream_invariants.py check_stream() and the stateless verify_seal_against_evidence()
+        helper); the ALLOW envelope carries a WARRANT ExternalAttestation with status
+        matching verification_status (VERIFIED under v0.2). Refusals are primary evidence:
         DEFER and REQUIRE_APPROVAL tokens and a hash-chained GOVERNANCE_DEFERRAL record
         carry the same record, and a DENY receipt with a co-occurring warrant failure
         carries it inside proof_hash. Refusal and deferral evidence writes are blocking
@@ -636,7 +638,7 @@ system-security-plan:
           human OIDC + cryptographic W3C WebAuthn assertion approval (DeferQueue.approve()
           and verify_webauthn_assertion() in src/gateway/governance/webauthn_verifier.py,
           POAM-2026-210) and single-use consumption with POST_HITL drift revalidation
-          (DeferQueue.consume_approval(), SymbolicGovernor.revalidate_post_hitl(),
+          (DeferQueue.consume_redemption(), SymbolicGovernor.revalidate_post_hitl(),
           and fail-closed post_hitl_rehydrate_node / post_hitl_revalidate_node in
           src/governed_financial_advisor/graph/subgraphs/governed_trader_graph.py,
           POAM-2026-240), verified in tests/test_defer_dual_control_auth.py, tests/unit/governance/test_webauthn_verifier.py,
@@ -882,7 +884,7 @@ system-security-plan:
         VERIFIED), and Provider05WarrantSource implements the live HTTP path verified
         over the wire against the VEIP v0.2 sandbox. Since 2026-10-07 a post-approval
         warrant deferral no longer spends the approval token: SymbolicGovernor.revalidate_post_hitl()
-        receives an unspent PostHitlApproval and spends it (atomic DeferQueue.consume_approval())
+        receives an unspent PostHitlApproval and spends it (atomic DeferQueue.consume_redemption())
         only when the run is about to seal, so the approval stays single-use, bound
         to the same action and parameters and subject to its own expiry, and two concurrent
         redemptions yield at most one seal. A DENY still spends it. Every admit and

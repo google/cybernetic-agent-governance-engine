@@ -1,6 +1,6 @@
 {
   "schema_version": "cage-jurisdictions/1",
-  "manifest_sha256": "31fd1056ac387ebc8906ce24e1e5f6103aad71b4a4dcb093624eb28317b0dd88",
+  "manifest_sha256": "39c64b3bef853e094bc832d81a9e59725336d2094622b8e320cc56f9911c75ae",
   "jurisdictions": {
     "US_FED": {
       "origin": "package",
@@ -152,7 +152,7 @@
       "kind": "spi",
       "distribution": "cage-jurisdiction-eu-ecb",
       "version": "0.1.0",
-      "content_tree_sha256": "bf7be2b2789ca75760b63c7ffb8f6e35e67a0df052131fce730d0ce0885baec6",
+      "content_tree_sha256": "b50035b53fbc4695f27427ebc1df3a094a12f4dc88a35fae916e294698d5839e",
       "artifacts": [
         {
           "logical": "config/thresholds/EU_ECB_BASELINE.json",

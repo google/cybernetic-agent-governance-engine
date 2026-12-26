@@ -56,7 +56,7 @@
    the gateway parks a HITL_REQUIRED ticket, the subgraph interrupts, and on
    resume (after post-HITL re-hydration and the drift check) the gateway runs
    enforce_approved_governance (server/governance_middleware.py):
-   consume_approval exactly once, then POST_HITL re-validation, then the
+   consume_redemption exactly once, then POST_HITL re-validation, then the
    seal. Every refusal emits a refusal receipt (evidence).
 
    DeferQueue (src/gateway/governance/defer_queue.py), one ticket slot per
@@ -64,7 +64,7 @@
    (ftra_node park, FTRA_IRREVERSIBLE_TERMINAL; the bridge's reason gate
    forbids injection) and APPROVAL (HITL_REQUIRED, consumed by the trader).
    Status PARKED -> PARTIALLY_APPROVED -> RESOLVED/ESCALATED (approve, quorum
-   abstracted to two approvals) -> CONSUMED (consume_approval); PARKED ->
+   abstracted to two approvals) -> CONSUMED (consume_redemption); PARKED ->
    RESOLVED/INJECTED (POST /v1/defer/{id}/inject -> replay_evaluate);
    PARKED | PARTIALLY_APPROVED -> RESOLVED/EXPIRED (expire_stale). Tickets
    change asynchronously, in any later turn.
@@ -429,7 +429,7 @@ TraderNoToolCall == phase = "TRADER" /\ Goto("EXPLAINER")
 
 (* Resume after the interrupt: post_hitl_rehydrate / revalidate (the drift
    check may block), then the executor's tool call carries deferred_id and
-   the gateway runs enforce_approved_governance: consume_approval (status
+   the gateway runs enforce_approved_governance: consume_redemption (status
    RESOLVED, resolution ESCALATED, kind HITL_REQUIRED; atomic
    RESOLVED -> CONSUMED), then POST_HITL re-validation. The approval is
    spent before re-validation, so a re-validation refusal burns it. *)

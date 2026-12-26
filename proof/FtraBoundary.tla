@@ -146,7 +146,7 @@ VARIABLES
     \* controller FtraStage (FtraBoundaryResult)
     controller_classification, controller_verdict, controller_executed,
     auto_cleared, bypassed_ftra_node,
-    \* governor human approval (DeferQueue quorum + consume_approval)
+    \* governor human approval (DeferQueue quorum + consume_redemption)
     human_approved
 
 request_vars == <<request_source, action_name, confidence, magnitude_in_envelope,
