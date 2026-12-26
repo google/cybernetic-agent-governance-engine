@@ -338,3 +338,26 @@ def test_gcp_kms_provider_forwards_configured_rpc_timeout(
     sig = provider.sign_digest(b"0" * 32)
     assert sig == b"der-sig"
     assert captured_kwargs["timeout"] == 3.25
+
+
+def test_kms_semaphore_uses_weak_loop_key_and_drops_closed_loop() -> None:
+    """_KMS_SEMAPHORES avoids id(loop) reuse and releases dead loops on GC."""
+    import gc
+
+    ks._KMS_SEMAPHORES.clear()
+
+    async def _grab() -> asyncio.Semaphore:
+        loop = asyncio.get_running_loop()
+        s1 = ks._get_kms_semaphore(loop, 4)
+        s2 = ks._get_kms_semaphore(loop, 4)
+        assert s1 is s2
+        return s1
+
+    sem_first = asyncio.run(_grab())
+    gc.collect()
+    assert len(ks._KMS_SEMAPHORES) == 0
+
+    sem_second = asyncio.run(_grab())
+    assert sem_second is not sem_first
+    gc.collect()
+    assert len(ks._KMS_SEMAPHORES) == 0

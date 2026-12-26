@@ -156,7 +156,7 @@
         "POAM-2026-245": "2026-11-23",
         "POAM-2026-253": "2026-11-25"
       },
-      "note": "Enforcement is live under DeferQueue.check_redemption()/consume_redemption(); active OSCAL/Lula/doc/comment citations updated — derived only from historical docs/POAM.md Closed Findings prose while compatibility wrapper remains."
+      "note": "Enforcement is live under DeferQueue.check_redemption()/consume_redemption(); active OSCAL/Lula/doc/comment citations updated in #1179. Exit condition: NOT further citation edits — derived from historical docs/POAM.md Closed Findings prose while compatibility wrapper def remains; clears only by deleting the wrapper."
     },
     {
       "id": "create_hardened_client_context|UNREACHABLE",
@@ -296,7 +296,7 @@
       "known_closed_dates": {
         "POAM-2026-245": "2026-11-23"
       },
-      "note": "Enforcement is live under DeferQueue.check_redemption()/consume_redemption(); active docs updated — derived only from historical docs/POAM.md Closed Findings prose while compatibility wrapper remains."
+      "note": "Enforcement is live under DeferQueue.check_redemption()/consume_redemption(); active docs updated in #1179. Exit condition: NOT further citation edits — derived from historical docs/POAM.md Closed Findings prose while compatibility wrapper def remains; clears only by deleting the wrapper."
     },
     {
       "id": "sanitize_mcp_tool_response|DEAD_ISLAND",
@@ -311,7 +311,7 @@
         "POAM-2026-254": "2026-11-25",
         "POAM-2026-255": "2026-11-25"
       },
-      "note": "Compatibility wrapper chain (governance_middleware.py:500 -> mcp_tracing.py:90); replacement evaluate_post_execution_output() is live (mcp_tracing.py:203, mcp_tool_server.py:953); active docstrings updated — derived only from historical docs/POAM.md Closed Findings prose."
+      "note": "Compatibility wrapper chain (governance_middleware.py:500 -> mcp_tracing.py:90); replacement evaluate_post_execution_output() is live (mcp_tracing.py:203, mcp_tool_server.py:953); active docstrings updated in #1179. Exit condition: NOT further citation edits — derived from historical docs/POAM.md Closed Findings prose while wrapper defs remain; clears only by deleting the wrappers."
     },
     {
       "id": "verify_commit_outcome_wire|DEAD_ISLAND",
@@ -344,7 +344,7 @@
       "known_closed_dates": {
         "POAM-2026-104": "2026-10-10"
       },
-      "note": "Offline audit helper; EU_ECB SSP and architecture docs now cite live runtime binding (_index_evidence_binding(), verify_and_consume_seal(), proof/stream_invariants.py) alongside this stateless helper."
+      "note": "Stateless offline audit helper (NOT a compatibility wrapper); EU_ECB SSP and architecture docs updated in #1179 to cite live runtime binding (_index_evidence_binding(), verify_and_consume_seal(), proof/stream_invariants.py) alongside it. Exit condition: NOT further citation edits — remains derived from the SSP parenthetical while retained for offline auditors."
     },
     {
       "id": "verify_trajectory|UNREACHABLE",
@@ -358,7 +358,7 @@
       "note": "Zero shipping callers (upper_bound_guard.py:250, cbf_engine.py:697)."
     }
   ],
-  "reason": "Auto-derived standing baseline at 66d291f2 with per-category shrink-only caps (real_debt=5: dead_code_closure=3, reopened=1, unwired_config=1; citation_update_only=4; ast_dynamic_dispatch=7; non_runtime_eval_or_script=5; dead_helper_or_future_seam=9; max_untriaged=0).",
+  "reason": "Auto-derived standing baseline at 66d291f2 with per-category shrink-only caps (real_debt=5: dead_code_closure=3, reopened=1, unwired_config=1; citation_update_only=4; ast_dynamic_dispatch=7; non_runtime_eval_or_script=5; dead_helper_or_future_seam=9; max_untriaged=0). Note on citation_update_only=4 after #1179: all live citations are already updated, so further citation edits will NOT move this count — 3 entries (consume_approval, redeemable_token, sanitize_mcp_tool_response) remain derived from historical Closed Findings prose until their compatibility wrapper defs are deleted, and verify_seal_against_evidence is a retained stateless offline audit helper cited in the EU_ECB SSP.",
   "max_untriaged": 0,
   "category_caps": {
     "ast_dynamic_dispatch": 7,

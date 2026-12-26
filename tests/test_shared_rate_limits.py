@@ -465,3 +465,41 @@ class TestGatewayClientPrincipalAndRetries:
             await client.close()
             client._http = old_http
             GatewayClient._instance = None
+
+
+def test_shared_rate_limiter_reregisters_script_by_identity_not_id() -> None:
+    """_get_script tracks the Redis client object itself, avoiding id() reuse."""
+    import gc
+
+    class _FakeRedisWithScript:
+        def __init__(self, tag: str) -> None:
+            self.tag = tag
+            self.calls = 0
+
+        def register_script(self, _lua: str) -> str:
+            self.calls += 1
+            return f"script-{self.tag}-{self.calls}"
+
+    limiter = SharedRateLimiter()
+    r1 = _FakeRedisWithScript("r1")
+    s1 = limiter._get_script(r1)
+    assert s1 == "script-r1-1"
+    assert limiter._get_script(r1) == "script-r1-1"
+    assert r1.calls == 1
+
+    r2 = _FakeRedisWithScript("r2")
+    s2 = limiter._get_script(r2)
+    assert s2 == "script-r2-1"
+    assert s2 != s1
+    assert r2.calls == 1
+
+    # Passing a non-scriptable client clears both script and retained client ref.
+    assert limiter._get_script(object()) is None
+    assert limiter._script is None
+    assert limiter._script_redis is None
+
+    # After r2 is collected, a fresh client always re-registers even on address reuse.
+    del r1, r2
+    gc.collect()
+    r3 = _FakeRedisWithScript("r3")
+    assert limiter._get_script(r3) == "script-r3-1"

@@ -316,7 +316,7 @@ class SharedRateLimiter:
     ) -> None:
         self._redis: Any = redis_client
         self._script: Any = None
-        self._script_redis_id: int | None = None
+        self._script_redis: Any = None
         self._principal_per_min = principal_per_min
         self._identity_per_min = identity_per_min
         self._window_seconds = window_seconds
@@ -327,20 +327,21 @@ class SharedRateLimiter:
         """Bind or replace the async Redis client (e.g. during FastAPI lifespan startup)."""
         self._redis = redis_client
         self._script = None
-        self._script_redis_id = None
+        self._script_redis = None
 
     def clear(self) -> None:
         """Clear in-process fallback buckets (for test isolation)."""
         self._fallback_tat.clear()
 
     def _get_script(self, redis_conn: Any) -> Any:
-        if self._script is None or self._script_redis_id != id(redis_conn):
+        if self._script is None or self._script_redis is not redis_conn:
             reg_fn = getattr(redis_conn, "register_script", None)
             if callable(reg_fn):
                 self._script = reg_fn(LUA_GCRA_DUAL_BUCKET)
-                self._script_redis_id = id(redis_conn)
+                self._script_redis = redis_conn
             else:
                 self._script = None
+                self._script_redis = None
         return self._script
 
     async def _eval_redis(

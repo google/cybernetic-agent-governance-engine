@@ -37,6 +37,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import hashlib
+import itertools
 import json
 import logging
 import os
@@ -234,22 +235,45 @@ _cold_store_custody_cache: TTLCache[tuple[Any, ...], tuple[dict[str, Any], ...]]
 )
 _cold_store_custody_lock = threading.Lock()
 _async_metrics_guard = threading.Lock()
-_async_metrics_locks: dict[tuple[int, int], asyncio.Lock] = {}
+_async_metrics_locks: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[int, asyncio.Lock]
+] = weakref.WeakKeyDictionary()
 
 
 def _get_async_metrics_lock(window_hours: int) -> asyncio.Lock:
     """Serialize cold `get_compliance_metrics` threads per (event_loop, window_hours)."""
     loop = asyncio.get_running_loop()
-    key = (id(loop), window_hours)
     with _async_metrics_guard:
-        if len(_async_metrics_locks) > 64:
-            for k in [k for k, lk in _async_metrics_locks.items() if not lk.locked()]:
-                _async_metrics_locks.pop(k, None)
-        lock = _async_metrics_locks.get(key)
+        per_loop = _async_metrics_locks.get(loop)
+        if per_loop is None:
+            per_loop = {}
+            _async_metrics_locks[loop] = per_loop
+        lock = per_loop.get(window_hours)
         if lock is None:
             lock = asyncio.Lock()
-            _async_metrics_locks[key] = lock
+            per_loop[window_hours] = lock
         return lock
+
+
+_identity_token_guard = threading.Lock()
+_identity_token_seq = itertools.count(1)
+_identity_tokens: weakref.WeakKeyDictionary[Any, int] = weakref.WeakKeyDictionary()
+
+
+def _identity_token(obj: Any) -> int:
+    """Return a monotonic per-instance token without reusing GC'd `id()` addresses."""
+    if obj is None:
+        return 0
+    with _identity_token_guard:
+        try:
+            token = _identity_tokens.get(obj)
+            if token is None:
+                token = next(_identity_token_seq)
+                _identity_tokens[obj] = token
+            return token
+        except TypeError:
+            # Non-weakrefable object: never alias another object's cache slot.
+            return next(_identity_token_seq)
 
 
 _inflight_fetch_guard = threading.Lock()
@@ -263,7 +287,7 @@ _verified_batch_cache: TTLCache[
 )
 _verified_batch_lock = threading.Lock()
 
-_cold_store_cache: dict[tuple[int, str, str, str, str], EvidenceColdStore] = {}
+_cold_store_cache: dict[tuple[str, str, str, str], tuple[Any, EvidenceColdStore]] = {}
 _cold_store_lock = threading.Lock()
 
 
@@ -1655,19 +1679,13 @@ def _resolve_metrics_cold_store() -> EvidenceColdStore | None:
     else:
         return None
 
-    cache_key = (
-        id(get_cold_store),
-        backend_arg,
-        bucket_arg or "",
-        s3_endpoint,
-        gcs_project,
-    )
+    cache_key = (backend_arg, bucket_arg or "", s3_endpoint, gcs_project)
     with _cold_store_lock:
-        existing = _cold_store_cache.get(cache_key)
-        if existing is not None:
-            return existing
+        entry = _cold_store_cache.get(cache_key)
+        if entry is not None and entry[0] is get_cold_store:
+            return entry[1]
         store = get_cold_store(backend=backend_arg, bucket=bucket_arg)
-        _cold_store_cache[cache_key] = store
+        _cold_store_cache[cache_key] = (get_cold_store, store)
         return store
 
 
@@ -2051,12 +2069,12 @@ def _build_snapshot_cache_key(
         scope,
         window_hours,
         enforcing,
-        id(cold_store) if cold_store is not None else 0,
+        _identity_token(cold_store),
         bucket_id,
         redis_url,
         stream_keys,
-        id(globals().get("_read_cold_store_records_async")),
-        id(globals().get("_build_evidence_sync_redis")),
+        _identity_token(globals().get("_read_cold_store_records_async")),
+        _identity_token(globals().get("_build_evidence_sync_redis")),
     )
 
 
