@@ -154,16 +154,17 @@ async def _check_safety_interrupt(*, late: bool = False) -> None:
             retryable=False,
         ) from exc
 
-    if violation:
+    if violation is not None:
+        detail = violation if violation not in ("", b"") else "<empty safety lock>"
         if late:
             raise PreWireRejectionError(
-                f"Trade INTERRUPTED immediately before HTTP call: {violation}",
+                f"Trade INTERRUPTED immediately before HTTP call: {detail}",
                 code="SAFETY_INTERRUPT",
                 retryable=False,
             )
-        logger.warning("🛑 Trade INTERRUPTED by Safety Monitor: %s", violation)
+        logger.warning("🛑 Trade INTERRUPTED by Safety Monitor: %s", detail)
         raise PreWireRejectionError(
-            f"Trade INTERRUPTED by Safety Monitor: {violation}",
+            f"Trade INTERRUPTED by Safety Monitor: {detail}",
             code="SAFETY_INTERRUPT",
             retryable=False,
         )

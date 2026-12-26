@@ -406,6 +406,78 @@ class TestMCPToolServerFunctions:
                 await mod.trigger_safety_intervention("Emergency stop")
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("bad_reason", ["", "   ", "\t\n"])
+    async def test_trigger_safety_intervention_rejects_blank_reason(
+        self, bad_reason: str
+    ) -> None:
+        """Blank/whitespace reasons fail closed before touching Redis (GHSA-4632-wrcr-rfcr)."""
+        import sys
+
+        redis_stub = MagicMock(set=AsyncMock(), setex=AsyncMock())
+        stubs = _mcp_import_stubs()
+        stubs["src.gateway.infrastructure.redis_client"] = MagicMock(
+            redis_client=redis_stub
+        )
+        with patch.dict("sys.modules", stubs):
+            sys.modules.pop("src.gateway.server.mcp_tool_server", None)
+            import src.gateway.server.mcp_tool_server as mod
+
+            with pytest.raises(ValueError, match="must be non-empty"):
+                await mod.trigger_safety_intervention(bad_reason)
+        redis_stub.set.assert_not_awaited()
+        redis_stub.setex.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_trigger_safety_intervention_preserves_active_lock_and_stores_json(
+        self,
+    ) -> None:
+        """SET NX EX writes structured JSON and never overwrites an active lock."""
+        import json
+        import sys
+
+        import fakeredis.aioredis
+
+        fake = fakeredis.aioredis.FakeRedis(decode_responses=True)
+        stubs = _mcp_import_stubs()
+        stubs["src.gateway.infrastructure.redis_client"] = MagicMock(redis_client=fake)
+        with patch.dict("sys.modules", stubs):
+            sys.modules.pop("src.gateway.server.mcp_tool_server", None)
+            import src.gateway.server.mcp_tool_server as mod
+
+            res1 = await mod.trigger_safety_intervention("Original incident")
+            assert "INTERVENTION_ACK" in res1
+            raw1 = await fake.get("safety_violation")
+            data1 = json.loads(raw1)
+            assert data1["reason"] == "Original incident"
+            assert data1.get("caller")
+            assert data1.get("triggered_at")
+            ttl = await fake.ttl("safety_violation")
+            assert ttl > 0
+
+            # Repeat call must not overwrite existing active lock payload.
+            res2 = await mod.trigger_safety_intervention("Attempted overwrite")
+            assert "INTERVENTION_ACK" in res2
+            assert await fake.get("safety_violation") == raw1
+            assert json.loads(await fake.get("safety_violation"))["reason"] == (
+                "Original incident"
+            )
+        await fake.aclose()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("stored_value", ["", b""])
+    async def test_check_safety_interrupt_fails_closed_on_empty_lock(
+        self, stored_value: str | bytes
+    ) -> None:
+        """Pre-existing empty safety_violation keys still interrupt execution."""
+        from src.cage_finance.tools import trade_executor as te
+
+        with patch.object(te, "_redis_get", new=AsyncMock(return_value=stored_value)):
+            with pytest.raises(
+                te.PreWireRejectionError, match="SAFETY_INTERRUPT|empty"
+            ):
+                await te._check_safety_interrupt()
+
+    @pytest.mark.asyncio
     async def test_check_market_status(self):
         # check_market_status was moved to cage_finance plugin as a tool registration;
         # this local test validates get_market_data() formatting without live HTTP.

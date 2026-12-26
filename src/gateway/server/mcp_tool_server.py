@@ -529,26 +529,97 @@ _SAFETY_INTERVENTION_TTL_SECONDS: int = int(
 # Setting the lock twice leaves the same state, so a resend is safe.
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, idempotentHint=True))
 async def trigger_safety_intervention(reason: str = "Unknown") -> str:
-    """Trigger an immediate safety intervention to lock the system."""
+    """Trigger an immediate safety intervention to lock the system.
+
+    Rejects empty/whitespace reasons, writes a structured non-empty JSON payload
+    (reason, caller identity, UTC timestamp), and uses ``SET NX EX`` so a repeat
+    call cannot overwrite or disarm an already-active lock (GHSA-4632-wrcr-rfcr).
+    """
+    import json
+    from datetime import datetime, timezone
+
     from src.gateway.infrastructure.redis_client import redis_client as gw_redis
+    from src.gateway.server.workload_identity import current_client_identity
+
+    normalized_reason = reason.strip() if isinstance(reason, str) else ""
+    if not normalized_reason:
+        raise ValueError("FAIL-CLOSED: safety intervention reason must be non-empty")
 
     if gw_redis is None:
         logger.error(
             "❌ SAFETY INTERVENTION FAILED: Redis unavailable; cannot persist lock for: %s",
-            reason,
+            normalized_reason,
         )
         raise RuntimeError(
             "FAIL-CLOSED: Redis unavailable; cannot persist safety intervention lock"
         )
-    setex_fn = getattr(gw_redis, "setex", None)
-    if setex_fn is not None and inspect.iscoroutinefunction(setex_fn):
-        await setex_fn("safety_violation", _SAFETY_INTERVENTION_TTL_SECONDS, reason)
+
+    caller = current_client_identity() or "unknown"
+    payload = json.dumps(
+        {
+            "reason": normalized_reason,
+            "caller": caller,
+            "triggered_at": datetime.now(timezone.utc).isoformat(),
+        },
+        sort_keys=True,
+    )
+
+    acquired: Any = True
+    set_fn = getattr(gw_redis, "set", None)
+    supports_nx_ex = False
+    if callable(set_fn):
+        try:
+            params = inspect.signature(set_fn).parameters
+            has_var_kw = any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+            )
+            supports_nx_ex = has_var_kw or ("nx" in params and "ex" in params)
+        except (TypeError, ValueError):
+            supports_nx_ex = False
+
+    if supports_nx_ex and callable(set_fn):
+        res = set_fn(
+            "safety_violation",
+            payload,
+            ex=_SAFETY_INTERVENTION_TTL_SECONDS,
+            nx=True,
+        )
+        acquired = await res if inspect.isawaitable(res) else res
     else:
-        await gw_redis.set("safety_violation", reason)
+        get_fn = getattr(gw_redis, "get", None)
+        existing: Any = None
+        if callable(get_fn):
+            get_res = get_fn("safety_violation")
+            existing = await get_res if inspect.isawaitable(get_res) else get_res
+        if existing is not None:
+            acquired = False
+        else:
+            setex_fn = getattr(gw_redis, "setex", None)
+            if callable(setex_fn):
+                setex_res = setex_fn(
+                    "safety_violation", _SAFETY_INTERVENTION_TTL_SECONDS, payload
+                )
+                if inspect.isawaitable(setex_res):
+                    await setex_res
+            else:
+                set_res = gw_redis.set("safety_violation", payload)
+                if inspect.isawaitable(set_res):
+                    await set_res
+
+    if not acquired:
+        logger.warning(
+            "🛑 SAFETY INTERVENTION already active; preserving existing lock "
+            "(ignored reason=%s caller=%s)",
+            normalized_reason,
+            caller,
+        )
+        return "INTERVENTION_ACK: System Locked."
+
     logger.warning(
-        "🛑 SAFETY INTERVENTION TRIGGERED (ttl=%ds): %s",
+        "🛑 SAFETY INTERVENTION TRIGGERED (ttl=%ds, caller=%s): %s",
         _SAFETY_INTERVENTION_TTL_SECONDS,
-        reason,
+        caller,
+        normalized_reason,
     )
     return "INTERVENTION_ACK: System Locked."
 
