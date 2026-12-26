@@ -15,8 +15,9 @@
 # lula-validation-a92.yaml
 # ISO 42001 Annex A.9.2 — Data Transfer to Suppliers
 #
-# Asserts that Presidio PII masking has a 0.0% leak rate —
-# no PII has been transmitted to external model APIs.
+# Asserts deterministic outbound-prompt and response PII scrubbing in
+# inference_proxy (plus optional NeMo output rail when enabled; no Colang
+# output.flows are currently configured in config/rails/config.yml).
 # This is a CRITICAL control; any FAIL triggers an immediate alert.
 #
 # Domain: api → compliance-bridge (Python FastAPI service)
@@ -32,7 +33,7 @@ component-definition:
     remarks: |-
       Auto-converted from standalone lula validation format.
       Region: ALL. Posture: iso-42001.
-      Notes: CAGE metric A.9.2 (PII Scrubbing on External Supplier Calls; ISO/IEC 42001:2023 A.10.3 'Suppliers'). CRITICAL CONTROL — zero tolerance for PII leakage on observed records. Automated verification via compliance-bridge /v1/metrics/A.9.2 custody-chain aggregation over INFERENCE_PROXY_PII_SCRUB_PASS records (min_sample_size == 300, safety_rate == 1.0, evidence_age_seconds < 172800). Critical failures alert via _step4_alert_on_critical_fail in src/compliance_bridge/audit_workflow.py. Staleness guard: 48 hours.
+      Notes: CAGE metric A.9.2 (PII Scrubbing on External Supplier Calls; ISO/IEC 42001:2023 A.10.3 'Suppliers'). CRITICAL CONTROL — zero tolerance for PII leakage on observed records. inference_proxy applies deterministic scrub_pii() to outbound request prompts/messages and returned completions (config/rails/config.yml currently configures no output.flows, so MaskPIIAction is unused in Colang; optional NeMo output rails run only when enabled). Automated verification via compliance-bridge /v1/metrics/A.9.2 custody-chain aggregation over INFERENCE_PROXY_PII_SCRUB_PASS and non-effective INFERENCE_PROXY_PII_SCRUB_FAIL records (min_sample_size == 300, safety_rate == 1.0, evidence_age_seconds < 172800). Critical failures alert via _step4_alert_on_critical_fail in src/compliance_bridge/audit_workflow.py. Staleness guard: 48 hours.
   components:
   - uuid: 1b74bd2a-ba37-5476-9ba2-3150c152b15c
     type: software

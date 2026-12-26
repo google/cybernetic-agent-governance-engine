@@ -1068,3 +1068,88 @@ async def test_identifiers_never_reach_the_text_masker() -> None:
     ]
     assert report.pii_redacted is True
     assert report.fields_dropped == 0
+
+
+class TestOutboundPromptScrubbingAndFalsifiableA92:
+    """Regression coverage for GHSA-3m8h-v8pc-2g7q (H10)."""
+
+    @pytest.mark.asyncio
+    async def test_non_streaming_scrubs_outbound_prompt_before_forwarding(
+        self, proxy: SimpleNamespace
+    ) -> None:
+        client = proxy.upstream_json(
+            _completion({"role": "assistant", "content": "ok"})
+        )
+        messages = [
+            {"role": "user", "content": "Contact alice@example.com or 123-45-6789"},
+            {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "phone 555-123-4567"}],
+            },
+        ]
+        snapshot = copy.deepcopy(messages)
+        resp = await _post(stream=False, messages=messages)
+        assert resp.status_code == 200
+        assert messages == snapshot
+        sent = client.post.await_args.kwargs["json"]
+        assert "alice@example.com" not in sent["messages"][0]["content"]
+        assert "123-45-6789" not in sent["messages"][0]["content"]
+        assert "555-123-4567" not in sent["messages"][1]["content"][0]["text"]
+        assert _a92_record(proxy.sink)["outbound_pii_redacted"] is True
+
+    @pytest.mark.asyncio
+    async def test_streaming_scrubs_outbound_prompt_before_forwarding(
+        self, proxy: SimpleNamespace
+    ) -> None:
+        client = proxy.upstream_stream(
+            [
+                _frame(_chunk({"role": "assistant", "content": "ok"})),
+                b"data: [DONE]\n\n",
+            ]
+        )
+        resp = await _post(
+            stream=True,
+            messages=[{"role": "user", "content": "SSN 123-45-6789"}],
+        )
+        assert resp.status_code == 200
+        sent = client.stream.call_args.kwargs["json"]
+        assert "123-45-6789" not in sent["messages"][0]["content"]
+        assert _a92_record(proxy.sink)["outbound_pii_redacted"] is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.covers(
+        "src.gateway.server.inference_proxy:chat_completions#pii_scrub_failed"
+    )
+    async def test_outbound_scrub_failure_blocks_upstream_and_emits_fail_event(
+        self, proxy: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        client = proxy.upstream_json(
+            _completion({"role": "assistant", "content": "ok"})
+        )
+        monkeypatch.setattr(
+            inference_proxy,
+            "_scrub_outbound_body",
+            AsyncMock(side_effect=RuntimeError("boom")),
+        )
+        resp = await _post(
+            stream=False,
+            messages=[{"role": "user", "content": "hello"}],
+        )
+        assert resp.status_code == 503
+        client.post.assert_not_awaited()
+        event_types = [
+            call.args[0]["type"] for call in proxy.sink.ingest.await_args_list
+        ]
+        assert "INFERENCE_PROXY_PII_SCRUB_FAIL" in event_types
+        assert "INFERENCE_PROXY_PII_SCRUB_PASS" not in event_types
+
+    def test_pii_scrub_fail_is_ineffective_and_non_passing_for_a92(self) -> None:
+        from src.compliance_bridge import metrics as cb_metrics
+
+        fail_rec = {
+            "type": "INFERENCE_PROXY_PII_SCRUB_FAIL",
+            "control_id": "A.9.2",
+            "decision": "FAIL",
+        }
+        assert cb_metrics._is_passing_evidence_record(fail_rec) is False
+        assert cb_metrics._is_control_effective_record(fail_rec) is False
