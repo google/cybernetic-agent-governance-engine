@@ -6,9 +6,9 @@ Security fixes land exclusively on `main`; older release tags do not receive bac
 
 | Version | Supported |
 |---|---|
-| `main` (post-`v4.1.2`) | ✅ Active (receives all security fixes) |
-| `4.1.2` | ⚠️ Update to `main` (or the next release) for fixes published after `v4.1.2` |
-| `< 4.1.2` (`4.1.1`, `4.1.0`, `4.0.x`, `3.x`, `2.x`) | ❌ No |
+| `main` (post-`v4.1.3`) | ✅ Active (receives all security fixes) |
+| `4.1.3` | ⚠️ Update to `main` (or the next release) for fixes published after `v4.1.3` |
+| `< 4.1.3` (`4.1.2`, `4.1.1`, `4.1.0`, `4.0.x`, `3.x`, `2.x`) | ❌ No |
 
 ## Security Advisories
 
@@ -20,6 +20,7 @@ Every published GitHub Security Advisory has an in-repository fix-trace row belo
 
 | Advisory | Published | Severity | Fix on `main` | Summary |
 |---|---|---|---|---|
+| `GHSA-c6j2-2frw-5rxp` | `2026-12-26` | Medium | `a683b059` (`#1186`, `v4.1.3`, **IP-01** in [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)) | Regex `.sub()` PII and credential redactors ran on raw unnormalized text, allowing invisible/fullwidth evasions and partial redactions (`ali\u200bce@example.com`) reporting success while leaving PII prefixes; fixed with run-length `ProjectionMap` substitution and `128 KiB` default proxy body cap (`POAM-2026-332` open for synchronous `uvloop` scrubbing) |
 | `GHSA-4632-wrcr-rfcr` | `2026-12-26` | Medium | `1e987550` (`#1183`, `v4.1.2`) | `trigger_safety_intervention("")` cleared an active `safety_violation` kill switch and skipped Redis TTL on `redis.asyncio` (`inspect.iscoroutinefunction` returned `False`), while `_check_safety_interrupt()` treated `""` as unlocked |
 | `GHSA-3m8h-v8pc-2g7q` | `2026-12-26` | Medium | `2b5923e0` (`#1184`, `v4.1.2`) | `inference_proxy` forwarded outbound prompt/message bodies unscrubbed while unconditionally emitting `INFERENCE_PROXY_PII_SCRUB_PASS` (`A.9.2`) with no failure event type; `lula-validation-a92.yaml` overstated active Presidio Colang output flows |
 | `GHSA-mg6c-vq9j-4jcq` | `2026-11-28` | Medium | `f8380e4d` (`#960`, `v4.1.1`) | Deterministic Stage 1 text scanners and offline eval screens: blank glyphs (`U+2800`, `U+115F`, `U+1160`, `U+3164`, `U+FFA0`) and non-ASCII whitespace (`U+2028`, `U+2029`, `U+1680`) evaded pattern checks lacking shared [`scan_projections()`](src/gateway/governance/scan_normalization.py) normalization and AST adoption gate [`check_scan_normalization.py`](scripts/check_scan_normalization.py) |
@@ -77,8 +78,8 @@ We follow a **coordinated disclosure** model:
 
 The test is not product-versus-reference-architecture — it is whether there is an exposure window for a deployer or consumer to manage before public disclosure:
 
-- **Use the private-fork `T=0` advisory flow below** whenever a defect is exploitable against a deployed instance or a distributed artifact (`cage-client` / `cage-conformance` via GitHub Releases, or container images via GHCR — not PyPI), or alters a security, authentication, authorization, cryptographic, PII-redaction, or governance-tier boundary in `main` enforcement/policy code such that the PR diff exposes a real bypass or forgeability gap in prior commits or releases (for example, `GHSA-gg2p-q2qw-3wx3` or `GHSA-348p-gfpg-qqm9`).
-- **Use a direct public PR and POA&M row (no advisory)** for unwired controls or false/stale compliance claims (no attacker, no victim, no exploitable runtime target — the injured party is a reader of an assessor-facing artifact, remediated openly by wiring the control, correcting the claim, and shrinking the caller-reachability ratchet), as well as hygiene cleanups, test-only or CI-gate additions, documentation updates, or structural refactors that close no bypass in any shipped artifact or `main` enforcement path. That second branch rests on there being no live deployer: once a deployment runs this code, an unwired or falsely claimed control becomes an active exposure rather than only a documentation gap. When uncertain whether an exposure warrants an advisory, default to the `T=0` flow.
+- **Use the private-fork `T=0` advisory flow below** whenever a defect would be exploitable against a deployed instance or a distributed artifact (`cage-client` / `cage-conformance` via GitHub Releases, or container images via GHCR — not PyPI) — whether or not a live deployment exists today — or alters a security, authentication, authorization, cryptographic, PII-redaction, or governance-tier boundary in `main` enforcement/policy code such that the PR diff exposes a real bypass or forgeability gap in prior commits or releases (for example, `GHSA-gg2p-q2qw-3wx3`, `GHSA-348p-gfpg-qqm9`, `GHSA-4632-wrcr-rfcr`, `GHSA-3m8h-v8pc-2g7q`, or `GHSA-c6j2-2frw-5rxp`).
+- **Use a direct public PR and POA&M row (no advisory)** for unwired controls or false/stale compliance claims (no attacker, no victim, no exploitable runtime target — the injured party is a reader of an assessor-facing artifact, remediated openly by wiring the control, correcting the claim, and shrinking the caller-reachability ratchet), as well as hygiene cleanups, test-only or CI-gate additions, documentation updates, or structural refactors that close no bypass in any shipped artifact or `main` enforcement path. The assumption that there is no live deployer applies **only** to the unwired-control / false-compliance-claim clause of this second branch (never to defects exploitable against a deployed instance): once a deployment runs this code, an unwired or falsely claimed control becomes an active exposure rather than only a documentation gap. When uncertain whether an exposure warrants an advisory, default to the `T=0` flow.
 
 ### Procedure
 

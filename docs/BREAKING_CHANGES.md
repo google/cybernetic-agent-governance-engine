@@ -1552,7 +1552,7 @@ Retires dormant AgentSight frontend, compose, Terraform, IAM, mesh, and infrastr
 
 ---
 
-## Unreleased (`v4.1.3`) — `inference_proxy` Default Request Body Cap Tightened (`4 MB -> 128 KB`)
+## Released (`v4.1.3`) — `inference_proxy` Default Request Body Cap Tightened (`4 MB -> 128 KB`, `#1186`, `a683b059`)
 
 Tightens `_DEFAULT_MAX_REQUEST_BODY_BYTES` in [`src/gateway/server/inference_proxy.py`](../src/gateway/server/inference_proxy.py) by 32× (from `4 * 1024 * 1024` to `128 * 1024` bytes) while retaining the `CAGE_INFERENCE_MAX_REQUEST_BYTES` environment-variable override.
 

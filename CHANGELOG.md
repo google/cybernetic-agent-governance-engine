@@ -161,6 +161,31 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [4.1.3] - 2026-12-26
+
+> **Release Summary:** Security and hardening release resolving `GHSA-c6j2-2frw-5rxp` (`#1186`, `a683b059`): lowers `inference_proxy._DEFAULT_MAX_REQUEST_BODY_BYTES` 32× (`4 MiB -> 128 KiB`, **`IP-01`** in [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)) and routes regex `.sub()` PII/credential redactors through run-length projection-aware substitution (`scan_normalization.py`). Numbered `4.1.3` rather than `5.0.0` (consistent with `v4.1.1`–`v4.1.2`) because the breaking limit change is overridable via `CAGE_INFERENCE_MAX_REQUEST_BYTES` and no external wire schema or `cage-client` API changes.
+
+### Changed
+
+- **BREAKING — `inference_proxy` default request body cap reduced 32× from `4 MiB` to `128 KiB` (`IP-01`, `#1186`, `a683b059`)** (`fix(gateway)!`, [`inference_proxy.py`](src/gateway/server/inference_proxy.py), [`test_wave1a_server_hardening.py`](tests/unit/test_wave1a_server_hardening.py), [`BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)).
+  - Lowers `_DEFAULT_MAX_REQUEST_BODY_BYTES` from `4,194,304` bytes to `131,072` bytes (2× the largest configured vLLM `--max-model-len 16384` and 2× `quarantine_guard._MAX_MCP_INSPECT_BYTES`), bounding worst-case dense `U+2800` `scrub_pii()` on the proxy path to `365.7 ms`. Callers posting larger JSON bodies to `/v1/chat/completions` without setting `CAGE_INFERENCE_MAX_REQUEST_BYTES` now receive HTTP `413` (`payload_too_large`).
+
+### Security
+
+- **Regex `.sub()` PII and credential redaction normalizes projections via run-length `ProjectionMap` and closes partial-redaction leaks (`GHSA-c6j2-2frw-5rxp`, `#1186`, `a683b059`)** (`fix(gateway)!`, [`scan_normalization.py`](src/gateway/governance/scan_normalization.py), [`privacy.py`](src/gateway/infrastructure/privacy.py), [`pii_sanitizer.py`](src/gateway/governance/pii_sanitizer.py), [`telemetry_client.py`](src/gateway/infrastructure/telemetry_client.py), [`check_scan_normalization.py`](scripts/check_scan_normalization.py), [`scan_normalization_ledger.json`](config/scan_normalization_ledger.json), [`test_scan_normalization.py`](tests/unit/test_scan_normalization.py), [`test_privacy_scrub_pii.py`](tests/test_privacy_scrub_pii.py)).
+  - Adds run-length `ProjectionMap`, `scan_projections_with_map()`, `sub_across_projections()`, and single-pass `sub_sequence_across_projections()` (with combining-mark peeling after space runs) so matches splice back exact original `(start, end)` spans, closing both full invisible/fullwidth evasions and partial redactions such as `ali\u200bce@example.com` leaving identifying prefixes intact.
+  - Routes `privacy._scrub_span()`, `pii_sanitizer._apply_credential_patterns()`, `_apply_plaintext_span_pii_patterns()`, `_redact_encoded_tokens()`, standalone BIC dict/list redaction, and `telemetry_client.scrub_span_text()` Bearer scrubbing through projection-aware substitution.
+  - Extends `scripts/check_scan_normalization.py` to cover `sub`/`subn` (fixing subject argument indexing) and classifies the 11 structural `.sub`/`.subn` functions in `config/scan_normalization_ledger.json`.
+  - Adds a permanent per-character reference oracle, Hypothesis differential tests, and randomized no-surviving-fragment / idempotence property tests in `tests/unit/test_scan_normalization.py`.
+  - Opens `POAM-2026-332` in [`docs/POAM.md`](docs/POAM.md) covering synchronous `scrub_pii()` on single-worker `uvloop`, the `16 MiB` stream buffer, uncapped direct `PIISanitizer.sanitize()` callers (`1,099.8 ms` at `128 KiB` `U+2800`), and multi-worker trade-offs.
+
+### Fixed
+
+- **Restores `src.gateway.server.mcp_tool_server` parent-package attribute after `patch.dict("sys.modules", ...)` stub imports (`#1186`, `a683b059`)** (`fix(tests)`, [`test_gateway_server_mcp_tool_server.py`](tests/test_gateway_server_mcp_tool_server.py), [`POAM.md`](docs/POAM.md)).
+  - Fixes a pre-existing ordering-dependent `MagicMock` leak affecting `tests/test_ingress_quarantine_enforcement.py` and opens `POAM-2026-333` tracking the 8 remaining verified `patch.dict("sys.modules", ...)` submodule-pop sites.
+
+---
+
 ## [4.1.2] - 2026-12-26
 
 > **Release Summary:** Patch security release resolving two coordinated advisories (`GHSA-4632-wrcr-rfcr` and `GHSA-3m8h-v8pc-2g7q`): emergency trade kill-switch empty-reason disarming and skipped `redis.asyncio` TTL in `mcp_tool_server.py`, and unscrubbed outbound prompts with unconditional `A.9.2` pass evidence in `inference_proxy.py`. Numbered `4.1.2` rather than `5.0.0` (consistent with `v4.1.1`) because both fixes close defects in existing enforcement paths without breaking external wire or `cage-client` consumer APIs.
