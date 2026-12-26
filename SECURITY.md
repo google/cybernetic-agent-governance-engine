@@ -6,9 +6,9 @@ Security fixes land exclusively on `main`; older release tags do not receive bac
 
 | Version | Supported |
 |---|---|
-| `main` (post-`v4.1.1`) | ✅ Active (receives all security fixes) |
-| `4.1.1` | ⚠️ Update to `main` (or the next release) for fixes published after `v4.1.1` |
-| `< 4.1.1` (`4.1.0`, `4.0.x`, `3.x`, `2.x`) | ❌ No |
+| `main` (post-`v4.1.2`) | ✅ Active (receives all security fixes) |
+| `4.1.2` | ⚠️ Update to `main` (or the next release) for fixes published after `v4.1.2` |
+| `< 4.1.2` (`4.1.1`, `4.1.0`, `4.0.x`, `3.x`, `2.x`) | ❌ No |
 
 ## Security Advisories
 
@@ -20,6 +20,8 @@ Every published GitHub Security Advisory has an in-repository fix-trace row belo
 
 | Advisory | Published | Severity | Fix on `main` | Summary |
 |---|---|---|---|---|
+| `GHSA-4632-wrcr-rfcr` | `2026-12-26` | Medium | `1e987550` (`#1183`, `v4.1.2`) | `trigger_safety_intervention("")` cleared an active `safety_violation` kill switch and skipped Redis TTL on `redis.asyncio` (`inspect.iscoroutinefunction` returned `False`), while `_check_safety_interrupt()` treated `""` as unlocked |
+| `GHSA-3m8h-v8pc-2g7q` | `2026-12-26` | Medium | `2b5923e0` (`#1184`, `v4.1.2`) | `inference_proxy` forwarded outbound prompt/message bodies unscrubbed while unconditionally emitting `INFERENCE_PROXY_PII_SCRUB_PASS` (`A.9.2`) with no failure event type; `lula-validation-a92.yaml` overstated active Presidio Colang output flows |
 | `GHSA-mg6c-vq9j-4jcq` | `2026-11-28` | Medium | `f8380e4d` (`#960`, `v4.1.1`) | Deterministic Stage 1 text scanners and offline eval screens: blank glyphs (`U+2800`, `U+115F`, `U+1160`, `U+3164`, `U+FFA0`) and non-ASCII whitespace (`U+2028`, `U+2029`, `U+1680`) evaded pattern checks lacking shared [`scan_projections()`](src/gateway/governance/scan_normalization.py) normalization and AST adoption gate [`check_scan_normalization.py`](scripts/check_scan_normalization.py) |
 | `GHSA-xm4c-x85r-38fp` | `2026-11-23` | Medium | `c05d11f7` (`#836`), `aa50d17d` (`#814`), `127eebc2` (`#789`) | Governed inference proxy: streaming SSE `str.splitlines()` framing differential on `U+2028`/`U+2029`/`U+0085` skipped PII masking with false `pii_redacted=False` evidence; streaming `choices[1:]` and legacy `messages[*].function_call` input scanning omitted |
 | `GHSA-gg2p-q2qw-3wx3` | `2026-11-23` | Medium | `0cba3eee` (`#842`, **SE-01**–**SE-03** in [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)), `f32c0e5b` (`#798`) | `SymbolicGovernor.govern()`: domain `ServerInputResolver` skipped on direct calls without kernel server-input keys, and committing-run `RoutingSeal` / `GovernanceEnvelope` parameter hashes bound pre-binding caller params instead of evaluated params |
@@ -76,14 +78,18 @@ We follow a **coordinated disclosure** model:
 The test is not product-versus-reference-architecture — it is whether there is an exposure window for a deployer or consumer to manage before public disclosure:
 
 - **Use the private-fork `T=0` advisory flow below** whenever a defect is exploitable against a deployed instance or a distributed artifact (`cage-client` / `cage-conformance` via GitHub Releases, or container images via GHCR — not PyPI), or alters a security, authentication, authorization, cryptographic, PII-redaction, or governance-tier boundary in `main` enforcement/policy code such that the PR diff exposes a real bypass or forgeability gap in prior commits or releases (for example, `GHSA-gg2p-q2qw-3wx3` or `GHSA-348p-gfpg-qqm9`).
-- **Use a direct public PR and POA&M row (no advisory)** for unwired controls or false/stale compliance claims (no attacker, no victim, no exploitable runtime target — the injured party is a reader of an assessor-facing artifact, remediated openly by wiring the control, correcting the claim, and shrinking the caller-reachability ratchet), as well as hygiene cleanups, test-only or CI-gate additions, documentation updates, or structural refactors that close no bypass in any shipped artifact or `main` enforcement path. When uncertain whether an exposure warrants an advisory, default to the `T=0` flow.
+- **Use a direct public PR and POA&M row (no advisory)** for unwired controls or false/stale compliance claims (no attacker, no victim, no exploitable runtime target — the injured party is a reader of an assessor-facing artifact, remediated openly by wiring the control, correcting the claim, and shrinking the caller-reachability ratchet), as well as hygiene cleanups, test-only or CI-gate additions, documentation updates, or structural refactors that close no bypass in any shipped artifact or `main` enforcement path. That second branch rests on there being no live deployer: once a deployment runs this code, an unwired or falsely claimed control becomes an active exposure rather than only a documentation gap. When uncertain whether an exposure warrants an advisory, default to the `T=0` flow.
 
 ### Procedure
 
 GitHub Actions does not run on pull requests in temporary private forks, and
-ruleset 25966171 (`Require status checks on main`, no bypass actor) requires nine
-checks pinned to GitHub Actions — including `Approved review or recorded bypass`,
-whose post-merge [`review-bypass-ledger.yml`](.github/workflows/review-bypass-ledger.yml)
+ruleset 25966171 (`Require status checks on main`, no bypass actor) enforces the
+required GitHub Actions checks recorded in
+[`.github/branch-protection-rules.md`](.github/branch-protection-rules.md)
+(verified live against GitHub by
+[`scripts/check_repo_rules.py`](scripts/check_repo_rules.py)) — including
+`Approved review or recorded bypass`, whose post-merge
+[`review-bypass-ledger.yml`](.github/workflows/review-bypass-ledger.yml)
 check fails on `main` if a merge lacks a pre-merge review or Sigstore bypass
 record. **Do not disable ruleset 25966171 or add a bypass actor.** Ruleset
 26377312 (blocking non-fast-forward updates and deletion) also stays enabled
@@ -125,15 +131,24 @@ pull request(s):
      (`--verify-github`) treats it as in-flight so `#<PR>`'s own CI stays green
      before its squash-merge commit SHA exists on `main`.
 5. **Run all checks, squash-merge, stamp, and verify read-back:**
-   - Wait for all automated checks in ruleset 25966171 (strict up-to-date branch
-     policy is disabled, so independent PRs can run checks in parallel). Never
-     bypass a failing or pending check; rerun transient runner flakes, and if a
-     PR stays stalled on CI past the disclosure window, update the in-flight
-     advisory note to cite the staged PR commit SHA explicitly.
+   - Wait for all automated checks in ruleset 25966171 (see
+     [`.github/branch-protection-rules.md`](.github/branch-protection-rules.md),
+     checked live by [`scripts/check_repo_rules.py`](scripts/check_repo_rules.py),
+     for the current check set and `strict_required_status_checks_policy`
+     setting; when strict up-to-date checking is enabled, update/rebase each
+     remaining PR onto `main` after the preceding PR merges). Never bypass a
+     failing or pending check; rerun transient runner flakes, and if a PR stays
+     stalled on CI past the disclosure window, update the in-flight advisory
+     note to cite the staged PR commit SHA explicitly.
    - Squash-merge once checks pass (`gh pr merge <PR> --squash --admin`, where
      `--admin` in single-maintainer posture bypasses only ruleset 19769096's
-     review rule while all nine checks in ruleset 25966171 pass).
-   - Immediately stamp **`Fixed on main in <SHA> (#<PR>)`** onto the published
+     review rule while all required checks in ruleset 25966171 pass).
+   - **In a multi-advisory batch, stamp every advisory only after the last fix
+     merges, immediately before opening the `SECURITY.md` trace-row PR**
+     (stamping an earlier advisory mid-batch closes its `<= 24h` in-flight
+     window and fails `Published Advisory Fix-Trace Parity` on subsequent PR
+     rebases; never walk `Fixed on main` back to `Fix in flight` to reopen the
+     window). Stamp **`Fixed on main in <SHA> (#<PR>)`** onto each published
      advisory (`description` only — never pass `credits`), perform a **`GET`
      read-back** on the advisory endpoint to verify `state == "published"`, the
      landed `main` SHA, and `credits_detailed[].state == "accepted"`, and land
