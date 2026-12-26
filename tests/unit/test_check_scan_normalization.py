@@ -228,8 +228,19 @@ def test_stale_ledger_entry_fails(tmp_path: Path) -> None:
         "    for _ in AUTOMATON.iter(upper_text):\n        return True\n",
         "    return unicodedata.normalize('NFKC', text) != text\n",
         "    return bool(re.search('x', text))\n",
+        "    return re.sub('x', 'y', text)\n",
+        "    return re.compile('x').sub('y', text)\n",
+        "    return re.sub('x', 'y', string=text)\n",
     ],
-    ids=["substring_in", "automaton_iter", "private_normalizer", "re_module_call"],
+    ids=[
+        "substring_in",
+        "automaton_iter",
+        "private_normalizer",
+        "re_module_call",
+        "re_sub_positional",
+        "compiled_sub_positional",
+        "re_sub_keyword_string",
+    ],
 )
 def test_every_match_site_kind_is_discovered(tmp_path: Path, body: str) -> None:
     src = (
@@ -257,3 +268,32 @@ def test_corpus_floor_fails_when_discovery_collapses(tmp_path: Path) -> None:
     errors = check(root, min_functions=1, min_content=1)
     assert any("the walker is broken" in e for e in errors)
     assert any("content_scanner functions" in e for e in errors)
+
+
+def test_sub_checks_subject_not_replacement(tmp_path: Path) -> None:
+    src = """
+    import re
+    from src.gateway.governance.scan_normalization import scan_projections
+    _P = re.compile("x")
+
+    def _strip(content):
+        return _P.sub("", content)
+
+    def _strip_re(content):
+        return re.sub("x", "", content)
+
+    def detect(text):
+        for projected in scan_projections(text):
+            if _strip(projected) or _strip_re(projected):
+                return True
+        return False
+    """
+    root = _repo(
+        tmp_path,
+        {"src/pkg/det.py": src},
+        {
+            "src/pkg/det.py::_strip": {"class": "projection_consumer"},
+            "src/pkg/det.py::_strip_re": {"class": "projection_consumer"},
+        },
+    )
+    assert _check(root) == []

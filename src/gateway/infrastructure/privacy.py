@@ -36,6 +36,7 @@ from src.gateway.governance.pii_sanitizer import (
     SSN_PATTERN,
     redact_preserving_uuids,
 )
+from src.gateway.governance.scan_normalization import sub_across_projections
 
 logger = logging.getLogger("GoverningFinancialAdvisor.Utils.Privacy")
 
@@ -71,7 +72,9 @@ from src.gateway.governance.jurisdiction.catalog import (
 def _scrub_span(span: str, seen_entities: set[str]) -> str:
     scrubbed = span
     for entity, pattern in _COMPILED_PII_PATTERNS.items():
-        new_text = pattern.sub(f"[REDACTED-{entity}-UCA-3]", scrubbed)
+        new_text = sub_across_projections(
+            pattern, f"[REDACTED-{entity}-UCA-3]", scrubbed, preserve_lines=True
+        )
         if new_text != scrubbed:
             seen_entities.add(entity)
         scrubbed = new_text

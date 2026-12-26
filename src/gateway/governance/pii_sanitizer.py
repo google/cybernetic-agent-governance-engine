@@ -57,7 +57,10 @@ from src.gateway.governance.env_posture import (
     DeploymentRegionError,
     resolve_deployment_region,
 )
-from src.gateway.governance.scan_normalization import scan_projections
+from src.gateway.governance.scan_normalization import (
+    scan_projections,
+    sub_across_projections,
+)
 
 # ---------------------------------------------------------------------------
 # FINDING-08 (MEDIUM) — Jurisdictional retention authority citation map
@@ -652,14 +655,18 @@ def _try_decode_one_layer(token: str) -> str | None:
 def _apply_credential_patterns(text: str) -> str:
     result = _redact_pem_private_keys(text)
     for pattern, replacement in _CREDENTIAL_PATTERNS:
-        result = pattern.sub(replacement, result)
+        result = sub_across_projections(
+            pattern, replacement, result, preserve_lines=True
+        )
     return result
 
 
 def _apply_plaintext_span_pii_patterns(span: str) -> str:
     result = span
     for pattern, replacement in _SPAN_PII_PATTERNS:
-        result = pattern.sub(replacement, result)
+        result = sub_across_projections(
+            pattern, replacement, result, preserve_lines=True
+        )
     return result
 
 
@@ -743,7 +750,9 @@ def _redact_encoded_tokens(span: str) -> str:
             )
         return _redact_encoded_atom(token, cache)
 
-    return _ENCODED_SPAN_PATTERN.sub(_replace_span, span)
+    return sub_across_projections(
+        _ENCODED_SPAN_PATTERN, _replace_span, span, preserve_lines=True
+    )
 
 
 def redact_preserving_uuids(text: str, transform_span: Callable[[str], str]) -> str:
@@ -859,8 +868,11 @@ class PIISanitizer:
                 result[key] = self.sanitize(value)
                 if _is_bic_key(str(key)):
                     # The key is the contextual cue for an unlabelled BIC value.
-                    result[key] = _BIC_STANDALONE.sub(
-                        _redact_standalone_bic, result[key]
+                    result[key] = sub_across_projections(
+                        _BIC_STANDALONE,
+                        _redact_standalone_bic,
+                        result[key],
+                        preserve_lines=True,
                     )
             elif isinstance(value, Mapping):
                 result[key] = self.sanitize_dict(value)
@@ -885,7 +897,12 @@ class PIISanitizer:
             if isinstance(item, str):
                 redacted = self.sanitize(item)
                 if bic_key:
-                    redacted = _BIC_STANDALONE.sub(_redact_standalone_bic, redacted)
+                    redacted = sub_across_projections(
+                        _BIC_STANDALONE,
+                        _redact_standalone_bic,
+                        redacted,
+                        preserve_lines=True,
+                    )
                 out.append(redacted)
             elif isinstance(item, Mapping):
                 out.append(self.sanitize_dict(item))

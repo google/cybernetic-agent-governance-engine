@@ -335,3 +335,59 @@ def test_poam_2026_259_scan_projections_parity_contract() -> None:
     # Dual projection fires strictly when BLANK_GLYPHS appear.
     for blank in expected_blanks:
         assert scan_projections(f"A{blank}B") == ("A B", "AB")
+
+
+# ---------------------------------------------------------------------------
+# Projection-aware substitution (sub_across_projections)
+# ---------------------------------------------------------------------------
+
+
+def test_sub_across_projections_eliminates_partial_redaction() -> None:
+    import re
+
+    from src.gateway.governance.scan_normalization import sub_across_projections
+
+    email_re = re.compile(
+        r"\b[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,255}\.[A-Za-z]{2,}\b"
+    )
+    out = sub_across_projections(
+        email_re, "[REDACTED-EMAIL]", "mail ali\u200bce@example.com now"
+    )
+    assert out == "mail [REDACTED-EMAIL] now"
+    assert "ali" not in out
+
+
+def test_sub_across_projections_spans_combining_mark_across_zwsp() -> None:
+    import re
+
+    from src.gateway.governance.scan_normalization import sub_across_projections
+
+    out = sub_across_projections(re.compile("\u00e1"), "[X]", "a\u200b\u0301b")
+    assert out == "[X]b"
+
+
+def test_sub_across_projections_skips_callable_noop_byte_identically() -> None:
+    import re
+
+    from src.gateway.governance.scan_normalization import sub_across_projections
+
+    raw = "ref 41\u200b11-11\u200b11-1111-1112 ok"
+    out = sub_across_projections(
+        re.compile(r"\d[\d-]+\d"),
+        lambda m: m.group(0),
+        raw,
+    )
+    assert out == raw
+
+
+def test_sub_across_projections_handles_blank_and_fullwidth_and_merges_overlaps() -> (
+    None
+):
+    import re
+
+    from src.gateway.governance.scan_normalization import sub_across_projections
+
+    ssn_re = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
+    assert sub_across_projections(ssn_re, "[SSN]", "123\u2800-45\uff0d6789") == "[SSN]"
+    # Overlapping hits from dual projections emit a single replacement token.
+    assert sub_across_projections(re.compile(r"AB"), "[X]", "A\u2800B") == "[X]"

@@ -25,8 +25,8 @@ Discovery (from the code, not a list of known scanners)
 A function is discovered if its own body (excluding nested ``def``s, which
 are discovered separately) contains a *match site*:
 
-1. ``<x>.search/match/fullmatch/findall/finditer(subject, ...)``, or
-   ``re.<method>(pattern, subject, ...)``.
+1. ``<x>.search/match/fullmatch/findall/finditer/sub/subn(subject, ...)``, or
+   ``re.<method>(pattern, ..., subject, ...)``.
 2. ``<automaton>.iter(subject)`` where the receiver name contains
    ``automaton`` (Aho-Corasick keyword scanning).
 3. ``<loop var> in subject`` (substring scanning of a keyword list), where the
@@ -77,7 +77,9 @@ HELPER_MODULE = "src/gateway/governance/scan_normalization.py"
 HELPER_FUNC = "scan_projections"
 LEDGER_PATH = "config/scan_normalization_ledger.json"
 
-MATCH_METHODS = frozenset({"search", "match", "fullmatch", "findall", "finditer"})
+MATCH_METHODS = frozenset(
+    {"search", "match", "fullmatch", "findall", "finditer", "sub", "subn"}
+)
 CLASSES = frozenset({"content_scanner", "projection_consumer", "structural"})
 _TEXTISH_RE = re.compile(
     r"(text|content|body|message|prompt|response|corpus|payload|lower|upper|"
@@ -243,14 +245,23 @@ def _sites(func: ast.FunctionDef | ast.AsyncFunctionDef) -> list[MatchSite]:
     loop_vars = _loop_targets(func)
     sites: list[MatchSite] = []
     for node in _own_nodes(func):
+        subj: ast.expr | None
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             attr = node.func.attr
             recv = node.func.value
             if attr in MATCH_METHODS:
-                if isinstance(recv, ast.Name) and recv.id == "re":
-                    subj = node.args[1] if len(node.args) >= 2 else None
+                is_re_call = isinstance(recv, ast.Name) and recv.id == "re"
+                is_sub = attr in {"sub", "subn"}
+                pos_idx = (
+                    (2 if is_re_call else 1) if is_sub else (1 if is_re_call else 0)
+                )
+                if len(node.args) > pos_idx:
+                    subj = node.args[pos_idx]
                 else:
-                    subj = node.args[0] if node.args else None
+                    subj = next(
+                        (kw.value for kw in node.keywords if kw.arg == "string"),
+                        None,
+                    )
                 if subj is not None:
                     sites.append(MatchSite(node.lineno, f"regex.{attr}", subj))
             elif attr == "iter" and "automaton" in _receiver_name(recv).lower():

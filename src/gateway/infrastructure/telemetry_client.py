@@ -27,6 +27,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from src.gateway.governance.env_posture import env_flag, is_enforcing, resolve_posture
+from src.gateway.governance.scan_normalization import sub_across_projections
 from src.gateway.infrastructure.privacy import scrub_pii as global_scrub
 from src.gateway.observability.attributes import (
     OBSERVATION_MODEL_NAME,
@@ -353,7 +354,9 @@ def scrub_span_text(text: str) -> str:
             if modified:
                 return json.dumps(sanitized)
             return text
-    no_bearer = _BEARER_VALUE_RE.sub("[REDACTED_BEARER_TOKEN]", text)
+    no_bearer = sub_across_projections(
+        _BEARER_VALUE_RE, "[REDACTED_BEARER_TOKEN]", text, preserve_lines=True
+    )
     return global_scrub(no_bearer)
 
 
