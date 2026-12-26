@@ -161,6 +161,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [4.1.2] - 2026-12-26
+
+> **Release Summary:** Patch security release resolving two coordinated advisories (`GHSA-4632-wrcr-rfcr` and `GHSA-3m8h-v8pc-2g7q`): emergency trade kill-switch empty-reason disarming and skipped `redis.asyncio` TTL in `mcp_tool_server.py`, and unscrubbed outbound prompts with unconditional `A.9.2` pass evidence in `inference_proxy.py`. Numbered `4.1.2` rather than `5.0.0` (consistent with `v4.1.1`) because both fixes close defects in existing enforcement paths without breaking external wire or `cage-client` consumer APIs.
+
+### Security
+
+- **Emergency kill switch rejects blank reasons, preserves active locks via atomic `SET NX EX`, applies Redis TTL on `redis.asyncio`, and fails closed on empty stored values (`GHSA-4632-wrcr-rfcr`, `#1183`, `1e987550`)** (`fix(safety)`, [`mcp_tool_server.py`](src/gateway/server/mcp_tool_server.py), [`trade_executor.py`](src/cage_finance/tools/trade_executor.py), [`test_gateway_server_mcp_tool_server.py`](tests/test_gateway_server_mcp_tool_server.py)).
+  - Rejects empty or whitespace-only `reason` values in `trigger_safety_intervention()` before touching Redis.
+  - Stores a structured non-empty JSON payload (`reason`, `caller`, `triggered_at`) with atomic `SET NX EX` via `callable()` + `inspect.isawaitable()`, preventing repeat calls from overwriting or disarming an active `safety_violation` lock and fixing the `redis.asyncio` quirk where `inspect.iscoroutinefunction(setex_fn)` evaluated `False` and skipped `_SAFETY_INTERVENTION_TTL_SECONDS`.
+  - Updates `_check_safety_interrupt()` to fail closed on any non-`None` value, including `""` and `b""`.
+
+- **Inference proxy deterministically scrubs outbound prompt/message fields before upstream dispatch and emits non-effective `A.9.2` failure records (`GHSA-3m8h-v8pc-2g7q`, `#1184`, `2b5923e0`)** (`fix(proxy)`, [`inference_proxy.py`](src/gateway/server/inference_proxy.py), [`metrics.py`](src/compliance_bridge/metrics.py), [`lula-validation-a92.yaml`](compliance/lula/lula-validation-a92.yaml), [`test_inference_proxy_egress_allowlist.py`](tests/unit/test_inference_proxy_egress_allowlist.py)).
+  - Adds non-mutating `_scrub_outbound_body()` calling `scrub_pii()` on `prompt`, `messages[*].content` (strings and text parts), `name`, `function_call.arguments`, and `tool_calls[*].function.arguments` strictly before streaming and non-streaming upstream dispatch, returning HTTP `503` without forwarding or emitting `PASS` on scrub failure.
+  - Adds `INFERENCE_PROXY_PII_SCRUB_FAIL` (`control_id="A.9.2"`, `decision="FAIL"`) to `BLOCKING_EVIDENCE_EVENT_TYPES` (outside `PREVENTIVE_ENFORCEMENT_EVENT_TYPES`) and emits it on outbound scrub and output masking errors so `/v1/metrics/A.9.2` is falsifiable; records `outbound_pii_redacted` on `INFERENCE_PROXY_PII_SCRUB_PASS`.
+  - Restates `compliance/lula/lula-validation-a92.yaml` to match runtime behavior (deterministic `scrub_pii()` on outbound prompts and responses; optional NeMo output rail only when enabled; `config/rails/config.yml` omits `output.flows`, so `MaskPIIAction` is unused in Colang). Unicode-normalization hardening for regex substitution is tracked separately.
+
+---
+
 ## [4.1.1] - 2026-11-28
 
 > **Release Summary:** Patch security release resolving Unicode blank-glyph and non-ASCII whitespace evasion across deterministic Stage 1 text scanners and offline evaluation screens (`scan_normalization.py` + AST gate `check_scan_normalization.py`). Numbered `4.1.1` rather than `5.0.0` (consistent with [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md#v410--gate-w-remediation--evidence-truthfulness-2026-11-12)) because this release fixes an existing enforcement claim without breaking external wire or `cage-client` consumer APIs.
