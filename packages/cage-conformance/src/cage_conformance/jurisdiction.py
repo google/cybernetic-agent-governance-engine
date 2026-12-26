@@ -34,6 +34,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
+from types import MappingProxyType
 from typing import Any
 
 from .report import AssertionResult, ConformanceReport, InputDigest, Provenance
@@ -230,11 +231,50 @@ _FORBIDDEN_IMPORT_PREFIXES: tuple[str, ...] = (
     "aiohttp",
     "urllib.request",
     "http.client",
+    "builtins",
 )
 _DYNAMIC_LOADER_CALLS: frozenset[str] = frozenset(
     {"spec_from_file_location", "module_from_spec", "exec_module"}
 )
 _FORBIDDEN_CODE_SINKS: frozenset[str] = frozenset({"eval", "exec", "compile"})
+#: Names that reach ``_FORBIDDEN_CODE_SINKS`` and ``__import__`` with no import
+#: statement to flag. A module body gets ``__builtins__`` as a dict, so
+#: ``__builtins__["exec"](src)`` is the same callable as a bare ``exec(src)``.
+_FORBIDDEN_CODE_SINK_GLOBALS: frozenset[str] = frozenset({"__builtins__"})
+#: Process-execution attributes on modules this verifier otherwise admits for
+#: their pure parts. ``os.system`` and the ``spawn``/``exec`` family start a
+#: child process exactly as ``subprocess`` does, which is a forbidden import.
+_FORBIDDEN_PROCESS_SINKS: Mapping[str, frozenset[str]] = MappingProxyType(
+    {
+        "asyncio": frozenset({"create_subprocess_exec", "create_subprocess_shell"}),
+        "os": frozenset(
+            {
+                "execl",
+                "execle",
+                "execlp",
+                "execlpe",
+                "execv",
+                "execve",
+                "execvp",
+                "execvpe",
+                "fork",
+                "forkpty",
+                "popen",
+                "posix_spawn",
+                "posix_spawnp",
+                "spawnl",
+                "spawnle",
+                "spawnlp",
+                "spawnlpe",
+                "spawnv",
+                "spawnve",
+                "spawnvp",
+                "spawnvpe",
+                "system",
+            }
+        ),
+    }
+)
 _DATA_INIT_ALLOWED_ASSIGNMENTS: frozenset[str] = frozenset({"__version__", "__all__"})
 
 
@@ -1729,6 +1769,11 @@ def _scan_python_ast(resource: str, source: str, *, is_data_pkg: bool) -> list[s
                     for alias in node.names:
                         if alias.name in _DYNAMIC_LOADER_CALLS:
                             loader_fn_aliases.add(alias.asname or alias.name)
+        elif isinstance(node, ast.Name):
+            if node.id in _FORBIDDEN_CODE_SINK_GLOBALS:
+                errors.append(
+                    f"{resource}:{node.lineno}: forbidden code-exec handle {node.id}"
+                )
         elif isinstance(node, ast.Call):
             func = node.func
             if isinstance(func, ast.Name):
@@ -1745,6 +1790,14 @@ def _scan_python_ast(resource: str, source: str, *, is_data_pkg: bool) -> list[s
                         f"{resource}:{node.lineno}: forbidden dynamic loader {func.id}()"
                     )
             elif isinstance(func, ast.Attribute):
+                base = func.value
+                if isinstance(base, ast.Name) and func.attr in (
+                    _FORBIDDEN_PROCESS_SINKS.get(base.id, frozenset())
+                ):
+                    errors.append(
+                        f"{resource}:{node.lineno}: forbidden process-exec sink "
+                        f"{base.id}.{func.attr}()"
+                    )
                 if (
                     func.attr == "import_module"
                     and isinstance(func.value, ast.Name)

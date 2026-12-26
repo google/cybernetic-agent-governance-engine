@@ -881,6 +881,26 @@ def _mutate_bundle_case(case: str) -> tuple[dict[str, Any], set[str]]:
         )
         _rehash_package_bundle(b)
         return b, {"ast_purity"}
+    if case == "ast_spi_builtins_handle_sink":
+        b["catalog_entry"]["kind"] = "spi"
+        b["package_files"].append(
+            {
+                "resource": "spi_mod.py",
+                "text": "import builtins\n__builtins__['exec']('x=1')\n",
+            }
+        )
+        _rehash_package_bundle(b)
+        return b, {"ast_purity"}
+    if case == "ast_spi_os_process_sink":
+        b["catalog_entry"]["kind"] = "spi"
+        b["package_files"].append(
+            {
+                "resource": "spi_mod.py",
+                "text": "import os\nos.system('id')\nos.popen('id').read()\n",
+            }
+        )
+        _rehash_package_bundle(b)
+        return b, {"ast_purity"}
     if case == "digest_sha256_and_metadata_path_rejected":
         b["package_files"][0]["sha256"] = "0" * 64
         b["package_files"].append(
@@ -942,6 +962,8 @@ def _mutate_bundle_case(case: str) -> tuple[dict[str, Any], set[str]]:
         "lula_file_domain_and_validate_true",
         "digest_bad_b64_and_invalid_artifact_hex",
         "ast_spi_forbidden_cloud_and_exec",
+        "ast_spi_builtins_handle_sink",
+        "ast_spi_os_process_sink",
         "digest_sha256_and_metadata_path_rejected",
         "external_with_spi_rejected",
         "external_with_per_norm_warrant_policy_rejected",
