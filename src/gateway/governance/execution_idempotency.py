@@ -1014,6 +1014,24 @@ class ExecutionLedger:
         return True
 
 
+_ACTIVE_EXECUTION_LEDGER: ExecutionLedger | None = None
+
+
+def set_active_execution_ledger(ledger: ExecutionLedger | None) -> None:
+    """Bind the kernel's assembled ``ExecutionLedger`` for background workers."""
+    if ledger is not None and not isinstance(ledger, ExecutionLedger):
+        raise TypeError(
+            f"ledger must be an ExecutionLedger or None, got {type(ledger).__name__}"
+        )
+    global _ACTIVE_EXECUTION_LEDGER
+    _ACTIVE_EXECUTION_LEDGER = ledger
+
+
+def get_active_execution_ledger() -> ExecutionLedger | None:
+    """Return the kernel's assembled ``ExecutionLedger``, or ``None`` if unset."""
+    return _ACTIVE_EXECUTION_LEDGER
+
+
 # ── Kernel-owned claim lifecycle scope (POAM-2026-254) ──────────────────────
 
 #: Ledger statuses whose recorded reply settles a resubmission.

@@ -53,7 +53,9 @@ from src.cage_finance.safety.fiscal_limit_guard import (
     ReservationToken,
 )
 from src.cage_finance.safety.unknown_actuation_reconciler import (
+    UnknownActuationReconcilerWorker,
     reconcile_unknown_actuations,
+    unknown_reconciler_interval_seconds,
 )
 from src.cage_finance.tools.tool_provider import (
     FinancialToolProvider,
@@ -105,6 +107,22 @@ from tests.fixtures.signed_gateway import SignedGatewayStub
 from tests.fixtures.trade_inputs import sealed_governance, trade_governor
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
+
+
+@pytest.fixture(autouse=True)
+def _reset_active_execution_ledger() -> Any:
+    """Isolate process-global active execution ledger binding across tests."""
+    from src.gateway.governance.execution_idempotency import (
+        get_active_execution_ledger,
+        set_active_execution_ledger,
+    )
+
+    previous = get_active_execution_ledger()
+    set_active_execution_ledger(None)
+    try:
+        yield
+    finally:
+        set_active_execution_ledger(previous)
 
 
 class _StubSigner:
@@ -499,6 +517,91 @@ class TestStage2FiscalReclamationAndAlerting:
         assert finding.assessment_status == "aged_unknown_actuations"
         assert finding.remarks is not None and "tx-aged-1" in finding.remarks
         notifier.send_critical_alert.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_finance_plugin_registers_and_runs_unknown_reconciler_worker(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """FinanceCagePlugin wires reconcile_unknown_actuations into background_tasks."""
+        import asyncio
+
+        from src.cage_finance.plugin import FinanceCagePlugin
+
+        contribution = FinanceCagePlugin().contribute()
+        assert "unknown_actuation_reconciler" in contribution.background_tasks
+        assert callable(contribution.background_tasks["unknown_actuation_reconciler"])
+
+        redis = fakeredis.aioredis.FakeRedis()
+        guard = FiscalLimitGuard(redis_client=redis, daily_cap_usd=1000.0)
+        ledger = ExecutionLedger(redis)
+        metrics = GovernorMetrics(CollectorRegistry())
+
+        claim = await ledger.claim("execute_trade", SHARED_CALLER, "tx-bg-reclaim")
+        assert isinstance(claim, Claim)
+        await ledger.record_outcome(claim, ExecutionStatus.UNKNOWN, "timeout")
+        tok = await guard.reserve(agent_id="trader-1", amount_usd=150.0)
+        await guard.confirm(tok)
+        await guard.record_unverified_unknown(
+            "tx-bg-reclaim", tok, symbol="AAPL", confirmed_at=100.0
+        )
+
+        worker = UnknownActuationReconcilerWorker(
+            guard,
+            lookup_fn=AsyncMock(
+                return_value=BrokerOrderLookupResult(
+                    BrokerOrderStatus.NOT_EXECUTED, detail="404"
+                )
+            ),
+            poll_interval_seconds=0.01,
+            governor_metrics=metrics,
+        )
+        from src.gateway.governance.execution_idempotency import (
+            get_active_execution_ledger,
+            set_active_execution_ledger,
+        )
+
+        prev_ledger = get_active_execution_ledger()
+        set_active_execution_ledger(ledger)
+        try:
+            report = await worker.run_once(now=200.0)
+        finally:
+            set_active_execution_ledger(prev_ledger)
+        assert report.settled_reclaimed == ("tx-bg-reclaim",)
+        assert await guard.current_spend_usd() == pytest.approx(0.0)
+        replay = await ledger.claim("execute_trade", SHARED_CALLER, "tx-bg-reclaim")
+        assert replay.status is ExecutionStatus.BLOCKED
+
+        # Transient sweep failures are caught cleanly without crashing the task;
+        # cancellation exits immediately.
+        calls = 0
+
+        async def _flaky_lookup(_tx_id: str) -> BrokerOrderLookupResult:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RuntimeError("transient broker hiccup")
+            return BrokerOrderLookupResult(BrokerOrderStatus.INDETERMINATE)
+
+        flaky_worker = UnknownActuationReconcilerWorker(
+            guard,
+            execution_ledger=ledger,
+            lookup_fn=_flaky_lookup,
+            poll_interval_seconds=0.01,
+            governor_metrics=metrics,
+        )
+        task = asyncio.create_task(flaky_worker.run_forever())
+        await asyncio.sleep(0.05)
+        assert not task.done()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        for bad in ("0", "-5", "nan", "inf", "not-a-number"):
+            monkeypatch.setenv("CAGE_UNKNOWN_RECONCILER_INTERVAL_S", bad)
+            with pytest.raises(ValueError):
+                unknown_reconciler_interval_seconds()
+        monkeypatch.setenv("CAGE_UNKNOWN_RECONCILER_INTERVAL_S", "12.5")
+        assert unknown_reconciler_interval_seconds() == pytest.approx(12.5)
 
 
 # ── Stage 3 Tests ──────────────────────────────────────────────────────────
