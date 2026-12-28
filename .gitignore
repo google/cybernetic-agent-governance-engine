@@ -298,6 +298,7 @@ coverage.json
 fix_*.py
 fix_*.sh
 patch_*.py
+!scripts/patch_advisory.py
 view_*.py
 rewrite_governor*.py
 add_properties.py

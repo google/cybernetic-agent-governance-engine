@@ -100,22 +100,32 @@ Because pushing a fix branch to the public repository exposes the vulnerability
 path before publication, publish first at `T=0` and land via normal public
 pull request(s):
 
-1. **Develop and rehearse off-public:** Stage fixes in the advisory's temporary
-   private fork or a local isolated worktree. Before `T=0`, rebase onto current
-   `origin/main`, run deterministic pre-commit checks and targeted security
-   regression tests, and when landing multiple advisories together verify
-   conflict-free multi-way merging across `git merge-tree --write-tree`
-   (including shared files such as [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)).
-2. **Pre-stage draft advisory metadata via the REST API:** Before `T=0`, `PATCH`
-   each draft on `repos/google/cybernetic-agent-governance-engine/security-advisories/<GHSA_ID>`
-   with its final public description (including a concrete non-code mitigation
-   and with any `<!-- ... -->` comment templates removed), `ecosystem: "other"`
-   structured range (`patched_versions: null` when remediating on `main` ahead
-   of a tag), and verified CVSS 3.1 vector. Set reporter `.credits` once before
-   acceptance, and **omit `credits` from all subsequent `PATCH` payloads once
-   `credits_detailed[].state == "accepted"`** (passing `credits` again resets an
-   accepted credit record back to `pending`). Confirm HTTP `200` on `GET`
-   read-back so `T=0` requires only a state transition.
+1. **Develop, review, and rehearse off-public:** Stage fixes in the advisory's
+   temporary private fork or a local isolated worktree. Before `T=0`, rebase onto
+   current `origin/main`, run deterministic pre-commit checks and targeted
+   security regression tests, and perform an **adversarial fix-completeness
+   review** across the full input, allowlist, and scanner surface before ever
+   stamping `patched_versions`. Whenever a fix guards an allowlist,
+   normalization table, or scanner surface, pair the fix with a **mechanical
+   gate** (such as a field-coverage canary test or AST enforcement script) so
+   new keys or bypass siblings fail CI automatically. When landing multiple
+   advisories together verify conflict-free multi-way merging across
+   `git merge-tree --write-tree` (including shared files such as
+   [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)).
+2. **Pre-stage draft advisory metadata via [`scripts/patch_advisory.py`](scripts/patch_advisory.py):**
+   Before `T=0`, update each draft on
+   `repos/google/cybernetic-agent-governance-engine/security-advisories/<GHSA_ID>`
+   through [`scripts/patch_advisory.py`](scripts/patch_advisory.py) (`--dry-run`
+   first) with its final public description (including a concrete non-code
+   mitigation and with any `<!-- ... -->` comment templates removed),
+   `ecosystem: "other"` structured range (`patched_versions: null` when
+   remediating on `main` ahead of a tag), and verified CVSS 3.1 vector. Set
+   reporter `.credits` once before acceptance, and **omit `credits` from all
+   subsequent `PATCH` payloads once any credit entry exists (`credits_detailed`)**
+   (passing `credits` again resets an `accepted` credit record back to
+   `pending`). [`scripts/patch_advisory.py`](scripts/patch_advisory.py) rejects
+   `credits` when `credits_detailed` is non-empty and performs `GET` read-back
+   verification so `T=0` requires only a state transition.
 3. **Close all open PRs in the temporary private fork before publishing:**
    GitHub's advisory publish endpoint rejects `{"state": "published"}` with HTTP
    `422` while any pull request in the temporary private fork remains open.
@@ -149,12 +159,14 @@ pull request(s):
      (stamping an earlier advisory mid-batch closes its `<= 24h` in-flight
      window and fails `Published Advisory Fix-Trace Parity` on subsequent PR
      rebases; never walk `Fixed on main` back to `Fix in flight` to reopen the
-     window). Stamp **`Fixed on main in <SHA> (#<PR>)`** onto each published
-     advisory (`description` only — never pass `credits`), perform a **`GET`
-     read-back** on the advisory endpoint to verify `state == "published"`, the
-     landed `main` SHA, and `credits_detailed[].state == "accepted"`, and land
-     the matching row in `## Security Advisories` above so
-     [`scripts/check_advisory_traces.py`](scripts/check_advisory_traces.py)
+     window). Complete the Step 1 adversarial fix-completeness review before
+     stamping any `patched_versions` field, apply the update via
+     [`scripts/patch_advisory.py`](scripts/patch_advisory.py) (`description`
+     only — never pass `credits`) to stamp **`Fixed on main in <SHA> (#<PR>)`**
+     onto each published advisory and verify via `GET` read-back that
+     `state == "published"`, the landed `main` SHA, and `credits_detailed`
+     states are preserved, then land the matching row in `## Security Advisories`
+     above so [`scripts/check_advisory_traces.py`](scripts/check_advisory_traces.py)
      (`--verify-github --strict`) passes on `main`. Delete temporary branches
      and worktrees after post-merge checks pass on `main`.
 

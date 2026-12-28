@@ -65,7 +65,7 @@ Controls below are mapped to structured claims in [`compliance/oscal/evidence_cl
 
 The following findings are tracked as open items with target remediation dates. All findings are captured in the automated Lula compliance validation suite in `compliance/lula/`.
 
-> **Private advisory drafts (`2026-12-26`):** `3` findings are currently held under private maintainer-only draft security advisories (review date `2027-01-15`) and are intentionally omitted from the tables below until remediated and published under the coordinated disclosure flow in [`SECURITY.md`](../SECURITY.md).
+> **Private advisory drafts:** Unpatched security findings pending remediation are held under private maintainer-only draft security advisories and are intentionally omitted from the tables below until remediated and published under the coordinated disclosure flow in [`SECURITY.md`](../SECURITY.md).
 
 ### US Federal Region (US_FED)
 
