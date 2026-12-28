@@ -19,11 +19,13 @@ POAM: AI600-002
 Phase: 1 (quick wins)
 """
 
+import json
+import logging
 import re
 
 import pytest
 
-from src.gateway.governance.pii_sanitizer import pii_audit_log
+from src.gateway.governance.pii_sanitizer import PIISanitizer, pii_audit_log
 
 
 class TestPiiAuditLog:
@@ -210,6 +212,142 @@ class TestPiiAuditLogJurisdictionalRetentionAuthority:
                 redacted=True,
                 region="APAC_MAS",
             )
+
+
+class TestPiiAuditLogRuntimeWiring:
+    """POAM-2026-035 / POAM-2026-306: PIISanitizer and scrub_pii emit pii_audit_log records without leaking spans."""
+
+    def _audit_records(self, caplog) -> list[dict]:
+        records = []
+        for entry in caplog.records:
+            msg = entry.getMessage()
+            if msg.startswith("PII_AUDIT "):
+                records.append(json.loads(msg[len("PII_AUDIT ") :]))
+        return records
+
+    @pytest.mark.parametrize(
+        "bad_detection",
+        [
+            {"pattern_type": "SSN", "offset": 4, "length": 11, "span": "123-45-6789"},
+            {
+                "pattern_type": "SSN",
+                "offset": 4,
+                "length": 11,
+                "matched_text": "secret",
+            },
+            {"pattern_type": "SSN", "offset": 4, "length": 11, "raw": "123-45-6789"},
+            {"pattern_type": "SSN", "offset": -1, "length": 11},
+            {"pattern_type": "SSN", "offset": 0, "length": -1},
+            {"pattern_type": "SSN", "offset": True, "length": 11},
+            {"pattern_type": "", "offset": 0, "length": 1},
+        ],
+    )
+    def test_pii_audit_log_rejects_raw_spans_and_invalid_detections(
+        self, bad_detection
+    ):
+        with pytest.raises(ValueError):
+            pii_audit_log(
+                trace_id="trace-bad-det",
+                entity_types=["SSN"],
+                redacted=True,
+                detections=[bad_detection],
+            )
+
+    def test_sanitizer_string_emits_audit_with_offsets_never_raw_pii(self, caplog):
+        caplog.set_level(logging.INFO, logger="Gateway.Governance.PIISanitizer")
+        raw_ssn = "123-45-6789"
+        raw_email = "alice.leak@example.com"
+        payload = f"user {raw_email} ssn {raw_ssn}"
+
+        cleaned = PIISanitizer().sanitize(payload)
+        assert cleaned == "user [REDACTED_EMAIL] ssn [REDACTED_SSN]"
+
+        audits = self._audit_records(caplog)
+        assert len(audits) == 1
+        rec = audits[0]
+        assert rec["event"] == "pii_detected"
+        assert rec["redacted"] is True
+        assert set(rec["entity_types"]) == {"SSN", "EMAIL"}
+        assert len(rec["detections"]) == 2
+        for det in rec["detections"]:
+            assert set(det.keys()) == {"pattern_type", "offset", "length"}
+            assert isinstance(det["offset"], int) and det["offset"] >= 0
+            assert isinstance(det["length"], int) and det["length"] > 0
+        serialized = json.dumps(rec)
+        assert raw_ssn not in serialized
+        assert raw_email not in serialized
+        assert "alice.leak" not in serialized
+
+    def test_sanitizer_dict_consolidates_and_tracks_key_denylist_and_bic(self, caplog):
+        caplog.set_level(logging.INFO, logger="Gateway.Governance.PIISanitizer")
+        raw_secret = "super-secret-jwt-value"
+        raw_bic = "DEUTDEFF"
+        raw_phone = "555-234-5678"
+
+        out = PIISanitizer().sanitize_dict(
+            {
+                "token": raw_secret,
+                "payee_bic": raw_bic,
+                "nested": {"contact": f"call {raw_phone}"},
+            }
+        )
+        assert out["token"] == "[REDACTED_TOKEN]"
+        assert out["payee_bic"] == "[REDACTED_SWIFT]"
+        assert out["nested"]["contact"] == "call [REDACTED_PHONE]"
+
+        audits = self._audit_records(caplog)
+        assert len(audits) == 1
+        types = {d["pattern_type"] for d in audits[0]["detections"]}
+        assert types == {"KEY_DENYLIST", "BIC", "PHONE"}
+        serialized = json.dumps(audits[0])
+        assert raw_secret not in serialized
+        assert raw_bic not in serialized
+        assert raw_phone not in serialized
+
+    def test_noop_inputs_and_failed_luhn_do_not_emit_audit(self, caplog):
+        caplog.set_level(logging.INFO, logger="Gateway.Governance.PIISanitizer")
+        sanitizer = PIISanitizer()
+        assert (
+            sanitizer.sanitize("ordinary text without secrets")
+            == "ordinary text without secrets"
+        )
+        non_luhn = "ref 4111.1111.1111.1112 ok"
+        assert sanitizer.sanitize(non_luhn) == non_luhn
+        assert self._audit_records(caplog) == []
+
+    def test_scrub_pii_emits_audit_without_leaking_pii(self, caplog):
+        from src.gateway.infrastructure.privacy import scrub_pii
+
+        caplog.set_level(logging.INFO, logger="Gateway.Governance.PIISanitizer")
+        raw_email = "bob.hidden@example.org"
+        uuid = "84119661-6585-4371-ab77-f4f1ecb70374"
+        out = scrub_pii(f"id={uuid} mail={raw_email}")
+        assert uuid in out
+        assert "[REDACTED-EMAIL-UCA-3]" in out
+
+        audits = self._audit_records(caplog)
+        assert len(audits) == 1
+        det = audits[0]["detections"][0]
+        assert det["pattern_type"] == "EMAIL"
+        assert det["offset"] == len(f"id={uuid} mail=")
+        assert det["length"] == len(raw_email)
+        assert raw_email not in json.dumps(audits[0])
+
+    def test_thresholds_flag_suppresses_runtime_pii_audit_emission(
+        self, caplog, monkeypatch
+    ):
+        from src.gateway.governance.schemas import thresholds as thresholds_mod
+        from src.gateway.infrastructure.privacy import scrub_pii
+
+        caplog.set_level(logging.INFO, logger="Gateway.Governance.PIISanitizer")
+        disabled = thresholds_mod.THRESHOLDS.model_copy(
+            update={"pii_audit_log_enabled": False}
+        )
+        monkeypatch.setattr(thresholds_mod, "THRESHOLDS", disabled)
+
+        assert PIISanitizer().sanitize("123-45-6789") == "[REDACTED_SSN]"
+        assert scrub_pii("alice@example.com") == "[REDACTED-EMAIL-UCA-3]"
+        assert self._audit_records(caplog) == []
 
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]

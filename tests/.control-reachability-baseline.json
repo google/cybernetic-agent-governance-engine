@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "detector_sha256": "14a41ead980cba8ab891601df25dfbef88ca823d236d563ebb455f5e5050b3bb",
-  "count": 28,
+  "count": 27,
   "entries": [
     {
       "id": "_classify_terminal_path|DEAD_ISLAND",
@@ -242,19 +242,6 @@
       "note": "Eval-harness method called by scripts/run_eval_benchmark.py:533 and bq_harvester.py:488."
     },
     {
-      "id": "pii_audit_log|UNREACHABLE",
-      "poam": [
-        "POAM-2026-035",
-        "POAM-2026-306"
-      ],
-      "category": "dead_code_closure",
-      "known_closed_dates": {
-        "POAM-2026-035": "2026-07-31",
-        "POAM-2026-306": "2026-12-07"
-      },
-      "note": "Closed 2026-07-31 / 2026-12-07 citing direct unit tests; zero shipping call sites. Re-closing without wiring and shrinking baseline fails CI."
-    },
-    {
       "id": "record_debit|DEAD_ISLAND",
       "poam": [
         "POAM-2026-087"
@@ -336,12 +323,12 @@
       "note": "Zero shipping callers (upper_bound_guard.py:250, cbf_engine.py:697)."
     }
   ],
-  "reason": "Auto-derived standing baseline at 66d291f2, tightened 30 -> 29 on 2026-12-26 after wiring BoundingContractEnforcer.validate_instrument() (POAM-2026-329), and tightened 29 -> 28 after wiring reconcile_unknown_actuations() into FinanceCagePlugin.contribute() background_tasks (POAM-2026-232 / POAM-2026-252). Per-category shrink-only caps: real_debt=3 (dead_code_closure=2, reopened=1, unwired_config=0), citation_update_only=4, ast_dynamic_dispatch=7, non_runtime_eval_or_script=5, dead_helper_or_future_seam=9, max_untriaged=0. Note on citation_update_only=4 after #1179: all live citations are already updated, so further citation edits will NOT move this count — 3 entries (consume_approval, redeemable_token, sanitize_mcp_tool_response) remain derived from historical Closed Findings prose until their compatibility wrapper defs are deleted, and verify_seal_against_evidence is a retained stateless offline audit helper cited in the EU_ECB SSP. Detector updated for multi-entrypoint background_tasks reachability; baseline count unchanged at 28/28.",
+  "reason": "Auto-derived standing baseline at 66d291f2, tightened 30 -> 29 on 2026-12-26 after wiring BoundingContractEnforcer.validate_instrument() (POAM-2026-329), tightened 29 -> 28 after wiring reconcile_unknown_actuations() into FinanceCagePlugin.contribute() background_tasks (POAM-2026-232 / POAM-2026-252), and tightened 28 -> 27 after wiring pii_audit_log() at runtime in PIISanitizer and scrub_pii() (POAM-2026-035 / POAM-2026-306). Per-category shrink-only caps: real_debt=2 (dead_code_closure=1, reopened=1, unwired_config=0), citation_update_only=4, ast_dynamic_dispatch=7, non_runtime_eval_or_script=5, dead_helper_or_future_seam=9, max_untriaged=0. Note on citation_update_only=4 after #1179: all live citations are already updated, so further citation edits will NOT move this count — 3 entries (consume_approval, redeemable_token, sanitize_mcp_tool_response) remain derived from historical Closed Findings prose until their compatibility wrapper defs are deleted, and verify_seal_against_evidence is a retained stateless offline audit helper cited in the EU_ECB SSP. Detector updated for multi-entrypoint background_tasks reachability.",
   "max_untriaged": 0,
   "category_caps": {
     "ast_dynamic_dispatch": 7,
     "citation_update_only": 4,
-    "dead_code_closure": 2,
+    "dead_code_closure": 1,
     "dead_helper_or_future_seam": 9,
     "non_runtime_eval_or_script": 5,
     "reopened_dead_code_closure": 1,
