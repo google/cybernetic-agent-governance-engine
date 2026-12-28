@@ -35,6 +35,7 @@ Covered:
 from __future__ import annotations
 
 import ast
+import base64
 import copy
 import json
 import pathlib
@@ -46,6 +47,7 @@ from unittest.mock import AsyncMock, MagicMock
 import fakeredis.aioredis
 import httpx
 import pytest
+from opentelemetry import trace as otel_trace
 
 from src.gateway.infrastructure.privacy import scrub_pii
 from src.gateway.server import completion_egress, inference_proxy
@@ -83,6 +85,11 @@ def proxy(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """Deterministic proxy: rails off, real ``scrub_pii()``, mocked upstream."""
     monkeypatch.setenv("CAGE_NEMO_ENABLED", "false")
     monkeypatch.delenv("CAGE_INFERENCE_BACKEND", raising=False)
+    monkeypatch.setattr(
+        inference_proxy,
+        "trace",
+        SimpleNamespace(get_tracer=lambda *_args, **_kwargs: otel_trace.NoOpTracer()),
+    )
     monkeypatch.setattr(
         "src.gateway.server.workload_identity.extract_client_identity",
         lambda _scope: ADVISOR_ID,
@@ -1153,3 +1160,340 @@ class TestOutboundPromptScrubbingAndFalsifiableA92:
         }
         assert cb_metrics._is_passing_evidence_record(fail_rec) is False
         assert cb_metrics._is_control_effective_record(fail_rec) is False
+
+    @pytest.mark.asyncio
+    async def test_allowed_chat_completion_top_keys_canary(
+        self, proxy: SimpleNamespace
+    ) -> None:
+        """Canary: every allowlisted top-level key either strips, validates structural, or scrubs."""
+        tracked = inference_proxy._PROXY_TRACKING_KEYS
+        structural = inference_proxy._NON_TEXT_STRUCTURAL_KEYS
+        all_top_keys = inference_proxy._ALLOWED_CHAT_COMPLETION_TOP_KEYS
+
+        # Every key in tracking or structural must be accounted for intentionally.
+        assert tracked <= all_top_keys
+        assert structural <= all_top_keys
+        assert not (tracked & structural)
+
+        # Every non-text structural key must reject free-text strings.
+        for s_key in structural:
+            assert (
+                inference_proxy._is_valid_structural_field(s_key, "alice@example.com")
+                is False
+            )
+
+        resp_bad_struct = await _post(stream=False, temperature="alice@example.com")
+        assert resp_bad_struct.status_code == 400
+
+        # Direct unit canary across all non-tracking, non-structural top-level keys
+        scrubbable_top_keys = all_top_keys - tracked - structural
+        sample_payload: dict[str, Any] = {}
+        for idx, k in enumerate(sorted(scrubbable_top_keys)):
+            if k == "messages":
+                sample_payload[k] = [{"role": "user", "content": "alice@example.com"}]
+            elif k == "guided_json":
+                sample_payload[k] = json.dumps({"email": "alice@example.com", "n": 3})
+            elif idx % 2 == 0:
+                sample_payload[k] = f"val alice@example.com {idx}"
+            else:
+                sample_payload[k] = {"nested": ["123-45-6789", 7]}
+        for s_key in structural:
+            if s_key in inference_proxy._INT_STRUCTURAL_TOP_KEYS:
+                sample_payload[s_key] = 2
+            elif s_key in inference_proxy._FLOAT_STRUCTURAL_TOP_KEYS:
+                sample_payload[s_key] = 0.5
+            elif s_key in inference_proxy._BOOL_STRUCTURAL_TOP_KEYS or s_key in {
+                "stream",
+                "logprobs",
+            }:
+                sample_payload[s_key] = False
+        for t_key in tracked:
+            sample_payload[t_key] = f"track-{t_key}-alice@example.com"
+
+        outbound, redacted = await inference_proxy._scrub_outbound_body(sample_payload)
+        assert redacted is True
+        for t_key in tracked:
+            assert t_key not in outbound
+        dumped_outbound = json.dumps(outbound)
+        assert "alice@example.com" not in dumped_outbound
+        assert "123-45-6789" not in dumped_outbound
+        assert json.loads(outbound["guided_json"])["n"] == 3
+
+        # End-to-end HTTP POST with the commonly abused bypass top-level fields
+        client = proxy.upstream_json(
+            _completion({"role": "assistant", "content": "ok"})
+        )
+        resp = await _post(
+            stream=False,
+            system="sys alice@example.com",
+            prompt="prompt 123-45-6789",
+            user="user-alice@example.com",
+            metadata={"owner": "alice@example.com", "ticket": 99},
+            extra_body={"note": "555-123-4567"},
+            vllm_xargs={"email": "alice@example.com"},
+            tools=[
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "fn",
+                        "description": "call 555-123-4567",
+                        "parameters": {"type": "object"},
+                    },
+                }
+            ],
+            functions=[{"name": "legacy", "description": "ssn 123-45-6789"}],
+            response_format={
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "s",
+                    "schema": {"description": "alice@example.com"},
+                },
+            },
+            chat_template_kwargs={"contact": "alice@example.com"},
+            guided_json=json.dumps({"email": "alice@example.com", "limit": 10}),
+            structured_outputs={"json": json.dumps({"ssn": "123-45-6789", "k": 5})},
+        )
+        assert resp.status_code == 200
+        sent = client.post.await_args.kwargs["json"]
+        dumped_sent = json.dumps(sent)
+        assert "alice@example.com" not in dumped_sent
+        assert "123-45-6789" not in dumped_sent
+        assert "555-123-4567" not in dumped_sent
+        assert sent["metadata"]["ticket"] == 99
+        assert json.loads(sent["guided_json"])["limit"] == 10
+        assert json.loads(sent["structured_outputs"]["json"])["k"] == 5
+
+    @pytest.mark.asyncio
+    async def test_outbound_scrub_covers_all_messages_subfields_and_json_args(
+        self, proxy: SimpleNamespace
+    ) -> None:
+        """GHSA-3m8h-v8pc-2g7q: All messages[*] subfields and JSON arguments scrub while preserving types."""
+        client = proxy.upstream_json(
+            _completion({"role": "assistant", "content": "ok"})
+        )
+        messages = [
+            {
+                "role": "user",
+                "name": "alice@example.com",
+                "reasoning_content": "think 123-45-6789",
+                "reasoning": "trace 555-123-4567",
+                "refusal": "refuse alice@example.com",
+                "content": [
+                    {"type": "input_text", "input_text": "input alice@example.com"},
+                    {"type": "refusal", "refusal": "refusal 123-45-6789"},
+                    {"type": "text", "text": "text 555-123-4567"},
+                ],
+                "audio": {"transcript": "audio alice@example.com"},
+                "data": {"item": ["nested 123-45-6789"]},
+            },
+            {
+                "role": "assistant",
+                "content": None,
+                "function_call": {
+                    "name": "legacy_fn_alice@example.com",
+                    "arguments": json.dumps({"email": "alice@example.com", "count": 7}),
+                },
+                "tool_calls": [
+                    {
+                        "id": "call-123-45-6789",
+                        "type": "function",
+                        "function": {
+                            "name": "tool-555-123-4567",
+                            "arguments": json.dumps(
+                                {
+                                    "recipient": "alice@example.com",
+                                    "limit": 42,
+                                    "confirm": True,
+                                }
+                            ),
+                        },
+                    }
+                ],
+            },
+            {
+                "role": "tool",
+                "tool_call_id": "call-123-45-6789",
+                "content": "result 555-123-4567",
+            },
+        ]
+        snapshot = copy.deepcopy(messages)
+        resp = await _post(stream=False, messages=messages)
+        assert resp.status_code == 200
+        assert messages == snapshot
+        sent = client.post.await_args.kwargs["json"]
+        dumped = json.dumps(sent)
+        assert "alice@example.com" not in dumped
+        assert "123-45-6789" not in dumped
+        assert "555-123-4567" not in dumped
+
+        parsed_fc_args = json.loads(sent["messages"][1]["function_call"]["arguments"])
+        assert parsed_fc_args["count"] == 7
+        assert isinstance(parsed_fc_args["count"], int)
+
+        parsed_tc_args = json.loads(
+            sent["messages"][1]["tool_calls"][0]["function"]["arguments"]
+        )
+        assert parsed_tc_args["limit"] == 42
+        assert parsed_tc_args["confirm"] is True
+        assert _a92_record(proxy.sink)["outbound_pii_redacted"] is True
+
+    @pytest.mark.asyncio
+    async def test_outbound_scrub_strips_tracking_keys_and_preserves_verified_binary_media(
+        self, proxy: SimpleNamespace
+    ) -> None:
+        """Proxy tracking keys are stripped; verified binary media stays intact while fake base64 and siblings scrub."""
+        client = proxy.upstream_json(
+            _completion({"role": "assistant", "content": "ok"})
+        )
+        valid_png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        valid_png_url = f"data:image/png;base64,{valid_png_b64}"
+        wav_b64 = base64.b64encode(
+            b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00"
+        ).decode("ascii")
+        bin_file_b64 = base64.b64encode(b"%PDF-1.4\x00\xff\xfe").decode("ascii")
+        unverified_media_url = "data:image/png;base64,alice@example.com"
+        trace_uuid = "00000000-0000-4000-8000-000000000123"
+        resp = await _post(
+            stream=False,
+            thread_id="thread-alice@example.com",
+            trace_id=trace_uuid,
+            session_id="sess-alice@example.com",
+            conversation_id="conv-alice@example.com",
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": valid_png_url,
+                                "detail": "alice@example.com",
+                            },
+                        },
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": unverified_media_url},
+                        },
+                        {
+                            "type": "input_audio",
+                            "input_audio": {
+                                "data": wav_b64,
+                                "format": "wav",
+                                "note": "123-45-6789",
+                            },
+                        },
+                        {
+                            "type": "file",
+                            "file": {
+                                "file_data": bin_file_b64,
+                                "filename": "alice@example.com.pdf",
+                            },
+                        },
+                    ],
+                }
+            ],
+        )
+        assert resp.status_code == 200
+        sent = client.post.await_args.kwargs["json"]
+        for t_key in ("thread_id", "trace_id", "session_id", "conversation_id"):
+            assert t_key not in sent
+
+        parts = sent["messages"][0]["content"]
+        assert parts[0]["image_url"]["url"] == valid_png_url
+        assert "alice@example.com" not in parts[0]["image_url"]["detail"]
+        assert "alice@example.com" not in parts[1]["image_url"]["url"]
+        assert parts[2]["input_audio"]["data"] == wav_b64
+        assert "123-45-6789" not in parts[2]["input_audio"]["note"]
+        assert parts[3]["file"]["file_data"] == bin_file_b64
+        assert "alice@example.com" not in parts[3]["file"]["filename"]
+        assert _a92_record(proxy.sink)["trace_id"] == trace_uuid
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "chunks",
+        [
+            [],
+            [b": keepalive\n\n"],
+            [b"data: [DONE]\n\n"],
+            [b'data: {"id":"c1","choices":[]}\n\n', b"data: [DONE]\n\n"],
+        ],
+    )
+    async def test_empty_or_choiceless_http_200_sse_stream_fails_closed(
+        self, proxy: SimpleNamespace, chunks: list[bytes]
+    ) -> None:
+        """S3b F7: Empty or choice-less HTTP 200 SSE streams return 502, roll back quota, and emit no PASS."""
+        proxy.upstream_stream(chunks)
+        resp = await _post(stream=True)
+        assert resp.status_code == 502
+        proxy.quota.rollback_step.assert_awaited()
+        event_types = [
+            call.args[0].get("type") for call in proxy.sink.ingest.await_args_list
+        ]
+        assert "INFERENCE_PROXY_PASS" not in event_types
+
+    @pytest.mark.asyncio
+    async def test_non_boolean_stream_flag_normalized_or_rejected(
+        self, proxy: SimpleNamespace
+    ) -> None:
+        """S3b F7: Coerces valid int/str stream flags to strict bool and rejects arbitrary values with 400."""
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=inference_proxy.inference_app),
+            base_url="http://test",
+        ) as asgi:
+            stream_client = proxy.upstream_stream(
+                [
+                    _frame(_chunk({"role": "assistant", "content": "ok"})),
+                    b"data: [DONE]\n\n",
+                ]
+            )
+            r_str_true = await asgi.post(
+                "/v1/chat/completions",
+                json={
+                    "model": "test-model",
+                    "messages": [{"role": "user", "content": "Hello"}],
+                    "stream": "true",
+                },
+            )
+            assert r_str_true.status_code == 200
+            assert stream_client.stream.call_args.kwargs["json"]["stream"] is True
+
+            stream_client_int = proxy.upstream_stream(
+                [
+                    _frame(_chunk({"role": "assistant", "content": "ok"})),
+                    b"data: [DONE]\n\n",
+                ]
+            )
+            r_int_true = await asgi.post(
+                "/v1/chat/completions",
+                json={
+                    "model": "test-model",
+                    "messages": [{"role": "user", "content": "Hello"}],
+                    "stream": 1,
+                },
+            )
+            assert r_int_true.status_code == 200
+            assert stream_client_int.stream.call_args.kwargs["json"]["stream"] is True
+
+            json_client = proxy.upstream_json(
+                _completion({"role": "assistant", "content": "ok"})
+            )
+            r_str_false = await asgi.post(
+                "/v1/chat/completions",
+                json={
+                    "model": "test-model",
+                    "messages": [{"role": "user", "content": "Hello"}],
+                    "stream": "false",
+                },
+            )
+            assert r_str_false.status_code == 200
+            assert json_client.post.await_args.kwargs["json"]["stream"] is False
+
+            r_bad = await asgi.post(
+                "/v1/chat/completions",
+                json={
+                    "model": "test-model",
+                    "messages": [{"role": "user", "content": "Hello"}],
+                    "stream": "maybe",
+                },
+            )
+            assert r_bad.status_code == 400

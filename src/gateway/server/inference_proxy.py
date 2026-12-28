@@ -41,10 +41,13 @@ Governance pipeline applied here:
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import hashlib
 import inspect
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -167,6 +170,143 @@ def _iter_sse_data_payloads(raw_stream: str) -> list[str]:
 
 def _reject_non_finite_json(token: str) -> Any:
     raise ValueError(f"Non-finite JSON constant {token!r} is not permitted")
+
+
+_PROXY_TRACKING_KEYS = frozenset(
+    {
+        "thread_id",
+        "trace_id",
+        "session_id",
+        "conversation_id",
+        "agent_id",
+    }
+)
+
+_NON_TEXT_STRUCTURAL_KEYS = frozenset(
+    {
+        "stream",
+        "max_tokens",
+        "max_completion_tokens",
+        "n",
+        "temperature",
+        "top_p",
+        "top_k",
+        "min_p",
+        "typical_p",
+        "best_of",
+        "use_beam_search",
+        "length_penalty",
+        "early_stopping",
+        "min_tokens",
+        "include_stop_str_in_output",
+        "ignore_eos",
+        "presence_penalty",
+        "frequency_penalty",
+        "repetition_penalty",
+        "logprobs",
+        "top_logprobs",
+        "prompt_logprobs",
+        "seed",
+        "parallel_tool_calls",
+        "include_reasoning",
+        "store",
+        "add_generation_prompt",
+        "continue_final_message",
+        "echo",
+        "spaces_between_special_tokens",
+        "truncate_prompt_tokens",
+        "skip_special_tokens",
+        "priority",
+    }
+)
+
+_INT_STRUCTURAL_TOP_KEYS = frozenset(
+    {
+        "max_tokens",
+        "max_completion_tokens",
+        "n",
+        "top_k",
+        "best_of",
+        "min_tokens",
+        "top_logprobs",
+        "prompt_logprobs",
+        "seed",
+        "truncate_prompt_tokens",
+        "priority",
+    }
+)
+
+_FLOAT_STRUCTURAL_TOP_KEYS = frozenset(
+    {
+        "temperature",
+        "top_p",
+        "min_p",
+        "typical_p",
+        "length_penalty",
+        "presence_penalty",
+        "frequency_penalty",
+        "repetition_penalty",
+    }
+)
+
+_BOOL_STRUCTURAL_TOP_KEYS = frozenset(
+    {
+        "use_beam_search",
+        "early_stopping",
+        "include_stop_str_in_output",
+        "ignore_eos",
+        "parallel_tool_calls",
+        "include_reasoning",
+        "store",
+        "add_generation_prompt",
+        "continue_final_message",
+        "echo",
+        "spaces_between_special_tokens",
+        "skip_special_tokens",
+    }
+)
+
+_ALLOWED_MESSAGE_ROLES = frozenset(
+    {"system", "developer", "user", "assistant", "tool", "function"}
+)
+
+
+def _coerce_stream_flag(value: Any) -> bool | None:
+    """Parse ``stream`` into a strict bool, returning None if invalid."""
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered == "true":
+            return True
+        if lowered == "false":
+            return False
+    return None
+
+
+def _is_valid_structural_field(key: str, value: Any) -> bool:
+    """Validate that a non-text structural top-level field carries no free text."""
+    if value is None:
+        return True
+    if key == "stream":
+        return _coerce_stream_flag(value) is not None
+    if key == "logprobs":
+        return isinstance(value, (bool, int))
+    if key in _INT_STRUCTURAL_TOP_KEYS:
+        return not isinstance(value, bool) and isinstance(value, int)
+    if key in _FLOAT_STRUCTURAL_TOP_KEYS:
+        return (
+            not isinstance(value, bool)
+            and isinstance(value, (int, float))
+            and math.isfinite(float(value))
+        )
+    if key in _BOOL_STRUCTURAL_TOP_KEYS:
+        return isinstance(value, bool)
+    return False
 
 
 _ALLOWED_CHAT_COMPLETION_TOP_KEYS = frozenset(
@@ -358,6 +498,31 @@ async def _read_validated_chat_body(
                 content={
                     "error": "invalid_request_error",
                     "message": "messages must be a list of message objects",
+                },
+            )
+        for msg in raw_messages:
+            if "role" in msg:
+                role = msg.get("role")
+                if not isinstance(role, str) or role not in _ALLOWED_MESSAGE_ROLES:
+                    return None, JSONResponse(
+                        status_code=400,
+                        content={
+                            "error": "invalid_request_error",
+                            "message": (
+                                "messages[*].role must be one of: "
+                                + ", ".join(sorted(_ALLOWED_MESSAGE_ROLES))
+                            ),
+                        },
+                    )
+    for structural_key in sorted(_NON_TEXT_STRUCTURAL_KEYS):
+        if structural_key in parsed and not _is_valid_structural_field(
+            structural_key, parsed.get(structural_key)
+        ):
+            return None, JSONResponse(
+                status_code=400,
+                content={
+                    "error": "invalid_request_error",
+                    "message": f"{structural_key} has an invalid type or value",
                 },
             )
     if (
@@ -875,8 +1040,17 @@ class _ProxyMasker:
         return scrubbed if isinstance(scrubbed, str) else str(scrubbed)
 
 
-_BINARY_CONTENT_KEYS = frozenset({"image_url", "input_audio", "audio", "file", "data"})
-_MSG_HANDLED_OR_STRUCTURAL_KEYS = frozenset(
+_STD_BASE64_RE = re.compile(r"^[A-Za-z0-9+/]{4,}={0,2}$")
+_MEDIA_DATA_URL_RE = re.compile(
+    r"^data:([a-zA-Z0-9.+_-]+/[a-zA-Z0-9.+_-]+)(?:;[a-zA-Z0-9.=_-]+)*;base64,([A-Za-z0-9+/]{4,}={0,2})$"
+)
+_ALLOWED_AUDIO_FORMATS = frozenset(
+    {"wav", "mp3", "opus", "flac", "aac", "pcm", "pcm16", "ogg", "webm", "m4a"}
+)
+_ALLOWED_CONTENT_PART_TYPES = frozenset(
+    {"text", "input_text", "refusal", "image_url", "input_audio", "file"}
+)
+_MSG_EXPLICIT_FIELDS = frozenset(
     {
         "role",
         "content",
@@ -886,16 +1060,81 @@ _MSG_HANDLED_OR_STRUCTURAL_KEYS = frozenset(
         "name",
         "tool_calls",
         "function_call",
-        "tool_call_id",
-        "id",
-        "type",
-        "audio",
     }
 )
 
 
+def _is_verified_binary_base64(value: Any) -> bool:
+    """Return True iff *value* is strict valid base64 of non-text binary bytes."""
+    if not isinstance(value, str) or not _STD_BASE64_RE.fullmatch(value):
+        return False
+    try:
+        raw_bytes = base64.b64decode(value, validate=True)
+    except (ValueError, binascii.Error):
+        return False
+    if not raw_bytes:
+        return False
+    try:
+        decoded_text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        return True
+    # Reject base64-encoded printable UTF-8 prose so text injections/PII cannot hide here.
+    return any(ord(ch) < 32 and ch not in "\t\n\r" for ch in decoded_text)
+
+
+def _is_verified_media_data_url(
+    value: Any, *, allowed_prefixes: tuple[str, ...]
+) -> bool:
+    """Return True iff *value* is a ``data:<media>;base64,...`` URI with binary bytes."""
+    if not isinstance(value, str):
+        return False
+    match = _MEDIA_DATA_URL_RE.fullmatch(value)
+    if match is None:
+        return False
+    mime, b64_payload = match.group(1).lower(), match.group(2)
+    if not mime.startswith(allowed_prefixes):
+        return False
+    return _is_verified_binary_base64(b64_payload)
+
+
+def _verified_media_nested_skip_key(part: Mapping[str, Any], key: str) -> str | None:
+    """Return the verified binary sub-key to skip for a recognized media content part."""
+    part_type = part.get("type")
+    val = part.get(key)
+    if part_type == "image_url" and key == "image_url":
+        if isinstance(val, str) and _is_verified_media_data_url(
+            val, allowed_prefixes=("image/", "video/")
+        ):
+            return ""
+        if isinstance(val, Mapping) and _is_verified_media_data_url(
+            val.get("url"), allowed_prefixes=("image/", "video/")
+        ):
+            return "url"
+        return None
+    if part_type == "input_audio" and key == "input_audio":
+        if (
+            isinstance(val, Mapping)
+            and isinstance(val.get("format"), str)
+            and val["format"].strip().lower() in _ALLOWED_AUDIO_FORMATS
+            and _is_verified_binary_base64(val.get("data"))
+        ):
+            return "data"
+        return None
+    if part_type == "file" and key == "file":
+        if isinstance(val, Mapping) and (
+            _is_verified_media_data_url(
+                val.get("file_data"),
+                allowed_prefixes=("application/pdf", "image/", "audio/", "video/"),
+            )
+            or _is_verified_binary_base64(val.get("file_data"))
+        ):
+            return "file_data"
+        return None
+    return None
+
+
 def _iter_nonbinary_string_leaves(value: Any, fragments: list[str]) -> None:
-    """Append string leaves from nested dict/list values while skipping binary media keys."""
+    """Append string leaves from nested dict/list values (never skipping by key name)."""
     if isinstance(value, str):
         if value:
             fragments.append(value)
@@ -903,9 +1142,7 @@ def _iter_nonbinary_string_leaves(value: Any, fragments: list[str]) -> None:
         for item in value:
             _iter_nonbinary_string_leaves(item, fragments)
     elif isinstance(value, dict):
-        for key, item in value.items():
-            if str(key) in _BINARY_CONTENT_KEYS:
-                continue
+        for item in value.values():
             _iter_nonbinary_string_leaves(item, fragments)
 
 
@@ -926,7 +1163,7 @@ def _extract_callable_invocation_fragments(call_obj: Any, fragments: list[str]) 
             elif raw is not None:
                 fragments.append(json.dumps(raw, default=str))
         for key, extra_val in call_obj.items():
-            if key in {"name", "arguments"} or str(key) in _BINARY_CONTENT_KEYS:
+            if key in {"name", "arguments"}:
                 continue
             _iter_nonbinary_string_leaves(extra_val, fragments)
         return
@@ -950,9 +1187,22 @@ def _extract_message_content_text(content: Any) -> str:
                         parts.append(val)
                         seen_in_part.add(val)
                 for key, extra_val in part.items():
-                    if key in {"type", "text", "input_text", "refusal"} or (
-                        str(key) in _BINARY_CONTENT_KEYS
+                    if key in {"text", "input_text", "refusal"}:
+                        continue
+                    if (
+                        key == "type"
+                        and isinstance(extra_val, str)
+                        and extra_val in _ALLOWED_CONTENT_PART_TYPES
                     ):
+                        continue
+                    media_skip = _verified_media_nested_skip_key(part, str(key))
+                    if media_skip == "":
+                        continue
+                    if media_skip is not None and isinstance(extra_val, Mapping):
+                        for sub_k, sub_v in extra_val.items():
+                            if str(sub_k) == media_skip:
+                                continue
+                            _iter_nonbinary_string_leaves(sub_v, parts)
                         continue
                     _iter_nonbinary_string_leaves(extra_val, parts)
             elif isinstance(part, str) and part:
@@ -962,13 +1212,18 @@ def _extract_message_content_text(content: Any) -> str:
 
 
 def _extract_scannable_messages_text(messages: Any) -> str:
-    """Collect all scannable text across message content, tool_calls, and legacy function_call."""
+    """Collect all scannable text across message content, tool_calls, ids, and legacy function_call."""
     if not isinstance(messages, list):
         return ""
     fragments: list[str] = []
     for msg in messages:
         if not isinstance(msg, dict):
             continue
+        role = msg.get("role")
+        if role is not None and (
+            not isinstance(role, str) or role not in _ALLOWED_MESSAGE_ROLES
+        ):
+            _iter_nonbinary_string_leaves(role, fragments)
         for text_field in (
             "content",
             "reasoning_content",
@@ -983,13 +1238,17 @@ def _extract_scannable_messages_text(messages: Any) -> str:
         if isinstance(tool_calls, list):
             for tc in tool_calls:
                 if isinstance(tc, dict):
+                    tc_id = tc.get("id")
+                    if tc_id is not None:
+                        _iter_nonbinary_string_leaves(tc_id, fragments)
+                    tc_type = tc.get("type")
+                    if tc_type is not None and tc_type != "function":
+                        _iter_nonbinary_string_leaves(tc_type, fragments)
                     _extract_callable_invocation_fragments(
                         tc.get("function"), fragments
                     )
                     for tc_key, tc_val in tc.items():
-                        if tc_key in {"id", "type", "index", "function"} or (
-                            str(tc_key) in _BINARY_CONTENT_KEYS
-                        ):
+                        if tc_key in {"id", "type", "index", "function"}:
                             continue
                         _iter_nonbinary_string_leaves(tc_val, fragments)
                 elif tc is not None:
@@ -1001,12 +1260,10 @@ def _extract_scannable_messages_text(messages: Any) -> str:
         if msg.get("function_call") is not None:
             _extract_callable_invocation_fragments(msg.get("function_call"), fragments)
 
-        # Residual non-binary string leaves on any unrecognized message fields
+        # Residual non-binary string leaves on all remaining message fields
+        # (including tool_call_id, id, audio, data, file, and custom keys).
         for extra_key, extra_val in msg.items():
-            if (
-                extra_key in _MSG_HANDLED_OR_STRUCTURAL_KEYS
-                or str(extra_key) in _BINARY_CONTENT_KEYS
-            ):
+            if extra_key in _MSG_EXPLICIT_FIELDS:
                 continue
             _iter_nonbinary_string_leaves(extra_val, fragments)
     return " ".join(fragments)
@@ -1031,6 +1288,7 @@ _SCANNABLE_SCHEMA_TOP_KEYS = (
     "chat_template",
     "chat_template_kwargs",
     "stop",
+    "stop_token_ids",
     "metadata",
     "prediction",
     "extra_body",
@@ -1043,12 +1301,13 @@ _SCANNABLE_SCHEMA_TOP_KEYS = (
     "modalities",
     "reasoning_effort",
     "service_tier",
+    "stream_options",
     "user",
 )
 
 
 def _iter_nonbinary_schema_fragments(value: Any, fragments: list[str]) -> None:
-    """Append non-binary string leaves and dict keys from schema/decoding fields."""
+    """Append string leaves and dict keys from schema/decoding fields."""
     if isinstance(value, str):
         if value:
             fragments.append(value)
@@ -1058,8 +1317,6 @@ def _iter_nonbinary_schema_fragments(value: Any, fragments: list[str]) -> None:
     elif isinstance(value, dict):
         for key, item in value.items():
             key_str = str(key)
-            if key_str in _BINARY_CONTENT_KEYS:
-                continue
             if key_str:
                 fragments.append(key_str)
             _iter_nonbinary_schema_fragments(item, fragments)
@@ -1192,14 +1449,26 @@ async def _emit_proxy_evidence(
             ) from exc
 
 
+_JSON_ENCODED_SCRUB_KEYS = frozenset({"arguments", "guided_json", "json"})
+
+
+def _dedup_scrubbed_key(out: dict[str, Any], scrubbed_key: str, idx: int) -> str:
+    if scrubbed_key not in out:
+        return scrubbed_key
+    suffix = idx
+    while f"{scrubbed_key}_{suffix}" in out:
+        suffix += 1
+    return f"{scrubbed_key}_{suffix}"
+
+
 async def _scrub_outbound_body(body: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
-    """Deterministically scrub PII from outbound prompt/message fields (GHSA-3m8h-v8pc-2g7q).
+    """Deterministically scrub PII from all outbound payload fields (GHSA-3m8h-v8pc-2g7q).
 
     Returns a new request payload dict without mutating ``body`` so Stage 1/3
     scanners continue to inspect raw ingress while upstream model backends
-    never receive unredacted prompt PII.
+    never receive unredacted prompt, schema, metadata, or message PII.
+    Proxy tracking keys are stripped and ``stream`` is normalized to bool.
     """
-    outbound = dict(body)
     redacted = False
 
     def _scrub_str(text: str) -> str:
@@ -1211,75 +1480,123 @@ async def _scrub_outbound_body(body: Mapping[str, Any]) -> tuple[dict[str, Any],
             redacted = True
         return cleaned
 
-    raw_prompt = outbound.get("prompt")
-    if isinstance(raw_prompt, str):
-        outbound["prompt"] = _scrub_str(raw_prompt)
-    elif isinstance(raw_prompt, list):
-        outbound["prompt"] = [
-            _scrub_str(item) if isinstance(item, str) else item for item in raw_prompt
-        ]
+    def _scrub_json_str(raw: str) -> str:
+        nonlocal redacted
+        try:
+            parsed = json.loads(raw)
+        except (ValueError, TypeError, RecursionError):
+            return _scrub_str(raw)
+        prior_redacted = redacted
+        redacted = False
+        sanitized = _scrub_value(parsed)
+        if not redacted:
+            redacted = prior_redacted
+            return raw
+        redacted = True
+        return json.dumps(sanitized)
 
-    raw_messages = outbound.get("messages")
-    if isinstance(raw_messages, list):
-        scrubbed_messages: list[Any] = []
-        for msg in raw_messages:
-            if not isinstance(msg, Mapping):
-                scrubbed_messages.append(msg)
+    def _scrub_value(
+        value: Any, *, json_str_fields: frozenset[str] = frozenset()
+    ) -> Any:
+        nonlocal redacted
+        if isinstance(value, str):
+            return _scrub_str(value)
+        if isinstance(value, list):
+            return [
+                _scrub_value(item, json_str_fields=json_str_fields) for item in value
+            ]
+        if isinstance(value, Mapping):
+            out: dict[str, Any] = {}
+            for idx, (raw_k, item) in enumerate(value.items()):
+                key_str = str(raw_k)
+                scrubbed_key = _scrub_str(key_str)
+                final_key = _dedup_scrubbed_key(out, scrubbed_key, idx)
+                if final_key != key_str:
+                    redacted = True
+                if key_str in json_str_fields and isinstance(item, str):
+                    out[final_key] = _scrub_json_str(item)
+                else:
+                    out[final_key] = _scrub_value(item, json_str_fields=json_str_fields)
+            return out
+        return value
+
+    def _scrub_content_part(part: Any) -> Any:
+        nonlocal redacted
+        if not isinstance(part, Mapping):
+            return _scrub_value(part)
+        out_part: dict[str, Any] = {}
+        for idx, (raw_k, item) in enumerate(part.items()):
+            key_str = str(raw_k)
+            scrubbed_key = _scrub_str(key_str)
+            final_key = _dedup_scrubbed_key(out_part, scrubbed_key, idx)
+            if final_key != key_str:
+                redacted = True
+            media_skip = _verified_media_nested_skip_key(part, key_str)
+            if media_skip == "":
+                out_part[final_key] = item
                 continue
-            new_msg = dict(msg)
-            content = new_msg.get("content")
-            if isinstance(content, str):
-                new_msg["content"] = _scrub_str(content)
-            elif isinstance(content, list):
-                new_parts: list[Any] = []
-                for part in content:
-                    if isinstance(part, Mapping) and isinstance(part.get("text"), str):
-                        new_part = dict(part)
-                        new_part["text"] = _scrub_str(part["text"])
-                        new_parts.append(new_part)
-                    elif isinstance(part, str):
-                        new_parts.append(_scrub_str(part))
+            if media_skip is not None and isinstance(item, Mapping):
+                out_media: dict[str, Any] = {}
+                for sub_idx, (sub_raw_k, sub_v) in enumerate(item.items()):
+                    sub_key_str = str(sub_raw_k)
+                    sub_scrubbed = _scrub_str(sub_key_str)
+                    sub_final = _dedup_scrubbed_key(out_media, sub_scrubbed, sub_idx)
+                    if sub_final != sub_key_str:
+                        redacted = True
+                    if sub_key_str == media_skip:
+                        out_media[sub_final] = sub_v
                     else:
-                        new_parts.append(part)
-                new_msg["content"] = new_parts
-            if isinstance(new_msg.get("name"), str):
-                new_msg["name"] = _scrub_str(new_msg["name"])
-            fn_call = new_msg.get("function_call")
-            if isinstance(fn_call, Mapping) and isinstance(
-                fn_call.get("arguments"), str
-            ):
-                new_fn = dict(fn_call)
-                masked_args, modified = await _mask_tool_arguments(
-                    None, fn_call["arguments"]
+                        out_media[sub_final] = _scrub_value(sub_v)
+                out_part[final_key] = out_media
+                continue
+            out_part[final_key] = _scrub_value(item)
+        return out_part
+
+    def _scrub_message(msg: Mapping[str, Any]) -> dict[str, Any]:
+        nonlocal redacted
+        out_msg: dict[str, Any] = {}
+        for idx, (raw_k, val) in enumerate(msg.items()):
+            key_str = str(raw_k)
+            scrubbed_key = _scrub_str(key_str)
+            final_key = _dedup_scrubbed_key(out_msg, scrubbed_key, idx)
+            if final_key != key_str:
+                redacted = True
+            if key_str == "content" and isinstance(val, list):
+                out_msg[final_key] = [_scrub_content_part(p) for p in val]
+            elif key_str in {"function_call", "tool_calls"}:
+                out_msg[final_key] = _scrub_value(
+                    val, json_str_fields=frozenset({"arguments"})
                 )
-                new_fn["arguments"] = masked_args
-                redacted = redacted or modified
-                new_msg["function_call"] = new_fn
-            tool_calls = new_msg.get("tool_calls")
-            if isinstance(tool_calls, list):
-                new_tcs: list[Any] = []
-                for tc in tool_calls:
-                    if not isinstance(tc, Mapping):
-                        new_tcs.append(tc)
-                        continue
-                    tc_fn = tc.get("function")
-                    if isinstance(tc_fn, Mapping) and isinstance(
-                        tc_fn.get("arguments"), str
-                    ):
-                        new_tc = dict(tc)
-                        new_tc_fn = dict(tc_fn)
-                        masked_args, modified = await _mask_tool_arguments(
-                            None, tc_fn["arguments"]
-                        )
-                        new_tc_fn["arguments"] = masked_args
-                        redacted = redacted or modified
-                        new_tc["function"] = new_tc_fn
-                        new_tcs.append(new_tc)
-                    else:
-                        new_tcs.append(tc)
-                new_msg["tool_calls"] = new_tcs
-            scrubbed_messages.append(new_msg)
-        outbound["messages"] = scrubbed_messages
+            else:
+                out_msg[final_key] = _scrub_value(val)
+        return out_msg
+
+    outbound: dict[str, Any] = {}
+    for top_key, val in body.items():
+        if top_key in _PROXY_TRACKING_KEYS:
+            continue
+        if top_key == "stream":
+            if val is not None:
+                coerced = _coerce_stream_flag(val)
+                outbound["stream"] = coerced if coerced is not None else bool(val)
+            else:
+                outbound["stream"] = None
+            continue
+        if top_key in _NON_TEXT_STRUCTURAL_KEYS and (
+            val is None or isinstance(val, (bool, int, float))
+        ):
+            outbound[top_key] = val
+            continue
+        if top_key == "messages" and isinstance(val, list):
+            outbound["messages"] = [
+                _scrub_message(m) if isinstance(m, Mapping) else _scrub_value(m)
+                for m in val
+            ]
+            continue
+        if top_key == "guided_json" and isinstance(val, str):
+            outbound["guided_json"] = _scrub_json_str(val)
+            continue
+        outbound[top_key] = _scrub_value(val, json_str_fields=_JSON_ENCODED_SCRUB_KEYS)
 
     return outbound, redacted
 
@@ -1500,7 +1817,8 @@ async def chat_completions(
             span.set_attribute("gen_ai.system", "cage-inference-proxy")
             span.set_attribute("gen_ai.request.model", model_id)
             span.set_attribute(
-                "gen_ai.request.streaming", body.get("stream", False) is True
+                "gen_ai.request.streaming",
+                _coerce_stream_flag(body.get("stream", False)) is True,
             )
 
         # Extract the last user message for NeMo context (used as the primary
@@ -1786,14 +2104,7 @@ async def chat_completions(
         # Respect the caller's streaming preference. When stream=True the proxy
         # buffers the whole upstream stream, projects it through the egress
         # allowlist and answers with newly serialized SSE frames (decision D5).
-        # Use explicit truthiness check instead of identity comparison to handle
-        # string "true", int 1, or bool True from various client serializers.
-        stream_val = body.get("stream", False)
-        want_stream: bool = (
-            stream_val is True
-            or stream_val == 1
-            or (isinstance(stream_val, str) and stream_val.lower() == "true")
-        )
+        want_stream = _coerce_stream_flag(body.get("stream", False)) is True
 
         if want_stream:
             stamp_iso_control(span, ingress_stage=4, control="A.5.3", outcome="STREAM")
@@ -1870,6 +2181,7 @@ async def chat_completions(
             assembler = StreamAssembler()
             stream_sse_error = False
             stream_protocol_error = False
+            stream_chunk_count = 0
 
             for data_str in _iter_sse_data_payloads(raw_stream):
                 try:
@@ -1890,6 +2202,7 @@ async def chat_completions(
                     break
 
                 assembler.absorb(chunk_json)
+                stream_chunk_count += 1
 
             # [KC-01] / [F-15] / [POAM-2026-237]: Abort on upstream HTTP-200 SSE
             # error frames BEFORE sanitize_stream() or emitting PASS evidence.
@@ -1911,23 +2224,28 @@ async def chat_completions(
                     },
                 )
 
-            # A data payload that is not a JSON object cannot be projected onto
-            # the egress allowlist, so it is neither masked as text nor
-            # replayed: the request fails closed before any PASS evidence.
-            if stream_protocol_error:
+            # A data payload that is not a JSON object, or an HTTP-200 SSE
+            # stream that emitted zero completion chunks, fails closed before
+            # any PASS evidence.
+            if stream_protocol_error or stream_chunk_count == 0:
                 await _rollback_quota_step(quota_session_id, agent_id, token_delta)
                 protocol_correlation_id = str(_uuid.uuid4())
                 logger.error(
-                    "Upstream stream carried a data payload that is not a JSON "
-                    "object; failing closed [correlation_id=%s]",
+                    "Upstream stream invalid or empty (protocol_error=%s, chunks=%d); "
+                    "failing closed [correlation_id=%s]",
+                    stream_protocol_error,
+                    stream_chunk_count,
                     protocol_correlation_id,
                 )
                 return JSONResponse(
                     status_code=502,
                     content={
                         "error": "upstream_protocol_error",
-                        "message": "Upstream stream carried a data payload that "
-                        "is not a JSON object",
+                        "message": (
+                            "Upstream stream carried a data payload that is not a JSON object"
+                            if stream_protocol_error
+                            else "Upstream stream ended without emitting any completion chunks"
+                        ),
                         "correlation_id": protocol_correlation_id,
                     },
                 )
@@ -1952,6 +2270,23 @@ async def chat_completions(
                     )
                 await _shielded_quota_rollback(quota_session_id, agent_id, token_delta)
                 raise
+
+            if not stream_completion.get("choices"):
+                await _rollback_quota_step(quota_session_id, agent_id, token_delta)
+                empty_choice_correlation_id = str(_uuid.uuid4())
+                logger.error(
+                    "Upstream HTTP-200 SSE stream contained zero choices; "
+                    "failing closed [correlation_id=%s]",
+                    empty_choice_correlation_id,
+                )
+                return JSONResponse(
+                    status_code=502,
+                    content={
+                        "error": "upstream_protocol_error",
+                        "message": "Upstream stream contained zero choices",
+                        "correlation_id": empty_choice_correlation_id,
+                    },
+                )
 
             # Record lengths ONLY — never message/response content on OTel spans (#774).
             if span.is_recording():
