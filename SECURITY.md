@@ -16,10 +16,11 @@ Published security advisories, affected ranges, CVSS vectors, and fix commits ar
 
 - **[Published GitHub Security Advisories](https://github.com/google/cybernetic-agent-governance-engine/security/advisories)**
 
-Every published GitHub Security Advisory has an in-repository fix-trace row below, mechanically verified against GitHub's `security-advisories?state=published` API and `main` git ancestry by [`scripts/check_advisory_traces.py`](scripts/check_advisory_traces.py):
+Every published GitHub Security Advisory has an in-repository trace row below, mechanically verified against GitHub's `security-advisories?state=published` API and `main` git ancestry by [`scripts/check_advisory_traces.py`](scripts/check_advisory_traces.py) (remediated advisories cite `main` commit SHAs; advisories published ahead of a fix — e.g. already-public disclosures — carry `` `Unfixed` (<why> since `YYYY-MM-DD`; review by `YYYY-MM-DD`) `` with a bounded review deadline until fixed):
 
 | Advisory | Published | Severity | Fix on `main` | Summary |
 |---|---|---|---|---|
+| `GHSA-pf96-cc98-qqg6` | `2026-12-30` | Medium | `Unfixed` (already public in `#868` since `2026-11-23`; review by `2027-01-15`) | [`scan_projections()`](src/gateway/governance/scan_normalization.py) delegates digit folding solely to `NFKC`, leaving `60` non-compatibility Unicode `Nd` blocks (`600` code points, e.g. Arabic-Indic, Devanagari) un-folded while regex `\d` matches all `Nd` scripts and validators check ASCII `0`–`9`: `Nd` cards/PANs, spaced/compact IBANs, `+1` phone prefixes, email local digits, and `ADMIN-9999` bypass redaction/Stage 1 scans while invalid SSN ranges (`999-12-3456`) falsely redact (`#868` Phase 2) |
 | `GHSA-fxjh-42v5-m4pv` | `2026-12-29` | Medium | `005e95e4` (`#1191`, `v4.1.4`), `83cb9876` (`#1192`, `v4.1.4`, **PE-2** in [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)) | [`submit_evidence()`](src/integrations/provider_08/adapter.py) returned `seal_hash` without validating echoed `evidence_hash` or `thread_id`, kept `seal_hash`/`sealed_at` on `PROVIDER_08_ANCHOR_DEFERRED` errors, accepted blank `evidence_hash`, and leaked `TypeError` on non-object JSON responses (reported and initial `evidence_hash` binding contributed by `@Icon369`) |
 | `GHSA-cj47-j7m9-7fx5` | `2026-12-29` | Medium | `005e95e4` (`#1191`, `v4.1.4`) | [`scan_projections()`](src/gateway/governance/scan_normalization.py) and `ProjectionMap` left `55` non-whitespace `Cc` controls, unassigned `Cn` default-ignorables (`U+FFF0`–`U+FFF8`, `U+E0080`–`U+E00FF`, `U+E01F0`–`U+E0FFF`), and `U+1D159` intact (`isascii()` fast-path skew on `.sub()` PII redaction); stripped consistently across `_ALWAYS_STRIP_RE`, `BLANK_GLYPHS`, and `ProjectionMap` |
 | `GHSA-c93v-98g5-gxfm` | `2026-12-29` | Medium | `005e95e4` (`#1191`, `v4.1.4`) | [`inference_proxy.py`](src/gateway/server/inference_proxy.py) exempted `_BINARY_CONTENT_KEYS` (`data`/`file`/`audio`/`image_url`/`input_audio`) unconditionally by key name and omitted `messages[*].role` and tool-call IDs from input scanning; gated media skips strictly on verified content-part binary payloads, enforced `_ALLOWED_MESSAGE_ROLES`, scrubbed allowlisted outbound payload fields, and failed closed on empty/zero-choice SSE streams |
@@ -196,6 +197,25 @@ their fix commits have already landed on `main`:
    that PR's CI run, the API's newly published set matches `SECURITY.md` 1-to-1
    with zero missing rows, keeping `advisory-trace-parity` green throughout the
    disclosure.
+
+### Published unfixed advisories (already-disclosed gaps)
+
+When a vulnerability is already publicly disclosed before a fix is ready (for
+example, a pre-existing public issue or closed un-CLA'd PR where keeping it
+undisclosed would hide an active gap), publish the advisory ahead of remediation
+and track it explicitly in `## Security Advisories` using
+`` `Unfixed` (<why> since `YYYY-MM-DD`; review by `YYYY-MM-DD`) `` in the
+`Fix on main` column (stating *why* publication preceded the fix — e.g.
+``already public in `#868` `` — plus the original disclosure date and a
+bounded `review by` re-check deadline `<= 30` days out), and record the same
+disclosure date in the GitHub advisory body.
+[`scripts/check_advisory_traces.py`](scripts/check_advisory_traces.py) verifies
+the reason, dates, and disclosure-date match against the advisory description
+and fails closed if the review deadline expires (`today > review_by`) or if the
+GitHub advisory already records `Fixed on main in` or a non-null
+`patched_versions`; once the remediation PR merges to `main` and the GitHub
+advisory is stamped `Fixed on main in <SHA> (#<PR>)`, update the `Unfixed` cell
+to cite the landed commit SHA(s).
 
 ## Package Distribution Channels
 
