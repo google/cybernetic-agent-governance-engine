@@ -186,6 +186,8 @@ class GovernorMetrics:
                 "settled_executed",
                 "settled_reclaimed",
                 "indeterminate",
+                "conflict",
+                "settlement_failed",
             ):
                 self._unknown_actuations.labels(outcome=ua_outcome)
         self._aged_unknown_actuations = (
@@ -249,7 +251,7 @@ class GovernorMetrics:
             self._aged_unknown_actuations.set(max(0, int(count)))
 
     def unknown_actuation_event(self, outcome: str) -> None:
-        """Count an UNKNOWN actuation lifecycle transition (recorded/settled_executed/settled_reclaimed/indeterminate)."""
+        """Count an UNKNOWN actuation lifecycle transition (recorded/settled_executed/settled_reclaimed/indeterminate/conflict/settlement_failed)."""
         if self._unknown_actuations is not None:
             self._unknown_actuations.labels(outcome=outcome).inc()
 

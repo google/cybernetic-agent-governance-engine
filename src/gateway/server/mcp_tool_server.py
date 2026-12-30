@@ -284,61 +284,87 @@ async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
             logger.info("NeMo Colang rails are off (%s).", refusal[1])
             app.state.nemo_rails = None
 
-    # 5. Start consensus background audit worker (Phase 4.4)
-    from src.gateway.governance.consensus import _background_audit_worker
-
-    audit_task = asyncio.create_task(_background_audit_worker())
-    app.state.audit_task = audit_task
-
-    # 6. Assemble the governor for the single CAGE_DOMAIN plugin (fail-closed
+    # 5. Assemble the governor for the single CAGE_DOMAIN plugin (fail-closed
     #    readiness and posture checks, including the OPA package/rule handshake)
+    #    before launching any background workers.
     governor = await _activate_domain()
+
+    # 6. Start plugin-registered background tasks (e.g. unknown_actuation_reconciler,
+    #    causal_world_model_refresher, consensus_audit_worker). Start the fallback
+    #    kernel consensus audit worker only when no plugin registered one, preventing
+    #    duplicate workers on the same queue (POAM-2026-232).
+    from src.gateway.governance.background_tasks import (
+        start_all as start_background_tasks,
+    )
+
+    bg_tasks = start_background_tasks()
+    app.state.background_tasks = bg_tasks
+    if any(
+        getattr(t, "get_name", lambda: "")() == "cage.bg.consensus_audit_worker"
+        for t in bg_tasks
+    ):
+        app.state.audit_task = None
+    else:
+        from src.gateway.governance.consensus import _background_audit_worker
+
+        audit_task = asyncio.create_task(_background_audit_worker())
+        app.state.audit_task = audit_task
 
     # 7. Bind shared Redis client for GCRA rate limiting (A4)
     rl_redis = None
     try:
-        rl_redis = build_rate_limit_redis_from_env()
-        app.state.rate_limit_redis = rl_redis
-        get_shared_rate_limiter().bind_redis(rl_redis)
-    except Exception as rl_exc:
-        logger.warning(
-            "⚠️ Rate-limit Redis client init failed (using local fallback): %s", rl_exc
-        )
-
-    from contextlib import AsyncExitStack, nullcontext
-
-    session_mgr = getattr(mcp, "session_manager", None)
-    run_fn = getattr(session_mgr, "run", None) if session_mgr is not None else None
-    async with AsyncExitStack() as mcp_stack:
-        if callable(run_fn):
-            if (
-                session_mgr is not None
-                and getattr(session_mgr, "_has_started", False)
-                and getattr(session_mgr, "_task_group", None) is None
-            ):
-                session_mgr._has_started = False
-            ctx = run_fn()
-            if hasattr(ctx, "__aenter__"):
-                await mcp_stack.enter_async_context(ctx)
-        else:
-            await mcp_stack.enter_async_context(nullcontext())
-        yield
-
-    # Shutdown
-    logger.info("🛑 CAGE MCP Tool Server Shutting Down...")
-    running_audit_task = getattr(app.state, "audit_task", None)
-    if running_audit_task is not None:
-        running_audit_task.cancel()
         try:
-            await running_audit_task
-        except asyncio.CancelledError:
-            pass
-    if rl_redis is not None and hasattr(rl_redis, "aclose"):
-        try:
-            await rl_redis.aclose()
-        except Exception as rl_close_exc:
-            logger.debug("Rate-limit Redis close error: %s", rl_close_exc)
-    await governor.components.opa.close()
+            rl_redis = build_rate_limit_redis_from_env()
+            app.state.rate_limit_redis = rl_redis
+            get_shared_rate_limiter().bind_redis(rl_redis)
+        except Exception as rl_exc:
+            logger.warning(
+                "⚠️ Rate-limit Redis client init failed (using local fallback): %s",
+                rl_exc,
+            )
+
+        from contextlib import AsyncExitStack, nullcontext
+
+        session_mgr = getattr(mcp, "session_manager", None)
+        run_fn = getattr(session_mgr, "run", None) if session_mgr is not None else None
+        async with AsyncExitStack() as mcp_stack:
+            if callable(run_fn):
+                if (
+                    session_mgr is not None
+                    and getattr(session_mgr, "_has_started", False)
+                    and getattr(session_mgr, "_task_group", None) is None
+                ):
+                    session_mgr._has_started = False
+                ctx = run_fn()
+                if hasattr(ctx, "__aenter__"):
+                    await mcp_stack.enter_async_context(ctx)
+            else:
+                await mcp_stack.enter_async_context(nullcontext())
+            yield
+    finally:
+        # Shutdown
+        logger.info("🛑 CAGE MCP Tool Server Shutting Down...")
+        for bg_task in getattr(app.state, "background_tasks", ()) or ():
+            bg_task.cancel()
+            try:
+                await bg_task
+            except asyncio.CancelledError:
+                pass
+        app.state.background_tasks = []
+        running_audit_task = getattr(app.state, "audit_task", None)
+        if running_audit_task is not None:
+            running_audit_task.cancel()
+            try:
+                await running_audit_task
+            except asyncio.CancelledError:
+                pass
+        app.state.audit_task = None
+        if rl_redis is not None and hasattr(rl_redis, "aclose"):
+            try:
+                await rl_redis.aclose()
+            except Exception as rl_close_exc:
+                logger.debug("Rate-limit Redis close error: %s", rl_close_exc)
+        await governor.components.opa.close()
 
 
 # ---------------------------------------------------------------------------

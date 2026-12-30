@@ -142,18 +142,62 @@ return 1
 """
 
 # KEYS[1] = record key; ARGV = target_status ('EXECUTED' or 'BLOCKED'), outcome.
-# Transitions only when current status is 'UNKNOWN'.
+# Transitions 'UNKNOWN' -> ARGV[1] (stamping reconciled_from_unknown=true),
+# or confirms idempotency when already reconciled to the same target_status.
+# Returns:
+#   1  : transitioned UNKNOWN -> target_status
+#   2  : already reconciled to target_status (reconciled_from_unknown == true)
+#   0  : key not found / expired
+#  -2  : conflict (already EXECUTED, not idempotently reconciled to target_status)
+#  -3  : conflict (already BLOCKED, not idempotently reconciled to target_status)
+#  -1  : corrupt record or non-UNKNOWN / IN_FLIGHT state
 _RESOLVE_UNKNOWN_LUA = """
 local raw = redis.call('GET', KEYS[1])
 if not raw then return 0 end
 local ok, record = pcall(cjson.decode, raw)
 if (not ok) or type(record) ~= 'table' then return -1 end
-if record['status'] ~= 'UNKNOWN' then return -1 end
-record['status'] = ARGV[1]
-record['outcome'] = ARGV[2]
-redis.call('SET', KEYS[1], cjson.encode(record), 'KEEPTTL')
-return 1
+local cur = record['status']
+if cur == 'UNKNOWN' then
+    record['status'] = ARGV[1]
+    record['outcome'] = ARGV[2]
+    record['reconciled_from_unknown'] = true
+    redis.call('SET', KEYS[1], cjson.encode(record), 'KEEPTTL')
+    return 1
+end
+if cur == ARGV[1] and record['reconciled_from_unknown'] == true then
+    return 2
+end
+if cur == 'EXECUTED' then return -2 end
+if cur == 'BLOCKED' then return -3 end
+return -1
 """
+
+
+class ResolveUnknownStatus(str, Enum):
+    """Outcome of attempting to transition an ``UNKNOWN`` ledger record."""
+
+    RESOLVED = "RESOLVED"
+    ALREADY_RESOLVED = "ALREADY_RESOLVED"
+    CONFLICT = "CONFLICT"
+    NOT_FOUND = "NOT_FOUND"
+    UNAVAILABLE = "UNAVAILABLE"
+
+
+@dataclass(frozen=True)
+class ResolveUnknownResult:
+    """Structured result from :meth:`ExecutionLedger.resolve_unknown_result`."""
+
+    status: ResolveUnknownStatus
+    recorded_status: ExecutionStatus | None = None
+    detail: str = ""
+
+    @property
+    def ok(self) -> bool:
+        """True when the ledger now agrees with the reconciled terminal status."""
+        return self.status in (
+            ResolveUnknownStatus.RESOLVED,
+            ResolveUnknownStatus.ALREADY_RESOLVED,
+        )
 
 
 class ExecutionStatus(str, Enum):
@@ -193,6 +237,7 @@ class Duplicate:
     key: str
     status: ExecutionStatus
     outcome: str | None
+    reconciled_from_unknown: bool = False
 
 
 # ── Attempt state: what the current committing run has dispatched ──────────
@@ -615,9 +660,10 @@ class _LocalRecord:
     status: ExecutionStatus
     outcome: str | None
     expires_at: float
+    reconciled_from_unknown: bool = False
 
 
-def _decode_record(raw: Any) -> tuple[str | None, ExecutionStatus, str | None]:
+def _decode_record(raw: Any) -> tuple[str | None, ExecutionStatus, str | None, bool]:
     """Parse a stored record; an unreadable one reads as ``UNKNOWN`` (fail closed)."""
     try:
         text = raw.decode() if isinstance(raw, bytes) else str(raw)
@@ -625,12 +671,14 @@ def _decode_record(raw: Any) -> tuple[str | None, ExecutionStatus, str | None]:
         status = ExecutionStatus(record["status"])
         token = record.get("token")
         outcome = record.get("outcome")
+        reconciled_from_unknown = record.get("reconciled_from_unknown") is True
     except (ValueError, KeyError, TypeError, AttributeError):
-        return None, ExecutionStatus.UNKNOWN, None
+        return None, ExecutionStatus.UNKNOWN, None, False
     return (
         token if isinstance(token, str) else None,
         status,
         outcome if isinstance(outcome, str) else None,
+        reconciled_from_unknown,
     )
 
 
@@ -728,7 +776,7 @@ class ExecutionLedger:
                 raw = await redis.get(key)
                 if raw is None:  # expired between SET NX and GET
                     continue
-                owner, status, outcome = _decode_record(raw)
+                owner, status, outcome, reconciled_from_unknown = _decode_record(raw)
                 if owner == token:  # an earlier write of this attempt landed
                     return _bind_claim_to_attempt(
                         Claim(key, token),
@@ -740,7 +788,12 @@ class ExecutionLedger:
                     or status is not ExecutionStatus.BLOCKED
                     or owner is None
                 ):
-                    return Duplicate(key, status, outcome)
+                    return Duplicate(
+                        key,
+                        status,
+                        outcome,
+                        reconciled_from_unknown=reconciled_from_unknown,
+                    )
                 reclaimed = await redis.eval(
                     _RECLAIM_BLOCKED_LUA, 1, key, owner, record, self._ttl_seconds
                 )
@@ -889,7 +942,7 @@ class ExecutionLedger:
             return released
         return False
 
-    async def resolve_unknown(
+    async def resolve_unknown_result(
         self,
         action: str,
         caller_identity: str,
@@ -897,8 +950,8 @@ class ExecutionLedger:
         *,
         status: ExecutionStatus,
         outcome: str,
-    ) -> bool:
-        """Transition an ``UNKNOWN`` ledger record to ``EXECUTED`` or ``BLOCKED`` after reconciliation."""
+    ) -> ResolveUnknownResult:
+        """Transition an ``UNKNOWN`` ledger record and return structured resolution status."""
         if status not in (ExecutionStatus.EXECUTED, ExecutionStatus.BLOCKED):
             raise ValueError(
                 f"resolve_unknown requires EXECUTED or BLOCKED, got {status!r}"
@@ -912,27 +965,93 @@ class ExecutionLedger:
                 key,
                 exc,
             )
-            return False
+            return ResolveUnknownResult(
+                status=ResolveUnknownStatus.UNAVAILABLE,
+                detail=str(exc),
+            )
         if redis is None:
-            return self._resolve_unknown_local(key, status, outcome)
+            return self._resolve_unknown_local_result(key, status, outcome)
+        last_exc: Exception | None = None
         for _ in range(_REDIS_ATTEMPTS):
             try:
-                result = await redis.eval(
+                raw_code = await redis.eval(
                     _RESOLVE_UNKNOWN_LUA,
                     1,
                     key,
                     status.value,
                     outcome,
                 )
+                code = int(raw_code)
             except Exception as exc:
+                last_exc = exc
                 logger.warning(
                     "execution ledger unknown resolution retry failed for %s: %s",
                     key,
                     exc,
                 )
                 continue
-            return int(result) == 1
-        return False
+            if code == 1:
+                return ResolveUnknownResult(
+                    status=ResolveUnknownStatus.RESOLVED,
+                    recorded_status=status,
+                )
+            if code == 2:
+                return ResolveUnknownResult(
+                    status=ResolveUnknownStatus.ALREADY_RESOLVED,
+                    recorded_status=status,
+                )
+            if code == 0:
+                return ResolveUnknownResult(
+                    status=ResolveUnknownStatus.NOT_FOUND,
+                    detail="execution ledger record not found or expired",
+                )
+            if code == -2:
+                return ResolveUnknownResult(
+                    status=ResolveUnknownStatus.CONFLICT,
+                    recorded_status=ExecutionStatus.EXECUTED,
+                    detail=(
+                        f"ledger holds EXECUTED while reconciler resolved {status.value}"
+                    ),
+                )
+            if code == -3:
+                return ResolveUnknownResult(
+                    status=ResolveUnknownStatus.CONFLICT,
+                    recorded_status=ExecutionStatus.BLOCKED,
+                    detail=(
+                        f"ledger holds BLOCKED while reconciler resolved {status.value}"
+                    ),
+                )
+            return ResolveUnknownResult(
+                status=ResolveUnknownStatus.UNAVAILABLE,
+                detail=f"ledger record could not be resolved (lua code {code})",
+            )
+        return ResolveUnknownResult(
+            status=ResolveUnknownStatus.UNAVAILABLE,
+            detail=(
+                f"execution ledger Redis eval failed: {last_exc}"
+                if last_exc is not None
+                else "execution ledger resolution failed"
+            ),
+        )
+
+    async def resolve_unknown(
+        self,
+        action: str,
+        caller_identity: str,
+        idempotency_key: str,
+        *,
+        status: ExecutionStatus,
+        outcome: str,
+    ) -> bool:
+        """Transition an ``UNKNOWN`` ledger record to ``EXECUTED`` or ``BLOCKED`` after reconciliation."""
+        result = await self.resolve_unknown_result(
+            action,
+            caller_identity,
+            idempotency_key,
+            status=status,
+            outcome=outcome,
+        )
+        return result.ok
 
     async def _raw_redis(self) -> Any | None:
         """The raw async client behind ``redis_client`` (None when unconfigured)."""
@@ -960,7 +1079,12 @@ class ExecutionLedger:
                 and existing.expires_at > now
                 and not (reclaim_blocked and existing.status is ExecutionStatus.BLOCKED)
             ):
-                return Duplicate(key, existing.status, existing.outcome)
+                return Duplicate(
+                    key,
+                    existing.status,
+                    existing.outcome,
+                    reconciled_from_unknown=existing.reconciled_from_unknown,
+                )
             self._local[key] = _LocalRecord(
                 token=token,
                 status=ExecutionStatus.IN_FLIGHT,
@@ -1002,16 +1126,50 @@ class ExecutionLedger:
             del self._local[claim.key]
         return True
 
+    def _resolve_unknown_local_result(
+        self, key: str, status: ExecutionStatus, outcome: str
+    ) -> ResolveUnknownResult:
+        now = time.monotonic()
+        with self._local_lock:
+            record = self._local.get(key)
+            if record is None or record.expires_at <= now:
+                return ResolveUnknownResult(
+                    status=ResolveUnknownStatus.NOT_FOUND,
+                    detail="execution ledger record not found or expired",
+                )
+            if record.status is ExecutionStatus.UNKNOWN:
+                record.status = status
+                record.outcome = outcome
+                record.reconciled_from_unknown = True
+                return ResolveUnknownResult(
+                    status=ResolveUnknownStatus.RESOLVED,
+                    recorded_status=status,
+                )
+            if record.status is status and record.reconciled_from_unknown:
+                return ResolveUnknownResult(
+                    status=ResolveUnknownStatus.ALREADY_RESOLVED,
+                    recorded_status=record.status,
+                )
+            if record.status in (ExecutionStatus.EXECUTED, ExecutionStatus.BLOCKED):
+                return ResolveUnknownResult(
+                    status=ResolveUnknownStatus.CONFLICT,
+                    recorded_status=record.status,
+                    detail=(
+                        f"ledger holds {record.status.value} "
+                        f"(reconciled_from_unknown={record.reconciled_from_unknown}) "
+                        f"while reconciler resolved {status.value}"
+                    ),
+                )
+            return ResolveUnknownResult(
+                status=ResolveUnknownStatus.UNAVAILABLE,
+                recorded_status=record.status,
+                detail=f"ledger record in non-UNKNOWN state {record.status.value}",
+            )
+
     def _resolve_unknown_local(
         self, key: str, status: ExecutionStatus, outcome: str
     ) -> bool:
-        with self._local_lock:
-            record = self._local.get(key)
-            if record is None or record.status is not ExecutionStatus.UNKNOWN:
-                return False
-            record.status = status
-            record.outcome = outcome
-        return True
+        return self._resolve_unknown_local_result(key, status, outcome).ok
 
 
 _ACTIVE_EXECUTION_LEDGER: ExecutionLedger | None = None

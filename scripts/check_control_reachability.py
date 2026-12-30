@@ -210,6 +210,9 @@ AMBIGUOUS_METHOD_NAMES = frozenset(
 )
 
 
+FAILING_STATUSES = ("UNREACHABLE", "DEAD_ISLAND", "PARTIAL_ENTRYPOINT")
+
+
 @dataclass(frozen=True)
 class FuncDef:
     symbol_id: str  # relpath::qualname
@@ -236,18 +239,21 @@ class CallSite:
         str | None
     )  # attribute receiver name if known (e.g. "BoundingContractEnforcer")
     kind: str  # "call" or "ref"
+    registration_kind: str | None = None
 
 
 @dataclass
 class SymbolResult:
     symbol: str
     source: str  # "manifest:<id>" or "poam:<row_id>"
-    status: str  # "REACHABLE" | "UNREACHABLE" | "DEAD_ISLAND" | "FRAMEWORK_ENTRYPOINT" | "SKIPPED_ABSTRACT" | "UNRESOLVED"
+    status: str  # "REACHABLE" | "UNREACHABLE" | "DEAD_ISLAND" | "PARTIAL_ENTRYPOINT" | "FRAMEWORK_ENTRYPOINT" | "SKIPPED_ABSTRACT" | "UNRESOLVED"
     definitions: list[str] = field(default_factory=list)
     direct_callers: list[str] = field(default_factory=list)
     external_callers: list[str] = field(default_factory=list)
     live_callers: list[str] = field(default_factory=list)
     dead_chain_callers: list[str] = field(default_factory=list)
+    covered_entrypoints: list[str] = field(default_factory=list)
+    missing_entrypoints: list[str] = field(default_factory=list)
     note: str = ""
 
 
@@ -364,6 +370,138 @@ def _is_all_assignment(node: ast.AST) -> bool:
     return False
 
 
+def _call_tail(fn: ast.expr, import_aliases: dict[str, str]) -> str:
+    if isinstance(fn, ast.Name):
+        return import_aliases.get(fn.id, fn.id)
+    if isinstance(fn, ast.Attribute):
+        return fn.attr
+    return ""
+
+
+def _infer_cls_from_expr(expr: ast.expr, import_aliases: dict[str, str]) -> str | None:
+    """Infer an uppercase class name from ``Cls(...)`` or ``Cls.factory(...)``."""
+    if not isinstance(expr, ast.Call):
+        return None
+    fn = expr.func
+    if isinstance(fn, ast.Name):
+        resolved = import_aliases.get(fn.id, fn.id)
+        return resolved if resolved and resolved[0].isupper() else None
+    if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name):
+        resolved = import_aliases.get(fn.value.id, fn.value.id)
+        return resolved if resolved and resolved[0].isupper() else None
+    return None
+
+
+def _mark_deferred_root_expr(expr: ast.expr, out: set[int]) -> None:
+    """Record AST node IDs representing deferred callables/factories (not eager args)."""
+    if isinstance(expr, ast.Call):
+        out.add(id(expr))
+        out.add(id(expr.func))
+        return
+    if isinstance(expr, (ast.Name, ast.Attribute)):
+        out.add(id(expr))
+        return
+    if isinstance(expr, ast.Lambda):
+        _mark_deferred_root_expr(expr.body, out)
+
+
+def _iter_scope_nodes(stmts: list[ast.stmt]) -> list[ast.AST]:
+    """Walk AST nodes inside ``stmts`` without descending into nested defs/classes."""
+    collected: list[ast.AST] = []
+    stack: list[ast.AST] = list(stmts)
+    while stack:
+        cur = stack.pop()
+        collected.append(cur)
+        if isinstance(cur, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        stack.extend(ast.iter_child_nodes(cur))
+    return collected
+
+
+def _collect_deferred_reg_expr_ids(
+    stmts: list[ast.stmt], import_aliases: dict[str, str]
+) -> tuple[set[int], bool]:
+    """Identify deferred ``background_tasks`` registrations within one function body."""
+    deferred: set[int] = set()
+    triggers_bg = False
+    nodes = _iter_scope_nodes(stmts)
+    bg_dict_vars: set[str] = set()
+
+    for cur in nodes:
+        if not isinstance(cur, ast.Call):
+            continue
+        tail = _call_tail(cur.func, import_aliases)
+        if tail == "register_background_task":
+            triggers_bg = True
+            worker_arg = (
+                cur.args[1]
+                if len(cur.args) >= 2
+                else next(
+                    (kw.value for kw in cur.keywords if kw.arg == "coro_factory"), None
+                )
+            )
+            if worker_arg is not None:
+                _mark_deferred_root_expr(worker_arg, deferred)
+        elif tail == "PluginContribution":
+            bg_arg = next(
+                (kw.value for kw in cur.keywords if kw.arg == "background_tasks"), None
+            )
+            if bg_arg is not None:
+                triggers_bg = True
+                if isinstance(bg_arg, ast.Dict):
+                    for v in bg_arg.values:
+                        _mark_deferred_root_expr(v, deferred)
+                elif isinstance(bg_arg, ast.Name):
+                    bg_dict_vars.add(bg_arg.id)
+                else:
+                    _mark_deferred_root_expr(bg_arg, deferred)
+
+    if bg_dict_vars:
+        for cur in nodes:
+            if isinstance(cur, ast.Assign):
+                for tgt in cur.targets:
+                    if isinstance(tgt, ast.Name) and tgt.id in bg_dict_vars:
+                        if isinstance(cur.value, ast.Dict):
+                            for v in cur.value.values:
+                                _mark_deferred_root_expr(v, deferred)
+                        else:
+                            _mark_deferred_root_expr(cur.value, deferred)
+                    elif (
+                        isinstance(tgt, ast.Subscript)
+                        and isinstance(tgt.value, ast.Name)
+                        and tgt.value.id in bg_dict_vars
+                    ):
+                        _mark_deferred_root_expr(cur.value, deferred)
+            elif (
+                isinstance(cur, ast.AnnAssign)
+                and isinstance(cur.target, ast.Name)
+                and cur.target.id in bg_dict_vars
+                and cur.value is not None
+            ):
+                if isinstance(cur.value, ast.Dict):
+                    for v in cur.value.values:
+                        _mark_deferred_root_expr(v, deferred)
+                else:
+                    _mark_deferred_root_expr(cur.value, deferred)
+            elif (
+                isinstance(cur, ast.Call)
+                and isinstance(cur.func, ast.Attribute)
+                and isinstance(cur.func.value, ast.Name)
+                and cur.func.value.id in bg_dict_vars
+                and cur.func.attr == "update"
+            ):
+                for arg in cur.args:
+                    if isinstance(arg, ast.Dict):
+                        for v in arg.values:
+                            _mark_deferred_root_expr(v, deferred)
+                    else:
+                        _mark_deferred_root_expr(arg, deferred)
+                for kw in cur.keywords:
+                    _mark_deferred_root_expr(kw.value, deferred)
+
+    return deferred, triggers_bg
+
+
 class _FileIndexer(ast.NodeVisitor):
     """Collect concrete FunctionDefs and non-self call/value references in one file."""
 
@@ -371,8 +509,13 @@ class _FileIndexer(ast.NodeVisitor):
         self.relpath = relpath
         self.defs: list[FuncDef] = []
         self.sites: list[CallSite] = []
+        self.import_sources: dict[str, tuple[str, str]] = {}
+        self.server_lifespan_refs: list[tuple[str, str | None]] = []
+        self.bg_registrar_callers: set[str] = set()
         self._class_stack: list[tuple[str, bool]] = []
         self._fn_stack: list[str] = []
+        self._local_types_stack: list[dict[str, str]] = []
+        self._deferred_ids_stack: list[set[int]] = []
         self._in_annotation_depth = 0
         self._in_all_depth = 0
         self._call_func_ids: set[int] = set()
@@ -384,6 +527,32 @@ class _FileIndexer(ast.NodeVisitor):
     def _current_caller(self) -> str | None:
         return self._fn_stack[-1] if self._fn_stack else None
 
+    def _is_deferred(self, node: ast.AST) -> str | None:
+        if self._deferred_ids_stack and id(node) in self._deferred_ids_stack[-1]:
+            return "background_tasks"
+        return None
+
+    def _resolve_qualifier(self, value: ast.expr) -> str | None:
+        if not isinstance(value, ast.Name):
+            return None
+        name = value.id
+        if self._local_types_stack and name in self._local_types_stack[-1]:
+            return self._local_types_stack[-1][name]
+        return name
+
+    def _update_local_type(self, name: str, value: ast.expr | None) -> None:
+        if not self._local_types_stack:
+            return
+        inferred = (
+            _infer_cls_from_expr(value, self._import_aliases)
+            if value is not None
+            else None
+        )
+        if inferred is not None:
+            self._local_types_stack[-1][name] = inferred
+        else:
+            self._local_types_stack[-1].pop(name, None)
+
     def _visit_fn(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         class_name = self._class_stack[-1][0] if self._class_stack else None
         in_proto = self._class_stack[-1][1] if self._class_stack else False
@@ -392,6 +561,8 @@ class _FileIndexer(ast.NodeVisitor):
         decs = tuple(_decorator_tail(d) for d in node.decorator_list)
         is_fw = any(d in FRAMEWORK_DECORATOR_ATTRS for d in decs)
         is_stub = _body_is_abstract_or_stub(node)
+        if node.name == "register_background_task":
+            self.bg_registrar_callers.add(symbol_id)
         self.defs.append(
             FuncDef(
                 symbol_id=symbol_id,
@@ -414,11 +585,15 @@ class _FileIndexer(ast.NodeVisitor):
         for d in node.decorator_list:
             self.visit(d)
         self._fn_stack.append(symbol_id)
+        self._local_types_stack.append({})
+        self._deferred_ids_stack.append(set())
         for d in node.args.defaults:
             self.visit(d)
         for kw_d in node.args.kw_defaults:
             if kw_d is not None:
                 self.visit(kw_d)
+        self._deferred_ids_stack.pop()
+        self._local_types_stack.pop()
         self._fn_stack.pop()
         # Skip visiting annotations entirely (type hints aren't calls).
         self._in_annotation_depth += 1
@@ -435,7 +610,15 @@ class _FileIndexer(ast.NodeVisitor):
             self.visit(node.returns)
         self._in_annotation_depth -= 1
 
+        deferred_ids, triggers_bg = _collect_deferred_reg_expr_ids(
+            node.body, self._import_aliases
+        )
+        if triggers_bg:
+            self.bg_registrar_callers.add(symbol_id)
+
         self._fn_stack.append(symbol_id)
+        self._local_types_stack.append({})
+        self._deferred_ids_stack.append(deferred_ids)
         for stmt in node.body:
             # Skip module/function docstring constants.
             if (
@@ -445,6 +628,8 @@ class _FileIndexer(ast.NodeVisitor):
             ):
                 continue
             self.visit(stmt)
+        self._deferred_ids_stack.pop()
+        self._local_types_stack.pop()
         self._fn_stack.pop()
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
@@ -476,11 +661,16 @@ class _FileIndexer(ast.NodeVisitor):
         self.visit(node.annotation)
         self._in_annotation_depth -= 1
         if node.value is not None:
+            if isinstance(node.target, ast.Name):
+                self._update_local_type(node.target.id, node.value)
             self.visit(node.value)
 
     def visit_Assign(self, node: ast.Assign) -> None:
         if _is_all_assignment(node):
             return
+        for tgt in node.targets:
+            if isinstance(tgt, ast.Name):
+                self._update_local_type(tgt.id, node.value)
         self.generic_visit(node)
 
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
@@ -495,6 +685,8 @@ class _FileIndexer(ast.NodeVisitor):
         for alias in node.names:
             if alias.name == "*":
                 continue
+            if node.module and node.level == 0:
+                self.import_sources[alias.name] = (node.module, alias.name)
             if alias.asname and alias.asname != alias.name:
                 self._import_aliases[alias.asname] = alias.name
         return
@@ -502,21 +694,52 @@ class _FileIndexer(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         if self._in_annotation_depth == 0:
             fn = node.func
+            reg_kind = self._is_deferred(node) or self._is_deferred(fn)
             if isinstance(fn, ast.Name):
                 self._call_func_ids.add(id(fn))
+                resolved = self._resolve_alias(fn.id)
+                if resolved in ("FastAPI", "Starlette"):
+                    for kw in node.keywords:
+                        if kw.arg == "lifespan":
+                            if isinstance(kw.value, ast.Name):
+                                self.server_lifespan_refs.append(
+                                    (self._resolve_alias(kw.value.id), None)
+                                )
+                            elif isinstance(kw.value, ast.Attribute):
+                                self.server_lifespan_refs.append(
+                                    (
+                                        kw.value.attr,
+                                        self._resolve_qualifier(kw.value.value),
+                                    )
+                                )
                 self.sites.append(
                     CallSite(
                         relpath=self.relpath,
                         line=node.lineno,
                         caller_id=self._current_caller(),
-                        target_name=self._resolve_alias(fn.id),
+                        target_name=resolved,
                         qualifier=None,
                         kind="call",
+                        registration_kind=reg_kind,
                     )
                 )
             elif isinstance(fn, ast.Attribute):
                 self._call_func_ids.add(id(fn))
-                qual = fn.value.id if isinstance(fn.value, ast.Name) else None
+                qual = self._resolve_qualifier(fn.value)
+                if fn.attr in ("FastAPI", "Starlette"):
+                    for kw in node.keywords:
+                        if kw.arg == "lifespan":
+                            if isinstance(kw.value, ast.Name):
+                                self.server_lifespan_refs.append(
+                                    (self._resolve_alias(kw.value.id), None)
+                                )
+                            elif isinstance(kw.value, ast.Attribute):
+                                self.server_lifespan_refs.append(
+                                    (
+                                        kw.value.attr,
+                                        self._resolve_qualifier(kw.value.value),
+                                    )
+                                )
                 self.sites.append(
                     CallSite(
                         relpath=self.relpath,
@@ -525,6 +748,7 @@ class _FileIndexer(ast.NodeVisitor):
                         target_name=fn.attr,
                         qualifier=qual,
                         kind="call",
+                        registration_kind=reg_kind,
                     )
                 )
         self.generic_visit(node)
@@ -543,6 +767,7 @@ class _FileIndexer(ast.NodeVisitor):
                     target_name=self._resolve_alias(node.id),
                     qualifier=None,
                     kind="ref",
+                    registration_kind=self._is_deferred(node),
                 )
             )
 
@@ -552,7 +777,7 @@ class _FileIndexer(ast.NodeVisitor):
             and isinstance(node.ctx, ast.Load)
             and id(node) not in self._call_func_ids
         ):
-            qual = node.value.id if isinstance(node.value, ast.Name) else None
+            qual = self._resolve_qualifier(node.value)
             self.sites.append(
                 CallSite(
                     relpath=self.relpath,
@@ -561,9 +786,22 @@ class _FileIndexer(ast.NodeVisitor):
                     target_name=node.attr,
                     qualifier=qual,
                     kind="ref",
+                    registration_kind=self._is_deferred(node),
                 )
             )
         self.generic_visit(node)
+
+
+@dataclass(frozen=True)
+class _BgDispatchState:
+    start_all_live: bool
+    activating: tuple[str, ...]
+    covered: tuple[str, ...]
+    missing: tuple[str, ...]
+
+    @property
+    def ok(self) -> bool:
+        return self.start_all_live and not self.missing
 
 
 class ShippingCallGraph:
@@ -574,7 +812,12 @@ class ShippingCallGraph:
         self.defs_by_id: dict[str, FuncDef] = {}
         self.defs_by_name: dict[str, list[FuncDef]] = defaultdict(list)
         self.defs_by_qual: dict[str, list[FuncDef]] = defaultdict(list)
+        self.defs_by_relpath: dict[str, list[FuncDef]] = defaultdict(list)
         self.sites_by_name: dict[str, list[CallSite]] = defaultdict(list)
+        self.sites_by_caller: dict[str | None, list[CallSite]] = defaultdict(list)
+        self.file_imports: dict[str, dict[str, tuple[str, str]]] = {}
+        self.bg_registrar_callers: set[str] = set()
+        raw_lifespan_refs: list[tuple[str, str, str | None]] = []
         self.files_indexed = 0
         self.parse_errors: list[str] = []
 
@@ -590,12 +833,169 @@ class ShippingCallGraph:
             self.files_indexed += 1
             idx = _FileIndexer(rel)
             idx.visit(tree)
+            self.file_imports[rel] = idx.import_sources
+            self.bg_registrar_callers.update(idx.bg_registrar_callers)
+            for name, qual in idx.server_lifespan_refs:
+                raw_lifespan_refs.append((rel, name, qual))
             for d in idx.defs:
                 self.defs_by_id[d.symbol_id] = d
                 self.defs_by_name[d.name].append(d)
                 self.defs_by_qual[d.qualname].append(d)
+                self.defs_by_relpath[d.relpath].append(d)
             for s in idx.sites:
                 self.sites_by_name[s.target_name].append(s)
+                self.sites_by_caller[s.caller_id].append(s)
+
+        self.server_lifespans: list[FuncDef] = []
+        seen_ep: set[str] = set()
+        for rel, name, qual in raw_lifespan_refs:
+            for fd in self._resolve_ref_in_file(rel, name, qual):
+                if (
+                    fd.symbol_id not in seen_ep
+                    and not fd.is_protocol_or_abc
+                    and not fd.is_abstract_or_stub
+                ):
+                    seen_ep.add(fd.symbol_id)
+                    self.server_lifespans.append(fd)
+        self._bg_dispatch_cache: _BgDispatchState | None = None
+
+    def _module_defs(self, mod_path: str, name: str) -> list[FuncDef]:
+        rel_mod = mod_path.replace(".", "/")
+        candidates = (
+            f"{rel_mod}.py",
+            f"{rel_mod}/__init__.py",
+            f"src/{rel_mod}.py",
+            f"src/{rel_mod}/__init__.py",
+        )
+        for cand in candidates:
+            if cand in self.defs_by_relpath:
+                matches = [d for d in self.defs_by_relpath[cand] if d.name == name]
+                if matches:
+                    return matches
+        return []
+
+    def _resolve_ref_in_file(
+        self, relpath: str, name: str, qual: str | None
+    ) -> list[FuncDef]:
+        if qual is None:
+            same = self.defs_by_id.get(f"{relpath}::{name}")
+            if same is not None:
+                return [same]
+        imp = self.file_imports.get(relpath, {}).get(name)
+        if imp is not None:
+            mod_defs = self._module_defs(imp[0], imp[1])
+            if mod_defs:
+                return mod_defs
+        matches = self.defs_by_name.get(name, [])
+        if qual and qual[0].isupper():
+            filtered = [d for d in matches if d.class_name == qual]
+            if filtered:
+                return filtered
+        if qual is not None or name in AMBIGUOUS_METHOD_NAMES:
+            return []
+        return matches
+
+    def _resolve_callee_defs(
+        self, caller_relpath: str, site: CallSite
+    ) -> list[FuncDef]:
+        imp = self.file_imports.get(caller_relpath, {}).get(site.target_name)
+        if imp is not None and site.qualifier is None:
+            mod_defs = self._module_defs(imp[0], imp[1])
+            if mod_defs:
+                return mod_defs
+        if site.qualifier is None:
+            same = self.defs_by_id.get(f"{caller_relpath}::{site.target_name}")
+            if same is not None:
+                return [same]
+        candidates = self.defs_by_name.get(site.target_name, [])
+        if not candidates:
+            return []
+        if site.qualifier and site.qualifier[0].isupper():
+            return [d for d in candidates if d.class_name == site.qualifier]
+        if site.target_name in AMBIGUOUS_METHOD_NAMES and any(
+            d.is_method for d in candidates
+        ):
+            return []
+        if site.kind == "ref" and site.qualifier is None:
+            return [d for d in candidates if not d.is_method]
+        return candidates
+
+    def _forward_reachable(self, entry_id: str) -> set[str]:
+        visited: set[str] = {entry_id}
+        queue: list[str] = [entry_id]
+        while queue:
+            cur_id = queue.pop(0)
+            cur_fd = self.defs_by_id.get(cur_id)
+            if cur_fd is None:
+                continue
+            for site in self.sites_by_caller.get(cur_id, []):
+                if site.registration_kind is not None:
+                    continue
+                for callee in self._resolve_callee_defs(cur_fd.relpath, site):
+                    if callee.symbol_id not in visited:
+                        visited.add(callee.symbol_id)
+                        queue.append(callee.symbol_id)
+        return visited
+
+    def _background_task_dispatch_state(self) -> _BgDispatchState:
+        if self._bg_dispatch_cache is not None:
+            return self._bg_dispatch_cache
+        reg_files = {
+            d.relpath
+            for d in self.defs_by_name.get("register_background_task", [])
+            if not (d.is_protocol_or_abc or d.is_abstract_or_stub)
+        }
+        start_defs = [
+            d
+            for d in self.defs_by_name.get("start_all", [])
+            if not (d.is_protocol_or_abc or d.is_abstract_or_stub)
+        ]
+        if reg_files:
+            preferred = [d for d in start_defs if d.relpath in reg_files]
+            if preferred:
+                start_defs = preferred
+        start_ids = {d.symbol_id for d in start_defs}
+
+        start_all_live = False
+        for sd in start_defs:
+            if sd.is_framework_entrypoint and "action" not in sd.decorators:
+                start_all_live = True
+                break
+            for s in self._matching_sites(sd):
+                if s.registration_kind is not None:
+                    continue
+                if s.caller_id is None:
+                    start_all_live = True
+                    break
+                live, _ = self._is_caller_live(
+                    s.caller_id, {sd.symbol_id}, allow_reg=False
+                )
+                if live:
+                    start_all_live = True
+                    break
+            if start_all_live:
+                break
+
+        activating: list[str] = []
+        covered: list[str] = []
+        missing: list[str] = []
+        for ep in sorted(self.server_lifespans, key=lambda d: d.symbol_id):
+            reach = self._forward_reachable(ep.symbol_id)
+            if reach & self.bg_registrar_callers:
+                activating.append(ep.symbol_id)
+                if reach & start_ids:
+                    covered.append(ep.symbol_id)
+                else:
+                    missing.append(ep.symbol_id)
+
+        state = _BgDispatchState(
+            start_all_live=start_all_live,
+            activating=tuple(activating),
+            covered=tuple(covered),
+            missing=tuple(missing),
+        )
+        self._bg_dispatch_cache = state
+        return state
 
     def resolve_defs(self, symbol: str) -> list[FuncDef]:
         """Resolve 'file::qual', 'Class.method', or bare 'func_name'."""
@@ -694,18 +1094,22 @@ class ShippingCallGraph:
             res.note = "Zero non-test, non-self call/ref sites in shipping code"
             return res
 
-        # Check transitive reachability: is at least one caller itself live (module-level,
-        # framework entry point, or transitively reachable from one)?
+        # Check transitive reachability: first via direct (non-deferred) callers;
+        # only if none exist, allow deferred registration edges (e.g. background_tasks)
+        # and verify all activating server entrypoints dispatch start_all().
         visited = set() if _visited is None else set(_visited)
         visited.update(d.symbol_id for d in concrete)
 
         live: list[str] = []
         dead_chain: list[str] = []
         for s in direct_sites:
+            if s.registration_kind is not None:
+                continue
             if s.caller_id is None:
                 live.append(f"{s.relpath}:{s.line} (module-level)")
                 continue
-            if self._is_caller_live(s.caller_id, visited):
+            caller_live, _ = self._is_caller_live(s.caller_id, visited, allow_reg=False)
+            if caller_live:
                 live.append(
                     f"{s.relpath}:{s.line} (in {s.caller_id.split('::', 1)[1]})"
                 )
@@ -714,37 +1118,114 @@ class ShippingCallGraph:
                     f"{s.relpath}:{s.line} (in {s.caller_id.split('::', 1)[1]})"
                 )
 
-        res.live_callers = sorted(set(live))
-        res.dead_chain_callers = sorted(set(dead_chain))
         if live:
+            res.live_callers = sorted(set(live))
+            res.dead_chain_callers = sorted(set(dead_chain))
             res.status = "REACHABLE"
             return res
+
+        hook_live: list[str] = []
+        hook_kinds: set[str] = set()
+        hook_dead: list[str] = list(dead_chain)
+        for s in direct_sites:
+            if s.caller_id is None:
+                if s.registration_kind is not None:
+                    hook_kinds.add(s.registration_kind)
+                    hook_live.append(f"{s.relpath}:{s.line} (module-level)")
+                continue
+            ok, hooks = self._is_caller_live(s.caller_id, visited, allow_reg=True)
+            if s.registration_kind is not None:
+                hooks = hooks | {s.registration_kind}
+            if ok and hooks:
+                hook_kinds.update(hooks)
+                hook_live.append(
+                    f"{s.relpath}:{s.line} (in {s.caller_id.split('::', 1)[1]})"
+                )
+            elif not ok:
+                hook_dead.append(
+                    f"{s.relpath}:{s.line} (in {s.caller_id.split('::', 1)[1]})"
+                )
+
+        if hook_live and "background_tasks" in hook_kinds:
+            bg = self._background_task_dispatch_state()
+            res.covered_entrypoints = list(bg.covered)
+            res.missing_entrypoints = list(bg.missing)
+            if bg.ok:
+                hook_live_set = set(hook_live)
+                res.live_callers = sorted(hook_live_set)
+                res.dead_chain_callers = sorted(set(hook_dead) - hook_live_set)
+                res.status = "REACHABLE"
+                if bg.covered:
+                    res.note = (
+                        f"Dispatched via background_tasks -> start_all() across "
+                        f"{len(bg.covered)} activating server entrypoint(s)"
+                    )
+                return res
+            if bg.missing and bg.covered:
+                res.dead_chain_callers = sorted(
+                    set(
+                        hook_live + [f"{ep} (missing start_all())" for ep in bg.missing]
+                    )
+                )
+                res.status = "PARTIAL_ENTRYPOINT"
+                res.note = (
+                    f"Registered via background_tasks across {len(bg.activating)} "
+                    f"server entrypoints; started in {', '.join(bg.covered)} "
+                    f"but missing start_all() in: {', '.join(bg.missing)}"
+                )
+                return res
+            res.dead_chain_callers = sorted(set(hook_live + hook_dead))
+            res.status = "DEAD_ISLAND"
+            res.note = (
+                f"Registered via background_tasks, but missing start_all() in: "
+                f"{', '.join(bg.missing)}"
+                if bg.missing
+                else "Registered via background_tasks, but start_all() has zero live callers"
+            )
+            return res
+
+        res.dead_chain_callers = sorted(set(dead_chain))
         res.status = "DEAD_ISLAND"
         res.note = "All shipping callers are themselves unreachable (dead call island)"
         return res
 
     def _is_caller_live(
-        self, caller_id: str, visited: set[str], depth: int = 0
-    ) -> bool:
+        self,
+        caller_id: str,
+        visited: set[str],
+        depth: int = 0,
+        *,
+        allow_reg: bool = False,
+    ) -> tuple[bool, frozenset[str]]:
         if depth > 12:
-            return True  # conservatively stop deep recursion
+            return True, frozenset()  # conservatively stop deep recursion
         if caller_id in visited:
-            return False
+            return False, frozenset()
         fd = self.defs_by_id.get(caller_id)
         if fd is None:
-            return True
+            return True, frozenset()
         if fd.is_framework_entrypoint and "action" not in fd.decorators:
-            return True
+            return True, frozenset()
         # Class lifecycle dunders are treated live when the class itself has external refs.
         if fd.name.startswith("__") and fd.name.endswith("__"):
-            return True
+            return True, frozenset()
         visited = visited | {caller_id}
         for s in self._matching_sites(fd):
+            if s.registration_kind is not None and not allow_reg:
+                continue
+            edge_hooks = (
+                frozenset({s.registration_kind})
+                if s.registration_kind is not None
+                else frozenset()
+            )
             if s.caller_id is None:
-                return True
-            if self._is_caller_live(s.caller_id, visited, depth + 1):
-                return True
-        return False
+                return True, edge_hooks
+            sub_live, sub_hooks = self._is_caller_live(
+                s.caller_id, visited, depth + 1, allow_reg=allow_reg
+            )
+            if sub_live:
+                return True, edge_hooks | sub_hooks
+        return False, frozenset()
 
 
 def _extract_poam_closed_symbols(
@@ -847,7 +1328,7 @@ def run_gate(
                 continue
             results.append(r)
 
-    failing = [r for r in results if r.status in ("UNREACHABLE", "DEAD_ISLAND")]
+    failing = [r for r in results if r.status in FAILING_STATUSES]
     return {
         "repo_root": str(repo_root),
         "files_indexed": graph.files_indexed,
@@ -986,7 +1467,7 @@ def _apply_ratchet(
     active_failures: list[dict[str, Any]] = []
     allowlisted_hits: list[dict[str, Any]] = []
     for r in report["results"]:
-        if r["status"] not in ("UNREACHABLE", "DEAD_ISLAND"):
+        if r["status"] not in FAILING_STATUSES:
             continue
         if r["symbol"] in allowlist:
             r["status"] = "ALLOWLISTED"
@@ -1224,7 +1705,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--only-failures",
         action="store_true",
-        help="Show only UNREACHABLE/DEAD_ISLAND entries in text output",
+        help="Show only UNREACHABLE/DEAD_ISLAND/PARTIAL_ENTRYPOINT entries in text output",
     )
     args = parser.parse_args(argv)
 
@@ -1272,12 +1753,12 @@ def main(argv: list[str] | None = None) -> int:
             f"({report.get('allowlisted_count', 0)} allowlisted)."
         )
         for r in report["results"]:
-            if args.only_failures and r["status"] not in ("UNREACHABLE", "DEAD_ISLAND"):
+            if args.only_failures and r["status"] not in FAILING_STATUSES:
                 continue
             print(
                 f"  [{r['status']:20s}] {r['source']:24s} {r['symbol']} — {r['note']}"
             )
-            if r["definitions"] and r["status"] in ("UNREACHABLE", "DEAD_ISLAND"):
+            if r["definitions"] and r["status"] in FAILING_STATUSES:
                 print(f"      def: {', '.join(r['definitions'][:3])}")
             if r["dead_chain_callers"]:
                 print(

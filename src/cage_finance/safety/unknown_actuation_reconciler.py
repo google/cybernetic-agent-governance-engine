@@ -53,6 +53,7 @@ from src.gateway.governance.execution_idempotency import (
     SHARED_CALLER,
     ExecutionLedger,
     ExecutionStatus,
+    ResolveUnknownStatus,
 )
 
 logger = logging.getLogger(__name__)
@@ -74,6 +75,34 @@ class ReconcileUnknownReport:
     settled_reclaimed: tuple[str, ...]
     still_indeterminate: tuple[str, ...]
     aged_unresolved: tuple[UnverifiedUnknownReservation, ...]
+    conflicts: tuple[str, ...] = ()
+    failed_settlements: tuple[str, ...] = ()
+
+
+def _emit_unknown_event(governor_metrics: Any | None, outcome: str) -> None:
+    if governor_metrics is not None and hasattr(
+        governor_metrics, "unknown_actuation_event"
+    ):
+        governor_metrics.unknown_actuation_event(outcome)
+
+
+def _record_aged_if_due(
+    entry: UnverifiedUnknownReservation,
+    *,
+    current_time: float,
+    max_age_seconds: float,
+    aged_unresolved: list[UnverifiedUnknownReservation],
+) -> None:
+    age_s = current_time - entry.confirmed_at
+    if age_s >= max_age_seconds:
+        aged_unresolved.append(entry)
+        logger.error(
+            "[unknown_reconciler] Aged unresolved UNKNOWN actuation tx=%s symbol=%s amount=%.2f age=%.1fs",
+            entry.idempotency_key,
+            entry.symbol,
+            entry.amount_usd,
+            age_s,
+        )
 
 
 async def reconcile_unknown_actuations(
@@ -95,6 +124,8 @@ async def reconcile_unknown_actuations(
     settled_executed: list[str] = []
     settled_reclaimed: list[str] = []
     still_indeterminate: list[str] = []
+    conflicts: list[str] = []
+    failed_settlements: list[str] = []
     aged_unresolved: list[UnverifiedUnknownReservation] = []
 
     for entry in pending:
@@ -112,58 +143,131 @@ async def reconcile_unknown_actuations(
                 detail=f"{type(exc).__name__}: {exc}",
             )
 
-        if lookup.status is BrokerOrderStatus.FILLED:
-            await fiscal_guard.settle_unknown(entry.idempotency_key, executed=True)
-            if execution_ledger is not None:
-                await execution_ledger.resolve_unknown(
+        if lookup.status in (BrokerOrderStatus.FILLED, BrokerOrderStatus.NOT_EXECUTED):
+            executed = lookup.status is BrokerOrderStatus.FILLED
+            target_status = (
+                ExecutionStatus.EXECUTED if executed else ExecutionStatus.BLOCKED
+            )
+            outcome_text = (
+                f"EXECUTED (reconciled): {entry.symbol} x {entry.amount_usd:.2f} "
+                f"({lookup.detail})"
+                if executed
+                else f"BLOCKED (reclaimed): {entry.symbol} x {entry.amount_usd:.2f} "
+                f"({lookup.detail})"
+            )
+
+            # Resolve ExecutionLedger BEFORE settling FiscalLimitGuard so we never
+            # drop fiscal:unverified_unknown or free budget before ledger confirmation.
+            if execution_ledger is None:
+                logger.error(
+                    "[unknown_reconciler] Refusing fiscal settlement for tx=%s without an active ExecutionLedger; keeping reservation pending",
+                    entry.idempotency_key,
+                )
+                failed_settlements.append(entry.idempotency_key)
+                _emit_unknown_event(governor_metrics, "settlement_failed")
+                _record_aged_if_due(
+                    entry,
+                    current_time=current_time,
+                    max_age_seconds=max_age_seconds,
+                    aged_unresolved=aged_unresolved,
+                )
+                continue
+
+            try:
+                ledger_result = await execution_ledger.resolve_unknown_result(
                     action,
                     caller_identity,
                     entry.idempotency_key,
-                    status=ExecutionStatus.EXECUTED,
-                    outcome=(
-                        f"EXECUTED (reconciled): {entry.symbol} x {entry.amount_usd:.2f} "
-                        f"({lookup.detail})"
-                    ),
+                    status=target_status,
+                    outcome=outcome_text,
                 )
-            settled_executed.append(entry.idempotency_key)
-            if governor_metrics is not None and hasattr(
-                governor_metrics, "unknown_actuation_event"
-            ):
-                governor_metrics.unknown_actuation_event("settled_executed")
-        elif lookup.status is BrokerOrderStatus.NOT_EXECUTED:
-            await fiscal_guard.settle_unknown(entry.idempotency_key, executed=False)
-            if execution_ledger is not None:
-                await execution_ledger.resolve_unknown(
-                    action,
-                    caller_identity,
+            except Exception as exc:
+                logger.error(
+                    "[unknown_reconciler] ExecutionLedger error resolving tx=%s (%s): %s",
                     entry.idempotency_key,
-                    status=ExecutionStatus.BLOCKED,
-                    outcome=(
-                        f"BLOCKED (reclaimed): {entry.symbol} x {entry.amount_usd:.2f} "
-                        f"({lookup.detail})"
-                    ),
+                    type(exc).__name__,
+                    exc,
                 )
-            settled_reclaimed.append(entry.idempotency_key)
-            if governor_metrics is not None and hasattr(
-                governor_metrics, "unknown_actuation_event"
-            ):
-                governor_metrics.unknown_actuation_event("settled_reclaimed")
+                failed_settlements.append(entry.idempotency_key)
+                _emit_unknown_event(governor_metrics, "settlement_failed")
+                _record_aged_if_due(
+                    entry,
+                    current_time=current_time,
+                    max_age_seconds=max_age_seconds,
+                    aged_unresolved=aged_unresolved,
+                )
+                continue
+
+            if not ledger_result.ok:
+                if ledger_result.status is ResolveUnknownStatus.CONFLICT:
+                    logger.critical(
+                        "[unknown_reconciler] Status conflict for tx=%s: %s; keeping reservation pending",
+                        entry.idempotency_key,
+                        ledger_result.detail,
+                    )
+                    conflicts.append(entry.idempotency_key)
+                    _emit_unknown_event(governor_metrics, "conflict")
+                else:
+                    logger.error(
+                        "[unknown_reconciler] ExecutionLedger resolution failed for tx=%s (%s): %s; deferring fiscal settlement",
+                        entry.idempotency_key,
+                        ledger_result.status.value,
+                        ledger_result.detail,
+                    )
+                    failed_settlements.append(entry.idempotency_key)
+                    _emit_unknown_event(governor_metrics, "settlement_failed")
+                _record_aged_if_due(
+                    entry,
+                    current_time=current_time,
+                    max_age_seconds=max_age_seconds,
+                    aged_unresolved=aged_unresolved,
+                )
+                continue
+
+            try:
+                settled = await fiscal_guard.settle_unknown(
+                    entry.idempotency_key, executed=executed
+                )
+            except Exception as exc:
+                logger.error(
+                    "[unknown_reconciler] FiscalLimitGuard.settle_unknown raised for tx=%s (%s): %s",
+                    entry.idempotency_key,
+                    type(exc).__name__,
+                    exc,
+                )
+                settled = False
+
+            if not settled:
+                logger.error(
+                    "[unknown_reconciler] Fiscal settlement did not complete for tx=%s after ledger %s; will retry",
+                    entry.idempotency_key,
+                    ledger_result.status.value,
+                )
+                failed_settlements.append(entry.idempotency_key)
+                _emit_unknown_event(governor_metrics, "settlement_failed")
+                _record_aged_if_due(
+                    entry,
+                    current_time=current_time,
+                    max_age_seconds=max_age_seconds,
+                    aged_unresolved=aged_unresolved,
+                )
+                continue
+
+            if executed:
+                settled_executed.append(entry.idempotency_key)
+                _emit_unknown_event(governor_metrics, "settled_executed")
+            else:
+                settled_reclaimed.append(entry.idempotency_key)
+                _emit_unknown_event(governor_metrics, "settled_reclaimed")
         else:
             still_indeterminate.append(entry.idempotency_key)
-            if governor_metrics is not None and hasattr(
-                governor_metrics, "unknown_actuation_event"
-            ):
-                governor_metrics.unknown_actuation_event("indeterminate")
-            age_s = current_time - entry.confirmed_at
-            if age_s >= max_age_seconds:
-                aged_unresolved.append(entry)
-                logger.error(
-                    "[unknown_reconciler] Aged unresolved UNKNOWN actuation tx=%s symbol=%s amount=%.2f age=%.1fs",
-                    entry.idempotency_key,
-                    entry.symbol,
-                    entry.amount_usd,
-                    age_s,
-                )
+            _emit_unknown_event(governor_metrics, "indeterminate")
+            _record_aged_if_due(
+                entry,
+                current_time=current_time,
+                max_age_seconds=max_age_seconds,
+                aged_unresolved=aged_unresolved,
+            )
 
     if governor_metrics is not None and hasattr(
         governor_metrics, "set_aged_unknown_actuations"
@@ -181,6 +285,8 @@ async def reconcile_unknown_actuations(
         settled_reclaimed=tuple(settled_reclaimed),
         still_indeterminate=tuple(still_indeterminate),
         aged_unresolved=tuple(aged_unresolved),
+        conflicts=tuple(conflicts),
+        failed_settlements=tuple(failed_settlements),
     )
 
 
