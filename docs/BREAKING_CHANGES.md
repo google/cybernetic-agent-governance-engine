@@ -1347,7 +1347,7 @@ Dependency unavailability (`OPA` circuit-breaker open, latency-budget bankruptcy
 |---|---|---|---|---|
 | **PE-1** | Provider 06 evidence sealing ([`adapter.py`](../src/integrations/provider_06/adapter.py)) | [`_verify_receipt()`](../src/integrations/provider_06/adapter.py) returns an error when the signed `envelopeDigest` is missing or differs from the submitted `evidence_hash`, instead of logging a warning and accepting the receipt. [`submit_evidence()`](../src/integrations/provider_06/adapter.py) returns `EvidenceSeal(error=...)` when no out-of-band key manifest (`CAGE_AGENT_INTEGRITY_KEY_MANIFEST`) is configured, instead of returning the unverified `receiptDigest` as a seal. | A signature proves the partner signed a receipt, not that it sealed this evidence: any genuinely signed receipt for another evidence record previously sealed the current one. A fetched but unverified receipt is not a seal ("Resolution Status Is Not Verification Status"). `/v1/verify-release` in the same adapter already requires the manifest and the digest binding. | Deployments selecting `provider_06` without `CAGE_AGENT_INTEGRITY_KEY_MANIFEST` receive `EvidenceSeal.error` from every `submit_evidence()` call. A partner `/receipt` response whose signed `envelopeDigest` does not equal the submitted hash is refused (`Receipt envelopeDigest mismatch`). |
 
-## Unreleased — Provider 08 Evidence Seals Bound to the Submitted Evidence Hash
+## Released (`v4.1.4`) — Provider 08 Evidence Seals Bound to the Submitted Evidence Hash (`#1192`, `83cb9876`, `#1191`, `005e95e4`)
 
 `Provider08NormativeProvider.submit_evidence()` no longer returns a seal for a response that does not carry the evidence hash it submitted.
 
@@ -1570,4 +1570,4 @@ Tightens `_DEFAULT_MAX_REQUEST_BODY_BYTES` in [`src/gateway/server/inference_pro
 
 ---
 
-**Last updated:** December 26, 2026
+**Last updated:** December 30, 2026
