@@ -32,6 +32,85 @@ def test_credit_card_redacted(sanitizer):
     assert sanitizer.sanitize("4111-1111-1111-1111") == "[REDACTED_CC]"
 
 
+def _digits_in_script(ascii_digits: str, zero_base: int) -> str:
+    """Render ASCII digits with the Unicode decimal digits starting at *zero_base*."""
+    return "".join(
+        chr(zero_base + int(ch)) if ch.isdigit() else ch for ch in ascii_digits
+    )
+
+
+@pytest.mark.local
+@pytest.mark.parametrize(
+    ("zero_base", "script"),
+    [
+        (0x0660, "arabic-indic"),
+        (0x06F0, "extended-arabic-indic"),
+        (0x0966, "devanagari"),
+        (0x09E6, "bengali"),
+        (0x0E50, "thai"),
+    ],
+)
+def test_credit_card_in_unicode_decimal_digits_redacted(sanitizer, zero_base, script):
+    # Issue #868 Phase 2: NFKC folds fullwidth digits but leaves most Nd
+    # scripts unchanged, so a Visa number written in e.g. Arabic-Indic
+    # digits previously evaded the ASCII-prefix card patterns entirely.
+    card = _digits_in_script("4111 1111 1111 1111", zero_base)
+    assert sanitizer.sanitize(f"card {card} on file") == "card [REDACTED_CC] on file", (
+        script
+    )
+
+
+@pytest.mark.local
+def test_credit_card_mixed_ascii_and_unicode_digits_redacted(sanitizer):
+    mixed = "4111 " + _digits_in_script("1111 1111 1111", 0x0660)
+    assert sanitizer.sanitize(f"card {mixed} on file") == "card [REDACTED_CC] on file"
+
+
+@pytest.mark.local
+def test_dotted_luhn_pan_in_unicode_digits_redacted(sanitizer):
+    # The additive Luhn matcher requires an ASCII first digit and an
+    # ASCII-only Luhn check; both must see the folded projection digits.
+    pan = _digits_in_script("4111.1111.1111.1111", 0x0660)
+    assert sanitizer.sanitize(f"pan {pan} noted") == "pan [REDACTED_CC] noted"
+
+
+@pytest.mark.local
+def test_amex_in_unicode_digits_redacted(sanitizer):
+    amex = _digits_in_script("378282246310005", 0x0966)
+    assert sanitizer.sanitize(f"amex {amex} noted") == "amex [REDACTED_CC] noted"
+
+
+@pytest.mark.local
+def test_non_pii_unicode_digit_prose_unchanged(sanitizer):
+    # Folding must not invent PII: short amounts and Luhn-invalid,
+    # non-card-prefixed digit runs in other scripts pass through verbatim.
+    price = _digits_in_script("123", 0x0660)
+    assert sanitizer.sanitize(f"total {price}SAR") == f"total {price}SAR"
+    long_run = _digits_in_script("9999 9999 9999 9999", 0x0660)
+    assert sanitizer.sanitize(f"ref {long_run}") == f"ref {long_run}"
+
+
+@pytest.mark.local
+def test_unicode_digit_card_redacted_by_scrub_pii():
+    from src.gateway.infrastructure.privacy import scrub_pii
+
+    card = _digits_in_script("4111 1111 1111 1111", 0x0660)
+    assert (
+        scrub_pii(f"card {card} on file") == "card [REDACTED-CREDIT_CARD-UCA-3] on file"
+    )
+
+
+@pytest.mark.local
+def test_iban_in_unicode_digits_redacted_and_invalid_preserved(sanitizer):
+    # Mod-97 validation runs on the folded projection: a valid IBAN written
+    # in Devanagari digits redacts with surrounding prose intact, while an
+    # invalid-check-digit IBAN in Arabic-Indic digits passes through verbatim.
+    iban = _digits_in_script("DE89 3704 0044 0532 0130 00", 0x0966)
+    assert sanitizer.sanitize(f"转账 {iban} 完了") == "转账 [REDACTED_IBAN] 完了"
+    invalid = _digits_in_script("DE00 3704 0044 0532 0130 00", 0x0660)
+    assert sanitizer.sanitize(f"ref {invalid}") == f"ref {invalid}"
+
+
 @pytest.mark.local
 @pytest.mark.parametrize(
     "card",
