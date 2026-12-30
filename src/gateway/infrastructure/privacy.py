@@ -27,6 +27,7 @@ is emitted citing the applicable regulation (R-3, R-4).
 import logging
 import re
 from collections.abc import Callable
+from typing import Any
 
 from src.gateway.governance.env_posture import resolve_deployment_region
 from src.gateway.governance.pii_sanitizer import (
@@ -35,6 +36,8 @@ from src.gateway.governance.pii_sanitizer import (
     EMAIL_PATTERN,
     PHONE_PATTERN,
     SSN_PATTERN,
+    _emit_pii_audit_if_enabled,
+    current_span_base_offset,
     redact_preserving_uuids,
 )
 from src.gateway.governance.scan_normalization import sub_sequence_across_projections
@@ -70,10 +73,22 @@ from src.gateway.governance.jurisdiction.catalog import (
 # ---------------------------------------------------------------------------
 
 
-def _scrub_span(span: str, seen_entities: set[str]) -> str:
+def _scrub_span(
+    span: str,
+    seen_entities: set[str],
+    detections: list[dict[str, Any]] | None = None,
+) -> str:
     def _wrap_marker(entity: str, marker: str) -> Callable[[re.Match[str]], str]:
-        def _repl(_match: re.Match[str]) -> str:
+        def _repl(match: re.Match[str]) -> str:
             seen_entities.add(entity)
+            if detections is not None and match.end() > match.start():
+                detections.append(
+                    {
+                        "pattern_type": entity,
+                        "offset": current_span_base_offset() + match.start(),
+                        "length": match.end() - match.start(),
+                    }
+                )
             return marker
 
         return _repl
@@ -112,12 +127,16 @@ def scrub_pii(
         return text
 
     seen_entities: set[str] = set()
+    detections: list[dict[str, Any]] = []
     scrubbed = redact_preserving_uuids(
-        text, lambda span: _scrub_span(span, seen_entities)
+        text, lambda span: _scrub_span(span, seen_entities, detections)
     )
     redacted_entities = [
         entity for entity in _COMPILED_PII_PATTERNS if entity in seen_entities
     ]
+
+    if detections:
+        _emit_pii_audit_if_enabled(detections)
 
     # Jurisdictional audit trail (R-3, R-4)
     if emit_jurisdiction_audit and redacted_entities:

@@ -45,11 +45,14 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import logging
 import os
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from contextvars import ContextVar
 from datetime import datetime, timezone
+from typing import Any
 from urllib.parse import unquote
 
 from src.gateway.governance.env_posture import (
@@ -80,6 +83,76 @@ from src.gateway.governance.scan_normalization import (
 # ---------------------------------------------------------------------------
 
 logger = logging.getLogger("Gateway.Governance.PIISanitizer")
+
+_ACTIVE_DETECTIONS: ContextVar[list[dict[str, Any]] | None] = ContextVar(
+    "_pii_active_detections", default=None
+)
+_SPAN_BASE_OFFSET: ContextVar[int] = ContextVar("_pii_span_base_offset", default=0)
+_IN_PII_AUDIT: ContextVar[bool] = ContextVar("_in_pii_audit", default=False)
+_ALLOWED_DETECTION_KEYS: frozenset[str] = frozenset(
+    {"pattern_type", "offset", "length"}
+)
+
+
+def current_span_base_offset() -> int:
+    """Return the active string offset across UUID-preserved span splitting."""
+    return _SPAN_BASE_OFFSET.get()
+
+
+def _record_pii_detection(
+    pattern_type: str,
+    offset: int,
+    length: int,
+    *,
+    allow_zero_length: bool = False,
+) -> None:
+    sink = _ACTIVE_DETECTIONS.get()
+    if sink is None:
+        return
+    if length < 0 or (length == 0 and not allow_zero_length):
+        return
+    sink.append(
+        {
+            "pattern_type": pattern_type,
+            "offset": _SPAN_BASE_OFFSET.get() + offset,
+            "length": length,
+        }
+    )
+
+
+def _current_trace_id() -> str:
+    try:
+        from opentelemetry import trace
+
+        ctx = trace.get_current_span().get_span_context()
+        if ctx is not None and ctx.is_valid and ctx.trace_id:
+            return f"{ctx.trace_id:032x}"
+    except Exception:
+        pass
+    return "local-no-trace"
+
+
+def _emit_pii_audit_if_enabled(detections: Sequence[Mapping[str, Any]]) -> None:
+    """Emit a ``pii_audit_log`` record when ``THRESHOLDS.pii_audit_log_enabled`` holds."""
+    if not detections or _IN_PII_AUDIT.get():
+        return
+    from src.gateway.governance.schemas.thresholds import THRESHOLDS
+
+    if not bool(THRESHOLDS.pii_audit_log_enabled):
+        return
+    entity_types = list(
+        dict.fromkeys(str(entry["pattern_type"]) for entry in detections)
+    )
+    audit_tok = _IN_PII_AUDIT.set(True)
+    try:
+        pii_audit_log(
+            trace_id=_current_trace_id(),
+            entity_types=entity_types,
+            redacted=True,
+            detections=detections,
+        )
+    finally:
+        _IN_PII_AUDIT.reset(audit_tok)
 
 
 def _get_region() -> str:
@@ -312,6 +385,11 @@ def _redact_pem_private_keys(text: str) -> str:
                 best_projection, begin_match.end(), search_limit
             )
             cursor = body_match.end() if body_match is not None else begin_match.end()
+        _record_pii_detection(
+            "PRIVATE_KEY",
+            begin_match.start(),
+            cursor - begin_match.start(),
+        )
     return "".join(out_parts)
 
 
@@ -520,13 +598,14 @@ def _redact_spaced_iban(match: re.Match[str]) -> str:
     return "[REDACTED_IBAN]" + raw[consumed_end:]
 
 
-_CREDENTIAL_PATTERNS: list[
-    tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]
+_NAMED_CREDENTIAL_PATTERNS: list[
+    tuple[str, re.Pattern[str], str | Callable[[re.Match[str]], str]]
 ] = [
     # Compact JWS/JWT tokens (KG-05 / R5: ConsequenceToken & routing_seal leakage
     # mitigation). MUST run BEFORE generic Bearer redaction so ``Bearer eyJ...``
     # scrubs the entire 3-segment JWS instead of leaving ``.<payload>.<sig>``.
     (
+        "JWS",
         re.compile(
             r"(?:(?i:\bBearer)\s+)?\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}(?![A-Za-z0-9_\-])"
         ),
@@ -534,18 +613,24 @@ _CREDENTIAL_PATTERNS: list[
     ),
     # Redis / Valkey connection URLs carrying embedded credentials.
     (
+        "REDIS_URL",
         re.compile(r"\brediss?://[^:\s/\"']*:[^@\s\"']+@[^\s\"']+"),
         "[REDACTED_REDIS_URL]",
     ),
     # Generic URL userinfo credentials (runs after Redis URL scrubbing so
     # ``rediss?://`` retains ``[REDACTED_REDIS_URL]``).
-    (_URL_USERINFO_CREDENTIAL_PATTERN, _redact_url_userinfo),
+    (
+        "URL_USERINFO_CREDENTIAL",
+        _URL_USERINFO_CREDENTIAL_PATTERN,
+        _redact_url_userinfo,
+    ),
     # API keys and Bearer tokens: telemetry keys (pk-lf-*, sk-lf-*), model-hub
     # tokens (hf_*), cloud/VCS/messaging provider keys (GOOG*, AIza*,
     # AKIA*/ASIA*/ABIA*/ACCA*, gh[pousr]_*, github_pat_*, sk-*, xox[abprs]-*),
     # and generic Bearer tokens (run before UUID preservation so opaque
     # ``Bearer <uuid>`` tokens are scrubbed).
     (
+        "API_KEY",
         re.compile(
             r"\b(?:"
             r"pk-lf-[A-Za-z0-9_\-]{8,}"
@@ -565,26 +650,67 @@ _CREDENTIAL_PATTERNS: list[
     ),
 ]
 
-_SPAN_PII_PATTERNS: list[
+_CREDENTIAL_PATTERNS: list[
     tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]
+] = [(pattern, repl) for _, pattern, repl in _NAMED_CREDENTIAL_PATTERNS]
+
+_NAMED_SPAN_PII_PATTERNS: list[
+    tuple[str, re.Pattern[str], str | Callable[[re.Match[str]], str]]
 ] = [
     # ISO 13616 Mod-97 validated space/hyphen-grouped IBANs MUST run before
     # credit-card patterns so multi-group IBANs (e.g. FR76 3000 6000 ...) are
     # never partially mangled as payment cards.
-    (_SPACED_IBAN_CANDIDATE_PATTERN, _redact_spaced_iban),
-    (SSN_PATTERN, "[REDACTED_SSN]"),
-    (CREDIT_CARD_PATTERN, "[REDACTED_CC]"),
-    (_LUHN_PAN_CANDIDATE_PATTERN, _redact_luhn_pan),
+    ("IBAN", _SPACED_IBAN_CANDIDATE_PATTERN, _redact_spaced_iban),
+    ("SSN", SSN_PATTERN, "[REDACTED_SSN]"),
+    ("CREDIT_CARD", CREDIT_CARD_PATTERN, "[REDACTED_CC]"),
+    ("CREDIT_CARD", _LUHN_PAN_CANDIDATE_PATTERN, _redact_luhn_pan),
     # M-14: IBAN — International Bank Account Number (up to 34 alphanumeric chars).
     # Format: 2-letter country code + 2 check digits + up to 30 BBAN chars.
     (
+        "IBAN",
         re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{4,30}\b"),
         "[REDACTED_IBAN]",
     ),
     # M-14: SWIFT/BIC code (ISO 9362), only when labelled — see _BIC_LABELLED.
-    (_BIC_LABELLED, _redact_labelled_bic),
-    (EMAIL_PATTERN, "[REDACTED_EMAIL]"),
-    (PHONE_PATTERN, "[REDACTED_PHONE]"),
+    ("BIC", _BIC_LABELLED, _redact_labelled_bic),
+    ("EMAIL", EMAIL_PATTERN, "[REDACTED_EMAIL]"),
+    ("PHONE", PHONE_PATTERN, "[REDACTED_PHONE]"),
+]
+
+_SPAN_PII_PATTERNS: list[
+    tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]
+] = [(pattern, repl) for _, pattern, repl in _NAMED_SPAN_PII_PATTERNS]
+
+
+def _wrap_tracked_replacement(
+    pattern_type: str,
+    replacement: str | Callable[[re.Match[str]], str],
+) -> Callable[[re.Match[str]], str]:
+    def _repl(match: re.Match[str]) -> str:
+        repl = (
+            replacement(match) if callable(replacement) else match.expand(replacement)
+        )
+        if repl != match.group(0) and match.end() > match.start():
+            _record_pii_detection(
+                pattern_type, match.start(), match.end() - match.start()
+            )
+        return repl
+
+    return _repl
+
+
+_TRACKED_CREDENTIAL_PATTERNS: list[
+    tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]
+] = [
+    (pattern, _wrap_tracked_replacement(kind, repl))
+    for kind, pattern, repl in _NAMED_CREDENTIAL_PATTERNS
+]
+
+_TRACKED_SPAN_PII_PATTERNS: list[
+    tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]
+] = [
+    (pattern, _wrap_tracked_replacement(kind, repl))
+    for kind, pattern, repl in _NAMED_SPAN_PII_PATTERNS
 ]
 
 _PII_PATTERNS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = [
@@ -655,23 +781,38 @@ def _try_decode_one_layer(token: str) -> str | None:
 
 def _apply_credential_patterns(text: str) -> str:
     result = _redact_pem_private_keys(text)
-    return sub_sequence_across_projections(
-        _CREDENTIAL_PATTERNS, result, preserve_lines=True
+    rules = (
+        _TRACKED_CREDENTIAL_PATTERNS
+        if _ACTIVE_DETECTIONS.get() is not None
+        else _CREDENTIAL_PATTERNS
     )
+    return sub_sequence_across_projections(rules, result, preserve_lines=True)
 
 
 def _apply_plaintext_span_pii_patterns(span: str) -> str:
-    return sub_sequence_across_projections(
-        _SPAN_PII_PATTERNS, span, preserve_lines=True
+    rules = (
+        _TRACKED_SPAN_PII_PATTERNS
+        if _ACTIVE_DETECTIONS.get() is not None
+        else _SPAN_PII_PATTERNS
     )
+    return sub_sequence_across_projections(rules, span, preserve_lines=True)
 
 
 def _classify_decoded_layer(decoded: str) -> str | None:
-    if _apply_credential_patterns(decoded) != decoded:
-        return "CREDENTIAL"
-    if redact_preserving_uuids(decoded, _apply_plaintext_span_pii_patterns) != decoded:
-        return "PII"
-    return None
+    # Suppress audit detection recording on temporary decoded buffers; the
+    # outer encoded token emits a single ENCODED_* detection at source offset.
+    tok = _ACTIVE_DETECTIONS.set(None)
+    try:
+        if _apply_credential_patterns(decoded) != decoded:
+            return "CREDENTIAL"
+        if (
+            redact_preserving_uuids(decoded, _apply_plaintext_span_pii_patterns)
+            != decoded
+        ):
+            return "PII"
+        return None
+    finally:
+        _ACTIVE_DETECTIONS.reset(tok)
 
 
 def _classify_encoded_token(token: str, cache: dict[str, str | None]) -> str | None:
@@ -700,7 +841,9 @@ def _classify_encoded_token(token: str, cache: dict[str, str | None]) -> str | N
     return None
 
 
-def _redact_encoded_atom(atom: str, cache: dict[str, str | None]) -> str:
+def _redact_encoded_atom(
+    atom: str, cache: dict[str, str | None], *, base_offset: int = 0
+) -> str:
     core = atom.rstrip(".,!?")
     trailing = atom[len(core) :]
     if len(core) < 6 or len(core) > _MAX_ENCODED_TOKEN_LEN:
@@ -712,6 +855,9 @@ def _redact_encoded_atom(atom: str, cache: dict[str, str | None]) -> str:
         if rhs and set(rhs) != {"="}:
             rhs_kind = _classify_encoded_token(rhs, cache)
             if rhs_kind is not None:
+                _record_pii_detection(
+                    f"ENCODED_{rhs_kind}", base_offset + eq_idx + 1, len(rhs)
+                )
                 return f"{core[: eq_idx + 1]}[REDACTED_ENCODED_{rhs_kind}]{trailing}"
 
     if "://" not in core:
@@ -721,10 +867,14 @@ def _redact_encoded_atom(atom: str, cache: dict[str, str | None]) -> str:
             if rhs:
                 rhs_kind = _classify_encoded_token(rhs, cache)
                 if rhs_kind is not None:
+                    _record_pii_detection(
+                        f"ENCODED_{rhs_kind}", base_offset + colon_idx + 1, len(rhs)
+                    )
                     return f"{core[: colon_idx + 1]}[REDACTED_ENCODED_{rhs_kind}]{trailing}"
 
     kind = _classify_encoded_token(core, cache)
     if kind is not None:
+        _record_pii_detection(f"ENCODED_{kind}", base_offset, len(core))
         return f"[REDACTED_ENCODED_{kind}]{trailing}"
 
     return atom
@@ -740,11 +890,18 @@ def _redact_encoded_tokens(span: str) -> str:
             return token
         if "?" in token or "&" in token:
             parts = _QUERY_SPLIT_PATTERN.split(token)
-            return "".join(
-                part if part in ("?", "&") else _redact_encoded_atom(part, cache)
-                for part in parts
-            )
-        return _redact_encoded_atom(token, cache)
+            redacted_parts: list[str] = []
+            offset_cursor = match.start()
+            for part in parts:
+                if part in ("?", "&"):
+                    redacted_parts.append(part)
+                else:
+                    redacted_parts.append(
+                        _redact_encoded_atom(part, cache, base_offset=offset_cursor)
+                    )
+                offset_cursor += len(part)
+            return "".join(redacted_parts)
+        return _redact_encoded_atom(token, cache, base_offset=match.start())
 
     return sub_across_projections(
         _ENCODED_SPAN_PATTERN, _replace_span, span, preserve_lines=True
@@ -759,15 +916,24 @@ def redact_preserving_uuids(text: str, transform_span: Callable[[str], str]) -> 
     OSCAL UUIDs) whose ``8-4-4`` or ``4-12`` hex groups contain only decimal digits
     are never mangled by credit-card or numeric PII patterns.
     """
+    base = _SPAN_BASE_OFFSET.get()
     out_parts: list[str] = []
     cursor = 0
     for match in CANONICAL_UUID_RE.finditer(text):
         if match.start() > cursor:
-            out_parts.append(transform_span(text[cursor : match.start()]))
+            span_tok = _SPAN_BASE_OFFSET.set(base + cursor)
+            try:
+                out_parts.append(transform_span(text[cursor : match.start()]))
+            finally:
+                _SPAN_BASE_OFFSET.reset(span_tok)
         out_parts.append(match.group(0))
         cursor = match.end()
     if cursor < len(text):
-        out_parts.append(transform_span(text[cursor:]))
+        span_tok = _SPAN_BASE_OFFSET.set(base + cursor)
+        try:
+            out_parts.append(transform_span(text[cursor:]))
+        finally:
+            _SPAN_BASE_OFFSET.reset(span_tok)
     return "".join(out_parts)
 
 
@@ -810,8 +976,15 @@ class PIISanitizer:
         if not text:
             return text
 
-        result = _apply_credential_patterns(text)
-        result = redact_preserving_uuids(result, _apply_span_pii_patterns)
+        owns_collector = _ACTIVE_DETECTIONS.get() is None
+        detections: list[dict[str, Any]] | None = [] if owns_collector else None
+        tok = _ACTIVE_DETECTIONS.set(detections) if owns_collector else None
+        try:
+            result = _apply_credential_patterns(text)
+            result = redact_preserving_uuids(result, _apply_span_pii_patterns)
+        finally:
+            if tok is not None:
+                _ACTIVE_DETECTIONS.reset(tok)
 
         if result != text:
             logger.debug(
@@ -821,6 +994,8 @@ class PIISanitizer:
                 len(text),
                 len(result),
             )
+            if detections:
+                _emit_pii_audit_if_enabled(detections)
 
         return result
 
@@ -842,44 +1017,69 @@ class PIISanitizer:
         Returns:
             A new dict with all string values sanitized.
         """
+        owns_collector = _ACTIVE_DETECTIONS.get() is None
+        detections: list[dict[str, Any]] | None = [] if owns_collector else None
+        tok = _ACTIVE_DETECTIONS.set(detections) if owns_collector else None
         result: dict = {}
-        for key, value in data.items():
-            # R5: Key-based redaction for known-sensitive keys
-            if str(key).lower() in _KEY_DENYLIST:
-                if isinstance(value, str):
-                    result[key] = "[REDACTED_TOKEN]"
-                    logger.debug(
-                        "PIISanitizer: redacted value for key-denylisted field '%s'",
-                        key,
+        try:
+            for key, value in data.items():
+                # R5: Key-based redaction for known-sensitive keys
+                if str(key).lower() in _KEY_DENYLIST:
+                    if isinstance(value, str):
+                        result[key] = "[REDACTED_TOKEN]"
+                        _record_pii_detection(
+                            "KEY_DENYLIST",
+                            0,
+                            len(value),
+                            allow_zero_length=True,
+                        )
+                        logger.debug(
+                            "PIISanitizer: redacted value for key-denylisted field '%s'",
+                            key,
+                        )
+                    else:
+                        # Non-string value under a denylisted key: redact type but preserve shape
+                        result[key] = f"[REDACTED_TOKEN:{type(value).__name__}]"
+                        _record_pii_detection(
+                            "KEY_DENYLIST", 0, 0, allow_zero_length=True
+                        )
+                        logger.debug(
+                            "PIISanitizer: redacted non-string value for key-denylisted field '%s' (type=%s)",
+                            key,
+                            type(value).__name__,
+                        )
+                elif isinstance(value, str):
+                    result[key] = self.sanitize(value)
+                    if _is_bic_key(str(key)):
+                        # The key is the contextual cue for an unlabelled BIC value.
+                        bic_repl = (
+                            _wrap_tracked_replacement("BIC", _redact_standalone_bic)
+                            if _ACTIVE_DETECTIONS.get() is not None
+                            else _redact_standalone_bic
+                        )
+                        result[key] = sub_across_projections(
+                            _BIC_STANDALONE,
+                            bic_repl,
+                            result[key],
+                            preserve_lines=True,
+                        )
+                elif isinstance(value, Mapping):
+                    result[key] = self.sanitize_dict(value)
+                elif isinstance(value, tuple):
+                    result[key] = tuple(
+                        self._sanitize_list(list(value), bic_key=_is_bic_key(str(key)))
+                    )
+                elif isinstance(value, list):
+                    result[key] = self._sanitize_list(
+                        value, bic_key=_is_bic_key(str(key))
                     )
                 else:
-                    # Non-string value under a denylisted key: redact type but preserve shape
-                    result[key] = f"[REDACTED_TOKEN:{type(value).__name__}]"
-                    logger.debug(
-                        "PIISanitizer: redacted non-string value for key-denylisted field '%s' (type=%s)",
-                        key,
-                        type(value).__name__,
-                    )
-            elif isinstance(value, str):
-                result[key] = self.sanitize(value)
-                if _is_bic_key(str(key)):
-                    # The key is the contextual cue for an unlabelled BIC value.
-                    result[key] = sub_across_projections(
-                        _BIC_STANDALONE,
-                        _redact_standalone_bic,
-                        result[key],
-                        preserve_lines=True,
-                    )
-            elif isinstance(value, Mapping):
-                result[key] = self.sanitize_dict(value)
-            elif isinstance(value, tuple):
-                result[key] = tuple(
-                    self._sanitize_list(list(value), bic_key=_is_bic_key(str(key)))
-                )
-            elif isinstance(value, list):
-                result[key] = self._sanitize_list(value, bic_key=_is_bic_key(str(key)))
-            else:
-                result[key] = value
+                    result[key] = value
+        finally:
+            if tok is not None:
+                _ACTIVE_DETECTIONS.reset(tok)
+        if detections:
+            _emit_pii_audit_if_enabled(detections)
         return result
 
     def _sanitize_list(self, items: list | tuple, bic_key: bool = False) -> list:
@@ -893,9 +1093,14 @@ class PIISanitizer:
             if isinstance(item, str):
                 redacted = self.sanitize(item)
                 if bic_key:
+                    bic_repl = (
+                        _wrap_tracked_replacement("BIC", _redact_standalone_bic)
+                        if _ACTIVE_DETECTIONS.get() is not None
+                        else _redact_standalone_bic
+                    )
                     redacted = sub_across_projections(
                         _BIC_STANDALONE,
-                        _redact_standalone_bic,
+                        bic_repl,
                         redacted,
                         preserve_lines=True,
                     )
@@ -916,12 +1121,66 @@ class PIISanitizer:
 # ---------------------------------------------------------------------------
 
 
+def _normalize_audit_detections(
+    detections: Sequence[Mapping[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Validate and copy detection descriptors; forbid raw matched spans."""
+    if detections is None:
+        return []
+    if isinstance(detections, (str, bytes, Mapping)):
+        raise ValueError(
+            "pii_audit_log: detections must be a sequence of mappings, not str/bytes/Mapping"
+        )
+    normalized: list[dict[str, Any]] = []
+    for entry in detections:
+        if not isinstance(entry, Mapping):
+            raise ValueError(
+                "pii_audit_log: each detection entry must be a mapping with keys "
+                "{'pattern_type', 'offset', 'length'}"
+            )
+        keys = set(entry.keys())
+        if keys != _ALLOWED_DETECTION_KEYS:
+            raise ValueError(
+                "pii_audit_log: detection entries must carry only "
+                "{'pattern_type', 'offset', 'length'} (never matched spans); "
+                f"got {sorted(keys)!r}"
+            )
+        pattern_type = entry["pattern_type"]
+        offset = entry["offset"]
+        length = entry["length"]
+        if not isinstance(pattern_type, str) or not pattern_type:
+            raise ValueError(
+                "pii_audit_log: detection 'pattern_type' must be a non-empty str"
+            )
+        if (
+            isinstance(offset, bool)
+            or not isinstance(offset, int)
+            or offset < 0
+            or isinstance(length, bool)
+            or not isinstance(length, int)
+            or length < 0
+        ):
+            raise ValueError(
+                "pii_audit_log: detection 'offset' and 'length' must be non-negative ints"
+            )
+        normalized.append(
+            {
+                "pattern_type": pattern_type,
+                "offset": offset,
+                "length": length,
+            }
+        )
+    return normalized
+
+
 def pii_audit_log(
     trace_id: str,
     entity_types: list[str],
     redacted: bool,
     region: str | None = None,
-) -> dict:
+    *,
+    detections: Sequence[Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Return a structured audit record for PII detection events.
 
     Produces a JSON-serialisable dict suitable for writing to the WORM ledger
@@ -980,24 +1239,20 @@ def pii_audit_log(
         )
     retention_authority = PII_RETENTION_AUTHORITY[active_region]
 
+    normalized_detections = _normalize_audit_detections(detections)
     timestamp = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z"
 
-    record = {
+    record: dict[str, Any] = {
         "event": "pii_detected",
         "trace_id": trace_id,
         "entity_types": entity_types,
         "redacted": redacted,
+        "detections": normalized_detections,
         "timestamp": timestamp,
         "retention_authority": retention_authority,
     }
 
-    logger.debug(
-        "PII audit record: trace_id=%s entity_types=%s redacted=%s retention_authority=%s",
-        trace_id,
-        entity_types,
-        redacted,
-        retention_authority,
-    )
+    logger.info("PII_AUDIT %s", json.dumps(record, sort_keys=True))
 
     return record
 
