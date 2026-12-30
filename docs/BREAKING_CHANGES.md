@@ -1347,6 +1347,14 @@ Dependency unavailability (`OPA` circuit-breaker open, latency-budget bankruptcy
 |---|---|---|---|---|
 | **PE-1** | Provider 06 evidence sealing ([`adapter.py`](../src/integrations/provider_06/adapter.py)) | [`_verify_receipt()`](../src/integrations/provider_06/adapter.py) returns an error when the signed `envelopeDigest` is missing or differs from the submitted `evidence_hash`, instead of logging a warning and accepting the receipt. [`submit_evidence()`](../src/integrations/provider_06/adapter.py) returns `EvidenceSeal(error=...)` when no out-of-band key manifest (`CAGE_AGENT_INTEGRITY_KEY_MANIFEST`) is configured, instead of returning the unverified `receiptDigest` as a seal. | A signature proves the partner signed a receipt, not that it sealed this evidence: any genuinely signed receipt for another evidence record previously sealed the current one. A fetched but unverified receipt is not a seal ("Resolution Status Is Not Verification Status"). `/v1/verify-release` in the same adapter already requires the manifest and the digest binding. | Deployments selecting `provider_06` without `CAGE_AGENT_INTEGRITY_KEY_MANIFEST` receive `EvidenceSeal.error` from every `submit_evidence()` call. A partner `/receipt` response whose signed `envelopeDigest` does not equal the submitted hash is refused (`Receipt envelopeDigest mismatch`). |
 
+## Unreleased — Provider 08 Evidence Seals Bound to the Submitted Evidence Hash
+
+`Provider08NormativeProvider.submit_evidence()` no longer returns a seal for a response that does not carry the evidence hash it submitted.
+
+| Item | Area | Clean Break Description | Architectural Rationale | Failure Mode on Stale Caller |
+|---|---|---|---|---|
+| **PE-2** | Provider 08 evidence sealing ([`adapter.py`](../src/integrations/provider_08/adapter.py)) | [`submit_evidence()`](../src/integrations/provider_08/adapter.py) returns `EvidenceSeal(error=...)` with no `seal_hash` when the `evidence_hash` in the `/evidence-chain/{thread_id}` response differs from the `evidence_hash` it submitted (hex compared case-insensitively), instead of returning the response's `seal_hash`. | A response proves the provider sealed some record, not that it sealed this evidence: a seal for another evidence record previously sealed the current one. The response already carries `evidence_hash`, so the adapter has the value to check. Same binding as `PE-1` for `provider_06`. | A provider whose `/evidence-chain/{thread_id}` response echoes a different `evidence_hash` now yields `EvidenceSeal.error` (`Seal evidence_hash mismatch`) and no `seal_hash`. A response that omits the field was already refused as a schema violation. |
+
 ## Unreleased — Actuator 03 Requires Signed Quarantine Receipts When a Receipt Manifest Is Configured
 
 `Actuator03Adapter` no longer reports a workload as quarantined on a DPU receipt it could not verify against the configured key manifest.

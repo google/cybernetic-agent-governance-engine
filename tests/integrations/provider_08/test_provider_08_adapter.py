@@ -312,6 +312,107 @@ async def test_submit_evidence_returns_commitment_as_seal_hash(
 
 
 @pytest.mark.asyncio
+async def test_submit_evidence_refuses_seal_for_other_evidence(
+    provider: Provider08NormativeProvider,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with respx.mock:
+        respx.get(f"{BASE}/evidence-chain/thread-1").mock(
+            return_value=httpx.Response(200, json=seal_body(evidence_hash="d" * 64))
+        )
+        with caplog.at_level("ERROR"):
+            seal = await provider.submit_evidence("thread-1", "e" * 64)
+    assert seal.error is not None
+    assert "evidence_hash mismatch" in seal.error
+    assert seal.seal_hash == ""
+    assert any(r.levelname == "ERROR" for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_submit_evidence_mismatch_wins_over_deferred_anchor() -> None:
+    strict = Provider08NormativeProvider(
+        endpoint=BASE, api_key=KEY, require_anchor=True
+    )
+    with respx.mock:
+        respx.get(f"{BASE}/evidence-chain/thread-1").mock(
+            return_value=httpx.Response(
+                200,
+                json=seal_body(
+                    evidence_hash="d" * 64,
+                    transparency_anchor={"status": "deferred", "reason": "x"},
+                ),
+            )
+        )
+        seal = await strict.submit_evidence("thread-1", "e" * 64)
+    assert seal.error is not None and "evidence_hash mismatch" in seal.error
+    assert seal.seal_hash == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "echo",
+    ["", "e" * 63, "e" * 65, " " + "e" * 64],
+    ids=["empty", "short", "long", "leading-space"],
+)
+async def test_submit_evidence_refuses_malformed_echo(
+    provider: Provider08NormativeProvider, echo: str
+) -> None:
+    with respx.mock:
+        respx.get(f"{BASE}/evidence-chain/thread-1").mock(
+            return_value=httpx.Response(200, json=seal_body(evidence_hash=echo))
+        )
+        seal = await provider.submit_evidence("thread-1", "e" * 64)
+    assert seal.error is not None
+    assert seal.seal_hash == ""
+
+
+@pytest.mark.asyncio
+async def test_submit_evidence_refuses_missing_echo(
+    provider: Provider08NormativeProvider,
+) -> None:
+    body = seal_body()
+    del body["evidence_hash"]
+    with respx.mock:
+        respx.get(f"{BASE}/evidence-chain/thread-1").mock(
+            return_value=httpx.Response(200, json=body)
+        )
+        seal = await provider.submit_evidence("thread-1", "e" * 64)
+    assert seal.error is not None
+    assert seal.seal_hash == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "echo",
+    [None, 12345, ["e" * 64], {"h": "e" * 64}, True],
+    ids=["null", "int", "list", "object", "bool"],
+)
+async def test_submit_evidence_refuses_non_string_echo(
+    provider: Provider08NormativeProvider, echo: Any
+) -> None:
+    with respx.mock:
+        respx.get(f"{BASE}/evidence-chain/thread-1").mock(
+            return_value=httpx.Response(200, json=seal_body(evidence_hash=echo))
+        )
+        seal = await provider.submit_evidence("thread-1", "e" * 64)
+    assert seal.error is not None
+    assert seal.seal_hash == ""
+
+
+@pytest.mark.asyncio
+async def test_submit_evidence_accepts_lowercased_echo_of_uppercase_hash(
+    provider: Provider08NormativeProvider,
+) -> None:
+    with respx.mock:
+        respx.get(f"{BASE}/evidence-chain/thread-1").mock(
+            return_value=httpx.Response(200, json=seal_body(evidence_hash="ab" * 32))
+        )
+        seal = await provider.submit_evidence("thread-1", "AB" * 32)
+    assert seal.error is None
+    assert seal.seal_hash == "f" * 64
+
+
+@pytest.mark.asyncio
 async def test_submit_evidence_require_anchor_fails_closed_on_deferred() -> None:
     strict = Provider08NormativeProvider(
         endpoint=BASE, api_key=KEY, require_anchor=True

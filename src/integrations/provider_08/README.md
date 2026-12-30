@@ -38,6 +38,8 @@ seam it supplies three things to a CAGE deployment:
 3. **Attestation Logging** — seals CAGE's JCS/SHA-256 evidence digest into a
    Sealed Evidence Record and returns the record commitment as `seal_hash`,
    alongside the Rekor anchor and a public verify URL.
+   The adapter returns the seal only when the response echoes the `evidence_hash`
+   it submitted.
 
 | Property | Value |
 |---|---|
@@ -81,6 +83,7 @@ CAGE_NORMATIVE_API_KEY_SECRET=<key issued by Verdict>
 | Unknown / missing `decision`, schema violation | `False` | `PARSE_ERROR` | blocked |
 | `fetch_baseline` failure | `is_valid=False` | `NormativeBaseline.error` set | — |
 | `submit_evidence` failure | — | `EvidenceSeal.error` set | — |
+| Seal response `evidence_hash` differs from the submitted hash (hex, case-insensitive) | — | `EvidenceSeal.error = Seal evidence_hash mismatch: …`, no `seal_hash` | — |
 | Anchor deferred with `PROVIDER_08_REQUIRE_ANCHOR=true` | — | `EvidenceSeal.error = PROVIDER_08_ANCHOR_DEFERRED: <reason>` | — |
 
 Every Verdict finding is passed through with `"provider": "provider_08"` so the
