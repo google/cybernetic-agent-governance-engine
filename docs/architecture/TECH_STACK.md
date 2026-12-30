@@ -65,7 +65,6 @@ CAGE operates a sovereign, local LLM serving topology using containerized vLLM i
 | `langfuse`         | MIT        | Sovereign LLM observability, audit trace ingestion, score tracking   |
 | `nemoguardrails`   | Apache-2.0 | Dialog safety rails, programmable topic blocking, and jailbreak guard |
 | `openai`           | Apache-2.0 | Async client for local vLLM OpenAI-compatible endpoints               |
-| `google-adk`       | Apache-2.0 | Google Agent Development Kit ($\ge 1.28.1$); advisor tooling extras    |
 
 ### 4.2 Privacy / Safety
 

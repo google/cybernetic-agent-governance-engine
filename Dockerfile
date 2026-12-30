@@ -70,7 +70,7 @@ COPY packages/cage-jurisdiction-us-fed /app/packages/cage-jurisdiction-us-fed
 # --frozen enforces the lockfile; --no-dev skips test/lint extras.
 # --no-install-project installs only deps (not the project itself) so the
 # source tree doesn't need to exist yet — keeping this as a cacheable layer.
-# --extra advisor pulls langgraph, langchain, yfinance, google-adk,
+# --extra advisor pulls langgraph, langchain, yfinance,
 #                  opentelemetry-exporter-gcp-trace etc.
 # --extra langfuse pulls the langfuse SDK and observability helpers.
 # --extra nemo pulls nemoguardrails for the advisor's opt-in rail nodes

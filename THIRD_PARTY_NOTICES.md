@@ -9,7 +9,7 @@ Entries are grouped by runtime context and listed alphabetically within each
 section. Versions shown reflect the ranges declared in `pyproject.toml`; exact
 pinned versions are in `uv.lock`.
 
-Last reviewed: 2026-12-03
+Last reviewed: 2026-12-30
 
 ---
 
@@ -82,11 +82,6 @@ Packages used by one or more of the Python services (`src/gateway`,
 - **License:** Apache-2.0
 - **Homepage:** https://github.com/aio-libs/frozenlist
 - **Usage:** Immutable list type used by aiohttp internals.
-
-### google-adk ≥1.28
-- **License:** Apache-2.0
-- **Homepage:** https://github.com/google/adk-python
-- **Usage:** Google Agent Development Kit integration for the multi-agent advisor pipeline.
 
 ### google-cloud-kms ≥2.24
 - **License:** Apache-2.0
