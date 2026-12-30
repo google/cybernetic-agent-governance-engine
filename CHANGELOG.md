@@ -161,6 +161,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [4.1.4] - 2026-12-30
+
+> **Release Summary:** Coordinated security and hardening release resolving `GHSA-fxjh-42v5-m4pv` (`#1192` / `83cb9876`, `#1191` / `005e95e4`, **`PE-2`** in [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)), `GHSA-cj47-j7m9-7fx5` (`#1191`, `005e95e4`), and `GHSA-c93v-98g5-gxfm` (`#1191`, `005e95e4`), plus outbound PII scrubbing, fail-closed empty/zero-choice SSE stream handling, and guarded advisory tooling ([`patch_advisory.py`](scripts/patch_advisory.py)). Numbered `4.1.4` rather than `5.0.0` (consistent with `v4.1.1`–`v4.1.3`) because the external wire schema and `cage-client` SDK APIs are unchanged and **PE-2** enforces existing `/evidence-chain/{thread_id}` `evidence_hash` echo parity.
+
+### Changed
+
+- **BREAKING — `Provider08NormativeProvider.submit_evidence()` binds returned `seal_hash` to the submitted `evidence_hash` and `thread_id` (`PE-2`, `GHSA-fxjh-42v5-m4pv`, `#1192` / `83cb9876`, `#1191` / `005e95e4`)** (`fix(security)!`, [`adapter.py`](src/integrations/provider_08/adapter.py), [`test_provider_08_adapter.py`](tests/integrations/provider_08/test_provider_08_adapter.py), [`BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)).
+  - Rejects mismatched echoed `evidence_hash` (hex case-insensitive comparison, contributed by `@Icon369`), mismatched echoed `parsed.thread_id`, blank/whitespace `evidence_hash` inputs before issuing an outbound HTTP request, and non-mapping JSON payloads (`TypeError`) fail closed with `EvidenceSeal.error` and empty `seal_hash`, and omits `seal_hash` / `sealed_at` when `PROVIDER_08_REQUIRE_ANCHOR=true` fails closed on `PROVIDER_08_ANCHOR_DEFERRED`.
+
+### Security
+
+- **`scan_projections()` and `ProjectionMap` strip non-whitespace `Cc` controls, unassigned `Cn` default-ignorables, and `U+1D159` without ASCII fast-path skew (`GHSA-cj47-j7m9-7fx5`, `#1191`, `005e95e4`)** (`fix(proxy)`, [`scan_normalization.py`](src/gateway/governance/scan_normalization.py), [`test_scan_normalization.py`](tests/unit/test_scan_normalization.py)).
+  - Strips all `55` non-whitespace `Cc` code points, `U+FFF0`–`U+FFF8`, and the full `U+E0000`–`U+E0FFF` range in `_ALWAYS_STRIP_RE` and `_is_stripped_char()`, adds `U+1D159` to `BLANK_GLYPHS`, and removes premature `ch.isascii()` short-circuits across `_is_stripped_char()`, `_next_is_combining_after_stripped()`, and `_build_projection_runs()`.
+- **`inference_proxy` removes unconditional `_BINARY_CONTENT_KEYS` exemptions, validates roles and verified binary media leaves, scrubs allowlisted outbound fields, and fails closed on empty SSE streams (`GHSA-c93v-98g5-gxfm`, `#1191`, `005e95e4`)** (`fix(proxy)`, [`inference_proxy.py`](src/gateway/server/inference_proxy.py), [`scan_normalization_ledger.json`](config/scan_normalization_ledger.json), [`test_inference_proxy_function_call_scan.py`](tests/unit/test_inference_proxy_function_call_scan.py), [`test_inference_proxy_egress_allowlist.py`](tests/unit/test_inference_proxy_egress_allowlist.py)).
+  - Replaces name-based `_BINARY_CONTENT_KEYS` skipping with strict media content-part verification (`_is_verified_binary_base64()`, `_is_verified_media_data_url()`, `_verified_media_nested_skip_key()`), enforces `_ALLOWED_MESSAGE_ROLES` and scans `tool_call_id` / `tool_calls[*].id`, routes allowlisted outbound fields and JSON-encoded `arguments`/`guided_json`/`json` through `_scrub_outbound_body()` (rejecting free text in `_NON_TEXT_STRUCTURAL_KEYS`), and returns HTTP `502` on empty or zero-choice HTTP-200 SSE streams.
+- **Adds [`patch_advisory.py`](scripts/patch_advisory.py) and updates [`SECURITY.md`](SECURITY.md) release coordination workflow (`#1190`, `#1193`, `d5e2f36d`)** (`feat(security)`, `docs(security)`).
+  - Enforces credit-preservation, read-back verification, and HTML-comment rejection on advisory `PATCH` updates and records all three `2026-12-29` fix traces in [`SECURITY.md`](SECURITY.md).
+
+---
+
 ## [4.1.3] - 2026-12-26
 
 > **Release Summary:** Security and hardening release resolving `GHSA-c6j2-2frw-5rxp` (`#1186`, `a683b059`): lowers `inference_proxy._DEFAULT_MAX_REQUEST_BODY_BYTES` 32× (`4 MiB -> 128 KiB`, **`IP-01`** in [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)) and routes regex `.sub()` PII/credential redactors through run-length projection-aware substitution (`scan_normalization.py`). Numbered `4.1.3` rather than `5.0.0` (consistent with `v4.1.1`–`v4.1.2`) because the breaking limit change is overridable via `CAGE_INFERENCE_MAX_REQUEST_BYTES` and no external wire schema or `cage-client` API changes.
