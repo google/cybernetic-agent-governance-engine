@@ -50,6 +50,11 @@ Projection pipeline
    ``\\n`` so line-oriented checks keep their line structure; otherwise they
    also become ``U+0020``. Runs of ``U+0020`` collapse to one.
 5. Blank glyphs become ``U+0020`` (projection 1) or are removed (projection 2).
+6. Fold Unicode decimal digits (category ``Nd``) that NFKC leaves unchanged
+   -- Arabic-Indic, Devanagari, Bengali, and most other Nd scripts -- to
+   ASCII ``0``-``9``. NFKC already folds fullwidth and mathematical digits;
+   without this step a card or PAN written in e.g. Arabic-Indic digits
+   evades every ASCII-prefix pattern (issue #868 Phase 2).
 """
 
 from __future__ import annotations
@@ -107,11 +112,87 @@ WHITESPACE: frozenset[str] = frozenset(
 )
 
 
+# Base code points of the ten-digit ``Nd`` runs that NFKC leaves unchanged
+# (issue #868, Phase 2). Digits NFKC already folds (fullwidth, mathematical)
+# need no entry. Pinned against the live Unicode database by
+# ``test_decimal_digit_fold_table_matches_the_unicode_database``; a new
+# Unicode version adding an Nd script fails that test until its base is
+# added here. Kept as bases (not a 1.1M-code-point scan at import) because
+# this module sits on the scan hot path.
+_DECIMAL_DIGIT_BASES: tuple[int, ...] = (
+    0x0660,
+    0x06F0,
+    0x07C0,
+    0x0966,
+    0x09E6,
+    0x0A66,
+    0x0AE6,
+    0x0B66,
+    0x0BE6,
+    0x0C66,
+    0x0CE6,
+    0x0D66,
+    0x0DE6,
+    0x0E50,
+    0x0ED0,
+    0x0F20,
+    0x1040,
+    0x1090,
+    0x17E0,
+    0x1810,
+    0x1946,
+    0x19D0,
+    0x1A80,
+    0x1A90,
+    0x1B50,
+    0x1BB0,
+    0x1C40,
+    0x1C50,
+    0xA620,
+    0xA8D0,
+    0xA900,
+    0xA9D0,
+    0xA9F0,
+    0xAA50,
+    0xABF0,
+    0x104A0,
+    0x10D30,
+    0x11066,
+    0x110F0,
+    0x11136,
+    0x111D0,
+    0x112F0,
+    0x11450,
+    0x114D0,
+    0x11650,
+    0x116C0,
+    0x11730,
+    0x118E0,
+    0x11950,
+    0x11C50,
+    0x11D50,
+    0x11DA0,
+    0x11F50,
+    0x16A60,
+    0x16AC0,
+    0x16B50,
+    0x1E140,
+    0x1E2F0,
+    0x1E4F0,
+    0x1E950,
+)
+
+_DECIMAL_DIGIT_FOLD: dict[int, str] = {
+    base + offset: str(offset) for base in _DECIMAL_DIGIT_BASES for offset in range(10)
+}
+
+
 def _table(*, blank: str, preserve_lines: bool) -> dict[int, str]:
     table = {ord(ch): " " for ch in WHITESPACE}
     if preserve_lines:
         table.update({ord(ch): "\n" for ch in _LINE_BREAKS})
     table.update({ord(ch): blank for ch in BLANK_GLYPHS})
+    table.update(_DECIMAL_DIGIT_FOLD)
     return table
 
 
