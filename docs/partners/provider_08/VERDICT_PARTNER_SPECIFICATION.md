@@ -65,6 +65,7 @@ Decision: any blocked → `REFUSE`; else any review → `ESCALATE` (`hold_ttl_se
 
 ### 2.3 `GET|POST /evidence-chain/{thread_id}`
 Input: `evidence_hash` (64 hex) as query string (GET, provider_01 style) or JSON body (POST, provider_07 style). Output `seal_hash` = SER record commitment (Merkle root over the payload hash); `transparency_anchor` is the Rekor entry or `{status: "deferred", reason}`; `seal_status` says which.
+The response echoes the submitted `evidence_hash`; CAGE seals only when the echo matches.
 
 ## §3 — Authentication & Transport
 
@@ -89,6 +90,7 @@ Verdict's own findings are appended after the CAGE-level finding with
 | `decision` missing, lower-case, unknown, or null | `PARSE_ERROR`, `admitted=False` |
 | `ALLOW` with empty `authority_record_id` | mint raises → `CONSEQUENCE_TOKEN_MINT_FAILED` |
 | Replay of a prior `ALLOW` | ConsequenceToken single-use consumption in CAGE (Redis-Lua) |
+| Seal response `evidence_hash` missing or different from the submitted hash (hex, case-insensitive) | `EvidenceSeal.error` set, no `seal_hash` |
 | Anchor deferred | default: seal recorded, `EvidenceSeal.error=None`; `PROVIDER_08_REQUIRE_ANCHOR=true`: `error=PROVIDER_08_ANCHOR_DEFERRED` |
 | Baseline drift | ETag/`profile_sha256` change → `NormativeDaemon` reconfigures `ControlRegistry` |
 

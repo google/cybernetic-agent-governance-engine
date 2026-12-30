@@ -328,6 +328,24 @@ class Provider08NormativeProvider:
             logger.error("provider_08: submit_evidence %s failed: %s", url, exc)
             return EvidenceSeal(thread_id=thread_id, error=str(exc))
 
+        # Bind the seal to the evidence CAGE submitted: a seal for a different
+        # evidence record is not a seal for this one. The provider echoes the
+        # hash lower-cased, so compare hex case-insensitively.
+        if parsed.evidence_hash.lower() != evidence_hash.lower():
+            logger.error(
+                "provider_08: evidence_hash mismatch for thread=%s: expected=%s got=%s",
+                thread_id,
+                evidence_hash,
+                parsed.evidence_hash,
+            )
+            return EvidenceSeal(
+                thread_id=thread_id,
+                error=(
+                    "Seal evidence_hash mismatch: "
+                    f"expected={evidence_hash} got={parsed.evidence_hash}"
+                ),
+            )
+
         anchor = parsed.transparency_anchor or {}
         if self._require_anchor and anchor.get("status") != "anchored":
             reason = anchor.get("reason", "no transparency anchor")
