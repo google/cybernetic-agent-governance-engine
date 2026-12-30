@@ -38,24 +38,33 @@
 # paste commands here
 ```
 
-## Compliance & Security Checklist
+## Contributor Checklist (All PRs)
 
-### 🔒 Universal — All contributors must verify (all regions affected)
+- [ ] **Google CLA signed:** `cla/google` passing (if it fails, verify commit `Author` email matches your CLA and amend + `git push --force-with-lease` — see [`CONTRIBUTING.md`](CONTRIBUTING.md#recovering-if-clagoogle-fails))
+- [ ] **Branch & title format:** Branch is `<= 30` chars lowercase kebab-case; PR title follows Conventional Commits (`<type>(<single-scope>): <summary <= 72 chars>`)
+- [ ] **No secrets, credentials, or real PII** in committed files
+- [ ] **First-time fork notice:** CI workflows pause in `action_required` until maintainer approval — ping `@lahlfors` in a comment once ready
 
-- [ ] No secrets, credentials, or PII in committed files
-- [ ] Network policy unchanged **or** reviewed by security owner
-- [ ] OPA policy changes reviewed for correctness (`src/governed_financial_advisor/graph/governance/trade_policy.rego`)
-- [ ] **Data residency:** Any new storage path, GCS write, Langfuse sink, or telemetry export is guarded by `CAGE_DEPLOYMENT_REGION` (prevents silent cross-region data leakage — GDPR Art. 44 / MAS TRM §4.2)
-- [ ] **ISO 42001 / CSA AARM:** Lula assertions unaffected — `lula validate` passes for `lula-validation-a52.yaml`, `lula-validation-a53.yaml`, `lula-validation-aarm-vectors.yaml`
-- [ ] **No region-specific behaviour introduced without a `cage_deployment_region` guard** — changes to `src/gateway/governance/`, `src/compliance_bridge/`, or `config/` that alter runtime behaviour must branch on `CAGE_DEPLOYMENT_REGION`
-
-> **Why universal?** This is a shared monorepo. The same source (`src/gateway/governance/`, `src/compliance_bridge/`) deploys to US_FED, EU_ECB, and APAC_MAS simultaneously via `CAGE_DEPLOYMENT_REGION`. A change to any shared module affects all three compliance postures.
+> **Security issues:** Do not open a public PR or issue for an unfixed vulnerability — use [GitHub Security Advisories](SECURITY.md#reporting-a-vulnerability) (the only monitored disclosure channel).
 
 ---
 
-### 🎯 Region-specific depth — Check only your target deployment
+## Maintainer & Compliance Checklist (skip unless changing infra, OPA, Terraform, or compliance)
 
-> Skip sections that do not apply to your PR's target region. If your change touches shared modules (e.g., `src/gateway/governance/iso_control.py`, `src/compliance_bridge/oscal_parser.py`), check **all** applicable sections.
+> Skip the sections below if your PR is code/tests/docs outside `src/gateway/governance/`, `src/compliance_bridge/`, `infra/`, OPA Rego policies, or `compliance/`. If your PR alters shared governance or compliance modules, mark the applicable checks below because the same source deploys across US_FED, EU_ECB, and APAC_MAS via `CAGE_DEPLOYMENT_REGION`.
+
+### Region-neutral governance checks (applicable governance/infra PRs only)
+
+- [ ] N/A — code/tests/docs outside governance policy & infrastructure paths
+- [ ] Network policy unchanged **or** reviewed by security owner
+- [ ] OPA policy changes reviewed for correctness (`src/governed_financial_advisor/graph/governance/trade_policy.rego`)
+- [ ] **Data residency:** Any new storage path, GCS write, Langfuse sink, or telemetry export is guarded by `CAGE_DEPLOYMENT_REGION` (GDPR Art. 44 / MAS TRM §4.2)
+- [ ] **ISO 42001 / CSA AARM:** Lula assertions unaffected — `lula validate` passes for `lula-validation-a52.yaml`, `lula-validation-a53.yaml`, `lula-validation-aarm-vectors.yaml`
+- [ ] **No region-specific behaviour introduced without a `cage_deployment_region` guard** in shared modules
+
+---
+
+### Region-specific depth (skip if `N/A`)
 
 **US_FED** (`CAGE_DEPLOYMENT_REGION=US_FED` / `infra/targets/gcp-gke/us-dev.tfvars`)
 - [ ] N/A — not targeting US_FED
