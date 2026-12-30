@@ -36,6 +36,9 @@ from src.cage_finance.safety.bounding.providers import (
 )
 from src.cage_finance.safety.bounding.registry import BoundingContractRegistry
 from src.cage_finance.safety.fiscal_limit_guard import FiscalLimitGuard
+from src.cage_finance.safety.unknown_actuation_reconciler import (
+    make_unknown_actuation_reconciler_worker,
+)
 from src.cage_finance.tiers.bounding_tier import BoundingContractTierPlugin
 from src.cage_finance.tiers.causal_tier import CausalTierPlugin
 from src.cage_finance.tiers.cbf_tier import CBFTierPlugin
@@ -222,9 +225,10 @@ class FinanceCagePlugin(CagePlugin):
             finance.confidence.min_trade_confidence
         )
         causal_enabled = is_causal_tier_enabled()
+        fiscal_guard = FiscalLimitGuard.from_env()
         tiers = create_finance_tiers(
             cbf=cbf,
-            fiscal_guard=FiscalLimitGuard.from_env(),
+            fiscal_guard=fiscal_guard,
             consensus_gate=consensus_gate,
             bounding_registry=bounding_registry,
             trade_confidence=trade_confidence,
@@ -238,7 +242,12 @@ class FinanceCagePlugin(CagePlugin):
         required_tiers = FINANCE_REQUIRED_TIERS | (
             {"causal"} if causal_enabled else set()
         )
-        background_tasks = {"consensus_audit_worker": _background_audit_worker}
+        background_tasks = {
+            "consensus_audit_worker": _background_audit_worker,
+            "unknown_actuation_reconciler": make_unknown_actuation_reconciler_worker(
+                fiscal_guard
+            ),
+        }
         for tier in tiers:
             if isinstance(tier, CausalTierPlugin) and tier.refresher is not None:
                 background_tasks["causal_world_model_refresher"] = (

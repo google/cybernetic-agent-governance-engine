@@ -197,10 +197,17 @@ def _install_contributions(governor: SymbolicGovernor) -> None:
     Compliance overlays are process-wide and registered by ``bootstrap_governor``.
     """
     from src.gateway.governance.background_tasks import register_background_task
+    from src.gateway.governance.execution_idempotency import (
+        ExecutionLedger,
+        set_active_execution_ledger,
+    )
     from src.gateway.governance.semantic_rail_factory import (
         register_semantic_rail_provider as register_rail_provider,
     )
 
+    ledger = getattr(governor.components, "execution_ledger", None)
+    if isinstance(ledger, ExecutionLedger):
+        set_active_execution_ledger(ledger)
     for contribution in governor.components.contributions:
         for name, worker in contribution.background_tasks.items():
             register_background_task(name, worker)

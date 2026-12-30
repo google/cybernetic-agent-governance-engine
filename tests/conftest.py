@@ -745,6 +745,28 @@ def reset_cbf_epoch_state():
     yield  # Run the test
 
 
+@pytest.fixture(autouse=True)
+def reset_active_execution_ledger_state():
+    """Reset process-global active ExecutionLedger binding between tests."""
+    import sys
+
+    mod = sys.modules.get("src.gateway.governance.execution_idempotency")
+    setter = getattr(mod, "set_active_execution_ledger", None) if mod else None
+    if callable(setter):
+        setter(None)
+    try:
+        yield
+    finally:
+        mod_after = sys.modules.get("src.gateway.governance.execution_idempotency")
+        setter_after = (
+            getattr(mod_after, "set_active_execution_ledger", None)
+            if mod_after
+            else None
+        )
+        if callable(setter_after):
+            setter_after(None)
+
+
 # ── CLI option ────────────────────────────────────────────────────────────────
 
 
