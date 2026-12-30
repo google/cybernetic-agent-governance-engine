@@ -538,3 +538,154 @@ def test_repository_passes_enforced_caller_reachability_ratchet(
         ]
     )
     assert rc == 0
+
+
+def test_background_task_fails_closed_when_missing_from_second_entrypoint() -> None:
+    """Reachable from one FastAPI entrypoint must fail if another activating entrypoint omits start_all()."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(
+            root,
+            "src/pkg/bg.py",
+            "TASKS = []\n"
+            "def register_background_task(name, fn):\n"
+            "    TASKS.append((name, fn))\n"
+            "def start_all():\n"
+            "    return [f() for _, f in TASKS]\n",
+        )
+        _write(
+            root,
+            "src/pkg/reconciler.py",
+            "def reconcile_unknown_actuations():\n"
+            "    return True\n"
+            "class ReconcilerWorker:\n"
+            "    def run_once(self):\n"
+            "        return reconcile_unknown_actuations()\n"
+            "    def run_forever(self):\n"
+            "        return self.run_once()\n"
+            "def make_worker():\n"
+            "    worker = ReconcilerWorker()\n"
+            "    return worker.run_forever\n",
+        )
+        _write(
+            root,
+            "src/pkg/plugin.py",
+            "from pkg.reconciler import make_worker\n"
+            "def PluginContribution(**kw):\n"
+            "    return kw\n"
+            "class FinancePlugin:\n"
+            "    def contribute(self):\n"
+            "        bg = {'reconciler': make_worker()}\n"
+            "        return PluginContribution(background_tasks=bg)\n"
+            "def activate_domain():\n"
+            "    from pkg.bg import register_background_task\n"
+            "    c = FinancePlugin().contribute()\n"
+            "    for k, v in c['background_tasks'].items():\n"
+            "        register_background_task(k, v)\n",
+        )
+        _write(
+            root,
+            "src/pkg/hybrid_app.py",
+            "from pkg.plugin import activate_domain\n"
+            "from pkg.bg import start_all\n"
+            "def FastAPI(**kw):\n"
+            "    return kw\n"
+            "async def hybrid_lifespan(app):\n"
+            "    activate_domain()\n"
+            "    start_all()\n"
+            "    yield\n"
+            "root_app = FastAPI(lifespan=hybrid_lifespan)\n",
+        )
+        _write(
+            root,
+            "src/pkg/mcp_app.py",
+            "from pkg.plugin import activate_domain\n"
+            "def FastAPI(**kw):\n"
+            "    return kw\n"
+            "async def mcp_lifespan(app):\n"
+            "    activate_domain()\n"
+            "    yield\n"
+            "app = FastAPI(lifespan=mcp_lifespan)\n",
+        )
+        # Unrelated server entrypoint calling Custodian.run_forever() and NOT activating
+        # the plugin domain should neither mask ReconcilerWorker nor be flagged missing.
+        _write(
+            root,
+            "src/pkg/other_app.py",
+            "class EvidenceCustodian:\n"
+            "    @classmethod\n"
+            "    def from_env(cls):\n"
+            "        return cls()\n"
+            "    def run_forever(self):\n"
+            "        return None\n"
+            "def FastAPI(**kw):\n"
+            "    return kw\n"
+            "async def other_lifespan(app):\n"
+            "    custodian = EvidenceCustodian.from_env()\n"
+            "    custodian.run_forever()\n"
+            "    yield\n"
+            "other = FastAPI(lifespan=other_lifespan)\n",
+        )
+
+        rep = gate.run_gate(root, symbols=["reconcile_unknown_actuations"])
+        assert rep["failing_count"] == 1
+        res = rep["results"][0]
+        assert res["status"] == "PARTIAL_ENTRYPOINT"
+        assert res["covered_entrypoints"] == ["src/pkg/hybrid_app.py::hybrid_lifespan"]
+        assert res["missing_entrypoints"] == ["src/pkg/mcp_app.py::mcp_lifespan"]
+
+        # Once mcp_app.py also calls start_all(), both activating entrypoints pass.
+        _write(
+            root,
+            "src/pkg/mcp_app.py",
+            "from pkg.plugin import activate_domain\n"
+            "from pkg.bg import start_all\n"
+            "def FastAPI(**kw):\n"
+            "    return kw\n"
+            "async def mcp_lifespan(app):\n"
+            "    activate_domain()\n"
+            "    start_all()\n"
+            "    yield\n"
+            "app = FastAPI(lifespan=mcp_lifespan)\n",
+        )
+        rep2 = gate.run_gate(root, symbols=["reconcile_unknown_actuations"])
+        assert rep2["failing_count"] == 0
+        res2 = rep2["results"][0]
+        assert res2["status"] == "REACHABLE"
+        assert res2["missing_entrypoints"] == []
+        assert res2["covered_entrypoints"] == [
+            "src/pkg/hybrid_app.py::hybrid_lifespan",
+            "src/pkg/mcp_app.py::mcp_lifespan",
+        ]
+
+
+def test_background_task_with_zero_start_all_callers_fails_closed() -> None:
+    """Registering a worker via register_background_task without start_all() is unstarted."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(
+            root,
+            "src/pkg/bg.py",
+            "TASKS = []\n"
+            "def register_background_task(name, fn):\n"
+            "    TASKS.append((name, fn))\n"
+            "def start_all():\n"
+            "    return [f() for _, f in TASKS]\n",
+        )
+        _write(
+            root,
+            "src/pkg/app.py",
+            "from pkg.bg import register_background_task\n"
+            "def FastAPI(**kw):\n"
+            "    return kw\n"
+            "def my_bg_guard():\n"
+            "    return True\n"
+            "async def lifespan(app):\n"
+            "    register_background_task('g', my_bg_guard)\n"
+            "    yield\n"
+            "app = FastAPI(lifespan=lifespan)\n",
+        )
+        rep = gate.run_gate(root, symbols=["my_bg_guard"])
+        assert rep["failing_count"] == 1
+        assert rep["results"][0]["status"] == "DEAD_ISLAND"
+        assert rep["results"][0]["missing_entrypoints"] == ["src/pkg/app.py::lifespan"]

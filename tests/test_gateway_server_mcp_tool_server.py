@@ -793,3 +793,186 @@ class TestExecuteToolEndpointWorkloadIdentity:
             assert (
                 "EvidenceChainUnavailableError: Redis stream down" in payload["detail"]
             )
+
+
+class TestStandaloneMcpLifespanBackgroundTasks:
+    """POAM-2026-232: standalone mcp_tool_server lifespan runs plugin background tasks."""
+
+    @pytest.mark.asyncio
+    async def test_lifespan_starts_and_cancels_plugin_tasks_without_double_audit(
+        self, monkeypatch
+    ):
+        from src.gateway.governance.background_tasks import (
+            _STARTUP_TASKS,
+            register_background_task,
+        )
+
+        saved_tasks = list(_STARTUP_TASKS)
+        _STARTUP_TASKS.clear()
+        audit_starts = 0
+        reconciler_starts = 0
+        cancelled_events: list[str] = []
+
+        async def plugin_audit_worker() -> None:
+            nonlocal audit_starts
+            audit_starts += 1
+            try:
+                await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                cancelled_events.append("audit")
+                raise
+
+        async def plugin_reconciler() -> None:
+            nonlocal reconciler_starts
+            reconciler_starts += 1
+            try:
+                await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                cancelled_events.append("reconciler")
+                raise
+
+        async def fake_activate_domain():
+            register_background_task("consensus_audit_worker", plugin_audit_worker)
+            register_background_task("unknown_actuation_reconciler", plugin_reconciler)
+            gov = MagicMock()
+            gov.components.opa.close = AsyncMock()
+            return gov
+
+        stubs = _mcp_import_stubs()
+        fallback_audit = AsyncMock(side_effect=AssertionError("double-started"))
+        stubs["src.cage_finance.consensus.consensus"] = MagicMock(
+            _background_audit_worker=fallback_audit
+        )
+        monkeypatch.setenv("CAGE_INFERENCE_BACKEND", "none")
+
+        try:
+            with (
+                patch.dict("sys.modules", stubs),
+                patch(
+                    "src.gateway.governance.consensus._background_audit_worker",
+                    fallback_audit,
+                ),
+            ):
+                sys.modules.pop("src.gateway.server.mcp_tool_server", None)
+                import src.gateway.server.mcp_tool_server as mod
+
+                monkeypatch.setattr(mod, "setup_tracing", MagicMock())
+                monkeypatch.setattr(mod, "load_and_validate_thresholds", MagicMock())
+                monkeypatch.setattr(mod, "_activate_domain", fake_activate_domain)
+                monkeypatch.setattr(
+                    mod, "build_rate_limit_redis_from_env", MagicMock(return_value=None)
+                )
+                monkeypatch.setattr(mod, "mcp", MagicMock(session_manager=None))
+
+                async with mod.lifespan(mod.app):
+                    await asyncio.sleep(0.02)
+                    assert reconciler_starts == 1
+                    assert audit_starts == 1
+                    assert mod.app.state.audit_task is None
+                    assert len(mod.app.state.background_tasks) == 2
+
+                assert mod.app.state.background_tasks == []
+                assert set(cancelled_events) == {"audit", "reconciler"}
+                fallback_audit.assert_not_called()
+        finally:
+            _STARTUP_TASKS[:] = saved_tasks
+
+    @pytest.mark.asyncio
+    async def test_lifespan_falls_back_to_audit_worker_when_not_registered(
+        self, monkeypatch
+    ):
+        from src.gateway.governance.background_tasks import _STARTUP_TASKS
+
+        saved_tasks = list(_STARTUP_TASKS)
+        _STARTUP_TASKS.clear()
+        fallback_starts = 0
+        fallback_cancelled = False
+
+        async def fallback_worker() -> None:
+            nonlocal fallback_starts, fallback_cancelled
+            fallback_starts += 1
+            try:
+                await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                fallback_cancelled = True
+                raise
+
+        async def fake_activate_domain():
+            gov = MagicMock()
+            gov.components.opa.close = AsyncMock()
+            return gov
+
+        monkeypatch.setenv("CAGE_INFERENCE_BACKEND", "none")
+
+        try:
+            with (
+                patch.dict("sys.modules", _mcp_import_stubs()),
+                patch(
+                    "src.gateway.governance.consensus._background_audit_worker",
+                    fallback_worker,
+                ),
+            ):
+                sys.modules.pop("src.gateway.server.mcp_tool_server", None)
+                import src.gateway.server.mcp_tool_server as mod
+
+                monkeypatch.setattr(mod, "setup_tracing", MagicMock())
+                monkeypatch.setattr(mod, "load_and_validate_thresholds", MagicMock())
+                monkeypatch.setattr(mod, "_activate_domain", fake_activate_domain)
+                monkeypatch.setattr(
+                    mod, "build_rate_limit_redis_from_env", MagicMock(return_value=None)
+                )
+                monkeypatch.setattr(mod, "mcp", MagicMock(session_manager=None))
+
+                async with mod.lifespan(mod.app):
+                    await asyncio.sleep(0.02)
+                    assert fallback_starts == 1
+                    assert mod.app.state.audit_task is not None
+
+                assert fallback_cancelled is True
+                assert mod.app.state.audit_task is None
+        finally:
+            _STARTUP_TASKS[:] = saved_tasks
+
+    @pytest.mark.asyncio
+    async def test_lifespan_activation_failure_does_not_start_background_tasks(
+        self, monkeypatch
+    ):
+        from src.gateway.governance.background_tasks import _STARTUP_TASKS
+
+        saved_tasks = list(_STARTUP_TASKS)
+        _STARTUP_TASKS.clear()
+        start_all_spy = MagicMock(return_value=[])
+        audit_spy = MagicMock()
+        monkeypatch.setenv("CAGE_INFERENCE_BACKEND", "none")
+
+        try:
+            with (
+                patch.dict("sys.modules", _mcp_import_stubs()),
+                patch(
+                    "src.gateway.governance.background_tasks.start_all",
+                    start_all_spy,
+                ),
+                patch(
+                    "src.gateway.governance.consensus._background_audit_worker",
+                    audit_spy,
+                ),
+            ):
+                sys.modules.pop("src.gateway.server.mcp_tool_server", None)
+                import src.gateway.server.mcp_tool_server as mod
+
+                monkeypatch.setattr(mod, "setup_tracing", MagicMock())
+                monkeypatch.setattr(mod, "load_and_validate_thresholds", MagicMock())
+                monkeypatch.setattr(
+                    mod,
+                    "_activate_domain",
+                    AsyncMock(side_effect=RuntimeError("OPA handshake failed")),
+                )
+
+                with pytest.raises(RuntimeError, match="OPA handshake failed"):
+                    async with mod.lifespan(mod.app):
+                        pass
+
+                start_all_spy.assert_not_called()
+                audit_spy.assert_not_called()
+        finally:
+            _STARTUP_TASKS[:] = saved_tasks

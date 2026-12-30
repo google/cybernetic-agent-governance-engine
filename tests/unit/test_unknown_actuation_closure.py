@@ -1231,4 +1231,189 @@ class TestEndToEndUnknownActuationLifecycle:
             assert report.settled_reclaimed == (tx_id,)
             assert await fiscal_guard.current_spend_usd() == pytest.approx(0.0)
             assert post_reconcile.status is ExecutionStatus.BLOCKED
+        assert post_reconcile.reconciled_from_unknown is True
         assert await fiscal_guard.list_unverified_unknown() == []
+
+
+class TestReconcilerFailureOrderingAndConflictTelemetry:
+    """POAM-2026-232 / POAM-2026-252: ledger-first ordering, idempotent retry, and conflict signals."""
+
+    @staticmethod
+    def _metric_sample(registry: CollectorRegistry, outcome: str) -> float:
+        val = registry.get_sample_value(
+            "cage_gateway_unknown_actuations_total", {"outcome": outcome}
+        )
+        return float(val or 0.0)
+
+    @pytest.mark.asyncio
+    async def test_reconciler_fails_closed_when_execution_ledger_is_none(self) -> None:
+        redis = fakeredis.aioredis.FakeRedis()
+        guard = FiscalLimitGuard(redis_client=redis, daily_cap_usd=1000.0)
+        registry = CollectorRegistry()
+        metrics = GovernorMetrics(registry)
+
+        tx_id = str(uuid.uuid4())
+        tok = await guard.reserve(agent_id="trader-1", amount_usd=200.0)
+        await guard.confirm(tok)
+        await guard.record_unverified_unknown(
+            tx_id, tok, symbol="AAPL", confirmed_at=100.0
+        )
+
+        aged_alerts: list[list[Any]] = []
+        report = await reconcile_unknown_actuations(
+            guard,
+            execution_ledger=None,
+            lookup_fn=AsyncMock(
+                return_value=BrokerOrderLookupResult(
+                    BrokerOrderStatus.NOT_EXECUTED, detail="404"
+                )
+            ),
+            max_age_seconds=300.0,
+            governor_metrics=metrics,
+            on_aged_unresolved=lambda items: aged_alerts.append(items),
+            now=500.0,
+        )
+
+        assert report.settled_executed == ()
+        assert report.settled_reclaimed == ()
+        assert report.failed_settlements == (tx_id,)
+        assert report.conflicts == ()
+        assert [e.idempotency_key for e in report.aged_unresolved] == [tx_id]
+        assert len(aged_alerts) == 1
+        assert await guard.current_spend_usd() == pytest.approx(200.0)
+        assert [e.idempotency_key for e in await guard.list_unverified_unknown()] == [
+            tx_id
+        ]
+        assert self._metric_sample(registry, "settlement_failed") == pytest.approx(1.0)
+        assert self._metric_sample(registry, "settled_reclaimed") == pytest.approx(0.0)
+
+    @pytest.mark.asyncio
+    async def test_reconciler_retries_idempotently_after_partial_guard_failure(
+        self,
+    ) -> None:
+        redis = fakeredis.aioredis.FakeRedis()
+        guard = FiscalLimitGuard(redis_client=redis, daily_cap_usd=1000.0)
+        ledger = ExecutionLedger(redis)
+        registry = CollectorRegistry()
+        metrics = GovernorMetrics(registry)
+
+        tx_id = str(uuid.uuid4())
+        claim = await ledger.claim("execute_trade", SHARED_CALLER, tx_id)
+        assert isinstance(claim, Claim)
+        await ledger.record_outcome(claim, ExecutionStatus.UNKNOWN, "timeout")
+        tok = await guard.reserve(agent_id="trader-1", amount_usd=175.0)
+        await guard.confirm(tok)
+        await guard.record_unverified_unknown(
+            tx_id, tok, symbol="MSFT", confirmed_at=100.0
+        )
+
+        async def _filled(_tid: str) -> BrokerOrderLookupResult:
+            return BrokerOrderLookupResult(BrokerOrderStatus.FILLED, order_id="ord-1")
+
+        # Sweep 1: ledger flips UNKNOWN -> EXECUTED, then guard.settle_unknown fails.
+        with patch.object(
+            guard,
+            "settle_unknown",
+            AsyncMock(side_effect=ConnectionError("redis down")),
+        ):
+            report1 = await reconcile_unknown_actuations(
+                guard,
+                execution_ledger=ledger,
+                lookup_fn=_filled,
+                governor_metrics=metrics,
+                now=150.0,
+            )
+
+        assert report1.settled_executed == ()
+        assert report1.failed_settlements == (tx_id,)
+        assert [e.idempotency_key for e in await guard.list_unverified_unknown()] == [
+            tx_id
+        ]
+        mid_replay = await ledger.claim("execute_trade", SHARED_CALLER, tx_id)
+        assert isinstance(mid_replay, Duplicate)
+        assert mid_replay.status is ExecutionStatus.EXECUTED
+        assert mid_replay.reconciled_from_unknown is True
+
+        # Sweep 2: broker still says FILLED; ledger returns ALREADY_RESOLVED and guard completes.
+        report2 = await reconcile_unknown_actuations(
+            guard,
+            execution_ledger=ledger,
+            lookup_fn=_filled,
+            governor_metrics=metrics,
+            now=200.0,
+        )
+
+        assert report2.settled_executed == (tx_id,)
+        assert report2.failed_settlements == ()
+        assert report2.conflicts == ()
+        assert await guard.list_unverified_unknown() == []
+        assert await guard.current_spend_usd() == pytest.approx(175.0)
+        assert self._metric_sample(registry, "settlement_failed") == pytest.approx(1.0)
+        assert self._metric_sample(registry, "settled_executed") == pytest.approx(1.0)
+
+    @pytest.mark.asyncio
+    async def test_reconciler_surfaces_conflict_distinctly_and_isolates_entries(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        redis = fakeredis.aioredis.FakeRedis()
+        guard = FiscalLimitGuard(redis_client=redis, daily_cap_usd=1000.0)
+        ledger = ExecutionLedger(redis)
+        registry = CollectorRegistry()
+        metrics = GovernorMetrics(registry)
+
+        tx_conflict = str(uuid.uuid4())
+        tx_good = str(uuid.uuid4())
+
+        for tx_id, amt, ts in [(tx_conflict, 300.0, 50.0), (tx_good, 125.0, 100.0)]:
+            claim = await ledger.claim("execute_trade", SHARED_CALLER, tx_id)
+            assert isinstance(claim, Claim)
+            await ledger.record_outcome(claim, ExecutionStatus.UNKNOWN, "timeout")
+            tok = await guard.reserve(agent_id="trader-1", amount_usd=amt)
+            await guard.confirm(tok)
+            await guard.record_unverified_unknown(
+                tx_id, tok, symbol="NVDA", confirmed_at=ts
+            )
+
+        # Prior partial sweep already resolved tx_conflict to EXECUTED in ledger.
+        pre_res = await ledger.resolve_unknown(
+            "execute_trade",
+            SHARED_CALLER,
+            tx_conflict,
+            status=ExecutionStatus.EXECUTED,
+            outcome="EXECUTED (reconciled)",
+        )
+        assert pre_res is True
+
+        # Next sweep reads NOT_EXECUTED for tx_conflict (contradiction!) and NOT_EXECUTED for tx_good.
+        aged_alerts: list[list[Any]] = []
+        with caplog.at_level("CRITICAL"):
+            report = await reconcile_unknown_actuations(
+                guard,
+                execution_ledger=ledger,
+                lookup_fn=AsyncMock(
+                    return_value=BrokerOrderLookupResult(
+                        BrokerOrderStatus.NOT_EXECUTED, detail="404"
+                    )
+                ),
+                max_age_seconds=300.0,
+                governor_metrics=metrics,
+                on_aged_unresolved=lambda items: aged_alerts.append(items),
+                now=500.0,
+            )
+
+        assert report.checked == 2
+        assert report.conflicts == (tx_conflict,)
+        assert report.failed_settlements == ()
+        assert report.settled_reclaimed == (tx_good,)
+        assert [e.idempotency_key for e in report.aged_unresolved] == [tx_conflict]
+        assert len(aged_alerts) == 1
+        assert "Status conflict" in caplog.text
+
+        # tx_conflict hold was NOT reclaimed; tx_good hold WAS reclaimed.
+        assert await guard.current_spend_usd() == pytest.approx(300.0)
+        assert [e.idempotency_key for e in await guard.list_unverified_unknown()] == [
+            tx_conflict
+        ]
+        assert self._metric_sample(registry, "conflict") == pytest.approx(1.0)
+        assert self._metric_sample(registry, "settlement_failed") == pytest.approx(0.0)
+        assert self._metric_sample(registry, "settled_reclaimed") == pytest.approx(1.0)

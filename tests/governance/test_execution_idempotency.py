@@ -30,6 +30,7 @@ from src.gateway.governance.execution_idempotency import (
     ExecutionLedger,
     ExecutionLedgerUnavailable,
     ExecutionStatus,
+    ResolveUnknownStatus,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
@@ -212,7 +213,7 @@ async def _first_attempt(ledger: ExecutionLedger, status: ExecutionStatus) -> Cl
             id="local",
             marks=pytest.mark.covers(
                 "src.gateway.governance.execution_idempotency:ExecutionLedger._claim_local#self._local[key] = _LocalRecord(",
-                "src.gateway.governance.execution_idempotency:ExecutionLedger._claim_local#return Duplicate(key, existing.status, existing.outcome)",
+                "src.gateway.governance.execution_idempotency:ExecutionLedger._claim_local#reconciled_from_unknown=existing.reconciled_from_unknown",
             ),
         ),
     ],
@@ -252,14 +253,14 @@ async def test_reclaim_blocked_takes_over_a_blocked_key_exactly_once(
             "redis",
             id="redis",
             marks=pytest.mark.covers(
-                "src.gateway.governance.execution_idempotency:ExecutionLedger.claim#return Duplicate(key, status, outcome)"
+                "src.gateway.governance.execution_idempotency:ExecutionLedger.claim#reconciled_from_unknown=reconciled_from_unknown"
             ),
         ),
         pytest.param(
             "local",
             id="local",
             marks=pytest.mark.covers(
-                "src.gateway.governance.execution_idempotency:ExecutionLedger._claim_local#return Duplicate(key, existing.status, existing.outcome)"
+                "src.gateway.governance.execution_idempotency:ExecutionLedger._claim_local#reconciled_from_unknown=existing.reconciled_from_unknown"
             ),
         ),
     ],
@@ -429,3 +430,122 @@ async def test_record_outcome_requires_a_final_status(
 
     with pytest.raises(ValueError):
         await ledger.record_outcome(claim, ExecutionStatus.IN_FLIGHT, "x")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["redis", "local"])
+async def test_resolve_unknown_result_tracks_provenance_idempotency_and_conflicts(
+    backend: str,
+    redis: fakeredis.aioredis.FakeRedis,
+    permissive: None,
+) -> None:
+    ledger = ExecutionLedger(redis if backend == "redis" else None)
+
+    missing = await ledger.resolve_unknown_result(
+        _ACTION,
+        SHARED_CALLER,
+        _KEY,
+        status=ExecutionStatus.EXECUTED,
+        outcome="EXECUTED: missing",
+    )
+    assert missing.status is ResolveUnknownStatus.NOT_FOUND
+    assert missing.ok is False
+
+    claim = await ledger.claim(_ACTION, SHARED_CALLER, _KEY)
+    assert isinstance(claim, Claim)
+    assert await ledger.record_outcome(
+        claim, ExecutionStatus.UNKNOWN, "UNKNOWN: timed out"
+    )
+
+    pre_replay = await ledger.claim(_ACTION, SHARED_CALLER, _KEY)
+    assert isinstance(pre_replay, Duplicate)
+    assert pre_replay.reconciled_from_unknown is False
+
+    resolved = await ledger.resolve_unknown_result(
+        _ACTION,
+        SHARED_CALLER,
+        _KEY,
+        status=ExecutionStatus.EXECUTED,
+        outcome="EXECUTED (reconciled)",
+    )
+    assert resolved.status is ResolveUnknownStatus.RESOLVED
+    assert resolved.ok is True
+    assert resolved.recorded_status is ExecutionStatus.EXECUTED
+
+    post_replay = await ledger.claim(_ACTION, SHARED_CALLER, _KEY)
+    assert post_replay == Duplicate(
+        claim.key,
+        ExecutionStatus.EXECUTED,
+        "EXECUTED (reconciled)",
+        reconciled_from_unknown=True,
+    )
+
+    repeat = await ledger.resolve_unknown_result(
+        _ACTION,
+        SHARED_CALLER,
+        _KEY,
+        status=ExecutionStatus.EXECUTED,
+        outcome="EXECUTED (reconciled)",
+    )
+    assert repeat.status is ResolveUnknownStatus.ALREADY_RESOLVED
+    assert repeat.ok is True
+
+    conflict = await ledger.resolve_unknown_result(
+        _ACTION,
+        SHARED_CALLER,
+        _KEY,
+        status=ExecutionStatus.BLOCKED,
+        outcome="BLOCKED (contradictory)",
+    )
+    assert conflict.status is ResolveUnknownStatus.CONFLICT
+    assert conflict.ok is False
+    assert conflict.recorded_status is ExecutionStatus.EXECUTED
+
+    # Original reconciled status and outcome remain intact after conflict.
+    unchanged = await ledger.claim(_ACTION, SHARED_CALLER, _KEY)
+    assert unchanged == Duplicate(
+        claim.key,
+        ExecutionStatus.EXECUTED,
+        "EXECUTED (reconciled)",
+        reconciled_from_unknown=True,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.covers(
+    "src.gateway.governance.execution_idempotency:ExecutionLedger.resolve_unknown_result#status=ResolveUnknownStatus.ALREADY_RESOLVED",
+    "src.gateway.governance.execution_idempotency:ExecutionLedger.resolve_unknown_result#execution ledger Redis eval failed:",
+)
+async def test_resolve_unknown_result_handles_lost_eval_reply_and_unavailable_redis(
+    redis: fakeredis.aioredis.FakeRedis,
+) -> None:
+    setup_ledger = ExecutionLedger(redis)
+    claim = await setup_ledger.claim(_ACTION, SHARED_CALLER, _KEY)
+    assert isinstance(claim, Claim)
+    assert await setup_ledger.record_outcome(
+        claim, ExecutionStatus.UNKNOWN, "UNKNOWN: 503"
+    )
+
+    flaky = _ReplyLost(redis, command="eval")
+    flaky_ledger = ExecutionLedger(flaky)
+    res = await flaky_ledger.resolve_unknown_result(
+        _ACTION,
+        SHARED_CALLER,
+        _KEY,
+        status=ExecutionStatus.BLOCKED,
+        outcome="BLOCKED (reclaimed)",
+    )
+    assert flaky.calls == 2
+    assert res.status is ResolveUnknownStatus.ALREADY_RESOLVED
+    assert res.ok is True
+
+    down_ledger = ExecutionLedger(_Down())
+    unavailable = await down_ledger.resolve_unknown_result(
+        _ACTION,
+        SHARED_CALLER,
+        _KEY,
+        status=ExecutionStatus.EXECUTED,
+        outcome="EXECUTED",
+    )
+    assert unavailable.status is ResolveUnknownStatus.UNAVAILABLE
+    assert unavailable.ok is False
