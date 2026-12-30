@@ -187,7 +187,6 @@ advisor = [
     "opentelemetry-instrumentation-langchain>=0.52.0",
     # Previously pip-installed outside uv in root Dockerfile — now declared here
     "opentelemetry-exporter-gcp-trace",
-    "google-adk>=1.28.1",
 ]
 
 gcs = [
@@ -341,7 +340,9 @@ constraint-dependencies = [
     "soupsieve>=4.0.0",
 ]
 override-dependencies = [
-    # Force patched opentelemetry (>=1.45.2 / >=1.45.1 / >=0.66b0) past google-adk's <=1.42.1 pin
+    # Force patched opentelemetry (>=1.45.2 / >=1.45.1 / >=0.66b0) past
+    # opentelemetry-exporter-prometheus~=1.42.1 (via langgraph-api) and
+    # opentelemetry-sdk==1.45.1's exact opentelemetry-api==1.45.1 pin
     # (CVE-2026-114603, CVE-2026-126360 / GHSA-mf5v-w3w3-f6cg)
     "opentelemetry-api>=1.45.2",
     "opentelemetry-sdk>=1.45.1",
