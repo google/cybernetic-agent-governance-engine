@@ -95,13 +95,7 @@ def test_real_repository_security_md_passes_ancestry_gate(tmp_path: Path) -> Non
     assert len(resolved) == len(rows)
     assert any(r.ghsa_id == "GHSA-c9j3-q7hh-p95m" for r in rows)
     pf96 = next(r for r in rows if r.ghsa_id == "GHSA-pf96-cc98-qqg6")
-    assert (
-        pf96.is_unfixed
-        and pf96.disclosed_date == "2026-11-23"
-        and pf96.review_by == "2027-01-15"
-        and pf96.unfixed_reason == "already public in `#868`"
-        and pf96.fix_shas == ()
-    )
+    assert not pf96.is_unfixed and "3bc5d6bf" in pf96.fix_shas
 
     # 1-row offline table passes parser non-vacuity, while 0-row table fails closed
     one_row_md = tmp_path / "SECURITY_ONE.md"

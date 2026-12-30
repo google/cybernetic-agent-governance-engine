@@ -24,6 +24,12 @@ See also: [AGENTS.md](AGENTS.md) for AI-agent contributor standards and [GIT_WOR
 
 Prerequisites: `uv` (Python toolchain) and `opa` `0.70.0` on `PATH` (for the local pre-commit `scripts/check_lula_stub_count.py` behavioural Rego gate; see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
+> **First-time external contributors — read before pushing:**
+> 1. **Google CLA required (`cla/google`):** Your commit `Author` email must match a verified address on your signed Google CLA ([recovery steps below](#contributor-license-agreement-cla)).
+> 2. **Fork CI starts paused (`action_required`):** GitHub holds Actions workflows on first-time external forks until a maintainer approves runs — an empty check list does not mean failure; ping `@lahlfors` on the PR.
+> 3. **Local unit tests need no cluster:** Run `uv run pytest tests/ -m "local or unit" -n auto --dist loadscope --no-cov -p no:langsmith --tb=short` (or `make test-fast`). Skip `scripts/setup_test_env.sh` unless you are running live cluster integration tests.
+> 4. **Security findings:** Never report via public issues or PR comments (those disclose publicly) or email to maintainer addresses (unmonitored) — use GitHub Security Advisories ([`SECURITY.md`](SECURITY.md#reporting-a-vulnerability)), the only monitored private disclosure channel.
+
 After cloning, run the hook installer to enforce commit standards locally:
 
 ```bash
@@ -91,11 +97,11 @@ This project follows [Conventional Commits v1.0.0](https://www.conventionalcommi
 
 ### Scopes
 
-Use one of: `gateway`, `compliance`, `infra`, `governance`, `tests`, `docs`, `ci`, `agentsight`, `advisor`, `nemo`, `opa`, `ftra`, `finance`, `healthcare`, `security`, `imports`
+Use a single scope token (comma-separated scopes such as `fix(a,b):` fail the commit hook): `gateway`, `compliance`, `infra`, `governance`, `tests`, `docs`, `ci`, `agentsight`, `advisor`, `nemo`, `opa`, `ftra`, `finance`, `healthcare`, `security`, `imports`
 
 ### Rules
 
-- Subject line ≤ 72 characters
+- Subject line `<= 72` characters (description after `: ` must be 1–72 chars)
 - Use imperative mood: "add", not "added" or "adds"
 - No period at end of subject line
 - Separate subject from body with a blank line
@@ -132,13 +138,13 @@ BREAKING CHANGE: Workflow callers must update their local cache.
 
 ## Pull Request Process
 
-1. **Branch** from the current integration branch (`rc-v<next>` or `main`)
-2. **Commit** using Conventional Commits (the hook enforces this)
-3. **Push** your branch and open a PR against the integration branch
-4. **Fill in** the PR template completely
+1. **Branch** from `main` (lowercase kebab-case only, `<= 30` chars after the prefix, no underscores or dots)
+2. **Ensure your commit email matches your Google CLA** (see [CLA requirements & recovery](#contributor-license-agreement-cla)) and commit using Conventional Commits (the hook enforces this)
+3. **Push** your branch and open a PR against `main` (keep the PR template concise — mark internal GKE/compliance checkboxes `N/A` if your change is code/tests/docs only)
+4. **First-time fork CI (`action_required`):** GitHub holds CI workflows on first-time external forks until a maintainer clicks approve; ping `@lahlfors` in a PR comment so workflows run promptly
 5. **Ensure CI passes** — all checks must be green before merge
 6. **Request review** from at least one maintainer
-7. **Squash-merge** — use "Squash and merge" so each PR becomes one clean commit on the integration branch
+7. **Squash-merge** — use "Squash and merge" so each PR becomes one clean commit on `main`
 
 ### PR Title
 
@@ -419,9 +425,9 @@ Please use [GitHub Issues](https://github.com/google/cybernetic-agent-governance
 
 ### Security Vulnerabilities
 
-**Do not report security vulnerabilities through public GitHub issues.**
+**Do not report security vulnerabilities through public GitHub issues or PR comments (those disclose publicly) or via email to maintainer addresses (unmonitored).**
 
-Please follow the process described in [`SECURITY.md`](SECURITY.md). Security reports are handled with coordinated disclosure and a 5-business-day response SLA.
+Follow [`SECURITY.md`](SECURITY.md#reporting-a-vulnerability): GitHub's private advisory form (`Report a Vulnerability` at https://github.com/google/cybernetic-agent-governance-engine/security/advisories/new) is the **only monitored private disclosure channel** for security reports (with a 5-business-day acknowledgement SLA).
 
 ---
 
@@ -429,12 +435,37 @@ Please follow the process described in [`SECURITY.md`](SECURITY.md). Security re
 
 Contributions to this project must be accompanied by a Contributor License Agreement (CLA). You (or your employer) retain the copyright to your contribution; the CLA gives Google permission to use and redistribute your contributions as part of the project.
 
-If you or your current employer have already signed the Google CLA, no further action is needed. If not, please sign the individual or corporate CLA:
+If you or your current employer have already signed the Google CLA, verify that your git commit `Author` email matches an email address covered by that CLA. If not, sign the individual or corporate CLA:
 
 - **Individual CLA:** https://cla.developers.google.com/about/google-individual
 - **Corporate CLA:** https://cla.developers.google.com/about/google-corporate
 
-The CLA is checked automatically on pull requests via the CLA bot. PRs from contributors who have not signed the CLA will be blocked until the CLA is signed.
+The CLA is checked automatically on pull requests via `cla/google`. PRs from contributors whose commit email lacks a signed CLA cannot be merged (even under maintainer authorship or `Co-authored-by:`) until the CLA check clears.
+
+### Recovering if `cla/google` fails
+
+If `cla/google` fails on an open PR, **do not close the PR or delete your fork**. Nearly all first-time failures come from a commit `Author` email mismatch (for example, committing with a local machine address, an unverified secondary email, or a hidden `@users.noreply.github.com` address when only another email is on file at https://cla.developers.google.com/clas):
+
+1. Inspect the author email stamped onto your branch commits:
+   ```bash
+   git log --format="%h %an <%ae>" origin/main..HEAD
+   ```
+2. Sign the CLA at https://cla.developers.google.com/ (if you haven't yet), then align your emails cleanly via **either** option:
+   - **Option A — Register the commit email:** Add and verify that exact email on your GitHub account (https://github.com/settings/emails) and verify it appears under your Google CLA profile (https://cla.developers.google.com/clas), **or**
+   - **Option B — Rewrite your commit author to the email on your CLA** (if GitHub's *Keep my email addresses private* is on, either disable it temporarily or register your `@users.noreply.github.com` email on the CLA):
+     ```bash
+     git config user.name "Your Name"
+     git config user.email "<verified-email-on-your-cla>"
+     # If your branch has 1 commit:
+     git commit --amend --reset-author --no-edit
+     # Or if your branch has multiple commits:
+     git rebase origin/main --exec "git commit --amend --reset-author --no-edit"
+     ```
+3. Force-push cleanly to re-trigger `cla/google`:
+   ```bash
+   git push --force-with-lease
+   ```
+4. Comment on the PR mentioning `@lahlfors` so any `action_required` CI workflows are approved right away.
 
 > **Note:** This is not an officially supported Google product. The CLA requirement applies to contributions to this repository regardless of its support status.
 

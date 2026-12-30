@@ -20,7 +20,7 @@ Every published GitHub Security Advisory has an in-repository trace row below, m
 
 | Advisory | Published | Severity | Fix on `main` | Summary |
 |---|---|---|---|---|
-| `GHSA-pf96-cc98-qqg6` | `2026-12-30` | Medium | `Unfixed` (already public in `#868` since `2026-11-23`; review by `2027-01-15`) | [`scan_projections()`](src/gateway/governance/scan_normalization.py) delegates digit folding solely to `NFKC`, leaving `60` non-compatibility Unicode `Nd` blocks (`600` code points, e.g. Arabic-Indic, Devanagari) un-folded while regex `\d` matches all `Nd` scripts and validators check ASCII `0`–`9`: `Nd` cards/PANs, spaced/compact IBANs, `+1` phone prefixes, email local digits, and `ADMIN-9999` bypass redaction/Stage 1 scans while invalid SSN ranges (`999-12-3456`) falsely redact (`#868` Phase 2) |
+| `GHSA-pf96-cc98-qqg6` | `2026-12-30` | Medium | `3bc5d6bf` (`#1201`) | [`scan_projections()`](src/gateway/governance/scan_normalization.py) and [`scan_projections_with_map()`](src/gateway/governance/scan_normalization.py) delegated digit folding solely to `NFKC`, leaving `60` non-compatibility Unicode `Nd` blocks (`600` code points, e.g. Arabic-Indic, Devanagari) un-folded while regex `\d` matched all `Nd` scripts and validators checked ASCII `0`–`9` (allowing redaction/Stage 1 bypass and false SSN redaction); fixed with `_DECIMAL_DIGIT_FOLD` folding all Unicode `Nd` blocks to ASCII (`#868` Phase 2, reported by `@oyesanyf`, fix contributed by `@imshubhampy`) |
 | `GHSA-fxjh-42v5-m4pv` | `2026-12-29` | Medium | `005e95e4` (`#1191`, `v4.1.4`), `83cb9876` (`#1192`, `v4.1.4`, **PE-2** in [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)) | [`submit_evidence()`](src/integrations/provider_08/adapter.py) returned `seal_hash` without validating echoed `evidence_hash` or `thread_id`, kept `seal_hash`/`sealed_at` on `PROVIDER_08_ANCHOR_DEFERRED` errors, accepted blank `evidence_hash`, and leaked `TypeError` on non-object JSON responses (reported and initial `evidence_hash` binding contributed by `@Icon369`) |
 | `GHSA-cj47-j7m9-7fx5` | `2026-12-29` | Medium | `005e95e4` (`#1191`, `v4.1.4`) | [`scan_projections()`](src/gateway/governance/scan_normalization.py) and `ProjectionMap` left `55` non-whitespace `Cc` controls, unassigned `Cn` default-ignorables (`U+FFF0`–`U+FFF8`, `U+E0080`–`U+E00FF`, `U+E01F0`–`U+E0FFF`), and `U+1D159` intact (`isascii()` fast-path skew on `.sub()` PII redaction); stripped consistently across `_ALWAYS_STRIP_RE`, `BLANK_GLYPHS`, and `ProjectionMap` |
 | `GHSA-c93v-98g5-gxfm` | `2026-12-29` | Medium | `005e95e4` (`#1191`, `v4.1.4`) | [`inference_proxy.py`](src/gateway/server/inference_proxy.py) exempted `_BINARY_CONTENT_KEYS` (`data`/`file`/`audio`/`image_url`/`input_audio`) unconditionally by key name and omitted `messages[*].role` and tool-call IDs from input scanning; gated media skips strictly on verified content-part binary payloads, enforced `_ALLOWED_MESSAGE_ROLES`, scrubbed allowlisted outbound payload fields, and failed closed on empty/zero-choice SSE streams |
@@ -51,19 +51,20 @@ Earlier fixes resolved through public issues, internal audits, or pre-publicatio
 
 ## Reporting a Vulnerability
 
-**Please do not report security vulnerabilities through public GitHub issues.**
+**Please do not report security vulnerabilities through public GitHub issues, pull requests, or PR comments** — those disclose the vulnerability publicly rather than privately.
 
-To report a security vulnerability, please use the GitHub Security Advisory
-["Report a Vulnerability"](https://github.com/google/cybernetic-agent-governance-engine/security/advisories/new)
-feature. Please include:
+GitHub's private security advisory intake is the **only monitored private disclosure channel** for this repository:
+
+- **[Report a Vulnerability (GitHub Security Advisories)](https://github.com/google/cybernetic-agent-governance-engine/security/advisories/new)**
+
+Direct email to personal or maintainer addresses is **not** monitored for security disclosures and may go unseen. Please include in your advisory submission:
 
 - A description of the vulnerability and its potential impact
 - Steps to reproduce the issue
 - Any proof-of-concept code (if applicable)
 - Your suggested fix (if you have one)
 
-You should receive a response within **5 business days**. If you do not receive
-a response, please follow up to ensure your report was received.
+You should receive an acknowledgement within **5 business days**. If you do not receive a response, please follow up directly on the advisory thread (or confirm there rather than switching to unmonitored email) to make sure it was seen.
 
 ## Disclosure Policy
 
