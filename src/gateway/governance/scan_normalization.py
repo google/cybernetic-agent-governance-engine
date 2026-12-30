@@ -22,8 +22,9 @@ neither routed through this module nor classified as a structural parser.
 
 Why projections and not one normalized string
 ---------------------------------------------
-Positive-width blank glyphs (``U+2800`` BRAILLE PATTERN BLANK and the Hangul
-fillers ``U+115F``, ``U+1160``, ``U+3164``, ``U+FFA0``) render as empty space
+Positive-width blank glyphs (``U+2800`` BRAILLE PATTERN BLANK, ``U+1D159``
+MUSICAL SYMBOL NULL NOTEHEAD, and the Hangul fillers ``U+115F``, ``U+1160``,
+``U+3164``, ``U+FFA0``) render as empty space
 but are not whitespace (``str.isspace()`` is ``False``, NFKC keeps them). An
 attacker can use them two ways:
 
@@ -38,8 +39,9 @@ blanks as spaces and one with blanks removed. A scanner flags the input if
 
 Projection pipeline
 -------------------
-1. Strip zero-width and formatting characters (``Cf``, CGJ, variation
-   selectors, tag characters, Khmer inherent vowels).
+1. Strip non-whitespace control (``Cc``), unassigned default-ignorable
+   (``U+FFF0-FFF8``, ``U+E0000-E0FFF``), zero-width, and formatting characters
+   (``Cf``, CGJ, variation selectors, tag characters, Khmer inherent vowels).
 2. Apply NFKC (folds fullwidth/compatibility forms; ``U+FFA0`` -> ``U+3164``).
 3. Strip again (NFKC can expose new format characters).
 4. Fold whitespace: every ``str.isspace()`` / ``Zs`` code point becomes
@@ -69,13 +71,16 @@ __all__ = [
     "sub_sequence_across_projections",
 ]
 
-# Zero-width / formatting code points removed before and after NFKC. Hangul
-# fillers are deliberately NOT here: they are blank glyphs (see BLANK_GLYPHS),
-# because deleting them unconditionally joins words they separate.
+# Non-whitespace Cc controls, unassigned default-ignorables (U+FFF0-FFF8,
+# U+E0000-E0FFF), and zero-width / formatting code points removed before and
+# after NFKC. Hangul fillers are deliberately NOT here: they are blank glyphs
+# (see BLANK_GLYPHS), because deleting them unconditionally joins words they
+# separate.
 _ALWAYS_STRIP_RE = re.compile(
-    r"[\u00ad\u034f\u061c\u17b4\u17b5\u180b-\u180f"
+    r"[\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f"
+    r"\u00ad\u034f\u061c\u17b4\u17b5\u180b-\u180f"
     r"\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f"
-    r"\ufeff\U000e0000-\U000e007f\U000e0100-\U000e01ef]"
+    r"\ufff0-\ufff8\ufeff\U000e0000-\U000e0fff]"
 )
 
 #: Positive-width glyphs that render blank but are not whitespace.
@@ -86,6 +91,7 @@ BLANK_GLYPHS: frozenset[str] = frozenset(
         "\u1160",  # HANGUL JUNGSEONG FILLER (Lo)
         "\u3164",  # HANGUL FILLER (Lo)
         "\uffa0",  # HALFWIDTH HANGUL FILLER (Lo; NFKC -> U+3164)
+        "\U0001d159",  # MUSICAL SYMBOL NULL NOTEHEAD (So)
     }
 )
 
@@ -334,10 +340,18 @@ class _RunBuilder:
         )
 
 
+_ALWAYS_STRIP_BMP_CHARS: frozenset[str] = frozenset(
+    chr(cp) for cp in range(0x10000) if _ALWAYS_STRIP_RE.fullmatch(chr(cp)) is not None
+)
+
+
 def _is_stripped_char(ch: str) -> bool:
-    return not ch.isascii() and (
-        _ALWAYS_STRIP_RE.fullmatch(ch) is not None or unicodedata.category(ch) == "Cf"
-    )
+    cp = ord(ch)
+    if 0x20 <= cp <= 0x7E:
+        return False
+    if cp < 0x10000:
+        return ch in _ALWAYS_STRIP_BMP_CHARS or unicodedata.category(ch) == "Cf"
+    return (0xE0000 <= cp <= 0xE0FFF) or unicodedata.category(ch) == "Cf"
 
 
 def _next_is_combining_after_stripped(text: str, idx: int) -> bool:
@@ -345,11 +359,11 @@ def _next_is_combining_after_stripped(text: str, idx: int) -> bool:
     n = len(text)
     while idx < n:
         ch = text[idx]
-        if ch.isascii():
-            return False
         if _is_stripped_char(ch):
             idx += 1
             continue
+        if ch.isascii():
+            return False
         return unicodedata.combining(ch) != 0
     return False
 
@@ -395,6 +409,9 @@ def _build_projection_runs(
                 builder.add_mapped(" ", pos, space_end)
                 pos = space_end
                 continue
+            if _is_stripped_char(ch):
+                pos += 1
+                continue
             if _next_is_combining_after_stripped(text, pos + 1):
                 # Fall through into the cluster handler below so NFKC composes
                 # the ASCII base char with its trailing combining mark(s).
@@ -417,11 +434,11 @@ def _build_projection_runs(
         scan = pos + 1
         while scan < n:
             nxt = text[scan]
-            if nxt.isascii():
-                break
             if _is_stripped_char(nxt):
                 scan += 1
                 continue
+            if nxt.isascii():
+                break
             if unicodedata.combining(nxt) != 0:
                 cluster_chars.append(nxt)
                 orig_end = scan + 1
@@ -433,7 +450,7 @@ def _build_projection_runs(
         cluster = "".join(cluster_chars)
         norm = unicodedata.normalize("NFKC", cluster)
         for norm_ch in norm:
-            if not norm_ch.isascii() and _is_stripped_char(norm_ch):
+            if _is_stripped_char(norm_ch):
                 continue
             if norm_ch in BLANK_GLYPHS:
                 has_blank = True

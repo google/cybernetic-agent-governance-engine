@@ -310,6 +310,16 @@ class Provider08NormativeProvider:
 
     async def submit_evidence(self, thread_id: str, evidence_hash: str) -> EvidenceSeal:
         """Seal the local evidence digest into a record held externally."""
+        if not isinstance(evidence_hash, str) or not evidence_hash.strip():
+            logger.error(
+                "provider_08: submit_evidence refusing blank evidence_hash for thread=%s",
+                thread_id,
+            )
+            return EvidenceSeal(
+                thread_id=thread_id,
+                error="Invalid evidence_hash: must be non-empty",
+            )
+
         url = f"{self._endpoint}/evidence-chain/{quote(thread_id, safe='')}"
         try:
             async with httpx.AsyncClient(timeout=self._timeout) as client:
@@ -324,9 +334,23 @@ class Provider08NormativeProvider:
             msg = f"HTTP {exc.response.status_code}: {exc.response.text[:200]}"
             logger.error("provider_08: submit_evidence %s → %s", url, msg)
             return EvidenceSeal(thread_id=thread_id, error=msg)
-        except (httpx.HTTPError, ValidationError, ValueError) as exc:
+        except (httpx.HTTPError, ValidationError, ValueError, TypeError) as exc:
             logger.error("provider_08: submit_evidence %s failed: %s", url, exc)
             return EvidenceSeal(thread_id=thread_id, error=str(exc))
+
+        if parsed.thread_id != thread_id:
+            logger.error(
+                "provider_08: submit_evidence thread_id mismatch for thread=%s (got=%r) — failing closed",
+                thread_id,
+                parsed.thread_id,
+            )
+            return EvidenceSeal(
+                thread_id=thread_id,
+                error=(
+                    f"Evidence seal thread_id mismatch: expected={thread_id!r} "
+                    f"got={parsed.thread_id!r}"
+                ),
+            )
 
         # Bind the seal to the evidence CAGE submitted: a seal for a different
         # evidence record is not a seal for this one. The provider echoes the
@@ -356,8 +380,6 @@ class Provider08NormativeProvider:
             )
             return EvidenceSeal(
                 thread_id=thread_id,
-                seal_hash=parsed.seal_hash,
-                sealed_at=parsed.timestamp,
                 error=f"{FINDING_CODE_ANCHOR_DEFERRED}: {reason}",
             )
         return EvidenceSeal(

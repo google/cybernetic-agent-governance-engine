@@ -433,7 +433,76 @@ async def test_submit_evidence_require_anchor_fails_closed_on_deferred() -> None
         seal = await strict.submit_evidence("thread-1", "e" * 64)
     assert seal.error is not None
     assert seal.error.startswith(FINDING_CODE_ANCHOR_DEFERRED)
+    assert seal.seal_hash == ""
+
+
+@pytest.mark.asyncio
+async def test_submit_evidence_require_anchor_accepts_anchored() -> None:
+    strict = Provider08NormativeProvider(
+        endpoint=BASE, api_key=KEY, require_anchor=True
+    )
+    with respx.mock:
+        respx.get(f"{BASE}/evidence-chain/thread-1").mock(
+            return_value=httpx.Response(200, json=seal_body())
+        )
+        seal = await strict.submit_evidence("thread-1", "e" * 64)
+    assert seal.error is None
     assert seal.seal_hash == "f" * 64
+
+
+@pytest.mark.asyncio
+async def test_submit_evidence_thread_id_mismatch_fails_closed(
+    provider: Provider08NormativeProvider,
+) -> None:
+    with respx.mock:
+        respx.get(f"{BASE}/evidence-chain/thread-1").mock(
+            return_value=httpx.Response(200, json=seal_body(thread_id="wrong-thread"))
+        )
+        seal = await provider.submit_evidence("thread-1", "e" * 64)
+    assert seal.error is not None
+    assert "thread_id mismatch" in seal.error
+    assert seal.seal_hash == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "blank",
+    ["", "   ", "\t\n"],
+    ids=["empty", "spaces", "whitespace"],
+)
+async def test_submit_evidence_blank_evidence_hash_fails_closed(
+    provider: Provider08NormativeProvider,
+    blank: str,
+) -> None:
+    with respx.mock(assert_all_called=False) as router:
+        router.get(f"{BASE}/evidence-chain/thread-1").mock(
+            return_value=httpx.Response(200, json=seal_body(evidence_hash=blank))
+        )
+        seal = await provider.submit_evidence("thread-1", blank)
+    assert router.calls.call_count == 0
+    assert seal.error is not None
+    assert "non-empty" in seal.error
+    assert seal.seal_hash == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [[], None, 42, "ok"],
+    ids=["list", "null", "int", "str"],
+)
+async def test_submit_evidence_non_mapping_json_fails_closed(
+    provider: Provider08NormativeProvider,
+    body: Any,
+) -> None:
+    with respx.mock:
+        respx.get(f"{BASE}/evidence-chain/thread-1").mock(
+            return_value=httpx.Response(200, json=body)
+        )
+        seal = await provider.submit_evidence("thread-1", "e" * 64)
+    assert isinstance(seal, EvidenceSeal)
+    assert seal.error is not None
+    assert seal.seal_hash == ""
 
 
 @pytest.mark.asyncio

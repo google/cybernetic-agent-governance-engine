@@ -489,6 +489,14 @@
     "src/integrations/provider_06/signature.py::verify_receipt_signature": {
       "class": "structural",
       "reason": "Validates kid/digest/base64/signature formats in a signed key manifest; identifier format check, not a verdict over free text."
+    },
+    "src/gateway/server/inference_proxy.py::_is_verified_binary_base64": {
+      "class": "structural",
+      "reason": "Validates standard base64 syntax and non-text binary magic bytes / entropy on a media payload before exempting it from outbound text PII scrubbing."
+    },
+    "src/gateway/server/inference_proxy.py::_is_verified_media_data_url": {
+      "class": "structural",
+      "reason": "Validates RFC 2397 media data URL header syntax (image/audio/video/application MIME) and verified binary base64 body before exempting it from outbound text PII scrubbing."
     }
   }
 }
