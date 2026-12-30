@@ -266,6 +266,73 @@ def test_whitespace_table_matches_the_unicode_database() -> None:
     assert not (BLANK_GLYPHS & WHITESPACE)
 
 
+def _script_digits(ascii_digits: str, zero_base: int) -> str:
+    return "".join(
+        chr(zero_base + int(ch)) if ch.isdigit() else ch for ch in ascii_digits
+    )
+
+
+@pytest.mark.parametrize(
+    "zero_base",
+    [0x0660, 0x06F0, 0x0966, 0x09E6, 0x0E50, 0x104A0, 0x1E950],
+    ids=[
+        "arabic-indic",
+        "ext-arabic-indic",
+        "devanagari",
+        "bengali",
+        "thai",
+        "osmanya",
+        "adlam",
+    ],
+)
+def test_unicode_decimal_digits_fold_to_ascii(zero_base: int) -> None:
+    """Nd digits NFKC leaves intact (issue #868 Phase 2) fold to ASCII 0-9."""
+    digits = _script_digits("4111", zero_base)
+    assert scan_projections(f"x{digits}y") == ("x4111y",)
+    from src.gateway.governance.scan_normalization import scan_projections_with_map
+
+    projections = scan_projections_with_map(f"x{digits}y")
+    assert tuple(p.text for p in projections) == ("x4111y",)
+    # The folded span still maps back to the original (non-ASCII) indices.
+    assert projections[0].span_for_match(1, 5) == (1, 5)
+
+
+def test_decimal_digit_fold_table_matches_the_unicode_database() -> None:
+    """The hardcoded fold bases must cover every Nd digit NFKC leaves unchanged."""
+    from src.gateway.governance.scan_normalization import _DECIMAL_DIGIT_FOLD
+
+    live = {
+        cp: str(unicodedata.decimal(chr(cp)))
+        for cp in range(sys.maxunicode + 1)
+        if cp >= 128
+        and unicodedata.category(chr(cp)) == "Nd"
+        and unicodedata.normalize("NFKC", chr(cp)) == chr(cp)
+    }
+    assert live == _DECIMAL_DIGIT_FOLD
+
+
+def test_unicode_decimal_digits_with_combining_mark_and_zwsp_preserve_span() -> None:
+    from src.gateway.governance.scan_normalization import scan_projections_with_map
+
+    # Interleaved Cf inside a combining cluster extends the cluster's span; trailing Cf stays outside.
+    interleaved = "x\u0664\u200b\u0301y"
+    proj_interleaved = scan_projections_with_map(interleaved)
+    assert tuple(p.text for p in proj_interleaved) == ("x4\u0301y",)
+    assert proj_interleaved[0].span_for_match(1, 3) == (1, 4)
+
+    trailing = "x\u0664\u0301\u200by"
+    proj_trailing = scan_projections_with_map(trailing)
+    assert tuple(p.text for p in proj_trailing) == ("x4\u0301y",)
+    assert proj_trailing[0].span_for_match(1, 3) == (1, 3)
+
+
+@pytest.mark.parametrize("zero_base", [0x0660, 0x0966])
+def test_stage1_numeric_keyword_in_unicode_decimal_digits_detected(
+    zero_base: int,
+) -> None:
+    assert ac_keyword_scan("ADMIN-" + _script_digits("9999", zero_base)) is True
+
+
 # ---------------------------------------------------------------------------
 # Behaviour that must not regress
 # ---------------------------------------------------------------------------
@@ -572,6 +639,8 @@ def test_run_length_map_matches_oracle_on_unicode_boundaries() -> None:
         "\U0001d159",
         "\uff20",
         "\uff0d",
+        "\u0664",
+        "\u0967",
         "\ufb01",
         "\u00bd",
         "\u0301",

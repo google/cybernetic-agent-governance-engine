@@ -32,6 +32,137 @@ def test_credit_card_redacted(sanitizer):
     assert sanitizer.sanitize("4111-1111-1111-1111") == "[REDACTED_CC]"
 
 
+def _digits_in_script(ascii_digits: str, zero_base: int) -> str:
+    """Render ASCII digits with the Unicode decimal digits starting at *zero_base*."""
+    return "".join(
+        chr(zero_base + int(ch)) if ch.isdigit() else ch for ch in ascii_digits
+    )
+
+
+@pytest.mark.local
+@pytest.mark.parametrize(
+    ("zero_base", "script"),
+    [
+        (0x0660, "arabic-indic"),
+        (0x06F0, "extended-arabic-indic"),
+        (0x0966, "devanagari"),
+        (0x09E6, "bengali"),
+        (0x0E50, "thai"),
+    ],
+)
+def test_credit_card_in_unicode_decimal_digits_redacted(sanitizer, zero_base, script):
+    # Issue #868 Phase 2: NFKC folds fullwidth digits but leaves most Nd
+    # scripts unchanged, so a Visa number written in e.g. Arabic-Indic
+    # digits previously evaded the ASCII-prefix card patterns entirely.
+    card = _digits_in_script("4111 1111 1111 1111", zero_base)
+    assert sanitizer.sanitize(f"card {card} on file") == "card [REDACTED_CC] on file", (
+        script
+    )
+
+
+@pytest.mark.local
+def test_credit_card_mixed_ascii_and_unicode_digits_redacted(sanitizer):
+    mixed = "4111 " + _digits_in_script("1111 1111 1111", 0x0660)
+    assert sanitizer.sanitize(f"card {mixed} on file") == "card [REDACTED_CC] on file"
+
+
+@pytest.mark.local
+def test_dotted_luhn_pan_in_unicode_digits_redacted(sanitizer):
+    # The additive Luhn matcher requires an ASCII first digit and an
+    # ASCII-only Luhn check; both must see the folded projection digits.
+    pan = _digits_in_script("4111.1111.1111.1111", 0x0660)
+    assert sanitizer.sanitize(f"pan {pan} noted") == "pan [REDACTED_CC] noted"
+
+
+@pytest.mark.local
+def test_amex_in_unicode_digits_redacted(sanitizer):
+    amex = _digits_in_script("378282246310005", 0x0966)
+    assert sanitizer.sanitize(f"amex {amex} noted") == "amex [REDACTED_CC] noted"
+
+
+@pytest.mark.local
+def test_non_pii_unicode_digit_prose_unchanged(sanitizer):
+    # Folding must not invent PII: short amounts and Luhn-invalid,
+    # non-card-prefixed digit runs in other scripts pass through verbatim.
+    price = _digits_in_script("123", 0x0660)
+    assert sanitizer.sanitize(f"total {price}SAR") == f"total {price}SAR"
+    long_run = _digits_in_script("9999 9999 9999 9999", 0x0660)
+    assert sanitizer.sanitize(f"ref {long_run}") == f"ref {long_run}"
+
+
+@pytest.mark.local
+def test_unicode_digit_card_redacted_by_scrub_pii():
+    from src.gateway.infrastructure.privacy import scrub_pii
+
+    card = _digits_in_script("4111 1111 1111 1111", 0x0660)
+    assert (
+        scrub_pii(f"card {card} on file") == "card [REDACTED-CREDIT_CARD-UCA-3] on file"
+    )
+
+
+@pytest.mark.local
+@pytest.mark.parametrize("zero_base", [0x0660, 0x0966, 0xFF10])
+@pytest.mark.parametrize(
+    "invalid_ssn",
+    ["999-12-3456", "666-12-3456", "000-12-3456", "123-00-6789", "123-45-0000"],
+)
+def test_invalid_ssn_ranges_in_unicode_digits_not_falsely_redacted(
+    sanitizer, zero_base, invalid_ssn
+):
+    # Without Nd folding, \d{3} matched non-ASCII Nd digits while the ASCII
+    # negative lookaheads (?!000|666|9\d{2}), (?!00), (?!0000) did not, causing
+    # false redaction in Arabic-Indic/Devanagari when fullwidth NFKC preserved them.
+    from src.gateway.infrastructure.privacy import scrub_pii
+
+    text = f"ref {_digits_in_script(invalid_ssn, zero_base)} ok"
+    assert sanitizer.sanitize(text) == text
+    assert scrub_pii(text) == text
+
+
+@pytest.mark.local
+@pytest.mark.parametrize("zero_base", [0x0660, 0x0966])
+def test_valid_ssn_in_unicode_digits_redacted(sanitizer, zero_base):
+    from src.gateway.infrastructure.privacy import scrub_pii
+
+    ssn = _digits_in_script("123-45-6789", zero_base)
+    assert sanitizer.sanitize(f"ssn {ssn}") == "ssn [REDACTED_SSN]"
+    assert scrub_pii(f"ssn {ssn}") == "ssn [REDACTED-SSN-UCA-3]"
+
+
+@pytest.mark.local
+def test_iban_spaced_and_compact_unicode_digits_redacted(sanitizer):
+    spaced_mixed = f"DE{_digits_in_script('89', 0x0660)} 3704 0044 0532 0130 00"
+    spaced_all_arabic = "DE" + _digits_in_script("89 3704 0044 0532 0130 00", 0x0660)
+    compact_all_arabic = "DE" + _digits_in_script("89370400440532013000", 0x0660)
+    spaced_invalid_mod97 = f"DE{_digits_in_script('00', 0x0660)} 3704 0044 0532 0130 00"
+
+    assert sanitizer.sanitize(f"iban {spaced_mixed}") == "iban [REDACTED_IBAN]"
+    assert sanitizer.sanitize(f"iban {spaced_all_arabic}") == "iban [REDACTED_IBAN]"
+    assert sanitizer.sanitize(f"iban {compact_all_arabic}") == "iban [REDACTED_IBAN]"
+    assert (
+        sanitizer.sanitize(f"iban {spaced_invalid_mod97}")
+        == f"iban {spaced_invalid_mod97}"
+    )
+
+
+@pytest.mark.local
+def test_phone_country_code_and_email_local_unicode_digits_redacted(sanitizer):
+    phone = _digits_in_script("+1 (555) 867-5309", 0x0660)
+    email = f"alice{_digits_in_script('4', 0x0660)}@example.com"
+    assert sanitizer.sanitize(f"call {phone} now") == "call [REDACTED_PHONE] now"
+    assert sanitizer.sanitize(f"mail {email} now") == "mail [REDACTED_EMAIL] now"
+
+
+@pytest.mark.local
+def test_credit_card_unicode_digits_with_zwsp_blank_and_uuid_preserved(sanitizer):
+    uuid_val = "12345678-1234-4123-8123-123456789012"
+    obfuscated_card = "\u0664\u200b\u0661\u0661\u0661\u2800" + _digits_in_script(
+        "1111 1111 1111", 0x0660
+    )
+    out = sanitizer.sanitize(f"id={uuid_val} card={obfuscated_card}")
+    assert out == f"id={uuid_val} card=[REDACTED_CC]"
+
+
 @pytest.mark.local
 @pytest.mark.parametrize(
     "card",
