@@ -576,8 +576,14 @@ def _verify_retracted_file_notice(
     return None
 
 
-def _iter_in_scope_doc_and_oscal_files(repo_root: Path) -> list[Path]:
-    files: set[Path] = set()
+def _iter_in_scope_doc_and_oscal_entries(repo_root: Path) -> list[tuple[str, Path]]:
+    """Return sorted ``(logical_rel_path, phys_path)`` pairs for OSCAL & in-scope docs.
+
+    Uses ``logical_rel`` from :func:`iter_resolved_artifacts` so package-relocated
+    OSCAL files resolved from a shared ``.venv`` outside a linked git worktree do
+    not fail ``phys.relative_to(repo_root)``.
+    """
+    entries: dict[Path, str] = {}
     oscal_dir = repo_root / "compliance" / "oscal"
     if oscal_dir.is_dir():
         if str(DEFAULT_REPO_ROOT) not in sys.path:
@@ -593,15 +599,23 @@ def _iter_in_scope_doc_and_oscal_files(repo_root: Path) -> list[Path]:
             allow_absent_catalog_for_explicit_root=True,
         ):
             if logical_rel.endswith((".yaml", ".yml")) and phys.is_file():
-                files.add(phys)
+                entries.setdefault(phys, Path(logical_rel).as_posix())
 
     for scope_entry in DOC_SCOPE:
         target = repo_root / scope_entry
         if target.is_file():
-            files.add(target)
+            entries.setdefault(target, target.relative_to(repo_root).as_posix())
         elif target.is_dir():
-            files.update(target.rglob("*.md"))
-    return sorted(files)
+            for md in target.rglob("*.md"):
+                entries.setdefault(md, md.relative_to(repo_root).as_posix())
+    return sorted(
+        ((rel_path, phys) for phys, rel_path in entries.items()),
+        key=lambda item: item[1],
+    )
+
+
+def _iter_in_scope_doc_and_oscal_files(repo_root: Path) -> list[Path]:
+    return [phys for _, phys in _iter_in_scope_doc_and_oscal_entries(repo_root)]
 
 
 def _extract_markdown_metric_table_cells(
@@ -794,9 +808,7 @@ def _check_oscal_and_doc_citations(
         else None
     )
 
-    for path in _iter_in_scope_doc_and_oscal_files(repo_root):
-        rel_path = path.relative_to(repo_root).as_posix()
-
+    for rel_path, path in _iter_in_scope_doc_and_oscal_entries(repo_root):
         if rel_path.startswith(f"{RETRACTED_ARCHIVE}/"):
             retract_err = _verify_retracted_file_notice(path, rel_path, poam_text)
             if retract_err is not None:

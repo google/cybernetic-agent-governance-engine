@@ -408,4 +408,45 @@ def test_metric_table_column_detection_strict_to_metric_identifier_headers(
     assert any("ftra_llm_parse_failures_total" in v.detail for v in violations)
 
 
+def test_oscal_resolved_outside_repo_root_uses_logical_rel_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Package-relocated OSCAL files from an external .venv do not fail relative_to(repo_root)."""
+    synth = _build_valid_synth_repo(tmp_path / "worktree")
+    external_oscal = tmp_path / "external_venv" / "site-packages" / "ext-profile.yaml"
+    external_oscal.parent.mkdir(parents=True)
+    external_oscal.write_text(
+        "profile:\n"
+        "  remarks: >-\n"
+        "    Valid metric cage_gateway_gated_requests_total.\n",
+        encoding="utf-8",
+    )
+
+    from src.gateway.governance.jurisdiction import catalog as catalog_mod
+
+    orig_iter = catalog_mod.iter_resolved_artifacts
+
+    def _patched_iter(base_dir: str, *args, **kwargs):
+        pairs = list(orig_iter(base_dir, *args, **kwargs))
+        if base_dir == "compliance/oscal":
+            pairs.append(("compliance/oscal/ext-profile.yaml", external_oscal))
+        return pairs
+
+    monkeypatch.setattr(catalog_mod, "iter_resolved_artifacts", _patched_iter)
+
+    assert check_mechanism_references(synth, enforce_floors=False) == []
+    assert main(["--repo-root", str(synth), "--no-floors"]) == 0
+
+    external_oscal.write_text(
+        "profile:\n"
+        "  remarks: >-\n"
+        "    Phantom metric cage_external_venv_phantom_total in remark.\n",
+        encoding="utf-8",
+    )
+    violations = check_mechanism_references(synth, enforce_floors=False)
+    assert len(violations) == 1
+    assert violations[0].file == "compliance/oscal/ext-profile.yaml"
+    assert "cage_external_venv_phantom_total" in violations[0].detail
+
+
 # Regression coverage binding: POAM-2026-222
