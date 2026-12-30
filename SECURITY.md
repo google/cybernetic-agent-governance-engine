@@ -20,6 +20,9 @@ Every published GitHub Security Advisory has an in-repository fix-trace row belo
 
 | Advisory | Published | Severity | Fix on `main` | Summary |
 |---|---|---|---|---|
+| `GHSA-fxjh-42v5-m4pv` | `2026-12-29` | Medium | `005e95e4` (`#1191`), `83cb9876` (`#1192`, **PE-2** in [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)) | [`submit_evidence()`](src/integrations/provider_08/adapter.py) returned `seal_hash` without validating echoed `evidence_hash` or `thread_id`, kept `seal_hash`/`sealed_at` on `PROVIDER_08_ANCHOR_DEFERRED` errors, accepted blank `evidence_hash`, and leaked `TypeError` on non-object JSON responses (reported and initial `evidence_hash` binding contributed by `@Icon369`) |
+| `GHSA-cj47-j7m9-7fx5` | `2026-12-29` | Medium | `005e95e4` (`#1191`) | [`scan_projections()`](src/gateway/governance/scan_normalization.py) and `ProjectionMap` left `55` non-whitespace `Cc` controls, unassigned `Cn` default-ignorables (`U+FFF0`–`U+FFF8`, `U+E0080`–`U+E00FF`, `U+E01F0`–`U+E0FFF`), and `U+1D159` intact (`isascii()` fast-path skew on `.sub()` PII redaction); stripped consistently across `_ALWAYS_STRIP_RE`, `BLANK_GLYPHS`, and `ProjectionMap` |
+| `GHSA-c93v-98g5-gxfm` | `2026-12-29` | Medium | `005e95e4` (`#1191`) | [`inference_proxy.py`](src/gateway/server/inference_proxy.py) exempted `_BINARY_CONTENT_KEYS` (`data`/`file`/`audio`/`image_url`/`input_audio`) unconditionally by key name and omitted `messages[*].role` and tool-call IDs from input scanning; gated media skips strictly on verified content-part binary payloads, enforced `_ALLOWED_MESSAGE_ROLES`, scrubbed allowlisted outbound payload fields, and failed closed on empty/zero-choice SSE streams |
 | `GHSA-c6j2-2frw-5rxp` | `2026-12-26` | Medium | `a683b059` (`#1186`, `v4.1.3`, **IP-01** in [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)) | Regex `.sub()` PII and credential redactors ran on raw unnormalized text, allowing invisible/fullwidth evasions and partial redactions (`ali\u200bce@example.com`) reporting success while leaving PII prefixes; fixed with run-length `ProjectionMap` substitution and `128 KiB` default proxy body cap (`POAM-2026-332` open for synchronous `uvloop` scrubbing) |
 | `GHSA-4632-wrcr-rfcr` | `2026-12-26` | Medium | `1e987550` (`#1183`, `v4.1.2`) | `trigger_safety_intervention("")` cleared an active `safety_violation` kill switch and skipped Redis TTL on `redis.asyncio` (`inspect.iscoroutinefunction` returned `False`), while `_check_safety_interrupt()` treated `""` as unlocked |
 | `GHSA-3m8h-v8pc-2g7q` | `2026-12-26` | Medium | `2b5923e0` (`#1184`, `v4.1.2`) | `inference_proxy` forwarded outbound prompt/message bodies unscrubbed while unconditionally emitting `INFERENCE_PROXY_PII_SCRUB_PASS` (`A.9.2`) with no failure event type; `lula-validation-a92.yaml` overstated active Presidio Colang output flows |
@@ -129,10 +132,15 @@ pull request(s):
 3. **Close all open PRs in the temporary private fork before publishing:**
    GitHub's advisory publish endpoint rejects `{"state": "published"}` with HTTP
    `422` while any pull request in the temporary private fork remains open.
-   Close open private-fork PRs before switching the advisory state.
+   Close open private-fork PRs before switching the advisory state (temporary
+   advisory forks restrict GraphQL `addComment`, so close without `--comment`
+   or via REST `PATCH .../pulls/<n>`).
 4. **At `T=0`, publish first, then open public PR(s):**
    - `PATCH` each draft with `{"state": "published"}` only (leaving `.credits`
-     and pre-staged metadata untouched).
+     and pre-staged metadata untouched). Because GitHub locks comments on an
+     advisory upon publication (`POST .../comments` returns HTTP `422`), post
+     any final reporter notice before flipping `state`, or follow up via a
+     still-draft advisory, the public PR, or email.
    - Immediately push the pre-verified fix branch(es) to `origin` and open
      public pull request(s) against `main`, then `PATCH` each live advisory's
      remediation line to cite the open PR (`Fix in flight in #<PR>` alongside
