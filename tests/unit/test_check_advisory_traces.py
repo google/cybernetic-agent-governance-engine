@@ -21,7 +21,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -94,6 +94,14 @@ def test_real_repository_security_md_passes_ancestry_gate(tmp_path: Path) -> Non
     _, resolved = gate.verify_git_ancestry(rows, REPO_ROOT, main_ref="HEAD")
     assert len(resolved) == len(rows)
     assert any(r.ghsa_id == "GHSA-c9j3-q7hh-p95m" for r in rows)
+    pf96 = next(r for r in rows if r.ghsa_id == "GHSA-pf96-cc98-qqg6")
+    assert (
+        pf96.is_unfixed
+        and pf96.disclosed_date == "2026-11-23"
+        and pf96.review_by == "2027-01-15"
+        and pf96.unfixed_reason == "already public in `#868`"
+        and pf96.fix_shas == ()
+    )
 
     # 1-row offline table passes parser non-vacuity, while 0-row table fails closed
     one_row_md = tmp_path / "SECURITY_ONE.md"
@@ -282,6 +290,171 @@ def test_t0_fix_in_flight_window_stays_green_then_fails_closed(tmp_path: Path) -
         gate.verify_github_parity(rows, [baseline, stamped], now=now)
 
 
+def test_published_unfixed_row_is_validated_strictly(tmp_path: Path) -> None:
+    """Published-and-unfixed rows pass offline/online parity only while unfixed with corroborated disclosure date."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    env = _init_git_repo(repo)
+    main_sha = _git_commit(repo, env, "feat: baseline on main")
+
+    sec_md = repo / "SECURITY.md"
+    _write_security_md(
+        sec_md,
+        [
+            (
+                "GHSA-4444-5555-6666",
+                "2026-12-30",
+                "Medium",
+                "`Unfixed` (already public in `#868` since `2026-11-23`; review by `2027-01-15`)",
+                "Already public unfixed defect",
+            ),
+            (
+                "GHSA-2222-3333-4444",
+                "2026-11-19",
+                "Medium",
+                f"`{main_sha[:8]}` (`#815`)",
+                "Fixed issue",
+            ),
+        ],
+    )
+    rows = gate.parse_security_md_advisories(sec_md, today=date(2026, 12, 30))
+    assert rows[0].is_unfixed
+    assert rows[0].disclosed_date == "2026-11-23"
+    assert rows[0].review_by == "2027-01-15"
+    assert rows[0].unfixed_reason == "already public in `#868`"
+    assert rows[0].fix_shas == ()
+
+    rows_on_deadline = gate.parse_security_md_advisories(
+        sec_md, today=date(2027, 1, 15)
+    )
+    assert rows_on_deadline[0].is_unfixed
+    with pytest.raises(gate.AdvisoryTraceError, match="has expired"):
+        gate.parse_security_md_advisories(sec_md, today=date(2027, 1, 16))
+
+    _, resolved = gate.verify_git_ancestry(rows, repo)
+    assert resolved["GHSA-4444-5555-6666"] == ()
+    assert len(resolved["GHSA-2222-3333-4444"]) == 1
+
+    api_records = [
+        gate.PublishedAdvisory(
+            ghsa_id="GHSA-4444-5555-6666",
+            published_date="2026-12-30",
+            severity="medium",
+            description="Status: Fix pending. Disclosed publicly on `2026-11-23` in `#868`.",
+            published_at="2026-12-30T13:55:15Z",
+            has_patched_version=False,
+        ),
+        gate.PublishedAdvisory(
+            ghsa_id="GHSA-2222-3333-4444",
+            published_date="2026-11-19",
+            severity="medium",
+            description=f"Fixed on main in {main_sha[:8]} (#815).",
+            published_at="2026-11-19T12:00:00Z",
+            has_patched_version=True,
+        ),
+    ]
+    assert gate.verify_github_parity(rows, api_records, allow_t0_in_flight=False) == []
+
+    # Fails if GitHub body omits the disclosed date.
+    with pytest.raises(gate.AdvisoryTraceError, match="disclosure date"):
+        gate.verify_github_parity(
+            rows,
+            [
+                gate.PublishedAdvisory(
+                    ghsa_id="GHSA-4444-5555-6666",
+                    published_date="2026-12-30",
+                    severity="medium",
+                    description="Status: Fix pending.",
+                    published_at="2026-12-30T13:55:15Z",
+                ),
+                api_records[1],
+            ],
+        )
+
+    # Fails once GitHub records Fixed on main without replacing the Unfixed row.
+    with pytest.raises(gate.AdvisoryTraceError, match="records 'Fixed on main'"):
+        gate.verify_github_parity(
+            rows,
+            [
+                gate.PublishedAdvisory(
+                    ghsa_id="GHSA-4444-5555-6666",
+                    published_date="2026-12-30",
+                    severity="medium",
+                    description="Fixed on main in abcdef12 (#999). Disclosed 2026-11-23.",
+                    published_at="2026-12-30T13:55:15Z",
+                ),
+                api_records[1],
+            ],
+        )
+
+    # Fails once GitHub sets patched_versions without replacing the Unfixed row.
+    with pytest.raises(gate.AdvisoryTraceError, match="sets patched_versions"):
+        gate.verify_github_parity(
+            rows,
+            [
+                gate.PublishedAdvisory(
+                    ghsa_id="GHSA-4444-5555-6666",
+                    published_date="2026-12-30",
+                    severity="medium",
+                    description="Status: Fix pending. Disclosed 2026-11-23.",
+                    published_at="2026-12-30T13:55:15Z",
+                    has_patched_version=True,
+                ),
+                api_records[1],
+            ],
+        )
+
+
+@pytest.mark.parametrize(
+    ("fix_col", "expected_err"),
+    [
+        ("`Unfixed`", "carries no commit SHA"),
+        (
+            "`Unfixed` (disclosed `2026-11-23`; review by `2027-01-13`)",
+            "carries no commit SHA",
+        ),
+        (
+            "`Unfixed` (tbd since `2026-11-23`; review by `2027-01-13`)",
+            "must explain why publication preceded the fix",
+        ),
+        (
+            "`Unfixed` (already public in `#868` since `2026-11-23`)",
+            "carries no commit SHA",
+        ),
+        (
+            "`Unfixed` (already public in `#868` since `2026-02-30`; review by `2027-01-13`)",
+            "not a valid calendar date",
+        ),
+        (
+            "`Unfixed` (already public in `#868` since `2027-01-05`; review by `2027-01-13`)",
+            "is after Published",
+        ),
+        (
+            "`Unfixed` (already public in `#868` since `2026-11-23`; review by `2026-12-20`)",
+            "precedes Published",
+        ),
+        (
+            "`Unfixed` (already public in `#868` since `2026-11-23`; review by `2027-03-01`)",
+            "exceeds 30-day ceiling",
+        ),
+        (
+            "`Unfixed` (already public in `#868` `deadbeef` since `2026-11-23`; review by `2027-01-13`)",
+            "mixes Unfixed marker",
+        ),
+    ],
+)
+def test_malformed_unfixed_rows_fail_closed(
+    tmp_path: Path, fix_col: str, expected_err: str
+) -> None:
+    sec_md = tmp_path / "SECURITY.md"
+    _write_security_md(
+        sec_md,
+        [("GHSA-4444-5555-6666", "2026-12-30", "Medium", fix_col, "Bad row")],
+    )
+    with pytest.raises(gate.AdvisoryTraceError, match=expected_err):
+        gate.parse_security_md_advisories(sec_md, today=date(2026, 12, 30))
+
+
 def test_fetch_published_advisories_follows_pagination_and_rejects_bad_url() -> None:
     """Pagination Link headers are followed and non-https / non-api.github.com URLs fail closed."""
     with pytest.raises(gate.AdvisoryTraceError, match="Refusing non-GitHub-API URL"):
@@ -314,6 +487,7 @@ def test_fetch_published_advisories_follows_pagination_and_rejects_bad_url() -> 
                         "published_at": "2026-11-18T10:00:00Z",
                         "severity": "medium",
                         "description": "Fixed in 1aeed422",
+                        "vulnerabilities": [{"patched_versions": None}],
                     }
                 ],
                 link='<https://api.github.com/repos/google/cybernetic-agent-governance-engine/security-advisories?state=published&per_page=100&after=cursor1>; rel="next"',
@@ -325,6 +499,7 @@ def test_fetch_published_advisories_follows_pagination_and_rejects_bad_url() -> 
                         "published_at": "2026-11-19T13:13:29Z",
                         "severity": "high",
                         "description": "Fixed in c145a9cc",
+                        "vulnerabilities": [{"patched_versions": "4.1.0"}],
                     }
                 ],
                 link=None,
@@ -354,6 +529,7 @@ def test_fetch_published_advisories_follows_pagination_and_rejects_bad_url() -> 
         "GHSA-2222-3333-4444",
         "GHSA-3333-4444-5555",
     ]
+    assert [a.has_patched_version for a in fetched] == [False, True]
 
     empty_responses = iter([_FakeResp([], link=None)])
 

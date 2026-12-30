@@ -20,13 +20,19 @@ advisories and the in-repository fix-trace register in ``SECURITY.md``:
 
 1. **Git ancestry (offline & CI):** Every row in the ``## Security Advisories``
    table of ``SECURITY.md`` carries a valid GHSA identifier, date, severity, and
-   at least one commit SHA that resolves in git and is an ancestor of ``main``.
+   either at least one commit SHA that resolves in git and is an ancestor of
+   ``main`` or an explicit
+   `` `Unfixed` (<why> since `YYYY-MM-DD`; review by `YYYY-MM-DD`) `` marker
+   whose review deadline has not lapsed when an already-public vulnerability is
+   published ahead of a fix.
 2. **Bidirectional GitHub parity (``--verify-github``):** The expected advisory
    set is derived dynamically from ``GET /repos/{owner}/{repo}/security-advisories?state=published``
    (failing closed if the API returns zero published advisories), and every
    published advisory has a matching row in ``SECURITY.md`` with matching
-   publication date, severity, and fix-commit SHA prefix in the GitHub advisory
-   body. During a ``T=0`` coordinated disclosure (``SECURITY.md`` Step 4), an
+   publication date, severity, and corroborating state in the GitHub advisory
+   body (fix-commit SHA prefix for fixed rows, or corroborated disclosure date
+   with no ``Fixed on main in`` claim and null ``patched_versions`` for
+   ``Unfixed`` rows). During a ``T=0`` coordinated disclosure (``SECURITY.md`` Step 4), an
    advisory published within the last 24 hours whose description carries
    ``Fix in flight in #<PR>`` (and not yet ``Fixed on main in``) is recognized
    as in-flight so the fix PR's own CI stays green before its squash-merge SHA
@@ -44,19 +50,28 @@ import subprocess
 import sys
 import urllib.parse
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 DEFAULT_REPO = "google/cybernetic-agent-governance-engine"
 MIN_TABLE_ROWS = 1
 IN_FLIGHT_MAX_AGE_SECONDS = 86_400
+MAX_UNFIXED_REVIEW_HORIZON_DAYS = 30
+MIN_UNFIXED_REASON_CHARS = 12
 
 _GHSA_RE = re.compile(
     r"^GHSA-[23456789cfghjmpqrvwx]{4}-[23456789cfghjmpqrvwx]{4}-[23456789cfghjmpqrvwx]{4}$"
 )
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SHA_TOKEN_RE = re.compile(r"\b([0-9a-f]{7,40})\b")
+_UNFIXED_CELL_RE = re.compile(
+    r"^`Unfixed`\s*\(\s*"
+    r"(?P<reason>[^;)]+?)\s+since\s+`(?P<disclosed>\d{4}-\d{2}-\d{2})`"
+    r"\s*;\s*review\s+by\s+`(?P<review>\d{4}-\d{2}-\d{2})`"
+    r"\s*\)$"
+)
+_ISSUE_PR_REF_RE = re.compile(r"#\d+\b")
 _REPO_SLUG_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 _LINK_NEXT_RE = re.compile(r'<([^>]+)>\s*;\s*rel="next"')
 _IN_FLIGHT_RE = re.compile(r"\bfix in flight in #(\d+)\b", re.IGNORECASE)
@@ -66,6 +81,17 @@ _VALID_SEVERITIES = frozenset({"low", "medium", "high", "critical"})
 
 class AdvisoryTraceError(RuntimeError):
     """Raised when ``SECURITY.md`` advisory traces fail structural, git, or API checks."""
+
+
+def _validate_iso_date(value: str, *, label: str) -> date:
+    if not _DATE_RE.match(value):
+        raise AdvisoryTraceError(f"{label} {value!r} must match YYYY-MM-DD")
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError as exc:
+        raise AdvisoryTraceError(
+            f"{label} {value!r} is not a valid calendar date"
+        ) from exc
 
 
 @dataclass(frozen=True)
@@ -78,6 +104,14 @@ class AdvisoryTableRow:
     fix_shas: tuple[str, ...]
     summary: str
     line_no: int
+    disclosed_date: str | None = None
+    unfixed_reason: str | None = None
+    review_by: str | None = None
+
+    @property
+    def is_unfixed(self) -> bool:
+        """True when the row intentionally tracks a published-and-unfixed advisory."""
+        return self.disclosed_date is not None
 
 
 @dataclass(frozen=True)
@@ -89,6 +123,7 @@ class PublishedAdvisory:
     severity: str
     description: str
     published_at: str = ""
+    has_patched_version: bool = False
 
 
 def _strip_code_ticks(cell: str) -> str:
@@ -128,10 +163,12 @@ def parse_security_md_advisories(
     security_md: Path,
     *,
     min_rows: int = MIN_TABLE_ROWS,
+    today: date | None = None,
 ) -> list[AdvisoryTableRow]:
     """Parse and validate the ``## Security Advisories`` table in *security_md*."""
     if not security_md.is_file():
         raise AdvisoryTraceError(f"SECURITY.md not found at {security_md}")
+    effective_today = today if today is not None else datetime.now(timezone.utc).date()
 
     lines = security_md.read_text(encoding="utf-8").splitlines()
     in_section = False
@@ -183,19 +220,75 @@ def parse_security_md_advisories(
             )
         seen_ids.add(ghsa_id)
 
-        if not _DATE_RE.match(published):
-            raise AdvisoryTraceError(
-                f"{security_md}:{line_no}: {ghsa_id} invalid published date {published!r}"
-            )
+        published_dt = _validate_iso_date(
+            published,
+            label=f"{security_md}:{line_no}: {ghsa_id} invalid published date",
+        )
         if severity not in _VALID_SEVERITIES:
             raise AdvisoryTraceError(
                 f"{security_md}:{line_no}: {ghsa_id} invalid severity {cells[2]!r}"
             )
-        shas = tuple(_SHA_TOKEN_RE.findall(fix_cell))
-        if not shas:
-            raise AdvisoryTraceError(
-                f"{security_md}:{line_no}: {ghsa_id} 'Fix on main' cell carries no commit SHA: {fix_cell!r}"
+        disclosed_date: str | None = None
+        unfixed_reason: str | None = None
+        review_by: str | None = None
+        shas: tuple[str, ...] = ()
+        unfixed_match = _UNFIXED_CELL_RE.match(fix_cell.strip())
+        if unfixed_match is not None:
+            unfixed_reason = unfixed_match.group("reason").strip()
+            disclosed_date = unfixed_match.group("disclosed")
+            review_by = unfixed_match.group("review")
+            if len(unfixed_reason.strip("` ")) < MIN_UNFIXED_REASON_CHARS:
+                raise AdvisoryTraceError(
+                    f"{security_md}:{line_no}: {ghsa_id} Unfixed reason {unfixed_reason!r} "
+                    f"must explain why publication preceded the fix (>={MIN_UNFIXED_REASON_CHARS} chars)"
+                )
+            disclosed_dt = _validate_iso_date(
+                disclosed_date,
+                label=f"{security_md}:{line_no}: {ghsa_id} invalid disclosed date",
             )
+            review_dt = _validate_iso_date(
+                review_by,
+                label=f"{security_md}:{line_no}: {ghsa_id} invalid review-by date",
+            )
+            if disclosed_dt > published_dt:
+                raise AdvisoryTraceError(
+                    f"{security_md}:{line_no}: {ghsa_id} disclosed date {disclosed_date!r} "
+                    f"is after Published={published!r}"
+                )
+            if review_dt < published_dt:
+                raise AdvisoryTraceError(
+                    f"{security_md}:{line_no}: {ghsa_id} review-by date {review_by!r} "
+                    f"precedes Published={published!r}"
+                )
+            if effective_today > review_dt:
+                raise AdvisoryTraceError(
+                    f"{security_md}:{line_no}: {ghsa_id} Unfixed review deadline {review_by!r} "
+                    f"has expired (today={effective_today.isoformat()}); land the fix or re-review "
+                    "and update the review-by date"
+                )
+            max_review_dt = effective_today + timedelta(
+                days=MAX_UNFIXED_REVIEW_HORIZON_DAYS
+            )
+            if review_dt > max_review_dt:
+                raise AdvisoryTraceError(
+                    f"{security_md}:{line_no}: {ghsa_id} review-by date {review_by!r} "
+                    f"exceeds {MAX_UNFIXED_REVIEW_HORIZON_DAYS}-day ceiling "
+                    f"({max_review_dt.isoformat()})"
+                )
+            scrubbed_cell = _ISSUE_PR_REF_RE.sub("", fix_cell)
+            if _SHA_TOKEN_RE.search(scrubbed_cell):
+                raise AdvisoryTraceError(
+                    f"{security_md}:{line_no}: {ghsa_id} 'Fix on main' cell mixes Unfixed marker "
+                    f"with commit SHA token(s): {fix_cell!r}"
+                )
+        else:
+            shas = tuple(_SHA_TOKEN_RE.findall(fix_cell))
+            if not shas or "unfixed" in fix_cell.lower():
+                raise AdvisoryTraceError(
+                    f"{security_md}:{line_no}: {ghsa_id} 'Fix on main' cell carries no commit SHA "
+                    "(or valid `Unfixed` (<why> since `YYYY-MM-DD`; review by `YYYY-MM-DD`) marker): "
+                    f"{fix_cell!r}"
+                )
         if not summary:
             raise AdvisoryTraceError(
                 f"{security_md}:{line_no}: {ghsa_id} summary column must not be empty"
@@ -208,6 +301,9 @@ def parse_security_md_advisories(
                 fix_shas=shas,
                 summary=summary,
                 line_no=line_no,
+                disclosed_date=disclosed_date,
+                unfixed_reason=unfixed_reason,
+                review_by=review_by,
             )
         )
 
@@ -290,6 +386,9 @@ def verify_git_ancestry(
     resolved_by_ghsa: dict[str, tuple[str, ...]] = {}
 
     for row in rows:
+        if row.is_unfixed:
+            resolved_by_ghsa[row.ghsa_id] = ()
+            continue
         full_oids: list[str] = []
         for sha in row.fix_shas:
             rev = _run_git(
@@ -415,6 +514,13 @@ def fetch_published_advisories(
                 raise AdvisoryTraceError(
                     f"Unexpected advisory record shape from GitHub API: ghsa_id={ghsa_id!r}"
                 )
+            vulns = entry.get("vulnerabilities")
+            has_patched_version = isinstance(vulns, list) and any(
+                isinstance(v, dict)
+                and v.get("patched_versions") is not None
+                and str(v.get("patched_versions")).strip() != ""
+                for v in vulns
+            )
             out.append(
                 PublishedAdvisory(
                     ghsa_id=ghsa_id,
@@ -422,6 +528,7 @@ def fetch_published_advisories(
                     severity=severity,
                     description=description,
                     published_at=published_at,
+                    has_patched_version=has_patched_version,
                 )
             )
         next_url = _extract_next_link(link_header)
@@ -516,11 +623,28 @@ def verify_github_parity(
             errors.append(
                 f"{ghsa_id}: SECURITY.md Severity={row.severity!r} != GitHub severity={adv.severity!r}"
             )
-        desc_lower = adv.description.lower()
-        if not any(sha[:7].lower() in desc_lower for sha in row.fix_shas):
-            errors.append(
-                f"{ghsa_id}: none of SECURITY.md fix SHA(s) {list(row.fix_shas)} appear in the GitHub advisory description"
-            )
+        if row.is_unfixed:
+            if _FIXED_ON_MAIN_RE.search(adv.description):
+                errors.append(
+                    f"{ghsa_id}: SECURITY.md marks advisory Unfixed, but GitHub advisory "
+                    "description already records 'Fixed on main'"
+                )
+            if adv.has_patched_version:
+                errors.append(
+                    f"{ghsa_id}: SECURITY.md marks advisory Unfixed, but GitHub advisory "
+                    "already sets patched_versions"
+                )
+            if row.disclosed_date and row.disclosed_date not in adv.description:
+                errors.append(
+                    f"{ghsa_id}: SECURITY.md disclosure date {row.disclosed_date!r} does not "
+                    "appear in the GitHub advisory description"
+                )
+        else:
+            desc_lower = adv.description.lower()
+            if not any(sha[:7].lower() in desc_lower for sha in row.fix_shas):
+                errors.append(
+                    f"{ghsa_id}: none of SECURITY.md fix SHA(s) {list(row.fix_shas)} appear in the GitHub advisory description"
+                )
 
     if errors:
         raise AdvisoryTraceError(
@@ -587,11 +711,18 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.verbose:
         for row in rows:
-            oids = ", ".join(o[:12] for o in resolved_oids[row.ghsa_id])
-            print(
-                f"  • {row.ghsa_id} ({row.published}, {row.severity}): "
-                f"ancestor of {resolved_ref} via [{oids}]"
-            )
+            if row.is_unfixed:
+                print(
+                    f"  • {row.ghsa_id} ({row.published}, {row.severity}): "
+                    f"unfixed ({row.unfixed_reason} since {row.disclosed_date}; "
+                    f"review by {row.review_by})"
+                )
+            else:
+                oids = ", ".join(o[:12] for o in resolved_oids[row.ghsa_id])
+                print(
+                    f"  • {row.ghsa_id} ({row.published}, {row.severity}): "
+                    f"ancestor of {resolved_ref} via [{oids}]"
+                )
     for notice in in_flight_notices:
         print(f"  ⏳ T=0 advisory in flight (<=24h): {notice}")
     mode = (
