@@ -2447,6 +2447,38 @@ def test_strict_pin_ignores_adjacent_markdown_link_line_anchors(
     ] == []
 
 
+def test_bare_concrete_filename_fails_when_absent_and_respects_historical_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Gate G9 catches nonexistent bare .py/.rego/.tf refs unless explicitly historical/removed."""
+    monkeypatch.setattr(g9, "REPO_ROOT", tmp_path)
+    (tmp_path / "src/gateway/governance/causal").mkdir(parents=True)
+    (tmp_path / "src/gateway/governance/causal/gatekeeper.py").write_text(
+        "class CausalGatekeeper:\n    pass\n", encoding="utf-8"
+    )
+    doc = tmp_path / "doc.md"
+    doc.write_text(
+        "\n".join(
+            [
+                "Live module `gatekeeper.py` exists on disk.",
+                "Missing bare module `causal_gatekeeper.py` must be flagged.",
+                "Legacy `safety.py` was retired before v3.0.1.",
+                "Removed ~~`old_module.py`~~ is crossed out.",
+                "```python",
+                "# `nonexistent_in_fence.py` is inside a code fence",
+                "```",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    issues = audit_markdown_file(doc)
+    bare_issues = [i for i in issues if i.reference_type == "Bare Filename"]
+    assert len(bare_issues) == 1
+    assert bare_issues[0].target == "causal_gatekeeper.py"
+    assert bare_issues[0].line_number == 2
+
+
 def test_strict_pin_backward_window_does_not_steal_prior_pin_tokens(
     strict_pins: tuple[Path, str],
 ) -> None:

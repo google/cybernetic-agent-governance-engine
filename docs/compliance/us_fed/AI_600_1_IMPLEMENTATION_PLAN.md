@@ -764,7 +764,7 @@ layer propagate to the governed system. This requires a dedicated mitigation.
 
 **Prod tasks**:
 
-4. Deploy updated `consensus.py` via Cloud Build.
+4. Deploy updated [`src/gateway/governance/consensus/engine.py`](../../../src/gateway/governance/consensus/engine.py) via Cloud Build.
 
 5. Add `governance_layer_confidence` metric to `src/compliance_bridge/metrics.py`.
 

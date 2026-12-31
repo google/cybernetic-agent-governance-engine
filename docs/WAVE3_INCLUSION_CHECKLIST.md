@@ -281,7 +281,7 @@ flowchart TD
    test files; the rename is mechanical once the Option B decision above is
    accepted. No dependency on CR-1 or CR-2.
 3. **CR-1 last** — largest surface area (multiple functions across
-   `evidence_stream.py`, plus a new archival test file), and the item most
+   [`src/gateway/governance/evidence/stream.py`](../src/gateway/governance/evidence/stream.py), plus a new archival test file), and the item most
    likely to surface an unexpected live-reference-chain edge case during the
    "verify no production evidence chains exist" prerequisite check. Landing
    it last means any surprise found there does not block the other two,
