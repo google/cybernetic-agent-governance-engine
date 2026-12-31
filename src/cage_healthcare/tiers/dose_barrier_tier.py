@@ -66,3 +66,7 @@ class DoseBarrierTier(_ct.MutatingTier):
     ) -> None:
         if self.cbf is not None:
             await _bt.confirm_barrier(self.cbf, receipt)
+
+    def resolve_assembled_dependency(self, subkey: str) -> Any:
+        """Resolve assembled barrier configuration for ``self.cbf``."""
+        return _bt.resolve_barrier_dependency(self.cbf, subkey)

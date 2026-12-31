@@ -1306,7 +1306,7 @@ class TestRegionalSspExportAndCheck:
             assert expected_marker in stpa_block["remarks"]
             props = {p["name"]: p["value"] for p in stpa_block.get("props", [])}
             assert expected_fw in props.get("target-framework", "")
-            assert props.get("uca-count") == "12"
+            assert props.get("uca-count") == "16"
             assert main(["export", "--check", "--ssp", str(ssp_path)]) == 0
 
     def test_planted_divergence_in_eu_ecb_ssp_detected_by_export_check(
@@ -1493,7 +1493,7 @@ class TestServerBoundAndAdvisoryOscalExport:
 
         block = generate_ssp_patch(full_cs)
         props = {p["name"]: p["value"] for p in block["props"]}
-        assert props["enforcing-uca-count"] == "6"
+        assert props["enforcing-uca-count"] == "10"
         assert props["advisory-uca-count"] == "6"
         assert "config/opa/generated_stpa_policy.rego" not in block["remarks"]
         controls = FrameworkRouter.get("NIST").all_controls(

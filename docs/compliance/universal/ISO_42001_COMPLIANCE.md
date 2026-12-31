@@ -106,7 +106,7 @@ The 8-tier pipeline (FTRA + 7 in-pipeline tiers via [`src/gateway/governance/gov
 | 1 — NoDirectBind | Structural tool-binding invariant | A.8.4 (operation controls) |
 | 2 — PII sanitization | Presidio + regex scrubbing | A.9.2 (data transfer to suppliers) |
 | 3 — CBF + OPA concurrent | Barrier function + policy engine | A.6.1 (risk assessment) |
-| 4 — Causal gatekeeper | SCM + PlaceboTreatmentRefuter | A.6.1 (risk assessment) |
+| 4 — Causal gatekeeper *(opt-in)* | SCM + PlaceboTreatmentRefuter (`CAGE_CAUSAL_TIER_ENABLED=false` by default; `EU_ECB_SUPPRESSED`) | A.6.1 (risk assessment) |
 | 5 — Confabulation scoring | `risk_score = 1.0 − confidence` | A.5.2 (social impact assessment) |
 | 6 — Consensus | ≥$10k trades, 30s timeout, multi-model quorum | A.8.4 (operation controls) |
 | 7 — Confidence band | `confidence.agent_threshold=0.95`, `confidence.defer_floor=0.70` (`ConfidenceStage`, every region) | A.6.1 (risk assessment) |
@@ -133,9 +133,9 @@ risk_score = 1.0 − confidence
 
 A `risk_score` above the configured threshold triggers a `DEFER` (HITL escalation) or `DENY` decision. This maps to ISO 42001 A.5.2 (social impact assessment) by ensuring that low-confidence AI outputs are never autonomously executed.
 
-### Causal Marginal Risk Boundary (A.6.1)
+### Causal Marginal Risk Boundary (A.6.1 — Opt-In Tier 6, Disabled by Default)
 
-The causal gatekeeper ([`src/gateway/governance/causal/gatekeeper.py`](../../../src/gateway/governance/causal/gatekeeper.py)) applies a marginal risk boundary:
+When enabled via `CAGE_CAUSAL_TIER_ENABLED=true` (disabled by default via `DisabledTier` since `#573`; suppressed in `EU_ECB`), the causal gatekeeper ([`src/gateway/governance/causal/gatekeeper.py`](../../../src/gateway/governance/causal/gatekeeper.py)) applies a marginal risk boundary:
 
 ```
 (β × amount / normalization_scale) > 0.45  →  DENY

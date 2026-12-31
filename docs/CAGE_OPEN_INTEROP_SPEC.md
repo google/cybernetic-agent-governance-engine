@@ -1237,7 +1237,7 @@ ext_authz proxy timeout).
 
 ## 11. Policy Ingestion (Offline Compilation — Draft HTTP Route Rejected)
 
-CAGE compiles external and native policy specifications (ACS, AAIF, OSCAL, Lula, or native CAGE YAML) **offline** via [`src/gateway/governance/stpa_compiler.py`](../src/gateway/governance/stpa_compiler.py) and enforces parity in CI (`stpa-freshness-check`), rather than exposing unauthenticated runtime HTTP policy ingestion (`POST /governance/ingest-policy` was rejected and `policy_translator.py` removed). Runtime clients inspect the active compiled policy digest via `GET /governance/policy-version`.
+CAGE compiles external and native policy specifications (ACS, AAIF, OSCAL, Lula, or native CAGE YAML) **offline** via [`src/gateway/governance/ingress/policy_translator.py`](../src/gateway/governance/ingress/policy_translator.py) and [`src/gateway/governance/stpa_compiler.py`](../src/gateway/governance/stpa_compiler.py) and enforces parity in CI (`stpa-freshness-check`), rather than exposing unauthenticated runtime HTTP policy ingestion (`POST /governance/ingest-policy` was rejected). Runtime clients inspect the active compiled policy digest via `GET /governance/policy-version`.
 
 ### 11.1 Offline Compilation Input / Output Shape
 

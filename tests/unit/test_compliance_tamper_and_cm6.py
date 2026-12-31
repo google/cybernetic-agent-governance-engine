@@ -725,3 +725,84 @@ class TestCsc04Cm6EndpointsAndLulaManifest:
         assert "governance-thresholds-config" not in rego
         assert "thresholds_loaded_valid" in rego
         assert "digest_mismatches == 0" in rego
+
+    def test_evaluate_cm6_thresholds_records_spans_contiguous_periodic_refreshes(
+        self,
+    ) -> None:
+        now = datetime.now(tz=timezone.utc)
+        digest_old = "0" * 64
+        digest_a = "1" * 64
+        digest_b = "2" * 64
+
+        def _loaded(minutes_ago: int, seq: int, digest: str) -> dict[str, Any]:
+            return _make_stream_record(
+                now - timedelta(minutes=minutes_ago),
+                control_id="CM-6",
+                event_type="GOVERNANCE_THRESHOLDS_LOADED",
+                sequence=seq,
+                payload_extra={
+                    "schema_version": 1,
+                    "region": "US_FED",
+                    "thresholds_digest": digest,
+                    "domain_sections": ["finance"],
+                },
+            )
+
+        def _decision(minutes_ago: int, seq: int, digest: str) -> dict[str, Any]:
+            return _make_stream_record(
+                now - timedelta(minutes=minutes_ago),
+                control_id="SC-4",
+                event_type="GOVERNANCE_DECISION",
+                sequence=seq,
+                payload_extra={"verdict": "ALLOW", "thresholds_digest": digest},
+            )
+
+        # Periodic refreshes with no new decisions yet still count prior in-epoch
+        # decisions and report the latest refresh timestamp.
+        refreshed_ts = (now - timedelta(minutes=1)).isoformat()
+        refreshed_ok = evaluate_cm6_thresholds_records(
+            [
+                _loaded(120, 1, digest_a),
+                _decision(110, 2, digest_a),
+                _loaded(90, 3, digest_b),
+                _decision(60, 4, digest_b),
+                _loaded(1, 5, digest_b),
+            ],
+            active_region="US_FED",
+        )
+        assert refreshed_ok.assessment_status == "satisfied"
+        assert refreshed_ok.thresholds_digest == digest_b
+        assert refreshed_ok.decisions_checked == 1
+        assert refreshed_ok.digest_mismatches == 0
+        assert refreshed_ok.loaded_at_utc == refreshed_ts
+
+        # Periodic refresh cannot mask mid-epoch digest drift between loads.
+        mid_epoch_drift = evaluate_cm6_thresholds_records(
+            [
+                _loaded(120, 1, digest_b),
+                _decision(90, 2, digest_old),
+                _decision(60, 3, digest_b),
+                _loaded(1, 4, digest_b),
+            ],
+            active_region="US_FED",
+        )
+        assert mid_epoch_drift.assessment_status == "not_satisfied"
+        assert mid_epoch_drift.decisions_checked == 2
+        assert mid_epoch_drift.digest_mismatches == 1
+
+        # An intervening different baseline breaks the contiguous walk so older
+        # matching epochs do not pull pre-transition decisions into scope.
+        non_contiguous = evaluate_cm6_thresholds_records(
+            [
+                _loaded(180, 1, digest_b),
+                _decision(150, 2, digest_a),
+                _loaded(120, 3, digest_a),
+                _decision(90, 4, digest_a),
+                _loaded(30, 5, digest_b),
+                _loaded(1, 6, digest_b),
+            ],
+            active_region="US_FED",
+        )
+        assert non_contiguous.assessment_status == "satisfied"
+        assert non_contiguous.decisions_checked == 0
+        assert non_contiguous.digest_mismatches == 0

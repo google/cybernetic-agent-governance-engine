@@ -55,6 +55,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
+from src.gateway.governance.dependency_slice import ASSEMBLED_PREFIX, record_dependency
 from src.gateway.governance.seams.warrant import WarrantSource
 from src.gateway.governance.warrant.model import Warrant
 from src.gateway.governance.warrant.trust_anchor import (
@@ -213,6 +214,10 @@ class WarrantCache:
         Serves the cached warrant while it is within the window; otherwise
         re-fetches (single-flight per norm).
         """
+        record_dependency(f"{ASSEMBLED_PREFIX}warrant.max_age_seconds", self._max_age)
+        record_dependency(
+            f"{ASSEMBLED_PREFIX}warrant.fetch_timeout_seconds", self._timeout
+        )
         entry = self._entries.get(norm_id)
         if entry is not None:
             age = self._age_of(entry)

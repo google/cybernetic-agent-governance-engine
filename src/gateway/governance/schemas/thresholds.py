@@ -30,19 +30,28 @@ deployment region: the global ``domains.<section>`` blocks with the region's
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
+import math
 import os
 import sys
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TypeVar, cast
 
 from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
+from src.gateway.governance.dependency_slice import (
+    THRESHOLDS_PREFIX,
+    is_capturing_dependencies,
+    record_dependency,
+    suspend_dependency_capture,
+    wrap_threshold_member,
+)
 from src.gateway.governance.env_posture import resolve_deployment_region
 from src.gateway.governance.schemas.regional_overlay import (
     RegionalOverlayError,
@@ -482,6 +491,14 @@ class GovernanceThresholds(BaseModel):
         """Normalise CBRN keywords to uppercase for case-insensitive matching."""
         return [kw.upper() for kw in v if kw.strip()]
 
+    def __getattribute__(self, name: str) -> Any:
+        val = super().__getattribute__(name)
+        if name.startswith("_") or callable(val) or not is_capturing_dependencies():
+            return val
+        if name not in type(self).model_fields:
+            return val
+        return wrap_threshold_member(f"{THRESHOLDS_PREFIX}{name}", val)
+
     def resolve(self, dot_path: str) -> Any:
         """Resolve a dot-separated threshold path across models and domain dicts.
 
@@ -494,24 +511,26 @@ class GovernanceThresholds(BaseModel):
         parts = dot_path.split(".")
         if any(not part for part in parts):
             raise KeyError(f"Invalid threshold dot_path: {dot_path!r}")
-        current: Any = self
-        for part in parts:
-            if isinstance(current, BaseModel):
-                if part not in type(current).model_fields:
+        with suspend_dependency_capture():
+            current: Any = self
+            for part in parts:
+                if isinstance(current, BaseModel):
+                    if part not in type(current).model_fields:
+                        raise KeyError(
+                            f"Threshold segment '{part}' not found while resolving '{dot_path}'"
+                        )
+                    current = getattr(current, part)
+                elif isinstance(current, Mapping):
+                    if part not in current:
+                        raise KeyError(
+                            f"Threshold segment '{part}' not found while resolving '{dot_path}'"
+                        )
+                    current = current[part]
+                else:
                     raise KeyError(
-                        f"Threshold segment '{part}' not found while resolving '{dot_path}'"
+                        f"Threshold segment '{part}' cannot traverse non-mapping while resolving '{dot_path}'"
                     )
-                current = getattr(current, part)
-            elif isinstance(current, Mapping):
-                if part not in current:
-                    raise KeyError(
-                        f"Threshold segment '{part}' not found while resolving '{dot_path}'"
-                    )
-                current = current[part]
-            else:
-                raise KeyError(
-                    f"Threshold segment '{part}' cannot traverse non-mapping while resolving '{dot_path}'"
-                )
+        record_dependency(f"{THRESHOLDS_PREFIX}{dot_path}", current)
         return current
 
 
@@ -734,13 +753,23 @@ def load_and_validate_thresholds(
 # ---------------------------------------------------------------------------
 
 
+_T = TypeVar("_T")
+
+
+def _record_threshold(dot_path: str, value: _T) -> _T:
+    record_dependency(f"{THRESHOLDS_PREFIX}{dot_path}", value)
+    return value
+
+
 def get_agent_confidence_threshold() -> float:
     """ALLOW floor of the confidence band (config default with env override).
 
     Returns:
         Confidence at or above this value clears the confidence check.
     """
-    return THRESHOLDS.confidence.agent_threshold
+    return _record_threshold(
+        "confidence.agent_threshold", THRESHOLDS.confidence.agent_threshold
+    )
 
 
 def get_confidence_defer_floor() -> float:
@@ -750,7 +779,9 @@ def get_confidence_defer_floor() -> float:
         Confidence below this value defers (DEFERRABLE) rather than asking
         for approval (HITL).
     """
-    return THRESHOLDS.confidence.defer_floor
+    return _record_threshold(
+        "confidence.defer_floor", THRESHOLDS.confidence.defer_floor
+    )
 
 
 def get_confidence_min_score() -> float:
@@ -759,7 +790,7 @@ def get_confidence_min_score() -> float:
     Returns:
         The minimum confabulation score floor.
     """
-    return THRESHOLDS.confidence.min_score
+    return _record_threshold("confidence.min_score", THRESHOLDS.confidence.min_score)
 
 
 def get_causal_p_value_threshold() -> float:
@@ -768,7 +799,9 @@ def get_causal_p_value_threshold() -> float:
     Returns:
         The p-value significance level for causal lock decisions.
     """
-    return THRESHOLDS.causal.p_value_threshold
+    return _record_threshold(
+        "causal.p_value_threshold", THRESHOLDS.causal.p_value_threshold
+    )
 
 
 def get_causal_placebo_effect_magnitude() -> float:
@@ -777,7 +810,9 @@ def get_causal_placebo_effect_magnitude() -> float:
     Returns:
         The maximum placebo refuter effect magnitude.
     """
-    return THRESHOLDS.causal.placebo_effect_magnitude
+    return _record_threshold(
+        "causal.placebo_effect_magnitude", THRESHOLDS.causal.placebo_effect_magnitude
+    )
 
 
 def get_causal_risk_boundary() -> float:
@@ -786,7 +821,7 @@ def get_causal_risk_boundary() -> float:
     Returns:
         The risk score ceiling with safety margin.
     """
-    return THRESHOLDS.causal.risk_boundary
+    return _record_threshold("causal.risk_boundary", THRESHOLDS.causal.risk_boundary)
 
 
 def get_causal_min_samples() -> int:
@@ -798,7 +833,7 @@ def get_causal_min_samples() -> int:
     Returns:
         The minimum telemetry samples required for causal model training.
     """
-    return THRESHOLDS.causal.min_samples
+    return _record_threshold("causal.min_samples", THRESHOLDS.causal.min_samples)
 
 
 def get_kms_batch_max_size() -> int:
@@ -807,7 +842,7 @@ def get_kms_batch_max_size() -> int:
     Returns:
         The maximum number of records per KMS batch signing operation.
     """
-    return THRESHOLDS.kms_batch.max_size
+    return _record_threshold("kms_batch.max_size", THRESHOLDS.kms_batch.max_size)
 
 
 def get_kms_batch_enabled() -> bool:
@@ -818,7 +853,7 @@ def get_kms_batch_enabled() -> bool:
     Returns:
         True if KMS batch signing is enabled, False otherwise.
     """
-    return THRESHOLDS.kms_batch.enabled
+    return _record_threshold("kms_batch.enabled", THRESHOLDS.kms_batch.enabled)
 
 
 def get_telemetry_max_staleness_seconds() -> int:
@@ -828,7 +863,10 @@ def get_telemetry_max_staleness_seconds() -> int:
         Maximum age of telemetry observation (seconds) before data is treated
         as stale and the causal gatekeeper fails closed.
     """
-    return THRESHOLDS.telemetry.max_staleness_seconds
+    return _record_threshold(
+        "telemetry.max_staleness_seconds",
+        THRESHOLDS.telemetry.max_staleness_seconds,
+    )
 
 
 def get_causal_cache_ttl_seconds() -> int:
@@ -837,32 +875,49 @@ def get_causal_cache_ttl_seconds() -> int:
     Returns:
         TTL for Redis-backed causal result cache. Set to 0 to disable caching.
     """
-    return THRESHOLDS.telemetry.cache_ttl_seconds
+    return _record_threshold(
+        "telemetry.cache_ttl_seconds", THRESHOLDS.telemetry.cache_ttl_seconds
+    )
 
 
 def get_reconciliation_discrepancy_ratio() -> float:
     """Relative discrepancy guard (config default with env override)."""
-    return THRESHOLDS.reconciliation.discrepancy_ratio
+    return _record_threshold(
+        "reconciliation.discrepancy_ratio",
+        THRESHOLDS.reconciliation.discrepancy_ratio,
+    )
 
 
 def get_reconciliation_discrepancy_abs_floor() -> float:
     """Absolute discrepancy floor (config default with env override)."""
-    return THRESHOLDS.reconciliation.discrepancy_abs_floor
+    return _record_threshold(
+        "reconciliation.discrepancy_abs_floor",
+        THRESHOLDS.reconciliation.discrepancy_abs_floor,
+    )
 
 
 def get_reconciliation_settlement_lag_seconds() -> float:
     """Fallback settlement window when `settled_through` is not attested."""
-    return THRESHOLDS.reconciliation.settlement_lag_seconds
+    return _record_threshold(
+        "reconciliation.settlement_lag_seconds",
+        THRESHOLDS.reconciliation.settlement_lag_seconds,
+    )
 
 
 def get_reconciliation_settlement_clock_skew_seconds() -> float:
     """Clock-skew margin subtracted from every settlement cutoff."""
-    return THRESHOLDS.reconciliation.settlement_clock_skew_seconds
+    return _record_threshold(
+        "reconciliation.settlement_clock_skew_seconds",
+        THRESHOLDS.reconciliation.settlement_clock_skew_seconds,
+    )
 
 
 def get_reconciliation_pending_debit_max_age_seconds() -> float:
     """Age after which an unconfirmed debit is promoted to confirmed."""
-    return THRESHOLDS.reconciliation.pending_debit_max_age_seconds
+    return _record_threshold(
+        "reconciliation.pending_debit_max_age_seconds",
+        THRESHOLDS.reconciliation.pending_debit_max_age_seconds,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -890,6 +945,10 @@ class _LazyThresholdsProxy:
             return cast(GovernanceThresholds, current)
         return load_and_validate_thresholds()
 
+    def resolve_target(self) -> GovernanceThresholds:
+        """Return the concrete GovernanceThresholds instance behind the lazy proxy."""
+        return self._resolve()
+
     def __getattr__(self, name: str) -> Any:
         return getattr(self._resolve(), name)
 
@@ -901,6 +960,14 @@ class _LazyThresholdsProxy:
 
 
 THRESHOLDS: GovernanceThresholds = cast(GovernanceThresholds, _LazyThresholdsProxy())
+
+
+def resolve_current_thresholds() -> GovernanceThresholds:
+    """Return the active concrete GovernanceThresholds instance without proxy wrapping."""
+    current: Any = THRESHOLDS
+    if isinstance(current, _LazyThresholdsProxy):
+        return current.resolve_target()
+    return cast(GovernanceThresholds, current)
 
 
 def thresholds_digest(thresholds: GovernanceThresholds | None = None) -> str:
@@ -935,12 +1002,15 @@ async def publish_thresholds_loaded(
     sink: Any = None,
     thresholds: GovernanceThresholds | None = None,
 ) -> str | None:
-    """Publish ``GOVERNANCE_THRESHOLDS_LOADED`` to the evidence stream at startup.
+    """Publish ``GOVERNANCE_THRESHOLDS_LOADED`` to the evidence stream.
 
-    No-ops cleanly when the evidence sink has no Redis client attached (e.g.
-    hermetic local tests). Under ``EVIDENCE_CHAIN_BLOCKING=true``, commits
-    synchronously via ``sink.ingest_sync`` so startup fails closed if the
-    evidence chain cannot record the active threshold baseline.
+    Emitted at gateway startup and periodically via
+    :func:`run_thresholds_attestation_loop` so long-lived instances keep an
+    in-window CM-6 baseline attestation. No-ops cleanly when the evidence sink
+    has no Redis client attached (e.g. hermetic local tests). Under
+    ``EVIDENCE_CHAIN_BLOCKING=true``, commits synchronously via
+    ``sink.ingest_sync`` so startup fails closed if the evidence chain cannot
+    record the active threshold baseline.
     """
     from src.gateway.governance.evidence.stream import (
         get_evidence_sink,
@@ -958,3 +1028,89 @@ async def publish_thresholds_loaded(
         return str(commit.evidence_id)
     result = await target_sink.ingest(event)
     return str(result) if result is not None else None
+
+
+THRESHOLDS_ATTESTATION_INTERVAL_ENV = "CAGE_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS"
+DEFAULT_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS = 86400
+MAX_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS = 86400
+
+
+def resolve_thresholds_attestation_interval_seconds() -> float:
+    """Resolve and validate ``CAGE_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS``.
+
+    Defaults to ``86400`` seconds (24 hours) so long-lived gateway pods
+    re-emit ``GOVERNANCE_THRESHOLDS_LOADED`` well inside the 168-hour compliance
+    evidence window. Fails closed with ``ValueError`` when configured to an
+    empty, non-numeric, non-finite, non-positive, or ``> 86400`` value.
+    """
+    raw = os.environ.get(THRESHOLDS_ATTESTATION_INTERVAL_ENV)
+    if raw is None:
+        return float(DEFAULT_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS)
+    stripped = raw.strip()
+    if not stripped:
+        raise ValueError(
+            f"{THRESHOLDS_ATTESTATION_INTERVAL_ENV} must not be empty when set"
+        )
+    try:
+        interval = float(stripped)
+    except ValueError as exc:
+        raise ValueError(
+            f"{THRESHOLDS_ATTESTATION_INTERVAL_ENV} must be a positive finite "
+            f"number <= {MAX_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS}, got {raw!r}"
+        ) from exc
+    if (
+        not math.isfinite(interval)
+        or interval <= 0
+        or interval > MAX_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS
+    ):
+        raise ValueError(
+            f"{THRESHOLDS_ATTESTATION_INTERVAL_ENV} must be in "
+            f"(0, {MAX_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS}], got {raw!r}"
+        )
+    return interval
+
+
+async def run_thresholds_attestation_loop(
+    sink: Any = None,
+    *,
+    thresholds: GovernanceThresholds | None = None,
+    interval_seconds: float | None = None,
+    max_iterations: int | None = None,
+) -> None:
+    """Periodically re-emit ``GOVERNANCE_THRESHOLDS_LOADED`` (CM-6) while serving.
+
+    Assumes startup has already published the initial baseline event, so each
+    cycle sleeps ``interval_seconds`` first before emitting a refresh event.
+    Transient publish exceptions are logged and retried on subsequent cycles so
+    periodic compliance attestation does not die silently, while
+    ``asyncio.CancelledError`` propagates promptly on shutdown.
+    """
+    interval = (
+        resolve_thresholds_attestation_interval_seconds()
+        if interval_seconds is None
+        else float(interval_seconds)
+    )
+    if (
+        not math.isfinite(interval)
+        or interval <= 0
+        or interval > MAX_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS
+    ):
+        raise ValueError(
+            f"interval_seconds must be in "
+            f"(0, {MAX_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS}], got {interval_seconds!r}"
+        )
+
+    iteration = 0
+    while max_iterations is None or iteration < max_iterations:
+        await asyncio.sleep(interval)
+        try:
+            await publish_thresholds_loaded(sink=sink, thresholds=thresholds)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — keep periodic attestation running
+            logger.warning(
+                "Periodic GOVERNANCE_THRESHOLDS_LOADED emission failed: %s",
+                exc,
+                exc_info=True,
+            )
+        iteration += 1

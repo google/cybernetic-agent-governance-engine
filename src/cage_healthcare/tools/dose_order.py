@@ -27,6 +27,16 @@ class DoseOrder(BaseModel):
     idempotency_key: str = Field(..., min_length=1)
     route: str = Field(default="oral")
     indication: str = Field(default="")
+    contraindication_present: bool = Field(default=False)
+
+    @field_validator("contraindication_present", mode="before")
+    @classmethod
+    def _validate_contraindication_present(cls, v: Any) -> bool:
+        if not isinstance(v, bool):
+            raise ValueError(
+                f"contraindication_present must be a boolean, got {type(v).__name__}"
+            )
+        return v
 
     @field_validator("dose_mg", mode="before")
     @classmethod

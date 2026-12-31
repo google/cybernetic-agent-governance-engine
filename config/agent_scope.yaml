@@ -37,7 +37,7 @@ sr_26_2:
   examination_mapping:
     bounding_mechanism: "ControlBarrierFunction + FiscalLimitGuard (Redis WATCH/MULTI/EXEC)"
     monitoring_mechanism: "Langfuse OTel spans + Green-Stack KFP pipeline (continuous)"
-    world_model_validation: "DoWhy CausalGatekeeper — placebo refutation on live Langfuse telemetry"
+    world_model_validation: "Opt-in DoWhy CausalGatekeeper (CAGE_CAUSAL_TIER_ENABLED=false default since #573; POAM-2026-094)"
     non_determinism_containment: "LangGraph Saga WAL + LIFO rollback via generated_saga_nodes.py"
 
 # ---------------------------------------------------------------------------
@@ -113,7 +113,7 @@ hitl_gates:
 # World-Model Validation Configuration
 # ---------------------------------------------------------------------------
 world_model_validation:
-  mechanism: "DoWhy CausalGatekeeper (placebo refutation)"
+  mechanism: "Opt-in DoWhy CausalGatekeeper (placebo refutation; disabled by default CAGE_CAUSAL_TIER_ENABLED=false)"
   causal_graph:
     confounder: "market_volatility"
     treatment: "trade_amount"
@@ -123,9 +123,9 @@ world_model_validation:
   p_value_threshold: 0.05
   placebo_effect_threshold: 0.2
   max_risk_threshold: 0.95
-  telemetry_source: "LangfuseTelemetryProvider"    # SR 26-2 Gap 1 remediation
+  telemetry_source: "LangfuseTelemetryProvider"    # SR 26-2 Gap 1 remediation (POAM-2026-094/-114 live feed custody open)
   telemetry_min_samples: 50                         # CAUSAL_MIN_LIVE_SAMPLES env var
-  fallback: "MockTelemetryProvider"
+  fallback: "DisabledTier / fail-closed (no mock fallback in enforcing postures)"
 
 # ---------------------------------------------------------------------------
 # Escalation Policy
@@ -152,7 +152,7 @@ compliance_mapping:
     - id: "SR-26-2-Bounding"
       description: "ControlBarrierFunction + FiscalLimitGuard — hard state-space bounds"
     - id: "SR-26-2-World-Model"
-      description: "DoWhy CausalGatekeeper — placebo refutation validates agent beliefs"
+      description: "Opt-in DoWhy CausalGatekeeper (disabled by default via CAGE_CAUSAL_TIER_ENABLED=false; placebo refutation when enabled)"
     - id: "CTRL_TEL_003"
       description: "Stable internal ID for live telemetry validation — maps to SR-26-2-World-Model / ISO 42001 §A.9.4. See config/control_mappings.json."
     - id: "ISO-42001-A.6.2.8"

@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 
+from src.gateway.governance import dependency_slice as _dep_slice
 from src.gateway.governance.classification_engine import (
     REASON_RELIANCE_INELIGIBLE,
     ClassificationContext,
@@ -338,17 +339,16 @@ class SymbolicGovernor:
                 }
 
             violations = list(result.violations)
-            classification = self._components.classifier.classify(
-                ClassificationContext(
-                    violations=violations,
-                    confidence=reported_confidence(params),
-                    opa_decision=result.opa_verdict.value
-                    if result.opa_verdict
-                    else None,
-                    policy_ambiguous=False,
-                    params=params,
-                ),
-                action,
+            opa_str = result.opa_verdict.value if result.opa_verdict else None
+            _ctx = ClassificationContext(
+                violations=violations,
+                confidence=reported_confidence(params),
+                opa_decision=opa_str,
+                policy_ambiguous=False,
+                params=params,
+            )
+            classification, _classify_deps = _dep_slice.classify_with_dependencies(
+                self._components.classifier, _ctx, action
             )
             meta = {
                 **_ftra_meta(result),
@@ -393,14 +393,16 @@ class SymbolicGovernor:
                     if classification.decision in _UNSEALED_CHECKING_OUTCOMES
                     else GovernanceDecision.DENY,
                 )
-            handler_kwargs: dict[str, Any] = {"reliance": result.reliance}
-            if handler is handle_deny:
-                handler_kwargs["evaluated_param_specs"] = (
-                    self._components.evaluated_param_specs
-                )
-                handler_kwargs.update(_stage_coverage_kwargs(result))
-            if not emit_side_effects:
-                handler_kwargs["emit_side_effects"] = False
+            handler_kwargs = _dep_slice.verdict_handler_kwargs(
+                handler,
+                result,
+                _classify_deps,
+                require_handlers=(handle_require_approval, handle_defer),
+                deny_handler=handle_deny,
+                evaluated_param_specs=self._components.evaluated_param_specs,
+                stage_coverage_kwargs=_stage_coverage_kwargs(result),
+                emit_side_effects=emit_side_effects,
+            )
             verdict = handler(
                 action,
                 params,
@@ -607,6 +609,7 @@ class SymbolicGovernor:
                             {**meta, **_ftra_meta(rerun), **_RELIANCE_DEFER_META},
                             latency_ms,
                             reliance=rerun.reliance,
+                            dependency_slice=dict(rerun.dependency_slice),
                             **extra_kwargs,
                         )
                     ),
@@ -1083,6 +1086,9 @@ class SymbolicGovernor:
                     f"handle_deny returned without raising; refusing {action}"
                 )  # fail closed
             span.set_attribute("toctou.approval_covers", True)
+            await _dep_slice.enforce_post_hitl_dependency_drift(
+                self, action, evaluated, approval, span
+            )
             ctx = StageContext(
                 action=action,
                 params=copy.deepcopy(evaluated),
@@ -1511,6 +1517,7 @@ async def _defer_commit(
         list(result.tier_failures),
         {**_ftra_meta(result), **_RELIANCE_DEFER_META},
         reliance=result.reliance,
+        dependency_slice=dict(result.dependency_slice),
     )
     findings = [f"[{v.code}] {v.message}" for v in result.violations]
     parked_token = verdict.get("defer_token")

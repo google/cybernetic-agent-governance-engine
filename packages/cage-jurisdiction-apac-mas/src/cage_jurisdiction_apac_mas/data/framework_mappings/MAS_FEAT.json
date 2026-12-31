@@ -53,6 +53,22 @@
     "UCA-13": [
       "Ethics E3",
       "Accountability A3"
+    ],
+    "UCA-14": [
+      "Accountability A1",
+      "Ethics E3"
+    ],
+    "UCA-15": [
+      "Accountability A1",
+      "Ethics E3"
+    ],
+    "UCA-16": [
+      "Accountability A1",
+      "Ethics E3"
+    ],
+    "UCA-17": [
+      "Accountability A2",
+      "Ethics E3"
     ]
   },
   "control_descriptions": {

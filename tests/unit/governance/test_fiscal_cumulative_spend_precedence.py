@@ -47,6 +47,7 @@ _TRADE = {"ticker": "AAPL", "action": "BUY", "shares": 10, "amount": 5_000.0}
 def _tier() -> FiscalTierPlugin:
     guard = MagicMock()
     guard._daily_cap_usd = _CAP
+    guard.daily_cap_usd = _CAP
     return FiscalTierPlugin(guard=guard)
 
 
@@ -182,3 +183,59 @@ def test_seed_synchronises_valid_values_and_preserves_invalid_ones() -> None:
     _seed_cumulative_spend_keys(state)
     assert state["_shadow_daily_spend_usd"] is True
     assert state["cumulative_notional"] == 5.0
+
+
+@pytest.mark.asyncio
+async def test_decimal_daily_cap_usd_is_honored() -> None:
+    """Decimal ``daily_cap_usd`` values on a guard are enforced accurately."""
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    from src.gateway.governance.contracts import ViolationKind
+
+    tier = FiscalTierPlugin(guard=SimpleNamespace(daily_cap_usd=Decimal("10000.00")))  # type: ignore[arg-type]
+
+    assert (
+        await tier.evaluate(
+            "execute_trade",
+            {"amount": 3_000.0, "_shadow_daily_spend_usd": 6_000.0},
+        )
+        == []
+    )
+    violations = await tier.evaluate(
+        "execute_trade",
+        {"amount": 5_000.0, "_shadow_daily_spend_usd": 6_000.0},
+    )
+    assert len(violations) == 1
+    assert violations[0].code == "FISCAL_LIMIT_EXCEEDED"
+    assert violations[0].kind == ViolationKind.NARROWABLE
+    assert violations[0].bound == 4_000.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "guard",
+    [
+        object(),
+        type("NoneCap", (), {"daily_cap_usd": None})(),
+        type("ZeroCap", (), {"daily_cap_usd": 0.0})(),
+        type("NegativeCap", (), {"daily_cap_usd": -100.0})(),
+        type("BoolCap", (), {"daily_cap_usd": True})(),
+        type("NanCap", (), {"daily_cap_usd": float("nan")})(),
+        MagicMock(),
+    ],
+)
+async def test_unconfigured_daily_cap_fails_closed(guard: object) -> None:
+    """Missing, non-positive, boolean, non-finite, or mock-unset caps fail closed."""
+    from src.gateway.governance.contracts import ViolationKind
+
+    tier = FiscalTierPlugin(guard=guard)  # type: ignore[arg-type]
+    violations = await tier.evaluate(
+        "execute_trade",
+        {"amount": 1.0, "_shadow_daily_spend_usd": 0.0},
+    )
+    assert len(violations) == 1
+    assert violations[0].code == "FISCAL_LIMIT_EXCEEDED"
+    assert violations[0].kind == ViolationKind.HARD
+    assert violations[0].bound is None
+    assert "cap not configured" in violations[0].message.lower()

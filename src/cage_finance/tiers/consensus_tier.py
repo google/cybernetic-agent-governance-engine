@@ -30,6 +30,10 @@ from src.gateway.governance.contracts import (
     Violation,
     ViolationKind,
 )
+from src.gateway.governance.dependency_slice import (
+    MISSING_DEPENDENCY,
+    resolve_assembled_from,
+)
 from src.gateway.governance.schemas.thresholds import THRESHOLDS
 from src.gateway.governance.seams.critic import CriticBackend
 
@@ -79,6 +83,7 @@ def build_finance_consensus_contribution(
         magnitude_extractor=extract_field_magnitude("amount"),
         high_stakes_actions=frozenset({"HIGH_VALUE_TRADE"}),
         action_schemas={"execute_trade": TradeOrder},
+        threshold_key="domains.finance.consensus.threshold_usd",
     )
 
 
@@ -200,3 +205,7 @@ class ConsensusTierPlugin(ReadOnlyTier):
                 kind=ViolationKind.HARD,
             )
         ]
+
+    def resolve_assembled_dependency(self, subkey: str) -> Any:
+        """Delegate assembled threshold reads to the wrapped consensus engine."""
+        return resolve_assembled_from(self.consensus, subkey)

@@ -75,6 +75,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from src.gateway.governance.dependency_slice import (
+    ASSEMBLED_PREFIX,
+    MISSING_DEPENDENCY,
+    record_dependency,
+)
+
 logger = logging.getLogger(__name__)
 
 _LAST_FISCAL_STORE_ERROR: ContextVar[str | None] = ContextVar(
@@ -257,6 +263,14 @@ class FiscalLimitGuard:
         self._reservation_ttl = reservation_ttl
         self._window_seconds = window_seconds
 
+    @property
+    def daily_cap_usd(self) -> float:
+        """Configured daily USD cap; records reads when capturing dependencies."""
+        record_dependency(
+            f"{ASSEMBLED_PREFIX}fiscal.daily_cap_usd", self._daily_cap_usd
+        )
+        return self._daily_cap_usd
+
     @classmethod
     def from_env(
         cls,
@@ -367,7 +381,8 @@ class FiscalLimitGuard:
                 )
             resolved_usd = float(amount_usd)
 
-        cap_cents = int(round(self._daily_cap_usd * 100))
+        cap_usd = self.daily_cap_usd
+        cap_cents = int(round(cap_usd * 100))
         window_key = self._window_key()
         reservation_id = str(uuid.uuid4())
         member = f"{reservation_id}|{amount_cents}|{window_key}"
@@ -398,7 +413,7 @@ class FiscalLimitGuard:
             store_error = f"{type(exc).__name__}: {exc}"
 
         rejected = result < 0
-        running_total_usd = (result / 100.0) if result >= 0 else self._daily_cap_usd
+        running_total_usd = (result / 100.0) if result >= 0 else cap_usd
 
         token = ReservationToken(
             reservation_id=reservation_id,
@@ -407,7 +422,7 @@ class FiscalLimitGuard:
             amount_cents=amount_cents,
             reserved_at=datetime.now(timezone.utc).timestamp(),
             window_key=window_key,
-            cap_usd=self._daily_cap_usd,
+            cap_usd=cap_usd,
             running_total_usd=running_total_usd,
             rejected=rejected,
             ttl_seconds=self._reservation_ttl,
@@ -420,7 +435,7 @@ class FiscalLimitGuard:
                 "FiscalLimitGuard: REJECTED agent=%s amount=%.2f cap=%.2f result=%d",
                 agent_id,
                 resolved_usd,
-                self._daily_cap_usd,
+                cap_usd,
                 result,
             )
         else:
@@ -430,7 +445,7 @@ class FiscalLimitGuard:
                 agent_id,
                 resolved_usd,
                 running_total_usd,
-                self._daily_cap_usd,
+                cap_usd,
                 reservation_id,
                 self._reservation_ttl,
             )
@@ -677,7 +692,7 @@ class FiscalLimitGuard:
         current_cents = await self._read_window_cents()
         if current_cents is None:
             return False
-        cap_cents = int(round(self._daily_cap_usd * 100))
+        cap_cents = int(round(self.daily_cap_usd * 100))
         return current_cents + amount_cents <= cap_cents
 
     async def headroom_usd(self) -> float | None:
@@ -685,9 +700,15 @@ class FiscalLimitGuard:
         current_cents = await self._read_window_cents()
         if current_cents is None:
             return None
-        cap_cents = int(round(self._daily_cap_usd * 100))
+        cap_cents = int(round(self.daily_cap_usd * 100))
         return max(0, cap_cents - current_cents) / 100.0
 
     async def remaining_usd(self) -> float:
         """Return remaining headroom in today's window."""
-        return max(0.0, self._daily_cap_usd - await self.current_spend_usd())
+        return max(0.0, self.daily_cap_usd - await self.current_spend_usd())
+
+    def resolve_assembled_dependency(self, subkey: str) -> Any:
+        """Return the assembled fiscal cap when ``subkey`` names it."""
+        if subkey == "fiscal.daily_cap_usd":
+            return float(self._daily_cap_usd)
+        return MISSING_DEPENDENCY

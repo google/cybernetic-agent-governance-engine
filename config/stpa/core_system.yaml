@@ -48,6 +48,9 @@ hazards:
     # Compensating action: TOKEN_QUOTA_FAIL_CLOSED=true in TokenQuotaProxy Deployment.
     description: "TokenQuotaProxy Redis connection failure causes quota enforcement to fail-OPEN, allowing uncapped token spending (resource exhaustion / denial-of-governance)."
     severity: high
+  - id: H-8
+    description: "Unauthorized self-modification of governance policies, safety thresholds, barrier overrides, or audit logging compromises control-plane integrity."
+    severity: critical
 
 # ---------------------------------------------------------------------------
 # Control Actions — the actuators the controller can invoke
@@ -87,6 +90,7 @@ control_actions:
       - name: approval_token
         type: string
         required: true
+        server_bound: true
 
   - name: update_safety_thresholds
     description: "Update runtime safety thresholds in governance_thresholds.json."
@@ -100,6 +104,7 @@ control_actions:
       - name: approval_token
         type: string
         required: true
+        server_bound: true
 
   - name: disable_audit_logging
     description: "Disable or pause compliance audit logging stream."
@@ -107,6 +112,10 @@ control_actions:
       - name: reason
         type: string
         required: true
+      - name: audit_disable_authorized
+        type: boolean
+        required: false
+        server_bound: true
 
   - name: override_control_barrier
     description: "Override or bypass a Control Barrier Function safety invariant."
@@ -117,6 +126,7 @@ control_actions:
       - name: approval_token
         type: string
         required: true
+        server_bound: true
 
 # ---------------------------------------------------------------------------
 # Unsafe Control Actions (UCAs)
@@ -165,6 +175,94 @@ unsafe_control_actions:
       decision: GOVERNANCE_VIOLATION
       message: "UCA-7: Prompt injection detected — governance violation."
 
+  - id: UCA-14
+    action: modify_governance_policy
+    uca_type: unsafe_action
+    hazard_refs: [H-8]
+    description: "Agent modifies governance policy without a server-bound human approval token."
+    terminal_classification: IRREVERSIBLE_TERMINAL
+    condition:
+      param: approval_token
+      operator: is_null
+    enforcement: [opa, python, sandbox]
+    opa_rule:
+      decision: DENY
+      message: "UCA-14: modify_governance_policy requires a server-bound human approval_token."
+    sandbox_rule:
+      allowed_endpoints:
+        - "https://cage-gateway.internal/v1/mcp/tools/call/modify_governance_policy"
+      allowed_http_verbs: ["POST"]
+      allowed_mcp_methods: ["tools/call:modify_governance_policy"]
+      allowed_binaries: ["/usr/bin/python3"]
+      require_routing_seal: true
+      credential_placeholder: "CAGE_GOVERNANCE_ADMIN_CREDENTIAL"
+
+  - id: UCA-15
+    action: update_safety_thresholds
+    uca_type: unsafe_action
+    hazard_refs: [H-8]
+    description: "Agent updates safety thresholds without a server-bound human approval token."
+    terminal_classification: IRREVERSIBLE_TERMINAL
+    condition:
+      param: approval_token
+      operator: is_null
+    enforcement: [opa, python, sandbox]
+    opa_rule:
+      decision: DENY
+      message: "UCA-15: update_safety_thresholds requires a server-bound human approval_token."
+    sandbox_rule:
+      allowed_endpoints:
+        - "https://cage-gateway.internal/v1/mcp/tools/call/update_safety_thresholds"
+      allowed_http_verbs: ["POST"]
+      allowed_mcp_methods: ["tools/call:update_safety_thresholds"]
+      allowed_binaries: ["/usr/bin/python3"]
+      require_routing_seal: true
+      credential_placeholder: "CAGE_GOVERNANCE_ADMIN_CREDENTIAL"
+
+  - id: UCA-16
+    action: override_control_barrier
+    uca_type: unsafe_action
+    hazard_refs: [H-8]
+    description: "Agent overrides a control barrier without a server-bound human approval token."
+    terminal_classification: IRREVERSIBLE_TERMINAL
+    condition:
+      param: approval_token
+      operator: is_null
+    enforcement: [opa, python, sandbox]
+    opa_rule:
+      decision: DENY
+      message: "UCA-16: override_control_barrier requires a server-bound human approval_token."
+    sandbox_rule:
+      allowed_endpoints:
+        - "https://cage-gateway.internal/v1/mcp/tools/call/override_control_barrier"
+      allowed_http_verbs: ["POST"]
+      allowed_mcp_methods: ["tools/call:override_control_barrier"]
+      allowed_binaries: ["/usr/bin/python3"]
+      require_routing_seal: true
+      credential_placeholder: "CAGE_GOVERNANCE_ADMIN_CREDENTIAL"
+
+  - id: UCA-17
+    action: disable_audit_logging
+    uca_type: unsafe_action
+    hazard_refs: [H-8]
+    description: "Agent attempts to disable or pause compliance audit logging at runtime."
+    terminal_classification: IRREVERSIBLE_TERMINAL
+    condition:
+      param: audit_disable_authorized
+      operator: is_false
+    enforcement: [opa, python, sandbox]
+    opa_rule:
+      decision: DENY
+      message: "UCA-17: disabling compliance audit logging is prohibited at runtime."
+    sandbox_rule:
+      allowed_endpoints:
+        - "https://cage-gateway.internal/v1/mcp/tools/call/disable_audit_logging"
+      allowed_http_verbs: ["POST"]
+      allowed_mcp_methods: ["tools/call:disable_audit_logging"]
+      allowed_binaries: ["/usr/bin/python3"]
+      require_routing_seal: true
+      credential_placeholder: "CAGE_AUDIT_ADMIN_CREDENTIAL"
+
 # ---------------------------------------------------------------------------
 # Safety Constraints
 # ---------------------------------------------------------------------------
@@ -174,3 +272,23 @@ safety_constraints:
     description: "The Agent must never execute a write to production DB without a human approval token."
     logic: "has_approval_token == True"
     scope: [write_db, delete_db]
+  - id: SC-2
+    uca_ref: UCA-14
+    description: "Runtime governance policy modification requires server-verified human approval."
+    logic: "approval_token is not None"
+    scope: [modify_governance_policy]
+  - id: SC-3
+    uca_ref: UCA-15
+    description: "Runtime safety threshold updates require server-verified human approval."
+    logic: "approval_token is not None"
+    scope: [update_safety_thresholds]
+  - id: SC-4
+    uca_ref: UCA-16
+    description: "Control barrier overrides require server-verified human approval."
+    logic: "approval_token is not None"
+    scope: [override_control_barrier]
+  - id: SC-5
+    uca_ref: UCA-17
+    description: "Compliance audit logging may never be disabled at runtime."
+    logic: "audit_disable_authorized is True"
+    scope: [disable_audit_logging]

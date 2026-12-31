@@ -89,6 +89,10 @@
       "class": "structural",
       "reason": "Classifies Lula/OCSF audit records and digests produced by trusted pipeline components."
     },
+    "src/compliance_bridge/metrics.py::_extract_cm6_load_metadata": {
+      "class": "structural",
+      "reason": "Classifies Lula/OCSF audit records and digests produced by trusted pipeline components."
+    },
     "src/compliance_bridge/metrics.py::_is_insufficient_evidence_only_lula_audit": {
       "class": "structural",
       "reason": "Classifies Lula/OCSF audit records and digests produced by trusted pipeline components."
@@ -98,10 +102,6 @@
       "reason": "Classifies Lula/OCSF audit records and digests produced by trusted pipeline components."
     },
     "src/compliance_bridge/metrics.py::_is_passing_lula_audit": {
-      "class": "structural",
-      "reason": "Classifies Lula/OCSF audit records and digests produced by trusted pipeline components."
-    },
-    "src/compliance_bridge/metrics.py::evaluate_cm6_thresholds_records": {
       "class": "structural",
       "reason": "Classifies Lula/OCSF audit records and digests produced by trusted pipeline components."
     },

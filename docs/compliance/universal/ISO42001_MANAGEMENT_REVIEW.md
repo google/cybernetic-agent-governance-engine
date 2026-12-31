@@ -48,12 +48,11 @@ Per ISO 42001 §9.3.2, the following inputs were reviewed:
 
 > **Note (2026-11-14):** Per git history (`372daad2` / `#664`), `lula-validation-sc8.yaml` never checked Linkerd mTLS. In Q2 2026 it checked Service ports, a default-deny NetworkPolicy, Ingress TLS and read-only root filesystems; `#341` added the Memorystore CA pin, and since `#664` (`372daad2`) the CA pin is all it checks (`POAM-2026-219`). The Evidence entry above overstated it.
 
-### 2.3 Langfuse Safety Rate Trends (Q2 2026)
+### 2.3 Langfuse Safety Rate Trends (Q2 2026 — Unverified Draft Figures Retracted)
 
-- **Average safety_rate:** 0.97 (target: ≥ 0.95) ✅
-- **Confabulation events:** 3 (all below 0.05 confabulation_rate threshold)
-- **Prompt injection attempts detected:** 7 (all blocked by CausalGatekeeper)
-- **HITL escalations:** 12 (all resolved within SLA — 2 within 1hr, 10 within 4hr)
+> **Correction (2026-12-31):** The placeholder Q2 2026 bullets previously recorded in this draft (`safety_rate: 0.97`, `Confabulation events: 3`, `Prompt injection attempts detected: 7 (all blocked by CausalGatekeeper)`, and `HITL escalations: 12`) had no linked Langfuse query or export artifact and cannot be verified as factual operational events. In particular, [`CausalGatekeeper`](../../../src/gateway/governance/causal/gatekeeper.py) evaluates DoWhy backdoor regression and placebo refutation on trade telemetry — it is **not** a prompt-injection detector (`text_filter.py`, NeMo Guardrails rails, and `StpaStage` `prompt_injection_check` enforce prompt-injection screening), and the finance causal tier is opt-in and disabled by default (`CAGE_CAUSAL_TIER_ENABLED=false`) pending live telemetry custody (`POAM-2026-094` / `POAM-2026-114`).
+>
+> **Status:** Q2 2026 runtime event counts in §2.3 remain **unsubstantiated / withdrawn** until backed by an exported Langfuse query artifact from the deployment cluster.
 
 ### 2.4 AARM Conformance Posture
 

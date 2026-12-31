@@ -262,7 +262,7 @@ Early orchestrator notes (`deploy_sw`, never checked in; superseded at `HEAD` by
 5. Deletes the Redis instance
 
 **Terraform State:**
-[`infra/targets/gcp-gke/`](../../../infra/targets/gcp-gke/main.tf) contains GCS backend configuration (`backend.tf`) and `destroy` capability *(historically early `deployment/terraform` notes; see [`POAM-2026-262`](../../POAM.md#poam-2026-262-rmf-step-76-system-disposition--decommission-architecture-mp-6-vs-au-11-2555-day-worm-retention-lock) regarding `prevent_destroy = true` and WORM retention lock interaction)*.
+[`infra/targets/gcp-gke/`](../../../infra/targets/gcp-gke/main.tf) contains GCS backend configuration (`providers.tf`) and `destroy` capability *(historically early `deployment/terraform` notes; see [`POAM-2026-262`](../../POAM.md#poam-2026-262-rmf-step-76-system-disposition--decommission-architecture-mp-6-vs-au-11-2555-day-worm-retention-lock) regarding `prevent_destroy = true` and WORM retention lock interaction)*.
 
 #### Gaps
 

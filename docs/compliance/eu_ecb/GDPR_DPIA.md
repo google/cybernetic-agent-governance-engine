@@ -44,7 +44,7 @@ CAGE's Governed Financial Advisor pipeline meets this threshold: it performs aut
 | Data Category | Sensitivity | Source | Processed By |
 |---|---|---|---|
 | Client financial profile (income, assets, portfolio) | High | Client-submitted | LangGraph supervisor, governed financial advisor |
-| Transaction history | High | Banking ledger | DoWhy causal gatekeeper (read-only) |
+| Transaction history *(non-EU opt-in only)* | High | Banking ledger | Not processed by DoWhy causal gatekeeper in `EU_ECB` (`EU_ECB_SUPPRESSED` per GDPR telemetry scope; causal tier is also disabled by default `CAGE_CAUSAL_TIER_ENABLED=false`) |
 | Investment preferences and risk tolerance | Medium | Client-submitted | NeMo Guardrails, OPA policy engine |
 | Client identity (name, account ID) | High | Banking system | Presidio PII sanitizer (strips before Langfuse) |
 | Behavioral patterns (request frequency, amounts) | Medium | Derived | Token Quota Proxy, Redis counter |
@@ -55,7 +55,7 @@ CAGE's Governed Financial Advisor pipeline meets this threshold: it performs aut
 Client Request
     │
     ▼
-[Gateway — NeMo + OPA + CausalGatekeeper]
+[Gateway — NeMo + OPA + FriaTier (CausalGatekeeper suppressed in EU_ECB)]
     │  PII stripped by Presidio before this point
     │
     ▼

@@ -677,3 +677,154 @@ def test_redacting_span_processor_scrubs_bounded_attributes():
     attrs = dict(spans[0].attributes)
     assert "alice@example.com" not in attrs["user.email"]
     assert "123-45-6789" not in attrs["user.ssn"]
+
+
+def test_resolve_thresholds_attestation_interval_defaults_and_rejects_invalid(
+    monkeypatch,
+):
+    """CM-6 periodic attestation interval defaults to 86400s and fails closed on bad values."""
+    from src.gateway.governance.schemas.thresholds import (
+        DEFAULT_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS,
+        MAX_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS,
+        THRESHOLDS_ATTESTATION_INTERVAL_ENV,
+        resolve_thresholds_attestation_interval_seconds,
+    )
+
+    monkeypatch.delenv(THRESHOLDS_ATTESTATION_INTERVAL_ENV, raising=False)
+    assert resolve_thresholds_attestation_interval_seconds() == float(
+        DEFAULT_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS
+    )
+
+    monkeypatch.setenv(THRESHOLDS_ATTESTATION_INTERVAL_ENV, "3600")
+    assert resolve_thresholds_attestation_interval_seconds() == 3600.0
+
+    for bad in ("", "   ", "abc", "0", "-5", "nan", "inf", "86401"):
+        monkeypatch.setenv(THRESHOLDS_ATTESTATION_INTERVAL_ENV, bad)
+        with pytest.raises(ValueError, match=THRESHOLDS_ATTESTATION_INTERVAL_ENV):
+            resolve_thresholds_attestation_interval_seconds()
+
+    monkeypatch.setenv(
+        THRESHOLDS_ATTESTATION_INTERVAL_ENV,
+        str(MAX_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS),
+    )
+    assert resolve_thresholds_attestation_interval_seconds() == float(
+        MAX_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS
+    )
+
+
+@pytest.mark.asyncio
+async def test_run_thresholds_attestation_loop_emits_retries_and_cancels(monkeypatch):
+    """Periodic loop emits GOVERNANCE_THRESHOLDS_LOADED, retries transient errors, and cancels."""
+    import asyncio
+
+    from src.gateway.governance.schemas import thresholds as thresholds_mod
+
+    emitted: list[object] = []
+    calls = 0
+
+    async def _fake_publish(sink=None, thresholds=None):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ConnectionError("transient redis blip")
+        emitted.append((sink, thresholds))
+        return f"ev-{calls}"
+
+    monkeypatch.setattr(thresholds_mod, "publish_thresholds_loaded", _fake_publish)
+    fake_sink = object()
+    await thresholds_mod.run_thresholds_attestation_loop(
+        sink=fake_sink,
+        interval_seconds=0.005,
+        max_iterations=3,
+    )
+    assert calls == 3
+    assert len(emitted) == 2
+    assert emitted[0] == (fake_sink, None)
+
+    cancelled_calls = 0
+
+    async def _blocking_publish(sink=None, thresholds=None):
+        nonlocal cancelled_calls
+        cancelled_calls += 1
+        return "ok"
+
+    monkeypatch.setattr(thresholds_mod, "publish_thresholds_loaded", _blocking_publish)
+    task = asyncio.create_task(
+        thresholds_mod.run_thresholds_attestation_loop(
+            sink=fake_sink,
+            interval_seconds=60.0,
+        )
+    )
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert cancelled_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_lifespan_runs_and_cancels_periodic_cm6_attestation(monkeypatch):
+    """_gateway_lifespan emits startup CM-6 baseline, starts periodic refresh task, and cancels cleanly."""
+    import asyncio
+
+    monkeypatch.setenv("CAGE_ENV", "ci")
+    monkeypatch.setenv("RECONCILIATION_PROVIDER", "stub")
+    monkeypatch.setenv("CAGE_NORMATIVE_PROVIDER", "static")
+    monkeypatch.setenv("CAGE_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS", "0.01")
+
+    from src.gateway.governance.schemas import thresholds as thresholds_mod
+
+    published_count = 0
+
+    async def _counting_publish(sink=None, thresholds=None):
+        nonlocal published_count
+        published_count += 1
+        return f"ev-{published_count}"
+
+    monkeypatch.setattr(thresholds_mod, "publish_thresholds_loaded", _counting_publish)
+
+    stubs = _make_hybrid_stubs()
+    sys.modules.pop("src.gateway.server.hybrid_server", None)
+
+    with patch.dict("sys.modules", stubs):
+        from src.gateway.server.hybrid_server import _gateway_lifespan
+
+        app_mock = MagicMock()
+        app_mock.state = MagicMock()
+
+        async with _gateway_lifespan(app_mock):
+            task = app_mock.state.thresholds_attestation_task
+            assert isinstance(task, asyncio.Task)
+            for _ in range(40):
+                if published_count >= 3:
+                    break
+                await asyncio.sleep(0.01)
+            assert published_count >= 3
+
+        assert task.done()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_rejects_invalid_thresholds_attestation_interval(monkeypatch):
+    """Invalid CAGE_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS aborts startup before serving."""
+    monkeypatch.setenv("CAGE_ENV", "ci")
+    monkeypatch.setenv("RECONCILIATION_PROVIDER", "stub")
+    monkeypatch.setenv("CAGE_NORMATIVE_PROVIDER", "static")
+    monkeypatch.setenv("CAGE_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS", "86401")
+
+    stubs = _make_hybrid_stubs()
+    start_all = stubs["src.gateway.governance.background_tasks"].start_all
+    sys.modules.pop("src.gateway.server.hybrid_server", None)
+
+    with patch.dict("sys.modules", stubs):
+        from src.gateway.server.hybrid_server import _gateway_lifespan
+
+        app_mock = MagicMock()
+        app_mock.state = MagicMock()
+        with pytest.raises(
+            ValueError, match="CAGE_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS"
+        ):
+            async with _gateway_lifespan(app_mock):
+                pass
+
+    start_all.assert_not_called()

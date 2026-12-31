@@ -279,11 +279,11 @@ def test_corpus_floors_fail_closed_on_empty_tree(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Running without --no-floors on an empty tree fails closed on all 5 floors."""
+    """Running without --no-floors on an empty tree fails closed on all 6 floors."""
     rc = main(["--repo-root", str(tmp_path)])
     captured = capsys.readouterr()
     assert rc == 1
-    assert captured.err.count("[corpus-floor]") == 5
+    assert captured.err.count("[corpus-floor]") == 6
 
 
 def test_planted_gateway_test_fixture_mismatches_fail_closed(tmp_path: Path) -> None:
@@ -424,3 +424,62 @@ def test_planted_gateway_test_fixture_mismatches_fail_closed(tmp_path: Path) -> 
     assert "missing required envelope keys ['signature']" in details
     assert "ghost_key" in details
     assert stats["verified_test_fixture_responses"] >= 7
+
+
+def test_planted_unproduced_rego_input_key_fails_and_bound_keys_pass(
+    tmp_path: Path,
+) -> None:
+    """Rego input.* reads without Python producers fail closed while bound/model keys pass."""
+    _write(
+        tmp_path / "src/gateway/governance/governor/stages/opa.py",
+        """
+        async def evaluate(ctx):
+            opa_payload = {**ctx.params, "action": ctx.action}
+            return opa_payload
+        """,
+    )
+    _write(
+        tmp_path / "src/gateway/governance/governor/server_inputs.py",
+        """
+        KERNEL_SERVER_INPUT_KEYS = frozenset({"semantic_score"})
+
+        async def bind_server_inputs(resolvers, action, params):
+            bound = dict(params)
+            if action == "execute_trade":
+                bound["claimed_authorization_present"] = True
+            return bound
+        """,
+    )
+    _write(
+        tmp_path / "src/cage_finance/models/trade_order.py",
+        """
+        from pydantic import BaseModel
+
+        class TradeOrder(BaseModel):
+            symbol: str
+            amount: float
+        """,
+    )
+    _write(
+        tmp_path / "src/cage_finance/opa/trade_governance.rego",
+        """
+        package trade.governance
+
+        # input.ignored_in_comment must not count
+        allow if {
+            input.action == "execute_trade"
+            input.symbol == "AAPL"
+            input.amount > 0
+            input.semantic_score <= 0.85
+            not input.claimed_authorization_present
+            _note := "input.ignored_in_string"
+            not input.unwired_override_flag
+        }
+        """,
+    )
+
+    violations, stats = run_check(tmp_path, enforce_floors=False)
+    assert len(violations) == 1
+    assert violations[0].kind == "unproduced-rego-input-key"
+    assert "input.unwired_override_flag" in violations[0].detail
+    assert stats["verified_rego_input_reads"] == 6

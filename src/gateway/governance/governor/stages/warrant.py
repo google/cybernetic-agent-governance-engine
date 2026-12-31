@@ -70,6 +70,7 @@ from typing import Any
 from opentelemetry import trace
 
 from src.gateway.governance.contracts import NormBinding, Violation, ViolationKind
+from src.gateway.governance.dependency_slice import ASSEMBLED_PREFIX, record_dependency
 from src.gateway.governance.governor.pipeline import Stage, StageContext, StageOutput
 from src.gateway.governance.warrant.cache import (
     WarrantCache,
@@ -140,6 +141,17 @@ class WarrantStage(Stage):
         governing = [b for b in self._bindings if b.governs(ctx.action)]
         if not governing:
             return StageOutput()
+        record_dependency(f"{ASSEMBLED_PREFIX}warrant.jurisdiction", self._jurisdiction)
+        for binding in governing:
+            record_dependency(
+                f"{ASSEMBLED_PREFIX}norm_binding.{binding.norm_id}",
+                {
+                    "value": binding.value,
+                    "governing_version": binding.governing_version,
+                    "threshold_path": binding.threshold_path,
+                    "requires_warrant": binding.requires_warrant,
+                },
+            )
         with tracer.start_as_current_span("cage.warrant_check") as span:
             span.set_attribute("governance.stage", self.name)
             span.set_attribute("cage.warrant.source", self.source_name)

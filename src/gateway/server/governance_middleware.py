@@ -426,6 +426,10 @@ async def enforce_approved_governance(
                 run_refusals.append(ApprovalRedemptionRefusal.PARAMS_NOT_COVERED)
                 return False
 
+            from src.gateway.governance.dependency_slice import (
+                extract_token_dependency_slice,
+            )
+
             approval = PostHitlApproval(
                 approval_id=deferred_id,
                 barrier_preview=token.barrier_preview,
@@ -433,6 +437,7 @@ async def enforce_approved_governance(
                 covers=_approval_covers_evaluated,
                 thread_id=token.thread_id,
                 approved_holds=token.hitl_holds,
+                dependency_slice=extract_token_dependency_slice(token),
             )
             return await governor.revalidate_post_hitl(
                 tool_name, params, approval=approval

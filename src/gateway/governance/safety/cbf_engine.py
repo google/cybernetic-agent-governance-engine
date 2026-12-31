@@ -38,6 +38,11 @@ from typing import Any
 
 from src.gateway.governance.constants import ControlRegistry, GovernanceControl
 from src.gateway.governance.contracts import InvariantModel
+from src.gateway.governance.dependency_slice import (
+    ASSEMBLED_PREFIX,
+    record_dependency,
+    suspend_dependency_capture,
+)
 from src.gateway.governance.env_posture import is_enforcing, resolve_posture
 from src.gateway.governance.governor.errors import GovernanceError
 from src.gateway.governance.safety.barrier_tier import (
@@ -646,13 +651,20 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
 
     def _resolve_threshold(self) -> float:
         if self._threshold_override is not None:
-            return self._threshold_override
-        try:
-            return float(THRESHOLDS.resolve(self._invariant.threshold_key))
-        except (KeyError, TypeError, ValueError) as exc:
-            raise ValueError(
-                f"Unknown threshold_key {self._invariant.threshold_key!r} on InvariantModel"
-            ) from exc
+            value = float(self._threshold_override)
+        else:
+            with suspend_dependency_capture():
+                try:
+                    value = float(THRESHOLDS.resolve(self._invariant.threshold_key))
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise ValueError(
+                        f"Unknown threshold_key {self._invariant.threshold_key!r} on InvariantModel"
+                    ) from exc
+        record_dependency(
+            f"{ASSEMBLED_PREFIX}barrier.{self._invariant.invariant_id}.threshold",
+            value,
+        )
+        return value
 
     @property
     def threshold_value(self) -> float:
@@ -672,9 +684,16 @@ return {1, status, tostring(restored), new_epoch, tostring(current), tostring(re
     @property
     def gamma(self) -> float:
         """CBF gamma derived from invariant model."""
-        if self._gamma_override is not None:
-            return self._gamma_override
-        return self._invariant.gamma
+        value = float(
+            self._gamma_override
+            if self._gamma_override is not None
+            else self._invariant.gamma
+        )
+        record_dependency(
+            f"{ASSEMBLED_PREFIX}barrier.{self._invariant.invariant_id}.gamma",
+            value,
+        )
+        return value
 
     @gamma.setter
     def gamma(self, value: float) -> None:

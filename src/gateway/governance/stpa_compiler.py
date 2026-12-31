@@ -738,6 +738,29 @@ class ControlStructureModel(BaseModel):
                         )
         return self
 
+    def uncovered_non_readonly_actions(self) -> list[str]:
+        """Return names of non-``READ_ONLY`` control actions with no UCA coverage."""
+        covered = {uca.action for uca in self.unsafe_control_actions}
+        uncovered: list[str] = []
+        for action in self.control_actions:
+            name = str(action.get("name") or "")
+            if not name:
+                continue
+            if action.get("terminal_classification") == "READ_ONLY":
+                continue
+            if name not in covered:
+                uncovered.append(name)
+        return sorted(uncovered)
+
+    def validate_uca_coverage(self) -> None:
+        """Fail closed if any non-``READ_ONLY`` control action lacks UCA coverage."""
+        uncovered = self.uncovered_non_readonly_actions()
+        if uncovered:
+            raise ValueError(
+                "ControlStructureModel: non-READ_ONLY control action(s) lack "
+                f"unsafe_control_actions coverage: {uncovered}"
+            )
+
     @classmethod
     def merge(cls, models: list[ControlStructureModel]) -> ControlStructureModel:
         """Merge multiple ControlStructureModels into one, deterministically.
@@ -2318,6 +2341,7 @@ def generate_sandbox_policy(cs: ControlStructureModel) -> str:
         ``RoutingSeal`` verification before credential injection
       - ``network_policies`` per governed action
     """
+    cs.validate_uca_coverage()
     now_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
     allowed_binaries_set: set[str] = {"/usr/bin/python3"}
@@ -2498,8 +2522,11 @@ def load_control_structures(paths: list[Path]) -> ControlStructureModel:
         raise ValueError("load_control_structures() requires at least one path")
     models = [load_control_structure(p) for p in paths]
     if len(models) == 1:
-        return models[0]
-    return ControlStructureModel.merge(models)
+        merged = models[0]
+    else:
+        merged = ControlStructureModel.merge(models)
+    merged.validate_uca_coverage()
+    return merged
 
 
 def compile_control_structure(
@@ -2508,6 +2535,7 @@ def compile_control_structure(
 ) -> CompileResult:
     """Compile the control structure into governance artifacts."""
     result = CompileResult()
+    cs.validate_uca_coverage()
     effective_targets = (
         targets
         if "all" not in targets
@@ -2801,6 +2829,7 @@ def _resolve_cli_control_structure(args: argparse.Namespace) -> ControlStructure
 def cmd_validate(args: argparse.Namespace) -> int:
     try:
         cs = _resolve_cli_control_structure(args)
+        cs.validate_uca_coverage()
         print(
             f"✅ Control structure valid: {len(cs.unsafe_control_actions)} UCAs, "
             f"{len(cs.hazards)} hazards, {len(cs.safety_constraints)} constraints."

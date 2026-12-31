@@ -123,6 +123,7 @@ class _DocRefRunCache:
     py_symbol_checks: dict[tuple[Path, str], tuple[bool, str]] = field(
         default_factory=dict
     )
+    repo_basenames: dict[Path, frozenset[str]] = field(default_factory=dict)
 
     def close(self) -> None:
         for proc in self.batch_procs.values():
@@ -142,6 +143,62 @@ class _DocRefRunCache:
 _ACTIVE_RUN_CACHE: contextvars.ContextVar[_DocRefRunCache | None] = (
     contextvars.ContextVar("_ACTIVE_RUN_CACHE", default=None)
 )
+
+
+_BARE_FILENAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*\.(?:py|rego|tf)$")
+_BARE_FILENAME_HISTORICAL_RE = re.compile(
+    r"(?:"
+    r"\b(?:removed|deleted|retired|replaced|replaces|legacy|deprecated|dropped|"
+    r"superseded|formerly|historical|historically|post-removal|previously|prior|"
+    r"non-?existent|does not exist|doesn't exist|no such|never (?:created|retained)|"
+    r"not retained|not implemented|planned|proposed|standalone\b.*\bmodule|"
+    r"separate\b.*\binto)\b"
+    r"|(?:references? (?:are|is) gone)"
+    r"|(?:\b(?:since|from|before|after)\s+`?[0-9a-f]{7,40}\^?`?)"
+    r"|(?:[0-9a-f]{7,40}\^?:[A-Za-z0-9_./-]+)"
+    r")",
+    re.IGNORECASE,
+)
+_BARE_FILENAME_IGNORE_DIRS = frozenset(
+    {
+        ".git",
+        ".venv",
+        "__pycache__",
+        "node_modules",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".ruff_cache",
+    }
+)
+
+
+def _repo_basenames_index(
+    repo_root: Path, run_cache: _DocRefRunCache | None
+) -> frozenset[str]:
+    root = repo_root.resolve()
+    if run_cache is not None and root in run_cache.repo_basenames:
+        return run_cache.repo_basenames[root]
+    names: set[str] = set()
+    for _dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in _BARE_FILENAME_IGNORE_DIRS]
+        names.update(filenames)
+    frozen = frozenset(names)
+    if run_cache is not None:
+        run_cache.repo_basenames[root] = frozen
+    return frozen
+
+
+def _is_bare_filename_historically_scoped(
+    path: Path, line: str, code_match: re.Match[str]
+) -> bool:
+    """Return True when a bare concrete filename sits in historical/planned/strikethrough prose."""
+    if "measurements" in path.parts:
+        return True
+    before = line[: code_match.start()]
+    after = line[code_match.end() :]
+    if before.count("~~") % 2 == 1 and "~~" in after:
+        return True
+    return bool(_BARE_FILENAME_HISTORICAL_RE.search(line))
 
 
 @contextlib.contextmanager
@@ -3546,6 +3603,28 @@ def _audit_markdown_file_in_run(
                     and _resolve_candidate_path(path.parent, code_snippet) is not None
                 )
             )
+
+            if (
+                not is_explicit_path
+                and not in_fence
+                and not is_dockerfile
+                and not is_dotroot_path
+                and not has_symbol_anchor
+                and _BARE_FILENAME_PATTERN.fullmatch(clean_snippet)
+            ):
+                if clean_snippet not in _repo_basenames_index(
+                    REPO_ROOT, run_cache
+                ) and not _is_bare_filename_historically_scoped(path, line, code_match):
+                    issues.append(
+                        Issue(
+                            path,
+                            line_idx,
+                            "Bare Filename",
+                            code_snippet,
+                            f"Bare concrete filename '{clean_snippet}' does not exist in repository",
+                        )
+                    )
+                continue
 
             if is_explicit_path:
                 valid, reason = verify_file_path(

@@ -176,7 +176,7 @@ Before mapping AI 600-1 risks, this section inventories all CAGE components that
 | **ConsensusEngine** (Risk Manager + Compliance Officer personas) | Multi-agent consensus | Medium — parallel LLM critic calls | Results queued for background audit; threshold USD 10k |
 | **NeMo Guardrails** (Colang 2.x flows) | AI safety layer | Low — deterministic rule enforcement | Colang flows are human-authored |
 | **SymbolicGovernor** (8-tier pipeline: FTRA + 7 in-pipeline tiers) | AI governance orchestrator | Low — deterministic policy enforcement | All tiers are deterministic except Tier 5 (consensus) |
-| **CausalGatekeeper** | Causal inference gate | Low — statistical causal model | Deterministic causal graph |
+| **CausalGatekeeper** *(opt-in)* | Causal inference gate (`CAGE_CAUSAL_TIER_ENABLED=false` default) | Low — statistical causal model *(disabled by default; `POAM-2026-094`)* | Deterministic causal graph *(when enabled)* |
 | **ExternalNormativeProvider** (Provider 01) | External AI validator | Low — stub mode currently | `validate_fria()` backend for the `EU_ECB`-only `fria` tier (no FRIA tier in `US_FED`) |
 | **EvaluatorAuditor** | AI output auditor | Low — rule-based scoring | Human review required for LLM advisory outputs |
 | **MCP tool calls** (`execute_trade`, `get_market_data`) | Agentic actuators | **Critical** — real-world financial effects | STPA UCAs, CBF, OPA RBAC, HMAC seal |
@@ -427,7 +427,7 @@ CAGE's agentic AI risk surface is **unusually broad** because:
 
 **Current Coverage:**
 - **STPA UCA constraints:** Deterministic validation of trade parameters prevents execution of trades based on obviously fabricated data (e.g., drawdown > 4.5% blocks execution regardless of LLM reasoning)
-- **CausalGatekeeper:** [`src/gateway/governance/causal/gatekeeper.py`](../../../src/gateway/governance/causal/gatekeeper.py) prevents spurious correlations from driving decisions
+- **CausalGatekeeper *(opt-in; disabled by default since `#573`)***: [`src/gateway/governance/causal/gatekeeper.py`](../../../src/gateway/governance/causal/gatekeeper.py) prevents spurious correlations from driving trade decisions when `CAGE_CAUSAL_TIER_ENABLED=true` (live telemetry custody open under `POAM-2026-094` / `-114`)
 - **ConsensusEngine:** Multi-agent consensus provides a cross-check on individual LLM outputs
 - **KMS-signed governance verdicts:** [`src/gateway/governance/kms_signer.py`](../../../src/gateway/governance/kms_signer.py) — HSM-backed asymmetric signing provides non-repudiation of governance decisions
 
@@ -670,13 +670,13 @@ This section consolidates all recommended updates to the five existing NIST RMF 
 | AI 600-1 Risk Category | SP 800-53 Controls | CAGE Implementation | Status | Gap |
 |------------------------|-------------------|---------------------|--------|-----|
 | **4.1 CBRN** | SI-10, SI-15, AC-3, CM-7 | Aho-Corasick keyword scan; NeMo domain restriction | **Partial** | No CBRN keyword category; no domain restriction policy doc |
-| **4.2 Confabulation** | SI-10, SI-12, AU-3, AU-10, RA-3 | STPA UCA constraints; ConsensusEngine; CausalGatekeeper | **Partial** | No confabulation rate metric; no Lula validation; consensus critics also confabulate |
+| **4.2 Confabulation** | SI-10, SI-12, AU-3, AU-10, RA-3 | STPA UCA constraints; ConsensusEngine; opt-in CausalGatekeeper (`CAGE_CAUSAL_TIER_ENABLED=false` default) | **Partial** | No confabulation rate metric; no Lula validation; consensus critics also confabulate |
 | **4.3 Data Privacy** | AC-3, AC-4, AU-3, SC-8, SC-28, SI-12, SI-19, RA-3 | Presidio 15-entity PII detection; NeMo rails; PIA exists | **Partial** | No training data memorization assessment; PII in Langfuse traces; Presidio threshold review needed |
 | **4.4 Data Poisoning / Prompt Injection** | SI-3, SI-10, SI-15, RA-5, SA-11, CA-8 | Aho-Corasick; NeMo rails; OPA injection check; red team dataset | **Partial** | Indirect injection via MCP responses unmitigated; only 14 keywords; no multi-turn injection testing |
 | **4.5 Environmental** | PM-8 | None | **Gap** | No GPU energy metric; no carbon footprint report |
 | **4.6 Harmful Bias** | RA-3, SI-12, PM-26, PM-28 | NRP entity detection in Presidio | **Gap** | No fairness metric; no demographic impact assessment; no homogenization risk assessment |
 | **4.7 Human-AI Config** | AC-5, AU-3, AU-10, CA-7, IR-4, PM-26 | HITL approval gate; DEFER queue; TOCTOU remediation | **Partial** | No human oversight scope doc; no automation bias assessment; no DEFER SLA; no override audit trail |
-| **4.8 Information Integrity** | AU-10, SI-7, SI-12, AC-3, RA-3 | KMS-signed verdicts; STPA constraints; CausalGatekeeper | **Partial** | No output provenance tracking; no watermarking; explainer outputs not validated |
+| **4.8 Information Integrity** | AU-10, SI-7, SI-12, AC-3, RA-3 | KMS-signed verdicts; STPA constraints; opt-in CausalGatekeeper (`CAGE_CAUSAL_TIER_ENABLED=false` default) | **Partial** | No output provenance tracking; no watermarking; explainer outputs not validated |
 | **4.9 Information Security** | AC-3, AC-4, AU-12, CA-8, RA-5, SC-7, SC-8, SI-3, SI-4, SI-10 | Linkerd mTLS; OPA circuit breaker; asymmetric KMS seal (`AgentSight eBPF` not in force — `POAM-021` reopened, `POAM-2026-193`) | **Partial** | No model extraction testing; no advanced jailbreak testing; per-service mesh authorization and OPA lockdown open (`POAM-2026-080`, `POAM-2026-195`); workload monitoring open (`POAM-021`, `POAM-2026-193`) |
 | **4.10 Intellectual Property** | SA-4, SA-9, CM-10 | None | **Gap** | No training data license audit; no copyright detection; no IP ownership policy; model licenses not reviewed |
 | **4.11 Obscene Content** | SI-10, SI-15, AC-3 | NeMo domain restriction; Aho-Corasick | **Partial** | No dedicated content safety classifier |

@@ -25,6 +25,7 @@ from src.gateway.governance.safety.barrier_tier import (
     commit_barrier,
     confirm_barrier,
     preview_barrier,
+    resolve_barrier_dependency,
     rollback_barrier,
 )
 from src.gateway.governance.safety.cbf_engine import ControlBarrierFunction
@@ -158,3 +159,7 @@ class CBFTierPlugin(MutatingTier):
     ) -> None:
         """The trade executed: the debit becomes settleable (ADR-010)."""
         await confirm_barrier(self.cbf, receipt)
+
+    def resolve_assembled_dependency(self, subkey: str) -> Any:
+        """Resolve assembled barrier configuration for ``self.cbf``."""
+        return resolve_barrier_dependency(self.cbf, subkey)

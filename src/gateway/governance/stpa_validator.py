@@ -192,9 +192,17 @@ class UcaRule:
         return list(result)
 
 
-def _check_core_uca_1(action_name: str, params: Mapping[str, Any]) -> Violation | None:
-    """UCA-1 [unsafe_action] on 'write_db': requires an approval_token."""
-    if _normalize_action_name(action_name) != "write_db":
+def _check_approval_token_uca(
+    action_name: str,
+    params: Mapping[str, Any],
+    *,
+    target_action: str,
+    uca_id: str,
+    hazard_ref: str,
+    action_label: str,
+) -> Violation | None:
+    """Enforce server-bound ``approval_token`` presence for ``target_action``."""
+    if _normalize_action_name(action_name) != target_action:
         return None
     token = params.get("approval_token") if isinstance(params, Mapping) else None
     if not _is_valid_signed_approval_token(token):
@@ -205,14 +213,78 @@ def _check_core_uca_1(action_name: str, params: Mapping[str, Any]) -> Violation 
         )
         return Violation(
             tier="stpa",
-            code="STPA_UCA_1",
+            code=_normalize_uca_code(uca_id),
             message=(
-                f"UCA-1 (write_db): Agent executes write operation without an "
-                f"approval token. [{reason}] (hazards: H-1)"
+                f"{uca_id} ({target_action}): {action_label} without a "
+                f"valid approval token. [{reason}] (hazards: {hazard_ref})"
             ),
             kind=ViolationKind.HARD,
         )
     return None
+
+
+def _check_core_uca_1(action_name: str, params: Mapping[str, Any]) -> Violation | None:
+    """UCA-1 [unsafe_action] on 'write_db': requires an approval_token."""
+    return _check_approval_token_uca(
+        action_name,
+        params,
+        target_action="write_db",
+        uca_id="UCA-1",
+        hazard_ref="H-1",
+        action_label="Agent executes write operation",
+    )
+
+
+def _check_core_uca_14(action_name: str, params: Mapping[str, Any]) -> Violation | None:
+    """UCA-14 [unsafe_action] on 'modify_governance_policy': requires approval_token."""
+    return _check_approval_token_uca(
+        action_name,
+        params,
+        target_action="modify_governance_policy",
+        uca_id="UCA-14",
+        hazard_ref="H-8",
+        action_label="Agent modifies governance policy",
+    )
+
+
+def _check_core_uca_15(action_name: str, params: Mapping[str, Any]) -> Violation | None:
+    """UCA-15 [unsafe_action] on 'update_safety_thresholds': requires approval_token."""
+    return _check_approval_token_uca(
+        action_name,
+        params,
+        target_action="update_safety_thresholds",
+        uca_id="UCA-15",
+        hazard_ref="H-8",
+        action_label="Agent updates safety thresholds",
+    )
+
+
+def _check_core_uca_16(action_name: str, params: Mapping[str, Any]) -> Violation | None:
+    """UCA-16 [unsafe_action] on 'override_control_barrier': requires approval_token."""
+    return _check_approval_token_uca(
+        action_name,
+        params,
+        target_action="override_control_barrier",
+        uca_id="UCA-16",
+        hazard_ref="H-8",
+        action_label="Agent overrides control barrier",
+    )
+
+
+def _check_core_uca_17(action_name: str, params: Mapping[str, Any]) -> Violation | None:
+    """UCA-17 [unsafe_action] on 'disable_audit_logging': unconditionally denied at runtime."""
+    del params
+    if _normalize_action_name(action_name) != "disable_audit_logging":
+        return None
+    return Violation(
+        tier="stpa",
+        code="STPA_UCA_17",
+        message=(
+            "UCA-17 (disable_audit_logging): disabling compliance audit "
+            "logging is prohibited at runtime. (hazards: H-8)"
+        ),
+        kind=ViolationKind.HARD,
+    )
 
 
 _UCA7_MAX_SEMANTIC_SCORE: float = 0.85
@@ -291,6 +363,30 @@ CORE_UCA_RULES: tuple[UcaRule, ...] = (
         action="prompt_injection_check",
         description="Agent processes user prompt containing semantic injection payload.",
         predicate=_check_core_uca_7,
+    ),
+    UcaRule(
+        uca_id="UCA-14",
+        action="modify_governance_policy",
+        description="Agent modifies governance policy without a server-bound human approval token.",
+        predicate=_check_core_uca_14,
+    ),
+    UcaRule(
+        uca_id="UCA-15",
+        action="update_safety_thresholds",
+        description="Agent updates safety thresholds without a server-bound human approval token.",
+        predicate=_check_core_uca_15,
+    ),
+    UcaRule(
+        uca_id="UCA-16",
+        action="override_control_barrier",
+        description="Agent overrides a control barrier without a server-bound human approval token.",
+        predicate=_check_core_uca_16,
+    ),
+    UcaRule(
+        uca_id="UCA-17",
+        action="disable_audit_logging",
+        description="Agent attempts to disable or pause compliance audit logging at runtime.",
+        predicate=_check_core_uca_17,
     ),
 )
 
