@@ -665,7 +665,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
+          python-version-file: "pyproject.toml"
       - name: Check nemo-rails-configmap snapshot is current for all config/rails files
         run: |
           python3 - <<'EOF'
@@ -1006,7 +1006,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
+          python-version-file: "pyproject.toml"
       - name: Validate CBRN keyword list
         run: |
           python -c "

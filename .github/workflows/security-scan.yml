@@ -67,10 +67,10 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Set up Python 3.11
+      - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
+          python-version-file: "pyproject.toml"
 
       - name: Install project dependencies (locked)
         # Use uv sync --frozen so the exact versions in uv.lock are installed.
@@ -418,10 +418,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python 3.11
+      - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
+          python-version-file: "pyproject.toml"
 
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -538,12 +538,30 @@ jobs:
       - name: Run Gitleaks secret scan
         # gitleaks/gitleaks-action@v3 requires a paid org license (gitleaks.io).
         # Using the free OSS CLI directly instead — identical detection capability.
+        # On pull_request events, scope scanning strictly to commits introduced by
+        # the PR (base.sha..head.sha) so unrelated history or co-fetched refs do
+        # not cross-contaminate PR signals; on main pushes, scan full history.
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          gitleaks detect \
-            --source . \
-            --redact \
-            --verbose \
-            --exit-code 1
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            test -n "${PR_BASE_SHA}"
+            test -n "${PR_HEAD_SHA}"
+            gitleaks detect \
+              --source . \
+              --log-opts="${PR_BASE_SHA}..${PR_HEAD_SHA}" \
+              --redact \
+              --verbose \
+              --exit-code 1
+          else
+            gitleaks detect \
+              --source . \
+              --redact \
+              --verbose \
+              --exit-code 1
+          fi
 
   # ---------------------------------------------------------------------------
   # Job 8: Semgrep Static Analysis
@@ -567,10 +585,10 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Set up Python 3.11
+      - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
+          python-version-file: "pyproject.toml"
 
       - name: Run Semgrep static analysis
         run: |
@@ -593,10 +611,10 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Set up Python 3.11
+      - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
+          python-version-file: "pyproject.toml"
 
       - name: Run Bandit SAST (medium+ severity, fail on error)
         run: |
