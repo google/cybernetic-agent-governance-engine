@@ -28,6 +28,7 @@ from src.gateway.governance.safety.barrier_tier import (
     commit_barrier,
     confirm_barrier,
     preview_barrier,
+    resolve_barrier_dependency,
     rollback_barrier,
 )
 
@@ -152,3 +153,7 @@ class KinematicBarrierTier(MutatingTier):
             return
         if self._cbfs:
             await confirm_barrier(self._cbfs[0], receipt)
+
+    def resolve_assembled_dependency(self, subkey: str) -> Any:
+        """Resolve assembled barrier configuration across ``self._cbfs``."""
+        return resolve_barrier_dependency(self._cbfs, subkey)

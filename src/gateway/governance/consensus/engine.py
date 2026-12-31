@@ -55,6 +55,11 @@ from opentelemetry import trace
 
 from src.gateway.governance.contracts import ConsensusContribution, CriticSpec
 from src.gateway.governance.critic_backend_factory import load_critic_backend
+from src.gateway.governance.dependency_slice import (
+    ASSEMBLED_PREFIX,
+    MISSING_DEPENDENCY,
+    record_dependency,
+)
 from src.gateway.governance.env_posture import DeploymentPosture
 from src.gateway.governance.feature_flags import (
     consensus_advisory_only_override,
@@ -337,9 +342,11 @@ class ConsensusGate:
         critics_enabled: bool | None = None,
         action_schemas: Mapping[str, Any] = MappingProxyType({}),
         advisory_only: bool | None = None,
+        threshold_key: str = "consensus.threshold",
     ) -> None:
         self.critics: tuple[CriticSpec, ...] = tuple(critics)
-        self.threshold: float = float(threshold)
+        self._threshold: float = float(threshold)
+        self._threshold_key: str = str(threshold_key)
         self.magnitude_extractor: Callable[[Mapping[str, Any]], float] | None = (
             magnitude_extractor
         )
@@ -406,7 +413,34 @@ class ConsensusGate:
             critics_enabled=critics_enabled,
             action_schemas=contribution.action_schemas,
             advisory_only=contribution.advisory_only,
+            threshold_key=contribution.threshold_key,
         )
+
+    @property
+    def threshold(self) -> float:
+        """Assembled magnitude threshold; records reads when capturing dependencies."""
+        record_dependency(f"{ASSEMBLED_PREFIX}{self._threshold_key}", self._threshold)
+        return self._threshold
+
+    @threshold.setter
+    def threshold(self, value: float) -> None:
+        self._threshold = float(value)
+
+    @property
+    def threshold_dep_key(self) -> str:
+        """Canonical dependency key identifying this gate's assembled threshold."""
+        return f"{ASSEMBLED_PREFIX}{self._threshold_key}"
+
+    @property
+    def raw_threshold(self) -> float:
+        """Return the raw assembled threshold without triggering dependency capture."""
+        return self._threshold
+
+    def resolve_assembled_dependency(self, subkey: str) -> Any:
+        """Return this gate's assembled threshold when ``subkey`` names it."""
+        if subkey == self._threshold_key:
+            return float(self._threshold)
+        return MISSING_DEPENDENCY
 
     def _resolve_critic_spec(self, critic: CriticSpec | str) -> CriticSpec | None:
         if isinstance(critic, CriticSpec):

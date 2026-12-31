@@ -13,6 +13,8 @@
 # limitations under the License.
 
 import logging
+from decimal import Decimal
+from numbers import Real
 from typing import Any
 
 from src.cage_finance.invariants import finance_cost_resolver
@@ -25,6 +27,7 @@ from src.gateway.governance.contracts import (
     ViolationKind,
     coerce_bound,
 )
+from src.gateway.governance.dependency_slice import resolve_assembled_from
 
 logger = logging.getLogger(__name__)
 
@@ -130,7 +133,28 @@ class FiscalTierPlugin(MutatingTier):
                 and math.isfinite(float(shadow_spend))
                 and float(shadow_spend) >= 0.0
             ):
-                cap_usd = float(getattr(self.guard, "_daily_cap_usd", 0.0))
+                cap_val = getattr(self.guard, "daily_cap_usd", None)
+                cap_usd: float | None = None
+                if (
+                    cap_val is not None
+                    and not isinstance(cap_val, bool)
+                    and isinstance(cap_val, (Real, Decimal))
+                ):
+                    parsed_cap = float(cap_val)
+                    if math.isfinite(parsed_cap) and parsed_cap > 0.0:
+                        cap_usd = parsed_cap
+                if cap_usd is None:
+                    return [
+                        Violation(
+                            tier=self.tier_name,
+                            code="FISCAL_LIMIT_EXCEEDED",
+                            message=(
+                                f"Daily fiscal cap not configured for {agent_id}. "
+                                "Fiscal Limit Pre-Reservation REJECTED"
+                            ),
+                            kind=ViolationKind.HARD,
+                        )
+                    ]
                 if float(shadow_spend) + amount <= cap_usd:
                     return []
                 headroom = max(0.0, cap_usd - float(shadow_spend))
@@ -219,3 +243,7 @@ class FiscalTierPlugin(MutatingTier):
             message=(f"Fiscal limit store unavailable for {agent_id}: {detail}"),
             kind=ViolationKind.INFRASTRUCTURE,
         )
+
+    def resolve_assembled_dependency(self, subkey: str) -> Any:
+        """Delegate assembled fiscal cap lookups to the wrapped guard."""
+        return resolve_assembled_from(self.guard, subkey)

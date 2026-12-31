@@ -46,6 +46,9 @@ from src.gateway.governance.contracts import (
     ViolationKind,
     coerce_bound,
 )
+from src.gateway.governance.dependency_slice import (
+    resolve_barrier_dependency as _shared_resolve_barrier_dependency,
+)
 from src.gateway.governance.seams.quarantine import QuarantineTriggerReason
 
 logger = logging.getLogger(__name__)
@@ -343,3 +346,8 @@ async def confirm_barrier(cbf: BarrierEngine, receipt: CommitReceipt) -> None:
     """
     if isinstance(receipt.token, str) and receipt.token:
         await cbf.confirm_debit(receipt.token)
+
+
+def resolve_barrier_dependency(engine_or_engines: Any, subkey: str) -> Any:
+    """Resolve an assembled ``barrier.<invariant_id>.<field>`` dependency key."""
+    return _shared_resolve_barrier_dependency(engine_or_engines, subkey)

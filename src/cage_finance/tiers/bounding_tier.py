@@ -32,6 +32,7 @@ from src.gateway.governance.contracts import (
     Violation,
     ViolationKind,
 )
+from src.gateway.governance.dependency_slice import resolve_assembled_from
 
 logger = logging.getLogger(__name__)
 
@@ -214,3 +215,7 @@ class BoundingContractTierPlugin(ReadOnlyTier):
             infra_dependency=infra_dependency,
             infra_error_code=infra_error_code,
         )
+
+    def resolve_assembled_dependency(self, subkey: str) -> Any:
+        """Delegate assembled bounding-threshold reads to ``self.registry``."""
+        return resolve_assembled_from(self.registry, subkey)

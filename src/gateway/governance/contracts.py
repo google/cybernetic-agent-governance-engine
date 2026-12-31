@@ -1162,6 +1162,7 @@ class ConsensusContribution:
     high_stakes_actions: frozenset[str] = frozenset()
     action_schemas: Mapping[str, Any] = field(default_factory=dict)
     advisory_only: bool | None = None
+    threshold_key: str = "consensus.threshold"
 
 
 class ConsensusProvider(Protocol):

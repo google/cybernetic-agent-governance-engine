@@ -48,6 +48,11 @@ from src.gateway.governance.contracts import (
     Violation,
     ViolationKind,
 )
+from src.gateway.governance.dependency_slice import (
+    ASSEMBLED_PREFIX,
+    MISSING_DEPENDENCY,
+    record_dependency,
+)
 from src.gateway.governance.schemas.thresholds import get_confidence_defer_floor
 
 if TYPE_CHECKING:
@@ -99,6 +104,19 @@ class TradeConfidenceTier(ReadOnlyTier):
             )
         self._norm = norm
         self._floor = float(norm.value)
+        self._dep_subkey = norm.threshold_path or TRADE_CONFIDENCE_THRESHOLD_PATH
+        self._dep_key = f"{ASSEMBLED_PREFIX}{self._dep_subkey}"
+
+    @property
+    def dependency_key(self) -> str:
+        """Canonical assembled dependency key for this tier's confidence floor."""
+        return self._dep_key
+
+    def resolve_assembled_dependency(self, subkey: str) -> Any:
+        """Return the assembled confidence floor when ``subkey`` names it."""
+        if subkey == self._dep_subkey:
+            return float(self._floor)
+        return MISSING_DEPENDENCY
 
     @property
     def norm_binding(self) -> NormBinding:
@@ -139,7 +157,9 @@ class TradeConfidenceTier(ReadOnlyTier):
                     kind=ViolationKind.HARD,
                 )
             ]
-        if score >= self._floor:
+        effective_floor = self._floor
+        record_dependency(self._dep_key, effective_floor)
+        if score >= effective_floor:
             return []
         defer_floor = get_confidence_defer_floor()
         return [
@@ -148,7 +168,7 @@ class TradeConfidenceTier(ReadOnlyTier):
                 code="TRADE_CONFIDENCE_BELOW_FLOOR",
                 message=(
                     f"[{_CONTROL}] trade confidence {score:.3f} is below the "
-                    f"regional floor {self._floor:.3f}"
+                    f"regional floor {effective_floor:.3f}"
                 ),
                 kind=ViolationKind.DEFERRABLE
                 if score < defer_floor

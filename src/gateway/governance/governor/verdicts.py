@@ -39,6 +39,7 @@ from src.gateway.governance.contracts import (
     ViolationKind,
 )
 from src.gateway.governance.decisions import GovernanceDecision
+from src.gateway.governance.dependency_slice import freeze_dependency_slice
 from src.gateway.governance.governor.errors import GovernanceDeferred, GovernanceError
 from src.gateway.governance.governor.metrics import governor_metrics
 from src.gateway.governance.refusal_projection import (
@@ -353,6 +354,7 @@ async def _park_defer_context(
     *,
     defer_reason: "DeferReason | None" = None,
     reliance: Sequence[RelianceRecord] = (),
+    dependency_slice: Mapping[str, Any] | None = None,
 ) -> tuple[str, bool]:
     """Park a DeferToken and return ``(defer_id, persisted)``.
 
@@ -417,6 +419,10 @@ async def _park_defer_context(
     }
     if reliance:
         opa_input_snapshot["reliance"] = reliance_evidence(reliance)
+    if dependency_slice:
+        opa_input_snapshot["dependency_slice"] = freeze_dependency_slice(
+            dependency_slice
+        )
 
     token = DeferToken(
         thread_id=effective_thread_id,
@@ -685,6 +691,7 @@ async def handle_require_approval(
     latency_ms: float = 0.0,
     *,
     reliance: Sequence[RelianceRecord] = (),
+    dependency_slice: Mapping[str, Any] | None = None,
     emit_side_effects: bool = True,
 ) -> dict[str, Any]:
     """Park the pending approval in the gateway's DeferQueue; mint no seal.
@@ -720,6 +727,7 @@ async def handle_require_approval(
             violations=violations,
             defer_reason=DeferReason.HITL_REQUIRED,
             reliance=reliance,
+            dependency_slice=dependency_slice,
         )
         deferred_id = defer_id if persisted else None
     else:
@@ -759,6 +767,7 @@ async def handle_defer(
     latency_ms: float = 0.0,
     *,
     reliance: Sequence[RelianceRecord] = (),
+    dependency_slice: Mapping[str, Any] | None = None,
     emit_side_effects: bool = True,
 ) -> dict[str, Any]:
     span = trace.get_current_span()
@@ -783,6 +792,7 @@ async def handle_defer(
             violations=violations,
             defer_reason=defer_reason,
             reliance=reliance,
+            dependency_slice=dependency_slice,
         )
         defer_token: str | None = defer_id if persisted else None
     else:

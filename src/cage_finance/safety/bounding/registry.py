@@ -25,6 +25,7 @@ Per Section 3 (Architecture):
 """
 
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 from src.cage_finance.safety.bounding.contract import BoundingContractEnforcer
@@ -48,6 +49,14 @@ from src.cage_finance.safety.bounding.models import (
 from src.cage_finance.safety.bounding.providers import (
     MarketDataProvider,
     RollbackCapabilityProvider,
+)
+from src.gateway.governance.dependency_slice import (
+    ASSEMBLED_PREFIX,
+    MISSING_DEPENDENCY,
+    RecordedDictProxy,
+    is_capturing_dependencies,
+    record_dependency,
+    resolve_dot_dependency,
 )
 
 logger = logging.getLogger(__name__)
@@ -118,6 +127,12 @@ class BoundingContractRegistry:
         Returns:
             One ContractResult per evaluated contract.
         """
+        # POAM-2026-331 (hole 3): record assembled enabled_contracts so adding/removing
+        # contracts between park and POST_HITL triggers APPROVAL_CONTEXT_DRIFT.
+        record_dependency(
+            f"{ASSEMBLED_PREFIX}bounding_registry.bounding.enabled_contracts",
+            list(self.enabled_contracts),
+        )
         results: list[ContractResult] = []
         for contract_id in self.enabled_contracts:
             result = self._evaluate_contract(
@@ -152,13 +167,20 @@ class BoundingContractRegistry:
         Raises:
             ValueError: If contract_id is unknown or provider is missing
         """
+        thresholds_view: dict[str, Any] = (
+            RecordedDictProxy(
+                self.thresholds, prefix=f"{ASSEMBLED_PREFIX}bounding_registry"
+            )
+            if is_capturing_dependencies()
+            else self.thresholds
+        )
         if contract_id == "B1":
-            return contract_b1_max_notional(request, self.thresholds)
+            return contract_b1_max_notional(request, thresholds_view)
 
         elif contract_id == "B2":
             # B2 compares the server-measured drawdown with drawdown.limit.
             return contract_b2_drawdown_breaker(
-                request, self.thresholds, current_drawdown=current_drawdown
+                request, thresholds_view, current_drawdown=current_drawdown
             )
 
         elif contract_id == "B3":
@@ -167,7 +189,7 @@ class BoundingContractRegistry:
                     "Contract B3 requires MarketDataProvider but none was provided"
                 )
             return contract_b3_liquidity_depth(
-                request, self.thresholds, self.market_data_provider
+                request, thresholds_view, self.market_data_provider
             )
 
         elif contract_id == "B4":
@@ -183,11 +205,11 @@ class BoundingContractRegistry:
                     "Contract B5 requires MarketDataProvider but none was provided"
                 )
             return contract_b5_volatility_sizing(
-                request, self.thresholds, self.market_data_provider
+                request, thresholds_view, self.market_data_provider
             )
 
         elif contract_id == "B6":
-            return contract_b6_hitl_high_impact(request, self.thresholds)
+            return contract_b6_hitl_high_impact(request, thresholds_view)
 
         elif contract_id == "B7":
             return contract_b7_audit_trail_sealing(request)
@@ -198,7 +220,7 @@ class BoundingContractRegistry:
                     "Contract B8 requires MarketDataProvider but none was provided"
                 )
             return contract_b8_twap_slippage(
-                request, self.thresholds, self.market_data_provider
+                request, thresholds_view, self.market_data_provider
             )
 
         elif contract_id == "B9":
@@ -214,8 +236,17 @@ class BoundingContractRegistry:
                     "Contract B10 requires RollbackCapabilityProvider but none was provided"
                 )
             return contract_b10_rollback_window(
-                request, self.thresholds, self.rollback_provider
+                request, thresholds_view, self.rollback_provider
             )
 
         else:
             raise ValueError(f"Unknown contract ID: {contract_id}")
+
+    def resolve_assembled_dependency(self, subkey: str) -> Any:
+        """Resolve an assembled ``bounding_registry.*`` threshold lookup."""
+        if not subkey.startswith("bounding_registry."):
+            return MISSING_DEPENDENCY
+        dot_path = subkey[len("bounding_registry.") :]
+        if dot_path == "bounding.enabled_contracts":
+            return list(self.enabled_contracts)
+        return resolve_dot_dependency(self.thresholds, dot_path)

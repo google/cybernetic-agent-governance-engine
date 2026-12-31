@@ -87,6 +87,7 @@ from typing import Any
 from cage_jurisdiction_spi.controls import GovernanceControl
 from cage_jurisdiction_spi.normative import register_control_mapping_lookup
 
+from src.gateway.governance.dependency_slice import CONTROL_PREFIX, record_dependency
 from src.gateway.governance.env_posture import (
     SUPPORTED_REGIONS,
     DeploymentRegionError,
@@ -556,7 +557,9 @@ class ControlRegistry:
                 f"If this is a region-specific control (e.g. CTRL_FRIA_006 for EU_ECB), "
                 f"ensure the correct CAGE_DEPLOYMENT_REGION is set."
             )
-        return self._mappings[control_id]
+        val = self._mappings[control_id]
+        record_dependency(f"{CONTROL_PREFIX}{control_id}", val)
+        return val
 
     def get_mapping_safe(self, control: GovernanceControl) -> dict[str, Any] | None:
         """Return the mapping dict, or None if the control is absent in this region.
@@ -568,6 +571,7 @@ class ControlRegistry:
         try:
             return self.get_mapping(control)
         except KeyError:
+            record_dependency(f"{CONTROL_PREFIX}{control.value}", None)
             return None
 
     # ------------------------------------------------------------------

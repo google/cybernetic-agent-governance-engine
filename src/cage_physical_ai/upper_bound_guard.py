@@ -40,6 +40,11 @@ from typing import Any
 from src.cage_physical_ai.invariants import _PHYSICAL_ACTIONS
 from src.gateway.governance.constants import ControlRegistry, GovernanceControl
 from src.gateway.governance.contracts import InvariantModel
+from src.gateway.governance.dependency_slice import (
+    ASSEMBLED_PREFIX,
+    record_dependency,
+    suspend_dependency_capture,
+)
 from src.gateway.governance.reconciliation.daemon import active_fence_key
 from src.gateway.governance.reconciliation.trust import verify_snapshot_signature
 from src.gateway.governance.safety import cbf_engine as _cbf_mod
@@ -147,18 +152,25 @@ class UpperBoundEnvelopeGuard:
         if self._threshold_override is not None:
             ceiling = float(self._threshold_override)
         else:
-            try:
-                ceiling = float(
-                    _thresholds_mod.THRESHOLDS.resolve(self._invariant.threshold_key)
-                )
-            except (KeyError, TypeError, ValueError) as exc:
-                raise ValueError(
-                    f"Unknown threshold_key {self._invariant.threshold_key!r} on InvariantModel"
-                ) from exc
+            with suspend_dependency_capture():
+                try:
+                    ceiling = float(
+                        _thresholds_mod.THRESHOLDS.resolve(
+                            self._invariant.threshold_key
+                        )
+                    )
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise ValueError(
+                        f"Unknown threshold_key {self._invariant.threshold_key!r} on InvariantModel"
+                    ) from exc
         if not math.isfinite(ceiling) or ceiling <= 0.0:
             raise ValueError(
                 f"invalid upper-bound threshold {ceiling!r} for {self._invariant.threshold_key!r}"
             )
+        record_dependency(
+            f"{ASSEMBLED_PREFIX}barrier.{self._invariant.invariant_id}.threshold",
+            ceiling,
+        )
         return ceiling
 
     @property

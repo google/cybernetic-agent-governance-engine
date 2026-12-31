@@ -59,7 +59,14 @@ import math
 import os
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Collection,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from enum import Enum
@@ -474,6 +481,15 @@ class DeferToken(BaseModel):
             ):
                 holds.add((tier, code))
         return frozenset(holds)
+
+    @property
+    def dependency_slice(self) -> dict[str, Any]:
+        """Structural governance dependencies captured when this token was parked."""
+        from src.gateway.governance.dependency_slice import (
+            extract_snapshot_dependency_slice,
+        )
+
+        return extract_snapshot_dependency_slice(self.opa_input_snapshot)
 
     def compute_decision_challenge_binding(self) -> str:
         """Compute deterministic SHA-256 hex digest binding this parked decision."""

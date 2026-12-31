@@ -32,6 +32,7 @@ from src.gateway.governance.contracts import (
     Violation,
     ViolationKind,
 )
+from src.gateway.governance.dependency_slice import resolve_assembled_from
 
 _CRITICS_PATH = Path(__file__).resolve().parent.parent / "config" / "critics.yaml"
 HIGH_STAKES_PHYSICAL_ACTIONS: frozenset[str] = frozenset(
@@ -57,6 +58,7 @@ def build_physical_consensus_contribution() -> ConsensusContribution:
         threshold=2.0,
         magnitude_extractor=extract_field_magnitude("velocity_m_s"),
         high_stakes_actions=HIGH_STAKES_PHYSICAL_ACTIONS,
+        threshold_key="domains.physical_ai.consensus.threshold",
     )
 
 
@@ -146,6 +148,10 @@ class PhysicalSafetyConsensusTier(ReadOnlyTier):
                 kind=kind,
             )
         ]
+
+    def resolve_assembled_dependency(self, subkey: str) -> Any:
+        """Delegate assembled threshold reads to the wrapped consensus engine."""
+        return resolve_assembled_from(self.consensus_engine, subkey)
 
 
 PhysicalConsensusTier = PhysicalSafetyConsensusTier

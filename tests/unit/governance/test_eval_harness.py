@@ -913,6 +913,7 @@ async def test_fiscal_and_cbf_tier_shadow_state_preview_without_redis(
 
     mock_guard = MagicMock()
     mock_guard._daily_cap_usd = 200_000.0
+    mock_guard.daily_cap_usd = 200_000.0
     fiscal_tier = FiscalTierPlugin(guard=mock_guard)
 
     # Shadow spend 150k + 40k <= 200k -> PASS without touching Redis
@@ -1323,6 +1324,7 @@ async def test_issue_463_narrow_metrics_and_default_shadow_state_with_production
 
     mock_guard = MagicMock()
     mock_guard._daily_cap_usd = 100_000.0
+    mock_guard.daily_cap_usd = 100_000.0
     fiscal_tier = FiscalTierPlugin(guard=mock_guard)
     cbf_tier = CBFTierPlugin(
         cbf=ControlBarrierFunction(
@@ -2037,6 +2039,7 @@ async def test_issue_472_certification_gate_and_eval_residuals(
     # (4a) Multi-step trajectory against FiscalTierPlugin accumulates spend without initial_shadow_state
     mock_guard = MagicMock()
     mock_guard._daily_cap_usd = 50_000.0
+    mock_guard.daily_cap_usd = 50_000.0
     fiscal_tier = FiscalTierPlugin(guard=mock_guard)
     finance_gov = make_governor(
         core_stages=(),
