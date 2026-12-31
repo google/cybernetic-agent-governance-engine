@@ -1143,13 +1143,40 @@ def test_gate_locked_yanks_catches_planted_yanked_release(tmp_path: Path) -> Non
 
 
 def test_gate_gitleaks_scans_full_history_and_catches_planted_secret_patterns() -> None:
-    """`security-scan.yml` must scan full git history, and `.gitleaks.toml` must never blind docs/tests/plans or suppress lines containing placeholder keywords (CIG-03)."""
-    sec_scan = (WORKFLOWS_DIR / "security-scan.yml").read_text(encoding="utf-8")
+    """`security-scan.yml` must scope PR Gitleaks scans to `base.sha..head.sha` (never `HEAD~1..HEAD` and without raw expression interpolation in `run:`) while scanning full history on `main`, and `.gitleaks.toml` must never blind docs/tests/plans or suppress lines containing placeholder keywords (CIG-03)."""
+    sec_scan_path = WORKFLOWS_DIR / "security-scan.yml"
+    sec_scan = sec_scan_path.read_text(encoding="utf-8")
     assert "HEAD~1..HEAD" not in sec_scan, (
-        "security-scan.yml must scan full commit history, not `--log-opts HEAD~1..HEAD`"
+        "security-scan.yml must never truncate multi-commit PRs to `--log-opts HEAD~1..HEAD`"
     )
     assert "gitleaks detect" in sec_scan
     assert "--exit-code 1" in sec_scan
+
+    sec_doc = yaml.safe_load(sec_scan)
+    secret_steps = sec_doc["jobs"]["secret-scan"]["steps"]
+    checkout_step = next(
+        s
+        for s in secret_steps
+        if str(s.get("uses", "")).startswith("actions/checkout@")
+    )
+    assert checkout_step["with"].get("fetch-depth") == 0
+
+    gitleaks_step = next(
+        s for s in secret_steps if s.get("name") == "Run Gitleaks secret scan"
+    )
+    step_env = gitleaks_step.get("env") or {}
+    assert step_env.get("EVENT_NAME") == "${{ github.event_name }}"
+    assert step_env.get("PR_BASE_SHA") == "${{ github.event.pull_request.base.sha }}"
+    assert step_env.get("PR_HEAD_SHA") == "${{ github.event.pull_request.head.sha }}"
+
+    step_run = gitleaks_step.get("run") or ""
+    assert '--log-opts="${PR_BASE_SHA}..${PR_HEAD_SHA}"' in step_run
+    assert "${{ github.event.pull_request" not in step_run, (
+        "Workflow expressions must pass through `env:`, not inline in `run:`"
+    )
+    assert "else" in step_run and step_run.count("gitleaks detect") >= 2, (
+        "secret-scan must keep full-history `gitleaks detect` for non-PR main pushes"
+    )
 
     cfg = tomllib.loads(GITLEAKS_TOML_PATH.read_text(encoding="utf-8"))
     rules = {r["id"]: re.compile(r["regex"]) for r in cfg.get("rules", [])}
@@ -1226,6 +1253,34 @@ def test_gate_gitleaks_scans_full_history_and_catches_planted_secret_patterns() 
         assert not any(rx.search(extracted_secret) for rx in compiled_allow_regexes), (
             f"Planted secret {extracted_secret!r} for {rule_id} was suppressed by [allowlist].regexes"
         )
+
+
+def test_all_workflows_align_python_floor_with_pyproject_toml() -> None:
+    """Root `requires-python` must target 3.12 (`>=3.12,<3.13`), SDKs stay >=3.10, and no workflow may pin Python 3.11."""
+    root_cfg = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert root_cfg["project"]["requires-python"] == ">=3.12,<3.13"
+
+    for pkg_name in ("cage-client", "cage-conformance"):
+        pkg_cfg = tomllib.loads(
+            (REPO_ROOT / "packages" / pkg_name / "pyproject.toml").read_text(
+                encoding="utf-8"
+            )
+        )
+        assert pkg_cfg["project"]["requires-python"] == ">=3.10"
+
+    for wf_path in sorted(WORKFLOWS_DIR.glob("*.yml")):
+        wf_doc = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+        for job_id, job in (wf_doc.get("jobs") or {}).items():
+            for step in job.get("steps") or []:
+                uses = str(step.get("uses") or "")
+                if not uses.startswith("actions/setup-python@"):
+                    continue
+                with_cfg = step.get("with") or {}
+                py_ver = str(with_cfg.get("python-version") or "").strip()
+                assert not py_ver.startswith("3.11"), (
+                    f"{wf_path.name}::{job_id} pins python-version={py_ver!r}; "
+                    'use `python-version-file: "pyproject.toml"` to avoid 3.11/3.12 skew'
+                )
 
 
 def test_gate_license_guard_rejects_planted_gpl_dependency() -> None:

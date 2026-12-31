@@ -46,9 +46,10 @@ dependencies = [
 ]
 
 # The kernel uses asyncio.timeout (src/gateway/governance/kms_signer.py) and
-# the compliance bridge uses asyncio.TaskGroup (src/compliance_bridge/sla_monitor.py),
-# both added in Python 3.11.
-requires-python = ">=3.11.5,<3.13"
+# the compliance bridge uses asyncio.TaskGroup (src/compliance_bridge/sla_monitor.py).
+# Narrowed to >=3.12,<3.13 so local resolver/Ruff and CI match the Python 3.12 runtime
+# containers; standalone client SDKs (cage-client, cage-conformance) keep >=3.10.
+requires-python = ">=3.12,<3.13"
 
 [dependency-groups]
 # test: the test runner and fixtures. CI's hermetic job installs only this group
@@ -225,6 +226,7 @@ lint = [
 
 [tool.ruff]
 line-length = 88
+# Shared with packages/cage-conformance (requires-python >= 3.10) via `extend`.
 target-version = "py310"
 exclude = [
     "src/gateway/governance/vendor",
