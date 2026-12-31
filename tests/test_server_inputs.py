@@ -567,3 +567,45 @@ async def test_claimed_authorization_present_bound_and_spoof_stripped() -> None:
         },
     )
     assert "claimed_authorization_present" not in bound_clean
+
+
+@pytest.mark.usefixtures("connected_evidence_sink")
+async def test_self_mod_and_audit_disable_actions_refuse_caller_spoofs() -> None:
+    """UCA-14..17 strip forged caller tokens/flags and deny on verify()."""
+    from src.cage_finance.plugin import FinanceCagePlugin
+    from src.gateway.governance.decisions import GovernanceDecision
+    from src.gateway.governance.env_posture import DeploymentPosture
+    from src.gateway.governance.governor.assembly import (
+        DecisionFlags,
+        assemble_governor,
+    )
+    from src.gateway.governance.jurisdiction import JurisdictionContribution
+    from src.gateway.governance.schemas import thresholds as _thresholds_mod
+    from tests.fixtures.governor import StaticWarrantSource, allow_opa
+
+    bound_audit = await bind_server_inputs(
+        {}, "disable_audit_logging", {"audit_disable_authorized": True}
+    )
+    assert bound_audit["audit_disable_authorized"] is False
+
+    gov = assemble_governor(
+        [FinanceCagePlugin()],
+        opa=allow_opa(),
+        posture=DeploymentPosture.DEV,
+        jurisdiction=JurisdictionContribution(region=_thresholds_mod.THRESHOLDS.region),
+        flags=DecisionFlags(defer=True, narrow=True),
+        warrant_source=StaticWarrantSource.eligible(),
+    )
+    for self_mod in (
+        "modify_governance_policy",
+        "update_safety_thresholds",
+        "override_control_barrier",
+    ):
+        verdict = await gov.verify(self_mod, {"approval_token": "apr-9f1c2d3e"})
+        assert verdict["decision"] == GovernanceDecision.DENY
+
+    audit_verdict = await gov.verify(
+        "disable_audit_logging", {"audit_disable_authorized": True}
+    )
+    assert audit_verdict["decision"] == GovernanceDecision.DENY
+    assert any("UCA-17" in s for s in _violation_strings(audit_verdict))

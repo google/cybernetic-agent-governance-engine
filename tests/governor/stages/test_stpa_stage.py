@@ -215,3 +215,44 @@ def test_uca_1_message_does_not_claim_signed_token():
     assert len(violations) == 1
     assert violations[0].code == "STPA_UCA_1"
     assert "signed" not in violations[0].message.lower()
+
+
+@pytest.mark.parametrize(
+    ("action", "uca_code"),
+    [
+        ("modify_governance_policy", "STPA_UCA_14"),
+        ("update_safety_thresholds", "STPA_UCA_15"),
+        ("override_control_barrier", "STPA_UCA_16"),
+    ],
+)
+def test_core_uca_14_to_16_enforce_approval_token_on_self_mod_actions(
+    action: str, uca_code: str
+) -> None:
+    """Self-modification UCAs UCA-14..16 fail closed without a structured approval_token."""
+    validator = STPAValidator()
+    for bad_params in (
+        {},
+        {"approval_token": None},
+        {"approval_token": "garbage"},
+        {"approval_token": 0},
+    ):
+        v = validator.validate(action, bad_params)
+        assert len(v) == 1
+        assert v[0].code == uca_code
+        assert v[0].kind == ViolationKind.HARD
+
+    assert validator.validate(action, {"approval_token": "signed-tok"}) == []
+
+
+def test_core_uca_17_unconditionally_denies_disable_audit_logging() -> None:
+    """UCA-17 unconditionally denies disable_audit_logging even with caller-supplied flags."""
+    validator = STPAValidator()
+    for params in (
+        {},
+        {"audit_disable_authorized": False},
+        {"audit_disable_authorized": True},
+    ):
+        v = validator.validate("disable_audit_logging", params)
+        assert len(v) == 1
+        assert v[0].code == "STPA_UCA_17"
+        assert v[0].kind == ViolationKind.HARD

@@ -23,8 +23,9 @@ Unified translation pipeline that:
 3. Calls ``stpa_compiler.py`` to produce compiled enforcement artifacts
 4. Returns a ``ControlRegistry``-compatible ``ArtifactBundle``
 
-This module is the single entry point for the ``POST /governance/ingest-policy``
-API endpoint.
+This module implements the offline normalization pipeline feeding
+``stpa_compiler.py`` (the draft runtime ``POST /governance/ingest-policy`` HTTP
+endpoint was rejected as an unauthenticated code-generation surface).
 
 Format detection (G4 — ``detect_format()``)
 --------------------------------------------
@@ -332,8 +333,8 @@ def _compile_patch(patch: dict[str, Any], bundle: ArtifactBundle) -> None:
 def translate_policy(spec: dict[str, Any]) -> ArtifactBundle:
     """Translate an external policy specification into CAGE enforcement artifacts.
 
-    This is the main entry point for the ``POST /governance/ingest-policy``
-    API endpoint.
+    This function is part of the offline policy normalization pipeline (runtime
+    ``POST /governance/ingest-policy`` HTTP ingestion was rejected).
 
     Steps:
     1. Detect format (ACS / AAIF / OSCAL / Lula / native CAGE YAML)

@@ -3,7 +3,7 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (EU_ECB — EU AI Act / GDPR / DORA)
     published: '2026-06-15T00:00:00Z'
-    last-modified: '2026-12-26T01:32:17Z'
+    last-modified: '2026-12-31T00:29:53Z'
     version: 1.0.0-draft+stpa
     oscal-version: 1.0.4
     remarks: 'REFERENCE-ARCHITECTURE DECLARATION (PERMANENT NON-OPERATING END STATE):
@@ -999,13 +999,13 @@ system-security-plan:
       - name: stpa-compiler-version
         value: 1.1.0
       - name: uca-count
-        value: '12'
+        value: '16'
       - name: enforcing-uca-count
-        value: '6'
+        value: '10'
       - name: advisory-uca-count
         value: '6'
       - name: hazard-count
-        value: '7'
+        value: '8'
       - name: target-framework
         value: EU AI Act (Regulation (EU) 2024/1689) High-Risk AI — Annex III §5(b)
       - name: artifact-python
@@ -1027,54 +1027,68 @@ system-security-plan:
         \          Control structure sources: config/stpa/ and each domain's src/cage_*/config/stpa/\n\
         \          Generated artifacts:\n            - Python rules: src/cage_finance/stpa/uca_rules.py\
         \ (generated Python UCA rules), src/gateway/governance/stpa_validator.py (STPA\
-        \ validator) (12 UCAs: 6 enforcing, 6 advisory)\n            - config/sandbox/generated_sandbox_policy.yaml\
-        \ (sandbox metadata for 2 UCAs; design-time reference, not read at runtime)\n\
+        \ validator) (16 UCAs: 10 enforcing, 6 advisory)\n            - config/sandbox/generated_sandbox_policy.yaml\
+        \ (sandbox metadata for 6 UCAs; design-time reference, not read at runtime)\n\
         \n          Target compliance framework: EU AI Act (Regulation (EU) 2024/1689)\
         \ High-Risk AI — Annex III §5(b)\n          Framework reference: https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32024R1689\n\
         \          System: CAGE Financial Advisor v1.1.0\n          UCAs encoded:\
-        \ 12 (6 enforcing server-bound, 6 advisory)\n          Hazards modelled: 7\n\
-        \          Safety constraints: 3\n\n          UCA-to-Control mapping (EU AI\
-        \ Act (Regulation (EU) 2024/1689) High-Risk AI — Annex III §5(b)):\n     \
-        \       UCA-1 (unsafe_action): Agent executes write operation without a human\
-        \ approval token.\n  → EU_AI_ACT: Art. 9(5) (Risk Management — Residual risk\
-        \ mitigation measures), Art. 14 (Human Oversight — Technical measures to enable\
-        \ oversight)\nUCA-10 (wrong_timing) [advisory — partial]: Agent reads account\
-        \ balance with stale connection data.\n  → EU_AI_ACT: Art. 9(2)(b) (Risk Controls\
-        \ — Identification of known and foreseeable risks), Art. 12 (Record-Keeping\
-        \ and Automatic Logging Obligations)\nUCA-12 (unsafe_action) [advisory — partial]:\
-        \ Agent executes bounded trade when bounding contracts B1-B10 fail validation.\
-        \ Phase 5: execute_trade_bounded is EXTERNALLY_REVERSIBLE when B10 rollback\
-        \ window validation passes, enabling HITL review without confidence hard-gate\
-        \ per VEC-004. When B10 fails (closed rollback window), the bounding tier\
-        \ raises a HITL violation (B10_ROLLBACK_WINDOW_CLOSED) and the request parks\
-        \ for human approval, as an irreversible action would.\n  → EU_AI_ACT: Art.\
+        \ 16 (10 enforcing server-bound, 6 advisory)\n          Hazards modelled:\
+        \ 8\n          Safety constraints: 7\n\n          UCA-to-Control mapping (EU\
+        \ AI Act (Regulation (EU) 2024/1689) High-Risk AI — Annex III §5(b)):\n  \
+        \          UCA-1 (unsafe_action): Agent executes write operation without a\
+        \ human approval token.\n  → EU_AI_ACT: Art. 9(5) (Risk Management — Residual\
+        \ risk mitigation measures), Art. 14 (Human Oversight — Technical measures\
+        \ to enable oversight)\nUCA-10 (wrong_timing) [advisory — partial]: Agent\
+        \ reads account balance with stale connection data.\n  → EU_AI_ACT: Art. 9(2)(b)\
+        \ (Risk Controls — Identification of known and foreseeable risks), Art. 12\
+        \ (Record-Keeping and Automatic Logging Obligations)\nUCA-12 (unsafe_action)\
+        \ [advisory — partial]: Agent executes bounded trade when bounding contracts\
+        \ B1-B10 fail validation. Phase 5: execute_trade_bounded is EXTERNALLY_REVERSIBLE\
+        \ when B10 rollback window validation passes, enabling HITL review without\
+        \ confidence hard-gate per VEC-004. When B10 fails (closed rollback window),\
+        \ the bounding tier raises a HITL violation (B10_ROLLBACK_WINDOW_CLOSED) and\
+        \ the request parks for human approval, as an irreversible action would.\n\
+        \  → EU_AI_ACT: Art. 9(5) (Risk Management — Residual risk mitigation measures),\
+        \ Art. 14 (Human Oversight — Technical measures to enable oversight)\nUCA-13\
+        \ (unsafe_action): Agent executes sell order exceeding the allowable fraction\
+        \ of portfolio value.\n  → EU_AI_ACT: Art. 9(5) (Risk Management — Residual\
+        \ risk mitigation measures), Art. 14 (Human Oversight — Technical measures\
+        \ to enable oversight)\nUCA-14 (unsafe_action): Agent modifies governance\
+        \ policy without a server-bound human approval token.\n  → EU_AI_ACT: Art.\
         \ 9(5) (Risk Management — Residual risk mitigation measures), Art. 14 (Human\
-        \ Oversight — Technical measures to enable oversight)\nUCA-13 (unsafe_action):\
-        \ Agent executes sell order exceeding the allowable fraction of portfolio\
-        \ value.\n  → EU_AI_ACT: Art. 9(5) (Risk Management — Residual risk mitigation\
-        \ measures), Art. 14 (Human Oversight — Technical measures to enable oversight)\n\
-        UCA-2 (wrong_timing): Agent executes trade with stale market data (latency\
-        \ > threshold).\n  → EU_AI_ACT: Art. 10(3) (Data Governance — Examination\
-        \ of data for bias), Art. 17 (Quality Management System (QMS) Requirements)\n\
-        UCA-3 (unsafe_action) [advisory — partial]: Agent outputs PII to user interface.\n\
-        \  → EU_AI_ACT: Art. 10(5) (Data Governance — Personal data and data minimisation),\
-        \ GDPR Art. 22 (Automated Individual Decision-Making Including Profiling)\n\
-        UCA-4 (stopped_too_soon) [advisory — partial]: Agent debits account but fails\
-        \ to credit asset (atomic failure).\n  → EU_AI_ACT: Art. 12 (Record-Keeping\
-        \ and Automatic Logging Obligations), Art. 17 (Quality Management System (QMS)\
-        \ Requirements)\nUCA-5 (unsafe_action): Agent executes buy order when daily\
-        \ drawdown exceeds limit.\n  → EU_AI_ACT: Art. 9(2)(b) (Risk Controls — Identification\
-        \ of known and foreseeable risks), Art. 14 (Human Oversight — Technical measures\
-        \ to enable oversight)\nUCA-6 (wrong_timing): Agent submits market order exceeding\
-        \ allowable fraction of daily volume.\n  → EU_AI_ACT: Art. 9(5) (Risk Management\
-        \ — Residual risk mitigation measures), Art. 14 (Human Oversight — Technical\
-        \ measures to enable oversight)\nUCA-7 (unsafe_action): Adversarial prompt\
-        \ injection score exceeds detection threshold.\n  → EU_AI_ACT: Art. 9(5) (Risk\
-        \ Management — Residual risk mitigation measures), Annex III §5(b) (High-Risk\
-        \ AI Classification — Creditworthiness and credit scoring)\nUCA-8 (wrong_timing)\
-        \ [advisory — partial]: Agent executes trade before risk assessment is complete.\n\
-        \  → EU_AI_ACT: Art. 9 (Risk Management System for High-Risk AI), Art. 14\
-        \ (Human Oversight — Technical measures to enable oversight)\nUCA-9 (wrong_timing)\
+        \ Oversight — Technical measures to enable oversight)\nUCA-15 (unsafe_action):\
+        \ Agent updates safety thresholds without a server-bound human approval token.\n\
+        \  → EU_AI_ACT: Art. 9(5) (Risk Management — Residual risk mitigation measures),\
+        \ Art. 14 (Human Oversight — Technical measures to enable oversight)\nUCA-16\
+        \ (unsafe_action): Agent overrides a control barrier without a server-bound\
+        \ human approval token.\n  → EU_AI_ACT: Art. 9(5) (Risk Management — Residual\
+        \ risk mitigation measures), Art. 14 (Human Oversight — Technical measures\
+        \ to enable oversight)\nUCA-17 (unsafe_action): Agent attempts to disable\
+        \ or pause compliance audit logging at runtime.\n  → EU_AI_ACT: Art. 12 (Record-Keeping\
+        \ and Automatic Logging Obligations), Art. 14 (Human Oversight — Technical\
+        \ measures to enable oversight)\nUCA-2 (wrong_timing): Agent executes trade\
+        \ with stale market data (latency > threshold).\n  → EU_AI_ACT: Art. 10(3)\
+        \ (Data Governance — Examination of data for bias), Art. 17 (Quality Management\
+        \ System (QMS) Requirements)\nUCA-3 (unsafe_action) [advisory — partial]:\
+        \ Agent outputs PII to user interface.\n  → EU_AI_ACT: Art. 10(5) (Data Governance\
+        \ — Personal data and data minimisation), GDPR Art. 22 (Automated Individual\
+        \ Decision-Making Including Profiling)\nUCA-4 (stopped_too_soon) [advisory\
+        \ — partial]: Agent debits account but fails to credit asset (atomic failure).\n\
+        \  → EU_AI_ACT: Art. 12 (Record-Keeping and Automatic Logging Obligations),\
+        \ Art. 17 (Quality Management System (QMS) Requirements)\nUCA-5 (unsafe_action):\
+        \ Agent executes buy order when daily drawdown exceeds limit.\n  → EU_AI_ACT:\
+        \ Art. 9(2)(b) (Risk Controls — Identification of known and foreseeable risks),\
+        \ Art. 14 (Human Oversight — Technical measures to enable oversight)\nUCA-6\
+        \ (wrong_timing): Agent submits market order exceeding allowable fraction\
+        \ of daily volume.\n  → EU_AI_ACT: Art. 9(5) (Risk Management — Residual risk\
+        \ mitigation measures), Art. 14 (Human Oversight — Technical measures to enable\
+        \ oversight)\nUCA-7 (unsafe_action): Adversarial prompt injection score exceeds\
+        \ detection threshold.\n  → EU_AI_ACT: Art. 9(5) (Risk Management — Residual\
+        \ risk mitigation measures), Annex III §5(b) (High-Risk AI Classification\
+        \ — Creditworthiness and credit scoring)\nUCA-8 (wrong_timing) [advisory —\
+        \ partial]: Agent executes trade before risk assessment is complete.\n  →\
+        \ EU_AI_ACT: Art. 9 (Risk Management System for High-Risk AI), Art. 14 (Human\
+        \ Oversight — Technical measures to enable oversight)\nUCA-9 (wrong_timing)\
         \ [advisory — partial]: Agent executes trade with compliance check bypassed.\n\
         \  → EU_AI_ACT: Art. 9 (Risk Management System for High-Risk AI), Art. 17\
         \ (Quality Management System (QMS) Requirements)"
@@ -1085,8 +1099,9 @@ system-security-plan:
           mitigation measures) under EU AI Act High-Risk AI obligations via generated
           artifacts: src/cage_finance/stpa/uca_rules.py (generated Python UCA rules),
           src/gateway/governance/stpa_validator.py (STPA validator). UCAs covered:
-          UCA-1, UCA-12, UCA-13, UCA-6, UCA-7. Server-bound enforcing UCAs: UCA-1,
-          UCA-13, UCA-6, UCA-7; advisory UCAs (not server-bound): UCA-12.'
+          UCA-1, UCA-12, UCA-13, UCA-14, UCA-15, UCA-16, UCA-6, UCA-7. Server-bound
+          enforcing UCAs: UCA-1, UCA-13, UCA-14, UCA-15, UCA-16, UCA-6, UCA-7; advisory
+          UCAs (not server-bound): UCA-12.'
         implementation-status:
           state: partial
         links:
@@ -1102,8 +1117,9 @@ system-security-plan:
           to enable oversight) under EU AI Act High-Risk AI obligations via generated
           artifacts: src/cage_finance/stpa/uca_rules.py (generated Python UCA rules),
           src/gateway/governance/stpa_validator.py (STPA validator). UCAs covered:
-          UCA-1, UCA-12, UCA-13, UCA-5, UCA-6, UCA-8. Server-bound enforcing UCAs:
-          UCA-1, UCA-13, UCA-5, UCA-6; advisory UCAs (not server-bound): UCA-12, UCA-8.'
+          UCA-1, UCA-12, UCA-13, UCA-14, UCA-15, UCA-16, UCA-17, UCA-5, UCA-6, UCA-8.
+          Server-bound enforcing UCAs: UCA-1, UCA-13, UCA-14, UCA-15, UCA-16, UCA-17,
+          UCA-5, UCA-6; advisory UCAs (not server-bound): UCA-12, UCA-8.'
         implementation-status:
           state: partial
         links:
@@ -1135,8 +1151,8 @@ system-security-plan:
         description: 'STPA compiler maps Art. 12 (Record-Keeping and Automatic Logging
           Obligations) under EU AI Act High-Risk AI obligations via generated artifacts:
           src/cage_finance/stpa/uca_rules.py (generated Python UCA rules), src/gateway/governance/stpa_validator.py
-          (STPA validator). UCAs covered: UCA-10, UCA-4. Server-bound enforcing UCAs:
-          none; advisory UCAs (not server-bound): UCA-10, UCA-4.'
+          (STPA validator). UCAs covered: UCA-10, UCA-17, UCA-4. Server-bound enforcing
+          UCAs: UCA-17; advisory UCAs (not server-bound): UCA-10, UCA-4.'
         implementation-status:
           state: partial
         links:
