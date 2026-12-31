@@ -351,7 +351,7 @@ Port-forward logs are written to `/tmp/pf-*.log`.
 | `test_config_manager.py`              | `unit`                     | `ConfigManager` env var resolution                                 |
 | `test_redis_config.py`                | `unit`                     | `AsyncRedisClient` configuration and failover behavior             |
 | `test_pipeline_compilation.py`        | `unit`                     | KFP v2 Green-Stack pipeline compilation                            |
-| `test_profile_check.py`               | `unit`                     | Risk profile check node logic                                      |
+| `test_profile_check.py`               | `unit`                     | Risk profile handling in the live execution analyst node           |
 | `test_governance_contracts.py`        | `unit`                     | Cross-subsystem governance API contracts                           |
 | `test_refactor_integrity.py`          | `unit`                     | Import-level regression checks across refactored modules           |
 | `test_transpiler_llm.py`              | `unit`                     | Policy transpiler — UCA → Rego and NeMo action codegen             |
