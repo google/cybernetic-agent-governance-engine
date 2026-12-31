@@ -2659,9 +2659,9 @@ def _dedupe_stream_records(
     return deduped
 
 
-def _select_latest_stream_record(
+def _sort_stream_records(
     candidates: Sequence[tuple[int, dict[str, Any]]],
-) -> tuple[int, dict[str, Any]]:
+) -> list[tuple[int, dict[str, Any]]]:
     def _order_key(item: tuple[int, dict[str, Any]]) -> tuple[float, int, int]:
         pos, rec_dict = item
         ts = _parse_evidence_timestamp(rec_dict)
@@ -2678,14 +2678,80 @@ def _select_latest_stream_record(
     if len(chains) == 1 and all(
         _coerce_optional_int(r.get("sequence"))[1] is not None for _, r in candidates
     ):
-        return max(
+        return sorted(
             candidates,
             key=lambda it: (
                 int(_coerce_optional_int(it[1].get("sequence"))[1] or 0),
                 it[0],
             ),
         )
-    return max(candidates, key=_order_key)
+    return sorted(candidates, key=_order_key)
+
+
+def _select_latest_stream_record(
+    candidates: Sequence[tuple[int, dict[str, Any]]],
+) -> tuple[int, dict[str, Any]]:
+    return _sort_stream_records(candidates)[-1]
+
+
+def _extract_cm6_load_metadata(
+    load_record: Mapping[str, Any],
+    active_region: str,
+) -> tuple[str, bool, str, bool, int, bool, list[str], bool, str | None]:
+    payload = _parse_evidence_payload(load_record)
+    raw_digest = payload.get("thresholds_digest")
+    if raw_digest is None:
+        raw_digest = _get_record_field(load_record, "thresholds_digest")
+    digest_str = raw_digest.strip() if isinstance(raw_digest, str) else ""
+    digest_valid = bool(_OCSF_HEX64_RE.fullmatch(digest_str))
+
+    raw_region = payload.get("region")
+    if raw_region is None:
+        raw_region = _get_record_field(load_record, "region")
+    region_str = raw_region.strip().upper() if isinstance(raw_region, str) else ""
+    region_valid = bool(region_str) and region_str == active_region.upper()
+
+    raw_schema = payload.get("schema_version")
+    if raw_schema is None:
+        raw_schema = _get_record_field(load_record, "schema_version")
+    ok_schema, parsed_schema = _coerce_optional_int(raw_schema)
+    schema_version = (
+        parsed_schema
+        if (ok_schema and parsed_schema is not None and parsed_schema >= 1)
+        else 0
+    )
+    schema_valid = schema_version >= 1
+
+    raw_domains = payload.get("domain_sections")
+    if raw_domains is None:
+        raw_domains = _get_record_field(load_record, "domain_sections")
+    domains_valid = (
+        isinstance(raw_domains, list)
+        and len(raw_domains) > 0
+        and all(isinstance(d, str) and bool(d.strip()) for d in raw_domains)
+    )
+    domain_sections = [d.strip() for d in raw_domains] if domains_valid else []
+
+    load_ts = _parse_evidence_timestamp(load_record)
+    raw_ts = payload.get("timestamp_utc") or _get_record_field(
+        load_record, "timestamp_utc"
+    )
+    loaded_at_utc = (
+        raw_ts.strip()
+        if isinstance(raw_ts, str) and raw_ts.strip()
+        else (load_ts.isoformat() if load_ts is not None else None)
+    )
+    return (
+        digest_str,
+        digest_valid,
+        region_str,
+        region_valid,
+        schema_version,
+        schema_valid,
+        domain_sections,
+        domains_valid,
+        loaded_at_utc,
+    )
 
 
 def evaluate_cm6_thresholds_records(
@@ -2712,54 +2778,58 @@ def evaluate_cm6_thresholds_records(
             active_region=active_region,
         )
 
-    load_pos, latest_load = _select_latest_stream_record(load_candidates)
+    ordered_loads = _sort_stream_records(load_candidates)
+    _, latest_load = ordered_loads[-1]
+    (
+        digest_str,
+        digest_valid,
+        region_str,
+        region_valid,
+        schema_version,
+        schema_valid,
+        domain_sections,
+        domains_valid,
+        loaded_at_utc,
+    ) = _extract_cm6_load_metadata(latest_load, active_region)
 
-    payload = _parse_evidence_payload(latest_load)
-    raw_digest = payload.get("thresholds_digest")
-    if raw_digest is None:
-        raw_digest = _get_record_field(latest_load, "thresholds_digest")
-    digest_str = raw_digest.strip() if isinstance(raw_digest, str) else ""
-    digest_valid = bool(_OCSF_HEX64_RE.fullmatch(digest_str))
+    # Periodic re-attestation emits fresh GOVERNANCE_THRESHOLDS_LOADED events
+    # without changing the effective threshold configuration. Anchor decision
+    # verification at the start of the contiguous matching baseline epoch so a
+    # periodic refresh neither resets decisions_checked nor masks mid-epoch drift.
+    epoch_pos, epoch_load = ordered_loads[-1]
+    if digest_valid and region_valid and schema_valid and domains_valid:
+        baseline_signature = (
+            digest_str,
+            region_str,
+            schema_version,
+            tuple(domain_sections),
+        )
+        for prev_pos, prev_load in reversed(ordered_loads[:-1]):
+            (
+                prev_digest,
+                prev_d_ok,
+                prev_region,
+                prev_r_ok,
+                prev_schema,
+                prev_s_ok,
+                prev_domains,
+                prev_dom_ok,
+                _,
+            ) = _extract_cm6_load_metadata(prev_load, active_region)
+            if not (prev_d_ok and prev_r_ok and prev_s_ok and prev_dom_ok):
+                break
+            if (
+                prev_digest,
+                prev_region,
+                prev_schema,
+                tuple(prev_domains),
+            ) != baseline_signature:
+                break
+            epoch_pos, epoch_load = prev_pos, prev_load
 
-    raw_region = payload.get("region")
-    if raw_region is None:
-        raw_region = _get_record_field(latest_load, "region")
-    region_str = raw_region.strip().upper() if isinstance(raw_region, str) else ""
-    region_valid = bool(region_str) and region_str == active_region.upper()
-
-    raw_schema = payload.get("schema_version")
-    if raw_schema is None:
-        raw_schema = _get_record_field(latest_load, "schema_version")
-    ok_schema, parsed_schema = _coerce_optional_int(raw_schema)
-    schema_version = (
-        parsed_schema
-        if (ok_schema and parsed_schema is not None and parsed_schema >= 1)
-        else 0
-    )
-    schema_valid = schema_version >= 1
-
-    raw_domains = payload.get("domain_sections")
-    if raw_domains is None:
-        raw_domains = _get_record_field(latest_load, "domain_sections")
-    domains_valid = (
-        isinstance(raw_domains, list)
-        and len(raw_domains) > 0
-        and all(isinstance(d, str) and bool(d.strip()) for d in raw_domains)
-    )
-    domain_sections = [d.strip() for d in raw_domains] if domains_valid else []
-
-    load_ts = _parse_evidence_timestamp(latest_load)
-    raw_ts = payload.get("timestamp_utc") or _get_record_field(
-        latest_load, "timestamp_utc"
-    )
-    loaded_at_utc = (
-        raw_ts.strip()
-        if isinstance(raw_ts, str) and raw_ts.strip()
-        else (load_ts.isoformat() if load_ts is not None else None)
-    )
-
-    load_chain = str(latest_load.get("chain_id") or "").strip()
-    _, load_seq = _coerce_optional_int(latest_load.get("sequence"))
+    load_ts = _parse_evidence_timestamp(epoch_load)
+    load_chain = str(epoch_load.get("chain_id") or "").strip()
+    _, load_seq = _coerce_optional_int(epoch_load.get("sequence"))
 
     decisions_checked = 0
     digest_mismatches = 0
@@ -2786,7 +2856,7 @@ def evaluate_cm6_thresholds_records(
         elif load_ts is not None and dec_ts is not None:
             is_since = dec_ts >= load_ts
         else:
-            is_since = dec_pos > load_pos
+            is_since = dec_pos > epoch_pos
 
         if not is_since:
             continue
