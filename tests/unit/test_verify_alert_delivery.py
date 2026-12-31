@@ -362,7 +362,7 @@ class TestNonDestructiveSubscriptionInspection:
                 trip_started_epoch=now_epoch - 5.0,
             )
 
-        assert pulls[0] == 3
+        assert pulls[0] == 5
         assert res["monitoring_heartbeat_observed"] is True
         assert res["monitoring_incident_id"] == "0.ofc950vlgew1"
         assert res["freshest_bridge_heartbeat_epoch"] == pytest.approx(now_epoch)
@@ -684,7 +684,7 @@ class TestNonDestructiveSubscriptionInspection:
                 trip_started_epoch=now_epoch - 5.0,
             )
 
-        assert pulls[0] == 17
+        assert pulls[0] == 19
         assert res["freshest_bridge_heartbeat_epoch"] == pytest.approx(now_epoch)
         assert res["operational_messages_preserved"] == 600
         assert len(released) == 601
@@ -764,3 +764,85 @@ class TestNonDestructiveSubscriptionInspection:
         assert pulls[0] == 1
         assert res_time["operational_messages_preserved"] == 1
         assert len(released) == 1
+
+    def test_scan_tolerates_transient_empty_shards_and_duplicate_batches(
+        self,
+    ) -> None:
+        now_epoch = 1795404000.0
+        now_iso = datetime.fromtimestamp(now_epoch, tz=timezone.utc).isoformat()
+        op_msg = {
+            "ackId": "ack-op-1",
+            "message": {
+                "messageId": "msg-op-1",
+                "publishTime": now_iso,
+                "data": _b64_json(
+                    {"source": "compliance-bridge", "alert_type": "critical_failure"}
+                ),
+            },
+        }
+        dup_op_msg = {
+            "ackId": "ack-op-1-redelivery",
+            "message": {
+                "messageId": "msg-op-1",
+                "publishTime": now_iso,
+                "data": _b64_json(
+                    {"source": "compliance-bridge", "alert_type": "critical_failure"}
+                ),
+            },
+        }
+        tail_hb = {
+            "ackId": "ack-tail-hb",
+            "message": {
+                "messageId": "msg-tail-hb",
+                "publishTime": now_iso,
+                "data": _b64_json(
+                    {
+                        "source": "compliance-bridge",
+                        "alert_type": "heartbeat",
+                        "timestamp": now_iso,
+                    }
+                ),
+            },
+        }
+
+        pulls = [0]
+        released: list[str] = []
+
+        def _fake_http(
+            method: str,
+            url: str,
+            _token: str,
+            payload: Any = None,
+            timeout: float = 30.0,
+        ) -> dict[str, Any]:
+            if url.endswith(":pull"):
+                idx = pulls[0]
+                pulls[0] += 1
+                assert payload["maxMessages"] == 200
+                if idx == 0:
+                    return {"receivedMessages": [op_msg]}
+                if idx == 1:
+                    return {"receivedMessages": []}
+                if idx == 2:
+                    return {"receivedMessages": [dup_op_msg]}
+                if idx == 3:
+                    return {"receivedMessages": [tail_hb]}
+                return {"receivedMessages": []}
+            if url.endswith(":modifyAckDeadline"):
+                assert payload["ackDeadlineSeconds"] in (0, 120)
+                if payload["ackDeadlineSeconds"] == 0:
+                    released.extend(payload["ackIds"])
+                return {}
+            raise AssertionError(f"Unexpected URL {url}")
+
+        with patch.object(verifier, "_http_json", side_effect=_fake_http):
+            res = verifier.inspect_subscription_batch(
+                subscription_path=SUB_PATH,
+                token="tok",
+                trip_started_epoch=now_epoch - 5.0,
+            )
+
+        assert pulls[0] == 7
+        assert res["freshest_bridge_heartbeat_epoch"] == pytest.approx(now_epoch)
+        assert res["operational_messages_preserved"] == 1
+        assert set(released) == {"ack-op-1", "ack-op-1-redelivery", "ack-tail-hb"}
