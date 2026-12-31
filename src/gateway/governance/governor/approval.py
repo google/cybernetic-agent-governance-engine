@@ -58,7 +58,8 @@ The governor never opens a queue: the gateway binds ``covers`` and
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any
 
 
@@ -101,6 +102,9 @@ class PostHitlApproval:
     covers: Callable[[Mapping[str, Any]], bool]
     thread_id: str | None = None
     approved_holds: frozenset[tuple[str, str]] = frozenset()
+    dependency_slice: Mapping[str, Any] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
 
 
 __all__ = ["PostHitlApproval"]

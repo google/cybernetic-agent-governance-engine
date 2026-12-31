@@ -38,6 +38,7 @@ from typing import Any
 
 from src.gateway.governance.contracts import NarrowingResult, Violation, ViolationKind
 from src.gateway.governance.decisions import GovernanceDecision
+from src.gateway.governance.dependency_slice import ASSEMBLED_PREFIX, record_dependency
 from src.gateway.governance.narrower import NarrowerRegistry
 
 #: ``classification_reason`` values that accompany a DEFER decision.  The
@@ -198,6 +199,9 @@ class ClassificationEngine:
             if v.kind == ViolationKind.RELIANCE_INELIGIBLE
         ]
         if ineligible:
+            record_dependency(
+                f"{ASSEMBLED_PREFIX}classifier.defer_enabled", self._defer_enabled
+            )
             if not self._defer_enabled:
                 return ClassificationResult(
                     decision=GovernanceDecision.DENY,
@@ -231,6 +235,10 @@ class ClassificationEngine:
         all_narrowable = all(
             v.kind == ViolationKind.NARROWABLE for v in normalized_violations
         )
+        if all_narrowable:
+            record_dependency(
+                f"{ASSEMBLED_PREFIX}classifier.narrow_enabled", self._narrow_enabled
+            )
         if all_narrowable and self._narrow_enabled:
             result = self.propose_narrowing(
                 normalized_violations, action, context.params
@@ -251,7 +259,15 @@ class ClassificationEngine:
         deferrable_violations = [
             v for v in normalized_violations if v.kind == ViolationKind.DEFERRABLE
         ]
+        if deferrable_violations:
+            record_dependency(
+                f"{ASSEMBLED_PREFIX}classifier.defer_enabled", self._defer_enabled
+            )
         if deferrable_violations and self._defer_enabled:
+            record_dependency(
+                f"{ASSEMBLED_PREFIX}classifier.confidence_threshold",
+                self._confidence_threshold,
+            )
             if context.confidence < self._confidence_threshold:
                 return ClassificationResult(
                     decision=GovernanceDecision.DEFER,
@@ -314,6 +330,10 @@ class ClassificationEngine:
             "deferrable": False,
         }
         others = [v for v in context.violations if v.kind != ViolationKind.HITL]
+        if others:
+            record_dependency(
+                f"{ASSEMBLED_PREFIX}classifier.narrow_enabled", self._narrow_enabled
+            )
         if (
             self._narrow_enabled
             and others

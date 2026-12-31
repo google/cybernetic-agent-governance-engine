@@ -15,8 +15,9 @@
 import dataclasses
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, Protocol
 
 from opentelemetry import trace
@@ -27,6 +28,7 @@ from src.gateway.governance.contracts import (
     Violation,
     ViolationKind,
 )
+from src.gateway.governance.dependency_slice import capture_dependencies
 from src.gateway.governance.governor.reservation import ReservationScope
 from src.gateway.governance.warrant.reliance import RelianceRecord
 
@@ -196,6 +198,11 @@ class PipelineResult:
     # execution order (empty when no warranted norm governs the action). The
     # verdict's artefact carries them: seal evidence, DeferToken or receipt.
     reliance: tuple[RelianceRecord, ...] = ()
+    # Structural record of threshold / control / assembled config values
+    # consulted while evaluating this request.
+    dependency_slice: Mapping[str, Any] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
 
 
 class StageOutcome(StrEnum):
@@ -424,132 +431,133 @@ async def run_pipeline(
     _check_scope(profile, scope)
     span = trace.get_current_span()
 
-    claims, is_governed, read_only, mutating, plan = plan_pipeline(
-        stages, ctx, profile=profile
-    )
-    claim_failures = dict(claims.failures)
-    span.set_attribute("governance.governed", is_governed)
-
-    violations: list[Violation] = []
-    outcomes: list[tuple[str, str]] = []
-    infra_only_stages: set[str] = set()
-    tier_failures: list[GovernanceTierFailure] = []
-    committed_stages: list[str] = []
-    current_ctx = ctx
-
-    ftra_result: FtraBoundaryResult | None = None
-    opa_verdict: OpaVerdict | None = None
-    reliance: list[RelianceRecord] = []
-
-    async def run_stage(stage: Stage, stage_ctx: StageContext) -> StageOutput:
-        if id(stage) in claim_failures:
-            return StageOutput(violations=(claim_failures[id(stage)],))
-        return as_stage_output(await stage.run(stage_ctx))
-
-    async def commit_stage(
-        scope: ReservationScope, stage: Stage, stage_ctx: StageContext
-    ) -> list[Violation]:
-        if id(stage) in claim_failures:
-            return [claim_failures[id(stage)]]
-        return await scope.commit(stage, stage_ctx)
-
-    # b. Read-only stages
-    answered: list[Violation] = []
-    for stage in read_only:
-        output = await run_stage(stage, current_ctx)
-        # POST_HITL: a hold the approval was given against is answered here,
-        # before phase2_mode decides; every other finding stands.
-        stage_violations: list[Violation] = []
-        for v in output.violations:
-            if answered_by_approval(current_ctx, v):
-                answered.append(v)
-            else:
-                stage_violations.append(v)
-
-        # Per-request facts come back in the StageOutput, never off the
-        # (shared) stage instance.
-        if output.opa_verdict is not None:
-            opa_verdict = output.opa_verdict
-            current_ctx = dataclasses.replace(current_ctx, opa_verdict=opa_verdict)
-        if output.ftra is not None:
-            ftra_result = output.ftra
-        reliance.extend(output.reliance)
-        outcomes.append((stage.name, _outcome(stage_violations)))
-        if stage_violations and all(
-            v.kind == ViolationKind.INFRASTRUCTURE for v in stage_violations
-        ):
-            infra_only_stages.add(stage.name)
-
-        if stage_violations:
-            violations.extend(stage_violations)
-
-        blocking_violations = [
-            v
-            for v in stage_violations
-            if v.kind in (ViolationKind.HARD, ViolationKind.INFRASTRUCTURE)
-        ]
-        if blocking_violations:
-            # Stop at the first HARD or INFRASTRUCTURE violation
-            break
-
-    if answered:
-        # Observable, though no longer a finding: which holds the approval
-        # being redeemed answered.
-        span.set_attribute(
-            "governance.approval_answered_holds",
-            [f"{v.tier}/{v.code}" for v in answered],
+    with capture_dependencies() as dependency_slice:
+        claims, is_governed, read_only, mutating, plan = plan_pipeline(
+            stages, ctx, profile=profile
         )
+        claim_failures = dict(claims.failures)
+        span.set_attribute("governance.governed", is_governed)
 
-    # c. Phase 2, gated on the kinds phase 1 reported (phase2_mode).
-    mode = phase2_mode(profile, (v.kind for v in violations))
-    span.set_attribute("governance.phase2_mode", mode.value)
-    barrier_preview: BarrierPreview | None = None
-    barrier_outcome: BarrierPreview | None = None
-    preview_violations: list[Violation] = []
+        violations: list[Violation] = []
+        outcomes: list[tuple[str, str]] = []
+        infra_only_stages: set[str] = set()
+        tier_failures: list[GovernanceTierFailure] = []
+        committed_stages: list[str] = []
+        current_ctx = ctx
 
-    if mode == Phase2Mode.PREVIEW:
-        # Nothing is committed (DRY_RUN, or a request that cannot be sealed
-        # now), so nothing to roll back.  ``scope`` stays untouched: a run_sealed
-        # caller sees no commits and refuses the seal on the violations.
-        (
-            preview_violations,
-            preview_failures,
-            preview_outcomes,
-            preview_infra_only,
-        ) = await _preview_mutating(mutating, current_ctx, claim_failures)
-        outcomes.extend(preview_outcomes)
-        infra_only_stages.update(preview_infra_only)
-        violations.extend(preview_violations)
-        tier_failures.extend(preview_failures)
-        if mutating:
-            barrier_preview = (
-                BarrierPreview.FAIL if preview_violations else BarrierPreview.PASS
-            )
-            barrier_outcome = barrier_preview
-            span.set_attribute("governance.barrier_preview", barrier_preview.value)
-    elif mode == Phase2Mode.COMMIT:
-        # Commit mutating stages in order.  The scope records every receipt
-        # (even one returned alongside violations) and, if this coroutine
-        # is cancelled, undoes them on exit.
-        if scope is None:  # unreachable after _check_scope; never commit unowned
-            raise ValueError(f"profile {profile} requires a ReservationScope")
-        if mutating:
-            barrier_outcome = BarrierPreview.PASS
-        for stage in mutating:
-            stage_violations = await commit_stage(scope, stage, current_ctx)
+        ftra_result: FtraBoundaryResult | None = None
+        opa_verdict: OpaVerdict | None = None
+        reliance: list[RelianceRecord] = []
+
+        async def run_stage(stage: Stage, stage_ctx: StageContext) -> StageOutput:
+            if id(stage) in claim_failures:
+                return StageOutput(violations=(claim_failures[id(stage)],))
+            return as_stage_output(await stage.run(stage_ctx))
+
+        async def commit_stage(
+            scope: ReservationScope, stage: Stage, stage_ctx: StageContext
+        ) -> list[Violation]:
+            if id(stage) in claim_failures:
+                return [claim_failures[id(stage)]]
+            return await scope.commit(stage, stage_ctx)
+
+        # b. Read-only stages
+        answered: list[Violation] = []
+        for stage in read_only:
+            output = await run_stage(stage, current_ctx)
+            # POST_HITL: a hold the approval was given against is answered here,
+            # before phase2_mode decides; every other finding stands.
+            stage_violations: list[Violation] = []
+            for v in output.violations:
+                if answered_by_approval(current_ctx, v):
+                    answered.append(v)
+                else:
+                    stage_violations.append(v)
+
+            # Per-request facts come back in the StageOutput, never off the
+            # (shared) stage instance.
+            if output.opa_verdict is not None:
+                opa_verdict = output.opa_verdict
+                current_ctx = dataclasses.replace(current_ctx, opa_verdict=opa_verdict)
+            if output.ftra is not None:
+                ftra_result = output.ftra
+            reliance.extend(output.reliance)
             outcomes.append((stage.name, _outcome(stage_violations)))
             if stage_violations and all(
                 v.kind == ViolationKind.INFRASTRUCTURE for v in stage_violations
             ):
                 infra_only_stages.add(stage.name)
+
             if stage_violations:
-                barrier_outcome = BarrierPreview.FAIL
                 violations.extend(stage_violations)
-                # e. A CBF/domain commit is a violation whenever it reports not committed
-                tier_failures.append(_tier_failure(stage, stage_violations))
-                violations.extend(await scope.rollback())
+
+            blocking_violations = [
+                v
+                for v in stage_violations
+                if v.kind in (ViolationKind.HARD, ViolationKind.INFRASTRUCTURE)
+            ]
+            if blocking_violations:
+                # Stop at the first HARD or INFRASTRUCTURE violation
                 break
-            committed_stages.append(stage.name)
+
+        if answered:
+            # Observable, though no longer a finding: which holds the approval
+            # being redeemed answered.
+            span.set_attribute(
+                "governance.approval_answered_holds",
+                [f"{v.tier}/{v.code}" for v in answered],
+            )
+
+        # c. Phase 2, gated on the kinds phase 1 reported (phase2_mode).
+        mode = phase2_mode(profile, (v.kind for v in violations))
+        span.set_attribute("governance.phase2_mode", mode.value)
+        barrier_preview: BarrierPreview | None = None
+        barrier_outcome: BarrierPreview | None = None
+        preview_violations: list[Violation] = []
+
+        if mode == Phase2Mode.PREVIEW:
+            # Nothing is committed (DRY_RUN, or a request that cannot be sealed
+            # now), so nothing to roll back.  ``scope`` stays untouched: a run_sealed
+            # caller sees no commits and refuses the seal on the violations.
+            (
+                preview_violations,
+                preview_failures,
+                preview_outcomes,
+                preview_infra_only,
+            ) = await _preview_mutating(mutating, current_ctx, claim_failures)
+            outcomes.extend(preview_outcomes)
+            infra_only_stages.update(preview_infra_only)
+            violations.extend(preview_violations)
+            tier_failures.extend(preview_failures)
+            if mutating:
+                barrier_preview = (
+                    BarrierPreview.FAIL if preview_violations else BarrierPreview.PASS
+                )
+                barrier_outcome = barrier_preview
+                span.set_attribute("governance.barrier_preview", barrier_preview.value)
+        elif mode == Phase2Mode.COMMIT:
+            # Commit mutating stages in order.  The scope records every receipt
+            # (even one returned alongside violations) and, if this coroutine
+            # is cancelled, undoes them on exit.
+            if scope is None:  # unreachable after _check_scope; never commit unowned
+                raise ValueError(f"profile {profile} requires a ReservationScope")
+            if mutating:
+                barrier_outcome = BarrierPreview.PASS
+            for stage in mutating:
+                stage_violations = await commit_stage(scope, stage, current_ctx)
+                outcomes.append((stage.name, _outcome(stage_violations)))
+                if stage_violations and all(
+                    v.kind == ViolationKind.INFRASTRUCTURE for v in stage_violations
+                ):
+                    infra_only_stages.add(stage.name)
+                if stage_violations:
+                    barrier_outcome = BarrierPreview.FAIL
+                    violations.extend(stage_violations)
+                    # e. A CBF/domain commit is a violation whenever it reports not committed
+                    tier_failures.append(_tier_failure(stage, stage_violations))
+                    violations.extend(await scope.rollback())
+                    break
+                committed_stages.append(stage.name)
 
     return PipelineResult(
         violations=tuple(violations),
@@ -566,6 +574,7 @@ async def run_pipeline(
         infra_only_stages=frozenset(infra_only_stages),
         governed=is_governed,
         reliance=tuple(reliance),
+        dependency_slice=MappingProxyType(dict(dependency_slice)),
     )
 
 

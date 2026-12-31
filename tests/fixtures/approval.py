@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any
 
 from src.gateway.governance.governor.approval import PostHitlApproval
@@ -52,6 +53,7 @@ def granted_approval(
     thread_id: str | None = None,
     counter: SpendCounter | None = None,
     approved_holds: frozenset[tuple[str, str]] = frozenset(),
+    dependency_slice: Mapping[str, Any] = MappingProxyType({}),
     covers: Callable[[Mapping[str, Any]], bool] | None = None,
 ) -> PostHitlApproval:
     """An unspent approval given against ``barrier_preview`` and ``approved_holds``.
@@ -81,6 +83,7 @@ def granted_approval(
         covers=_covers,
         thread_id=thread_id,
         approved_holds=approved_holds,
+        dependency_slice=dependency_slice,
     )
 
 

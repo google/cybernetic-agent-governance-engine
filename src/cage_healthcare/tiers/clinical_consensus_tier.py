@@ -21,6 +21,7 @@ from src.cage_healthcare.constants import (
 )
 from src.gateway.governance import consensus as _cs
 from src.gateway.governance import contracts as _ct
+from src.gateway.governance.dependency_slice import resolve_assembled_from
 
 _CRITICS_PATH = Path(__file__).resolve().parent.parent / "config" / "critics.yaml"
 _REJ = "CLINICAL_CONSENSUS_REJECTED"
@@ -33,7 +34,11 @@ def load_healthcare_critics(path: Path = _CRITICS_PATH) -> tuple[_ct.CriticSpec,
 def build_healthcare_consensus_contribution() -> _ct.ConsensusContribution:
     ext = _cs.extract_field_magnitude("dose_mg")
     return _ct.ConsensusContribution(
-        load_healthcare_critics(), 100.0, ext, HIGH_STAKES_CLINICAL_ACTIONS
+        load_healthcare_critics(),
+        100.0,
+        ext,
+        HIGH_STAKES_CLINICAL_ACTIONS,
+        threshold_key="domains.healthcare.consensus.threshold",
     )
 
 
@@ -82,3 +87,7 @@ class ClinicalConsensusTier(_ct.ReadOnlyTier):
             return self._reject(r, infra, c)
         k = _ct.ViolationKind.HITL if s == "ESCALATE" else _ct.ViolationKind.HARD
         return self._reject(r, k=k, c=_cs.consensus_violation_code(res, _REJ))
+
+    def resolve_assembled_dependency(self, subkey: str) -> Any:
+        """Delegate assembled threshold reads to the wrapped consensus engine."""
+        return resolve_assembled_from(self.consensus_engine, subkey)
