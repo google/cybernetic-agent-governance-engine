@@ -54,6 +54,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 POAM_ID = PILLOW_POAM_ID
 SUPPRESSION_WORKFLOWS: tuple[str, ...] = (
     ".github/workflows/dependency-review.yml",
+    ".github/workflows/security-scan-nightly.yml",
     ".github/workflows/security-scan.yml",
 )
 NO_PIL_SCAN_DIRS: tuple[str, ...] = ("src", "scripts", "deployment", "packages")

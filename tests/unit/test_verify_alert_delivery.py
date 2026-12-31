@@ -611,3 +611,156 @@ class TestNonDestructiveSubscriptionInspection:
             ]
         )
         assert args.expect_main_check_violation_sha == "5ebee1ed"
+
+    def test_default_max_batches_reaches_heartbeat_beyond_500_backlog_messages(
+        self,
+    ) -> None:
+        now_epoch = 1795402000.0
+        now_iso = datetime.fromtimestamp(now_epoch, tz=timezone.utc).isoformat()
+
+        def _backlog_batch(batch_idx: int) -> list[dict[str, Any]]:
+            return [
+                {
+                    "ackId": f"ack-op-{batch_idx}-{i}",
+                    "message": {
+                        "messageId": f"msg-op-{batch_idx}-{i}",
+                        "publishTime": now_iso,
+                        "data": _b64_json(
+                            {
+                                "source": "compliance_bridge",
+                                "alert_type": "critical_failure",
+                                "audit_id": f"lula-audit-deadman-{batch_idx}-{i}",
+                            }
+                        ),
+                    },
+                }
+                for i in range(40)
+            ]
+
+        tail_batch = [
+            {
+                "ackId": "ack-deep-tail-hb",
+                "message": {
+                    "messageId": "msg-deep-tail-hb",
+                    "publishTime": now_iso,
+                    "data": _b64_json(
+                        {
+                            "source": "compliance-bridge",
+                            "alert_type": "heartbeat",
+                            "timestamp": now_iso,
+                        }
+                    ),
+                },
+            }
+        ]
+        pulls = [0]
+        released: list[str] = []
+
+        def _fake_http(
+            method: str,
+            url: str,
+            _token: str,
+            payload: Any = None,
+            timeout: float = 30.0,
+        ) -> dict[str, Any]:
+            if url.endswith(":pull"):
+                idx = pulls[0]
+                pulls[0] += 1
+                if idx < 15:
+                    return {"receivedMessages": _backlog_batch(idx)}
+                if idx == 15:
+                    return {"receivedMessages": tail_batch}
+                return {"receivedMessages": []}
+            if url.endswith(":modifyAckDeadline"):
+                if payload["ackDeadlineSeconds"] == 0:
+                    released.extend(payload["ackIds"])
+                return {}
+            raise AssertionError(f"Unexpected URL {url}")
+
+        with patch.object(verifier, "_http_json", side_effect=_fake_http):
+            res = verifier.inspect_subscription_batch(
+                subscription_path=SUB_PATH,
+                token="tok",
+                trip_started_epoch=now_epoch - 5.0,
+            )
+
+        assert pulls[0] == 17
+        assert res["freshest_bridge_heartbeat_epoch"] == pytest.approx(now_epoch)
+        assert res["operational_messages_preserved"] == 600
+        assert len(released) == 601
+
+    def test_scan_terminates_cleanly_at_max_batches_and_wall_time_budget(
+        self,
+    ) -> None:
+        now_epoch = 1795403000.0
+        now_iso = datetime.fromtimestamp(now_epoch, tz=timezone.utc).isoformat()
+        counter = [0]
+
+        def _make_one() -> list[dict[str, Any]]:
+            idx = counter[0]
+            counter[0] += 1
+            return [
+                {
+                    "ackId": f"ack-cap-{idx}",
+                    "message": {
+                        "messageId": f"msg-cap-{idx}",
+                        "publishTime": now_iso,
+                        "data": _b64_json({"source": "other", "seq": idx}),
+                    },
+                }
+            ]
+
+        pulls = [0]
+        released: list[str] = []
+
+        def _fake_http(
+            method: str,
+            url: str,
+            _token: str,
+            payload: Any = None,
+            timeout: float = 30.0,
+        ) -> dict[str, Any]:
+            if url.endswith(":pull"):
+                pulls[0] += 1
+                return {"receivedMessages": _make_one()}
+            if url.endswith(":modifyAckDeadline"):
+                if payload["ackDeadlineSeconds"] == 0:
+                    released.extend(payload["ackIds"])
+                return {}
+            raise AssertionError(f"Unexpected URL {url}")
+
+        with patch.object(verifier, "_http_json", side_effect=_fake_http):
+            res_batches = verifier.inspect_subscription_batch(
+                subscription_path=SUB_PATH,
+                token="tok",
+                trip_started_epoch=now_epoch - 5.0,
+                max_batches=4,
+            )
+        assert pulls[0] == 4
+        assert res_batches["operational_messages_preserved"] == 4
+        assert len(released) == 4
+
+        pulls[0] = 0
+        released.clear()
+        ticks = iter([100.0, 140.0])
+
+        def _monotonic() -> float:
+            try:
+                return next(ticks)
+            except StopIteration:
+                return 140.0
+
+        with (
+            patch.object(verifier, "_http_json", side_effect=_fake_http),
+            patch.object(verifier.time, "monotonic", side_effect=_monotonic),
+        ):
+            res_time = verifier.inspect_subscription_batch(
+                subscription_path=SUB_PATH,
+                token="tok",
+                trip_started_epoch=now_epoch - 5.0,
+                max_batches=100,
+                max_scan_seconds=35.0,
+            )
+        assert pulls[0] == 1
+        assert res_time["operational_messages_preserved"] == 1
+        assert len(released) == 1

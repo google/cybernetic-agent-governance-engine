@@ -34,8 +34,6 @@ on:
       # feature branch no longer double-triggers this workflow.
       - main
   pull_request:
-  schedule:
-    - cron: "0 2 * * *"
   workflow_dispatch:
 
 # Least-privilege default. `security-events: write` is NOT granted here — only
@@ -225,7 +223,6 @@ jobs:
   # ---------------------------------------------------------------------------
   rego-policy-lint:
     name: "OPA Rego Policy Lint and Test (Universal — NIST CM-6/SI-7 reporting: US_FED only)"
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -444,7 +441,7 @@ jobs:
 
       # `uv lock --check` does not report yanked releases, and a release yanked
       # after it was locked stays pinned until upgraded (scs 3.3.0 sat in the
-      # lock that way). The daily schedule catches yanks that happen later.
+      # lock that way). Scheduled daily yank rescans run in security-scan-nightly.yml.
       - name: Refuse yanked releases in uv.lock and packages/cage-client/uv.lock
         run: |
           python scripts/check_locked_yanks.py uv.lock
@@ -515,7 +512,6 @@ jobs:
   # ---------------------------------------------------------------------------
   secret-scan:
     name: "Secret Scanning (Gitleaks)"
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -556,7 +552,6 @@ jobs:
   # ---------------------------------------------------------------------------
   semgrep-scan:
     name: "Semgrep Static Analysis (Universal)"
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -583,7 +578,6 @@ jobs:
 
   bandit-sast-scan:
     name: "Bandit SAST Scan (Universal)"
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     permissions:
       contents: read
