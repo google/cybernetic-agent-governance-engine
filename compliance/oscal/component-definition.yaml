@@ -4,7 +4,7 @@ component-definition:
     title: Cybernetic Governance Engine — ISO 42001 AIMS Component Definition
     version: 1.0.0
     oscal-version: 1.0.4
-    last-modified: '2026-12-17T20:44:00Z'
+    last-modified: '2026-12-31T00:31:59Z'
     remarks: 'This component definition maps technical enforcement components to ISO/IEC
       42001:2023 Annex A controls. Each implemented requirement links to a Lula validation
       manifest for automated continuous compliance.
@@ -632,9 +632,9 @@ component-definition:
     - name: control-structure-input
       value: config/stpa/
     - name: last-compiled
-      value: '2026-12-17T20:44:00Z'
+      value: '2026-12-31T00:31:59Z'
     - name: uca-count
-      value: '12'
+      value: '16'
     control-implementations:
     - uuid: e8af3bcf-e4be-500d-9fcd-b6c97ff54075
       source: https://www.iso.org/standard/81230.html
@@ -643,10 +643,11 @@ component-definition:
       - uuid: b4b1fc60-fc34-5b38-936b-b9a604414d32
         control-id: A.8.4
         description: 'STPA compiler maps A.8.4 (AI System Operation — Runtime operational
-          controls) to UCAs UCA-1, UCA-12, UCA-13, UCA-2, UCA-4, UCA-5, UCA-6, UCA-8,
-          UCA-9, compiled from config/stpa/ and the domain control structures. Server-bound
-          enforcing UCAs: UCA-1, UCA-13, UCA-2, UCA-5, UCA-6; advisory UCAs (not server-bound):
-          UCA-12, UCA-4, UCA-8, UCA-9.'
+          controls) to UCAs UCA-1, UCA-12, UCA-13, UCA-14, UCA-15, UCA-16, UCA-17,
+          UCA-2, UCA-4, UCA-5, UCA-6, UCA-8, UCA-9, compiled from config/stpa/ and
+          the domain control structures. Server-bound enforcing UCAs: UCA-1, UCA-13,
+          UCA-14, UCA-15, UCA-16, UCA-17, UCA-2, UCA-5, UCA-6; advisory UCAs (not
+          server-bound): UCA-12, UCA-4, UCA-8, UCA-9.'
         props:
         - name: implementation-status
           value: partial
@@ -655,9 +656,9 @@ component-definition:
       - uuid: 21d2bbf1-e107-5d89-ae92-fb4840d9a603
         control-id: A.9.4
         description: 'STPA compiler maps A.9.4 (Monitoring and measurement — Live
-          telemetry validation) to UCAs UCA-10, compiled from config/stpa/ and the
-          domain control structures. Server-bound enforcing UCAs: none; advisory UCAs
-          (not server-bound): UCA-10.'
+          telemetry validation) to UCAs UCA-10, UCA-17, compiled from config/stpa/
+          and the domain control structures. Server-bound enforcing UCAs: UCA-17;
+          advisory UCAs (not server-bound): UCA-10.'
         props:
         - name: implementation-status
           value: partial
@@ -713,7 +714,7 @@ component-definition:
     - name: source-file
       value: src/gateway/governance/governor/stages/ftra.py
     - name: last-compiled
-      value: '2026-12-17T20:44:00Z'
+      value: '2026-12-31T00:31:59Z'
     control-implementations:
     - uuid: 2920fcd8-26d2-5569-a8ca-63c06b87913f
       source: https://csrc.nist.gov/projects/cprt/api/cprt/framework/version/SP_800_53_5_1_1/home

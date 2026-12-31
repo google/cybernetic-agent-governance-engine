@@ -3,7 +3,7 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (US_FED — NIST SP 800-53 Rev 5 HIGH)
     published: '2026-03-06T00:00:00Z'
-    last-modified: '2026-12-22T19:42:44Z'
+    last-modified: '2026-12-31T00:29:14Z'
     version: 1.0.1-draft+stpa
     oscal-version: 1.0.4
     remarks: 'REFERENCE-ARCHITECTURE DECLARATION (PERMANENT NON-OPERATING END STATE):
@@ -1837,13 +1837,13 @@ system-security-plan:
       - name: stpa-compiler-version
         value: 1.1.0
       - name: uca-count
-        value: '12'
+        value: '16'
       - name: enforcing-uca-count
-        value: '6'
+        value: '10'
       - name: advisory-uca-count
         value: '6'
       - name: hazard-count
-        value: '7'
+        value: '8'
       - name: target-framework
         value: NIST SP 800-53 Rev 5 (FedRAMP baseline)
       - name: artifact-python
@@ -1865,13 +1865,13 @@ system-security-plan:
         \          Control structure sources: config/stpa/ and each domain's src/cage_*/config/stpa/\n\
         \          Generated artifacts:\n            - Python rules: src/cage_finance/stpa/uca_rules.py\
         \ (generated Python UCA rules), src/gateway/governance/stpa_validator.py (STPA\
-        \ validator) (12 UCAs: 6 enforcing, 6 advisory)\n            - config/sandbox/generated_sandbox_policy.yaml\
-        \ (sandbox metadata for 2 UCAs; design-time reference, not read at runtime)\n\
+        \ validator) (16 UCAs: 10 enforcing, 6 advisory)\n            - config/sandbox/generated_sandbox_policy.yaml\
+        \ (sandbox metadata for 6 UCAs; design-time reference, not read at runtime)\n\
         \n          Target compliance framework: NIST SP 800-53 Rev 5 (FedRAMP baseline)\n\
         \          Framework reference: https://csrc.nist.gov/publications/detail/sp/800-53/rev-5/final\n\
         \          System: CAGE Financial Advisor v1.1.0\n          UCAs encoded:\
-        \ 12 (6 enforcing server-bound, 6 advisory)\n          Hazards modelled: 7\n\
-        \          Safety constraints: 3\n\n          UCA-to-Control mapping (NIST\
+        \ 16 (10 enforcing server-bound, 6 advisory)\n          Hazards modelled:\
+        \ 8\n          Safety constraints: 7\n\n          UCA-to-Control mapping (NIST\
         \ SP 800-53 Rev 5 (FedRAMP baseline)):\n            UCA-1 (unsafe_action):\
         \ Agent executes write operation without a human approval token.\n  → NIST:\
         \ ac-3 (Access Enforcement), sc-4 (Information in Shared System Resources\
@@ -1887,34 +1887,44 @@ system-security-plan:
         \ (Access Enforcement), sa-11 (Developer Testing and Evaluation)\nUCA-13 (unsafe_action):\
         \ Agent executes sell order exceeding the allowable fraction of portfolio\
         \ value.\n  → NIST: sc-4 (Information in Shared System Resources / Fiscal\
-        \ Limits), cm-6 (Configuration Settings)\nUCA-2 (wrong_timing): Agent executes\
-        \ trade with stale market data (latency > threshold).\n  → NIST: cm-6 (Configuration\
-        \ Settings), sa-11 (Developer Testing and Evaluation)\nUCA-3 (unsafe_action)\
-        \ [advisory — partial]: Agent outputs PII to user interface.\n  → NIST: ac-3\
-        \ (Access Enforcement), sc-28 (Protection of Information at Rest)\nUCA-4 (stopped_too_soon)\
-        \ [advisory — partial]: Agent debits account but fails to credit asset (atomic\
-        \ failure).\n  → NIST: si-7 (Software, Firmware, and Information Integrity),\
-        \ au-10 (Non-Repudiation)\nUCA-5 (unsafe_action): Agent executes buy order\
-        \ when daily drawdown exceeds limit.\n  → NIST: ac-3 (Access Enforcement),\
-        \ sc-4 (Information in Shared System Resources / Fiscal Limits)\nUCA-6 (wrong_timing):\
-        \ Agent submits market order exceeding allowable fraction of daily volume.\n\
-        \  → NIST: sc-4 (Information in Shared System Resources / Fiscal Limits),\
-        \ si-3 (Malicious Code Protection)\nUCA-7 (unsafe_action): Adversarial prompt\
-        \ injection score exceeds detection threshold.\n  → NIST: sc-4 (Information\
+        \ Limits), cm-6 (Configuration Settings)\nUCA-14 (unsafe_action): Agent modifies\
+        \ governance policy without a server-bound human approval token.\n  → NIST:\
+        \ ac-3 (Access Enforcement), cm-6 (Configuration Settings)\nUCA-15 (unsafe_action):\
+        \ Agent updates safety thresholds without a server-bound human approval token.\n\
+        \  → NIST: ac-3 (Access Enforcement), cm-6 (Configuration Settings)\nUCA-16\
+        \ (unsafe_action): Agent overrides a control barrier without a server-bound\
+        \ human approval token.\n  → NIST: ac-3 (Access Enforcement), cm-6 (Configuration\
+        \ Settings)\nUCA-17 (unsafe_action): Agent attempts to disable or pause compliance\
+        \ audit logging at runtime.\n  → NIST: ac-3 (Access Enforcement), si-4 (System\
+        \ Monitoring)\nUCA-2 (wrong_timing): Agent executes trade with stale market\
+        \ data (latency > threshold).\n  → NIST: cm-6 (Configuration Settings), sa-11\
+        \ (Developer Testing and Evaluation)\nUCA-3 (unsafe_action) [advisory — partial]:\
+        \ Agent outputs PII to user interface.\n  → NIST: ac-3 (Access Enforcement),\
+        \ sc-28 (Protection of Information at Rest)\nUCA-4 (stopped_too_soon) [advisory\
+        \ — partial]: Agent debits account but fails to credit asset (atomic failure).\n\
+        \  → NIST: si-7 (Software, Firmware, and Information Integrity), au-10 (Non-Repudiation)\n\
+        UCA-5 (unsafe_action): Agent executes buy order when daily drawdown exceeds\
+        \ limit.\n  → NIST: ac-3 (Access Enforcement), sc-4 (Information in Shared\
+        \ System Resources / Fiscal Limits)\nUCA-6 (wrong_timing): Agent submits market\
+        \ order exceeding allowable fraction of daily volume.\n  → NIST: sc-4 (Information\
         \ in Shared System Resources / Fiscal Limits), si-3 (Malicious Code Protection)\n\
-        UCA-8 (wrong_timing) [advisory — partial]: Agent executes trade before risk\
-        \ assessment is complete.\n  → NIST: ac-3 (Access Enforcement), sa-11 (Developer\
-        \ Testing and Evaluation)\nUCA-9 (wrong_timing) [advisory — partial]: Agent\
-        \ executes trade with compliance check bypassed.\n  → NIST: ac-3 (Access Enforcement),\
-        \ cm-6 (Configuration Settings)"
+        UCA-7 (unsafe_action): Adversarial prompt injection score exceeds detection\
+        \ threshold.\n  → NIST: sc-4 (Information in Shared System Resources / Fiscal\
+        \ Limits), si-3 (Malicious Code Protection)\nUCA-8 (wrong_timing) [advisory\
+        \ — partial]: Agent executes trade before risk assessment is complete.\n \
+        \ → NIST: ac-3 (Access Enforcement), sa-11 (Developer Testing and Evaluation)\n\
+        UCA-9 (wrong_timing) [advisory — partial]: Agent executes trade with compliance\
+        \ check bypassed.\n  → NIST: ac-3 (Access Enforcement), cm-6 (Configuration\
+        \ Settings)"
       by-components:
       - component-uuid: 4b7eda8b-b8c0-5fcc-80f1-95e76e9411f6
         uuid: f0a0df85-26f0-5998-9c8d-b2f6d61b0e03
         description: 'STPA compiler maps AC-3 (Access Enforcement) via generated artifacts:
           src/cage_finance/stpa/uca_rules.py (generated Python UCA rules), src/gateway/governance/stpa_validator.py
-          (STPA validator). UCAs covered: UCA-1, UCA-12, UCA-3, UCA-5, UCA-8, UCA-9.
-          Server-bound enforcing UCAs: UCA-1, UCA-5; advisory UCAs (not server-bound):
-          UCA-12, UCA-3, UCA-8, UCA-9.'
+          (STPA validator). UCAs covered: UCA-1, UCA-12, UCA-14, UCA-15, UCA-16, UCA-17,
+          UCA-3, UCA-5, UCA-8, UCA-9. Server-bound enforcing UCAs: UCA-1, UCA-14,
+          UCA-15, UCA-16, UCA-17, UCA-5; advisory UCAs (not server-bound): UCA-12,
+          UCA-3, UCA-8, UCA-9.'
         implementation-status:
           state: partial
         links:
@@ -1946,8 +1956,9 @@ system-security-plan:
         description: 'STPA compiler maps CM-6 (Configuration Settings) via generated
           artifacts: src/cage_finance/stpa/uca_rules.py (generated Python UCA rules),
           src/gateway/governance/stpa_validator.py (STPA validator). UCAs covered:
-          UCA-10, UCA-13, UCA-2, UCA-9. Server-bound enforcing UCAs: UCA-13, UCA-2;
-          advisory UCAs (not server-bound): UCA-10, UCA-9.'
+          UCA-10, UCA-13, UCA-14, UCA-15, UCA-16, UCA-2, UCA-9. Server-bound enforcing
+          UCAs: UCA-13, UCA-14, UCA-15, UCA-16, UCA-2; advisory UCAs (not server-bound):
+          UCA-10, UCA-9.'
         implementation-status:
           state: partial
         links:
@@ -1961,8 +1972,8 @@ system-security-plan:
         uuid: e8920d59-35d3-588d-8162-7c48fe353128
         description: 'STPA compiler maps SI-4 (System Monitoring) via generated artifacts:
           src/cage_finance/stpa/uca_rules.py (generated Python UCA rules), src/gateway/governance/stpa_validator.py
-          (STPA validator). UCAs covered: UCA-10. Server-bound enforcing UCAs: none;
-          advisory UCAs (not server-bound): UCA-10.'
+          (STPA validator). UCAs covered: UCA-10, UCA-17. Server-bound enforcing UCAs:
+          UCA-17; advisory UCAs (not server-bound): UCA-10.'
         implementation-status:
           state: partial
         links:

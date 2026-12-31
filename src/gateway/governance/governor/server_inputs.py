@@ -70,6 +70,7 @@ KERNEL_SERVER_INPUT_KEYS: frozenset[str] = frozenset(
     {
         "actor",
         "approval_token",
+        "audit_disable_authorized",
         "claimed_authorization_present",
         "semantic_score",
         "prompt_injection_verified",
@@ -79,7 +80,14 @@ KERNEL_SERVER_INPUT_KEYS: frozenset[str] = frozenset(
 
 #: Core STPA actions whose server-bound parameters are resolved by the kernel.
 KERNEL_SERVER_INPUT_ACTIONS: frozenset[str] = frozenset(
-    {"write_db", "prompt_injection_check"}
+    {
+        "write_db",
+        "prompt_injection_check",
+        "modify_governance_policy",
+        "update_safety_thresholds",
+        "disable_audit_logging",
+        "override_control_barrier",
+    }
 )
 
 _INJECTION_DETECTED_SCORE: float = 1.0
@@ -250,10 +258,29 @@ class PromptInjectionInputResolver:
         }
 
 
+class AuditDisableDenyResolver:
+    """Kernel resolver for ``disable_audit_logging``'s ``audit_disable_authorized`` (UCA-17).
+
+    Disabling compliance audit logging at runtime is unconditionally denied;
+    caller-supplied values are stripped and ``audit_disable_authorized`` is
+    always resolved to ``False``.
+    """
+
+    owned_keys: frozenset[str] = frozenset({"audit_disable_authorized"})
+
+    async def resolve(self, params: Mapping[str, Any]) -> Mapping[str, Any]:
+        del params
+        return {"audit_disable_authorized": False}
+
+
 _DEFAULT_KERNEL_RESOLVERS: Mapping[str, ServerInputResolver] = MappingProxyType(
     {
         "write_db": WriteDbApprovalInputResolver(),
         "prompt_injection_check": PromptInjectionInputResolver(),
+        "modify_governance_policy": WriteDbApprovalInputResolver(),
+        "update_safety_thresholds": WriteDbApprovalInputResolver(),
+        "disable_audit_logging": AuditDisableDenyResolver(),
+        "override_control_barrier": WriteDbApprovalInputResolver(),
     }
 )
 
@@ -263,6 +290,10 @@ def kernel_server_inputs() -> dict[str, ServerInputResolver]:
     return {
         "write_db": WriteDbApprovalInputResolver(),
         "prompt_injection_check": PromptInjectionInputResolver(),
+        "modify_governance_policy": WriteDbApprovalInputResolver(),
+        "update_safety_thresholds": WriteDbApprovalInputResolver(),
+        "disable_audit_logging": AuditDisableDenyResolver(),
+        "override_control_barrier": WriteDbApprovalInputResolver(),
     }
 
 
@@ -377,6 +408,7 @@ __all__ = [
     "KERNEL_SERVER_INPUT_KEYS",
     "RESOLVE_TIMEOUT_S",
     "SERVER_INPUT_INFRA_ERRORS_KEY",
+    "AuditDisableDenyResolver",
     "PromptInjectionInputResolver",
     "WriteDbApprovalInputResolver",
     "bind_server_inputs",

@@ -1245,8 +1245,74 @@ class TestEnforcingUcasReadServerBoundParams:
         cs = _load_full_cs()
         enforcing_ids = {u.id for u in cs.unsafe_control_actions if not u.advisory}
         advisory_ids = {u.id for u in cs.unsafe_control_actions if u.advisory}
-        assert {"UCA-1", "UCA-2", "UCA-5", "UCA-6", "UCA-7", "UCA-13"} <= enforcing_ids
+        assert {
+            "UCA-1",
+            "UCA-2",
+            "UCA-5",
+            "UCA-6",
+            "UCA-7",
+            "UCA-13",
+            "UCA-14",
+            "UCA-15",
+            "UCA-16",
+            "UCA-17",
+        } <= enforcing_ids
         assert advisory_ids == {"UCA-3", "UCA-4", "UCA-8", "UCA-9", "UCA-10", "UCA-12"}
+
+    def test_uncovered_non_readonly_action_fails_uca_coverage(self) -> None:
+        """Non-READ_ONLY control_actions with zero UCAs fail compiler completeness check."""
+        raw = {
+            "system": {
+                "name": "TestSystem",
+                "version": "1.0.0",
+                "description": "Unit test system",
+                "controller": "Agent",
+                "controlled_process": "State",
+            },
+            "controllers": [
+                {
+                    "id": "c1",
+                    "name": "Agent",
+                    "type": "automated",
+                    "description": "test",
+                }
+            ],
+            "controlled_processes": [
+                {"id": "p1", "name": "State", "description": "test"}
+            ],
+            "control_actions": [
+                {
+                    "id": "CA-1",
+                    "name": "readonly_probe",
+                    "controller": "c1",
+                    "target": "p1",
+                    "description": "Safe read",
+                    "terminal_classification": "READ_ONLY",
+                },
+                {
+                    "id": "CA-2",
+                    "name": "bypass_guard",
+                    "controller": "c1",
+                    "target": "p1",
+                    "description": "Unsafe unguarded write",
+                    "terminal_classification": "IRREVERSIBLE_TERMINAL",
+                },
+            ],
+            "hazards": [
+                {
+                    "id": "H-1",
+                    "name": "Bypass",
+                    "severity": "critical",
+                    "description": "test",
+                }
+            ],
+            "safety_constraints": [],
+            "unsafe_control_actions": [],
+        }
+        cs = ControlStructureModel(**raw)
+        assert cs.uncovered_non_readonly_actions() == ["bypass_guard"]
+        with pytest.raises(ValueError, match="bypass_guard"):
+            cs.validate_uca_coverage()
 
     def test_compile_does_not_write_opa_by_default(self, tmp_path: Path) -> None:
         yaml_file = tmp_path / "cs.yaml"

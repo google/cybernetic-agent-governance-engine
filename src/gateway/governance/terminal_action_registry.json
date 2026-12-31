@@ -2,14 +2,18 @@
   "version": "3.0",
   "domain": "core",
   "serial": 2,
-  "generated_at": "2026-11-08T09:50:37.860831+00:00",
-  "issued_at": "2026-11-08T09:50:37.860831+00:00",
-  "expires_at": "2027-11-08T09:50:37.860831+00:00",
+  "generated_at": "2026-12-31T00:21:51.311427+00:00",
+  "issued_at": "2026-12-31T00:21:51.311427+00:00",
+  "expires_at": "2027-12-31T00:21:51.311427+00:00",
   "system": "CAGE Financial Advisor",
   "system_version": "1.1.0",
   "fail_closed_note": "Any action absent from this registry is treated as IRREVERSIBLE_TERMINAL by IrreversibilityClassifier at runtime.",
   "terminals": {
     "write_db": "IRREVERSIBLE_TERMINAL",
-    "prompt_injection_check": "READ_ONLY"
+    "prompt_injection_check": "READ_ONLY",
+    "modify_governance_policy": "IRREVERSIBLE_TERMINAL",
+    "update_safety_thresholds": "IRREVERSIBLE_TERMINAL",
+    "override_control_barrier": "IRREVERSIBLE_TERMINAL",
+    "disable_audit_logging": "IRREVERSIBLE_TERMINAL"
   }
 }
