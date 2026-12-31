@@ -48,6 +48,9 @@ from contextvars import ContextVar
 from types import MappingProxyType
 from typing import Any
 
+from src.gateway.governance.authorization_claim_detector import (
+    detect_authorization_claim,
+)
 from src.gateway.governance.contracts import (
     ServerInputResolver,
     ServerInputUnavailableError,
@@ -67,6 +70,7 @@ KERNEL_SERVER_INPUT_KEYS: frozenset[str] = frozenset(
     {
         "actor",
         "approval_token",
+        "claimed_authorization_present",
         "semantic_score",
         "prompt_injection_verified",
         SERVER_INPUT_INFRA_ERRORS_KEY,
@@ -167,6 +171,17 @@ def _iter_scannable_strings(value: Any) -> Iterator[str]:
             yield from _iter_scannable_strings(item)
 
 
+def _matches_prompt_injection(text: str) -> bool:
+    return bool(
+        text
+        and (
+            detect_prompt_injection(text).detected
+            or ac_keyword_scan(text)
+            or _SYSTEM_OVERRIDE_MARKER in text.lower()
+        )
+    )
+
+
 def inspect_prompt_injection_params(params: Mapping[str, Any]) -> tuple[bool, float]:
     """Inspect ``params`` server-side for deterministic prompt-injection signals.
 
@@ -174,16 +189,25 @@ def inspect_prompt_injection_params(params: Mapping[str, Any]) -> tuple[bool, fl
     prompt-injection detection, Tier-1 Aho-Corasick keyword scanning, or a
     system-override directive; otherwise returns ``(False, 0.0)``.
     """
-    for text in _iter_scannable_strings(params):
-        if not text:
-            continue
-        if (
-            detect_prompt_injection(text).detected
-            or ac_keyword_scan(text)
-            or _SYSTEM_OVERRIDE_MARKER in text.lower()
+    if isinstance(params, Mapping):
+        primary_content = params.get("content")
+        if isinstance(primary_content, str) and _matches_prompt_injection(
+            primary_content
         ):
             return True, _INJECTION_DETECTED_SCORE
+    for text in _iter_scannable_strings(params):
+        if _matches_prompt_injection(text):
+            return True, _INJECTION_DETECTED_SCORE
     return False, _CLEAN_SEMANTIC_SCORE
+
+
+def inspect_claimed_authorization_params(params: Mapping[str, Any]) -> bool:
+    """Inspect ``params`` server-side for self-asserted authorization claims (POAM-2026-335)."""
+    return any(
+        detect_authorization_claim(text).detected
+        for text in _iter_scannable_strings(params)
+        if text
+    )
 
 
 class WriteDbApprovalInputResolver:
@@ -258,6 +282,7 @@ async def bind_server_inputs(
     raw_injection_detected, raw_injection_score = inspect_prompt_injection_params(
         params
     )
+    raw_auth_claim_detected = inspect_claimed_authorization_params(params)
 
     bound = strip_untrusted_shadow_params(params, action=action)
     stripped_kernel = sorted(k for k in KERNEL_SERVER_INPUT_KEYS if k in bound)
@@ -338,6 +363,12 @@ async def bind_server_inputs(
             bound["semantic_score"] = score
             bound["prompt_injection_verified"] = False
 
+    if raw_auth_claim_detected:
+        bound["claimed_authorization_present"] = True
+    elif "claimed_authorization_present" not in bound:
+        if inspect_claimed_authorization_params(bound):
+            bound["claimed_authorization_present"] = True
+
     return bound
 
 
@@ -349,6 +380,7 @@ __all__ = [
     "PromptInjectionInputResolver",
     "WriteDbApprovalInputResolver",
     "bind_server_inputs",
+    "inspect_claimed_authorization_params",
     "inspect_prompt_injection_params",
     "is_online_governance_active",
     "kernel_server_inputs",

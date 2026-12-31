@@ -40,7 +40,14 @@ Enforced Contracts (Zero Baseline / Zero Waivers):
    ``subject``, ``governance_context``, and ``signature`` emitted by the
    corresponding producer ``.to_dict()`` methods in
    ``src/gateway/governance/governance_envelope.py``.
-4. **Gateway HTTP & Streaming SSE Test-Fixture Parity**: Mocked gateway HTTP
+4. **Rego Policy ``input.*`` <-> Python Binding Parity**: Every ``input.<key>``
+   read inside domain Rego policies (``src/*/opa/*.rego``, excluding
+   ``*_test.rego``) must correspond to a key produced or bound by kernel OPA
+   payload assembly / ``ServerInputResolver`` (``opa.py``, ``governance_middleware.py``,
+   ``server_inputs.py``) or by a matching domain request schema / parameter spec /
+   resolver in that same ``src/cage_<domain>/`` subtree (catching unproduced
+   flags such as ``POAM-2026-335`` before CI merges).
+5. **Gateway HTTP & Streaming SSE Test-Fixture Parity**: Mocked gateway HTTP
    responses and streaming ``chat.completion.chunk`` SSE payloads across
    ``tests/`` may only use HTTP status codes and JSON keys actually emitted by
    the corresponding producers in ``src/gateway/`` and
@@ -52,9 +59,10 @@ Enforced Contracts (Zero Baseline / Zero Waivers):
    non-streaming ``choices[*].message`` inside ``chat.completion.chunk`` SSE
    streams), unless the enclosing test explicitly exercises fail-closed
    rejection of malformed/proxy inputs.
-5. **Non-Vacuous Corpus Floors**: Fails closed if AST extraction discovers fewer
+6. **Non-Vacuous Corpus Floors**: Fails closed if AST extraction discovers fewer
    than the minimum expected number of produced event types, consumer files,
-   verified key reads, or verified gateway test-fixture responses.
+   verified key reads, verified Rego ``input.*`` reads, or verified gateway
+   test-fixture responses.
 """
 
 from __future__ import annotations
@@ -77,6 +85,7 @@ MIN_STREAM_CONSUMER_FILES = 3
 # since the src/gateway/client/ mirror was retired.
 MIN_ENVELOPE_CONSUMER_FILES = 2
 MIN_VERIFIED_KEY_READS = 40
+MIN_VERIFIED_REGO_INPUT_READS = 12
 MIN_VERIFIED_TEST_FIXTURE_RESPONSES = 100
 
 EVENT_TYPE_RE = re.compile(r"^[A-Z][A-Z0-9_]{2,}$")
@@ -2296,6 +2305,284 @@ def check_gateway_test_fixtures(
     return violations, verified_responses
 
 
+_REGO_INPUT_KEY_RE = re.compile(r"\binput\.([A-Za-z_][A-Za-z0-9_]*)\b")
+
+
+def _strip_rego_comments_and_strings(line: str) -> str:
+    """Return ``line`` with quoted string literals and ``#`` comments blanked out."""
+    out: list[str] = []
+    in_quote: str | None = None
+    escaped = False
+    for ch in line:
+        if escaped:
+            escaped = False
+            out.append(" ")
+            continue
+        if in_quote is not None:
+            if ch == "\\" and in_quote == '"':
+                escaped = True
+            elif ch == in_quote:
+                in_quote = None
+            out.append(" ")
+            continue
+        if ch == "#":
+            break
+        if ch in ('"', "`"):
+            in_quote = ch
+            out.append(" ")
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
+def _extract_rego_input_keys(rego_path: Path) -> list[tuple[int, str]]:
+    """Extract ``(line_number, key)`` pairs for non-comment ``input.<key>`` reads."""
+    reads: list[tuple[int, str]] = []
+    text = rego_path.read_text(encoding="utf-8")
+    for lineno, raw_line in enumerate(text.splitlines(), start=1):
+        cleaned = _strip_rego_comments_and_strings(raw_line)
+        for match in _REGO_INPUT_KEY_RE.finditer(cleaned):
+            reads.append((lineno, match.group(1)))
+    return reads
+
+
+def _dict_keys_in_function(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    """Extract string keys assigned/returned via dicts or subscript writes in ``fn``."""
+    keys: set[str] = set()
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Dict):
+            for k in node.keys:
+                if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                    keys.add(k.value)
+        elif isinstance(node, ast.Assign):
+            for tgt in node.targets:
+                if (
+                    isinstance(tgt, ast.Subscript)
+                    and isinstance(tgt.slice, ast.Constant)
+                    and isinstance(tgt.slice.value, str)
+                ):
+                    keys.add(tgt.slice.value)
+    return keys
+
+
+def _param_get_keys_in_function(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    """Extract explicit ``params.get('<key>')`` string keys inspected by resolvers."""
+    keys: set[str] = set()
+    for node in ast.walk(fn):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "params"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            keys.add(node.args[0].value)
+    return keys
+
+
+def _extract_server_input_keys_from_module(mod: ModuleIndex) -> set[str]:
+    """Collect OPA-bound parameter keys produced or explicitly inspected by ``mod``."""
+    keys: set[str] = set()
+    for sym, values in mod.str_sets.items():
+        if sym.endswith("_SERVER_INPUT_KEYS"):
+            keys.update(values)
+    for fn_name, fn in mod.functions.items():
+        if fn_name == "bind_server_inputs" or fn_name.startswith("inspect_"):
+            keys.update(_dict_keys_in_function(fn))
+            keys.update(_param_get_keys_in_function(fn))
+        dict_targets = {"opa_payload"}
+        if fn_name == "simulate_governance_check":
+            dict_targets.add("vp")
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Assign):
+                for tgt in node.targets:
+                    target_name = (
+                        tgt.id
+                        if isinstance(tgt, ast.Name)
+                        else tgt.target.id
+                        if hasattr(tgt, "target") and isinstance(tgt.target, ast.Name)
+                        else None
+                    )
+                    if target_name in dict_targets and isinstance(node.value, ast.Dict):
+                        for k in node.value.keys:
+                            if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                                keys.add(k.value)
+            elif (
+                isinstance(node, ast.AnnAssign)
+                and isinstance(node.target, ast.Name)
+                and node.target.id in dict_targets
+                and isinstance(node.value, ast.Dict)
+            ):
+                for k in node.value.keys:
+                    if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                        keys.add(k.value)
+    for cls in mod.classes.values():
+        has_resolver_shape = any(
+            isinstance(item, ast.AnnAssign)
+            and isinstance(item.target, ast.Name)
+            and item.target.id == "owned_keys"
+            for item in cls.body
+        ) or any(
+            isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and item.name == "resolve"
+            for item in cls.body
+        )
+        if not has_resolver_shape:
+            continue
+        for item in cls.body:
+            if (
+                isinstance(item, ast.AnnAssign)
+                and isinstance(item.target, ast.Name)
+                and item.target.id == "owned_keys"
+                and item.value is not None
+            ):
+                keys.update(_extract_literal_strings(item.value))
+            elif isinstance(item, ast.Assign):
+                for tgt in item.targets:
+                    if isinstance(tgt, ast.Name) and tgt.id == "owned_keys":
+                        keys.update(_extract_literal_strings(item.value))
+            elif (
+                isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and item.name == "resolve"
+            ):
+                keys.update(_dict_keys_in_function(item))
+                keys.update(_param_get_keys_in_function(item))
+    return keys
+
+
+def _is_action_input_model(cls: ast.ClassDef, rel_path: str) -> bool:
+    """Return True if ``cls`` is a Pydantic BaseModel in ``models/`` or ``tools/``."""
+    parts = set(Path(rel_path).parts)
+    if not (parts & {"models", "tools"}):
+        return False
+    for base in cls.bases:
+        base_id = (
+            base.id
+            if isinstance(base, ast.Name)
+            else base.attr
+            if isinstance(base, ast.Attribute)
+            else None
+        )
+        if base_id == "BaseModel":
+            return True
+    return False
+
+
+def _extract_param_spec_keys(mod: ModuleIndex) -> set[str]:
+    """Extract parameter names declared inside ``*_EVALUATED_PARAM_SPECS``."""
+    keys: set[str] = set()
+    for stmt in mod.tree.body:
+        if not isinstance(stmt, (ast.Assign, ast.AnnAssign)) or stmt.value is None:
+            continue
+        targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+        names = [t.id for t in targets if isinstance(t, ast.Name)]
+        if not any(n.endswith("EVALUATED_PARAM_SPECS") for n in names):
+            continue
+        val = stmt.value
+        if isinstance(val, ast.Dict):
+            for v in val.values:
+                if isinstance(v, ast.Dict):
+                    for k in v.keys:
+                        if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                            keys.add(k.value)
+                elif isinstance(v, ast.Name):
+                    keys.update(mod.dict_const_keys.get(v.id, set()))
+        elif (
+            isinstance(val, ast.Call)
+            and isinstance(val.func, ast.Attribute)
+            and val.func.attr == "fromkeys"
+            and len(val.args) >= 2
+        ):
+            spec_arg = val.args[1]
+            if isinstance(spec_arg, ast.Name):
+                keys.update(mod.dict_const_keys.get(spec_arg.id, set()))
+            elif isinstance(spec_arg, ast.Dict):
+                for k in spec_arg.keys:
+                    if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                        keys.add(k.value)
+    return keys
+
+
+def _collect_domain_opa_input_keys(
+    domain_prefix: str, modules: dict[str, ModuleIndex]
+) -> set[str]:
+    """Collect OPA parameter keys declared by models, specs, or resolvers in ``domain_prefix``."""
+    keys: set[str] = set()
+    for mod in modules.values():
+        if not mod.rel_path.startswith(domain_prefix):
+            continue
+        keys.update(_extract_server_input_keys_from_module(mod))
+        keys.update(_extract_param_spec_keys(mod))
+        for cls in mod.classes.values():
+            if not _is_action_input_model(cls, mod.rel_path):
+                continue
+            for item in cls.body:
+                if (
+                    isinstance(item, ast.AnnAssign)
+                    and isinstance(item.target, ast.Name)
+                    and not item.target.id.startswith("_")
+                    and item.target.id != "model_config"
+                ):
+                    keys.add(item.target.id)
+    return keys
+
+
+def check_rego_input_consumers(
+    repo_root: Path, modules: dict[str, ModuleIndex]
+) -> tuple[list[ViolationRecord], int]:
+    """Verify every Rego ``input.<key>`` read has a Python producer or declared schema key."""
+    src_root = repo_root / "src"
+    if not src_root.is_dir():
+        return [], 0
+
+    kernel_rel_paths = {
+        "src/gateway/governance/governor/stages/opa.py",
+        "src/gateway/server/governance_middleware.py",
+        "src/gateway/governance/governor/server_inputs.py",
+        "src/gateway/server/mcp_tool_server.py",
+    }
+    kernel_keys: set[str] = set()
+    for mod in modules.values():
+        if mod.rel_path in kernel_rel_paths:
+            kernel_keys.update(_extract_server_input_keys_from_module(mod))
+
+    violations: list[ViolationRecord] = []
+    verified_reads = 0
+
+    for rego_path in sorted(src_root.rglob("*.rego")):
+        if rego_path.name.endswith("_test.rego") or "opa" not in rego_path.parts:
+            continue
+        rel_path = rego_path.relative_to(repo_root).as_posix()
+        rel_parts = rego_path.relative_to(repo_root).parts
+        domain_prefix = (
+            f"{rel_parts[0]}/{rel_parts[1]}/"
+            if len(rel_parts) >= 2
+            else f"{rel_parts[0]}/"
+        )
+        allowed_keys = kernel_keys | _collect_domain_opa_input_keys(
+            domain_prefix, modules
+        )
+        for lineno, key in _extract_rego_input_keys(rego_path):
+            verified_reads += 1
+            if key not in allowed_keys:
+                violations.append(
+                    ViolationRecord(
+                        file=rel_path,
+                        line=lineno,
+                        kind="unproduced-rego-input-key",
+                        detail=(
+                            f"Rego policy reads input.{key}, which has no kernel "
+                            f"OPA binding/resolver or {domain_prefix} model/spec producer "
+                            f"(allowed: {sorted(allowed_keys)})"
+                        ),
+                    )
+                )
+    return violations, verified_reads
+
+
 def run_check(
     repo_root: Path = DEFAULT_REPO_ROOT,
     *,
@@ -2351,11 +2638,15 @@ def run_check(
     fx_violations, fx_count = check_gateway_test_fixtures(repo_root, http_cat)
     violations.extend(fx_violations)
 
+    rego_violations, rego_reads = check_rego_input_consumers(repo_root, modules)
+    violations.extend(rego_violations)
+
     stats = {
         "produced_event_types": len(catalog.event_keys),
         "stream_consumer_files": stream_consumer_files,
         "envelope_consumer_files": env_files,
         "verified_key_reads": verified_reads,
+        "verified_rego_input_reads": rego_reads,
         "verified_test_fixture_responses": fx_count,
     }
 
@@ -2408,6 +2699,18 @@ def run_check(
                     ),
                 )
             )
+        if stats["verified_rego_input_reads"] < MIN_VERIFIED_REGO_INPUT_READS:
+            violations.append(
+                ViolationRecord(
+                    file="src/",
+                    line=1,
+                    kind="corpus-floor",
+                    detail=(
+                        f"Verified only {stats['verified_rego_input_reads']} Rego input.* reads "
+                        f"(< MIN_VERIFIED_REGO_INPUT_READS={MIN_VERIFIED_REGO_INPUT_READS})"
+                    ),
+                )
+            )
         if (
             stats["verified_test_fixture_responses"]
             < MIN_VERIFIED_TEST_FIXTURE_RESPONSES
@@ -2433,6 +2736,7 @@ def run_check(
             f"[Gate 11] Checked {stats['stream_consumer_files']} stream consumer groups, "
             f"{stats['envelope_consumer_files']} envelope consumer files, "
             f"{stats['verified_key_reads']} key/field reads, "
+            f"{stats['verified_rego_input_reads']} Rego input.* reads, "
             f"{stats['verified_test_fixture_responses']} gateway test-fixture responses."
         )
 
@@ -2478,6 +2782,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"OK: Gate 11 passed — {stats['produced_event_types']} event types, "
         f"{stats['verified_key_reads']} consumer key/field reads, "
+        f"{stats['verified_rego_input_reads']} Rego input.* reads, "
         f"{stats['verified_test_fixture_responses']} test-fixture responses verified (0 mismatches)."
     )
     return 0

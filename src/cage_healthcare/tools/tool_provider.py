@@ -108,10 +108,15 @@ async def administer_dose_action(
     idempotency_key: str,
     confidence: float = 0.99,
     deferred_id: str | None = None,
+    contraindication_present: bool = False,
     *,
     governor: SymbolicGovernor,
 ) -> _co.CommitOutcome:
-    base: dict[str, Any] = {"patient_id": patient_id, "medication": medication}
+    base: dict[str, Any] = {
+        "patient_id": patient_id,
+        "medication": medication,
+        "contraindication_present": contraindication_present,
+    }
     raw: dict[str, Any] = {**base, "dose_mg": dose_mg, "confidence": confidence}
     raw["idempotency_key"] = str(idempotency_key or "")
     ckw: dict[str, Any] = {"action": _ACT, "idempotency_key": idempotency_key}
