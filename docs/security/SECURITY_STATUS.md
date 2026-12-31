@@ -153,7 +153,7 @@ The following weaknesses are documented in [`compliance/us_fed/POAM_US_FED.md`](
 
 | Framework / Obligation | Status | Notes |
 | ---------------------- | ------ | ----- |
-| **MAS FEAT — Fairness (F1)** — Non-discriminatory outcomes | 🟡 Partial | DoWhy causal gatekeeper mapped; quantitative fairness metrics (demographic parity, equalized odds) pending |
+| **MAS FEAT — Fairness (F1)** — Non-discriminatory outcomes | 🟡 Partial | Quarterly FIA methodology documented (`AI_FAIRNESS_ASSESSMENT.md`); quantitative fairness metrics (demographic parity, equalized odds) and baseline FIA run remain pending (`MAS-001`). Note: `CausalGatekeeper` models trade-risk causality only and is disabled by default (`CAGE_CAUSAL_TIER_ENABLED=false`). |
 | **MAS FEAT — Fairness (F2)** — Quantitative fairness metrics | 🟡 Partial | Threshold mapped in `APAC_MAS_BASELINE.json`; formal F2 assessment pending |
 | **MAS FEAT — Ethics (E1)** — Ethical AI use | 🟡 Partial | NeMo guardrails + Aho-Corasick bias detection active; ethics framework documentation pending |
 | **MAS FEAT — Accountability (A1)** — Human oversight | ✅ Implemented | HITL gate active; consensus threshold $5,000 (MAS FEAT A1 human oversight) |

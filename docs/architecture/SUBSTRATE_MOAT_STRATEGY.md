@@ -38,7 +38,7 @@ The comparative matrix claims CAGE enforces at the **container network interface
 [`ControlBarrierFunction._update_state_unsafe()`](../../src/gateway/governance/safety/cbf_engine.py) and [`rollback_state()`](../../src/gateway/governance/safety/cbf_engine.py) use Redis `WATCH/MULTI/EXEC` with up to `_MAX_RETRIES=5` retries. A concurrent writer that modifies the barrier state key between the WATCH and EXEC causes the transaction to abort and retry. In v3.0.1, the canonical serving path uses `atomic_verify_and_commit()` via atomic Lua execution.
 
 **No-Direct-Bind startup assertions:**  
-The startup posture check ([`posture.py`](../../src/gateway/governance/governor/posture.py)) raises `PostureViolation` at startup in production if `dowhy` is absent or ground truth is a stub; the CBF tier has no bypass flag at all. This means the enforcement substrate cannot be silently bypassed by environment misconfiguration — the container fails to start rather than degrading to an unguarded state.
+The startup posture check ([`posture.py`](../../src/gateway/governance/governor/posture.py)) enforces required runtime dependencies declared by enabled tiers (including `dowhy` when opt-in `CAGE_CAUSAL_TIER_ENABLED=true` is enabled; `DisabledTier` declares no runtime requirement when disabled by default) and fails closed if ground truth is a stub; the CBF tier has no bypass flag at all. This means the enforcement substrate cannot be silently bypassed by environment misconfiguration — the container fails to start rather than degrading to an unguarded state.
 
 **Gap vs. matrix claim:** The matrix references "CNI kernel edge" enforcement. The current implementation enforces at the Redis database commit tier (application-layer substrate), not at the CNI/eBPF layer. This is a positioning gap, not a security gap — the Redis atomic Lua enforcement is functionally equivalent for any high-reliability state mutation use case, but the CNI framing implies network-level enforcement that does not yet exist.
 
@@ -94,7 +94,7 @@ The matrix claims CAGE uses a **4-state asymmetric router** where high-confidenc
 - `< 0.70`: `DEFERRABLE` violation → `DEFER` (parked in the `DeferQueue`)
 
 **Two-phase read/mutate ordering:**  
-[`run_pipeline()`](../../src/gateway/governance/governor/pipeline.py) evaluates the read-only tiers (FTRA, STPA, OPA, confidence, consensus, causal gatekeeper, and — under `EU_ECB` only — the `fria` tier) in Phase 1 and the mutating tiers (CBF `atomic_verify_and_commit()`, fiscal reservation) in Phase 2. The earlier CBF+OPA `asyncio.gather()` overlap was deliberately removed from this path so that no budget is reserved behind a policy that later denies; the documented trade-off is `CBF_ms` added sequentially after Phase 1.
+[`run_pipeline()`](../../src/gateway/governance/governor/pipeline.py) evaluates the read-only tiers (FTRA, STPA, OPA, confidence, consensus, plus opt-in `causal` when `CAGE_CAUSAL_TIER_ENABLED=true` and — under `EU_ECB` only — the `fria` tier) in Phase 1 and the mutating tiers (CBF `atomic_verify_and_commit()`, fiscal reservation) in Phase 2. The earlier CBF+OPA `asyncio.gather()` overlap was deliberately removed from this path so that no budget is reserved behind a policy that later denies; the documented trade-off is `CBF_ms` added sequentially after Phase 1.
 
 **DeferQueue parking:**  
 [`DeferQueue`](../../src/gateway/governance/defer_queue.py:416) parks tokens in Redis `db=1` (isolated, `noeviction` policy) with a 4-hour TTL. The three-phase replay flow (PARK → HYDRATE → REPLAY) allows automated data-hydration to re-admit parked tokens without human intervention.
@@ -117,7 +117,7 @@ The matrix claims CAGE uses a **4-state asymmetric router** where high-confidenc
 | OSCAL Adapter | [`oscal_adapter.py`](../../src/gateway/governance/ingress/oscal_adapter.py) | ✅ Implemented |
 | Lula Adapter | [`lula_adapter.py`](../../src/gateway/governance/ingress/lula_adapter.py) | ✅ Implemented |
 
-**Remaining gap:** A unified CI/CD-callable `POST /governance/ingest-policy` HTTP endpoint that orchestrates the full translation pipeline into compiled enforcement artifacts is not yet implemented.
+**compilation & runtime boundary (runtime HTTP ingestion rejected):** The adapters and [`policy_translator.py`](../../src/gateway/governance/ingress/policy_translator.py) run offline prior to [`stpa_compiler.py`](../../src/gateway/governance/stpa_compiler.py) and CI verification (`stpa-freshness-check`). Runtime `POST /governance/ingest-policy` ingestion was **rejected** because `stpa_compiler.py` emits executable Python ([`SUBSTRATE_CONTRACT.md` §1.1](../SUBSTRATE_CONTRACT.md#11-offline-compilation-surface-supersedes-draft-post-governanceingest-policy)); runtime clients inspect compiled digests via `GET /governance/policy-version`.
 
 ---
 
@@ -195,8 +195,8 @@ The following work items are ordered by strategic priority. Items marked **[BLOC
 |---|---|---|---|
 | ACS Policy Ingestion Adapter | **[BLOCKER]** | ✅ Implemented | [`src/gateway/governance/ingress/acs_adapter.py`](../../src/gateway/governance/ingress/acs_adapter.py) |
 | AAIF Run Loop Adapter | **[BLOCKER]** | ✅ Implemented | [`src/gateway/governance/ingress/aaif_adapter.py`](../../src/gateway/governance/ingress/aaif_adapter.py) |
-| Policy Translation Pipeline | **[BLOCKER]** | ✅ Implemented | [`src/gateway/governance/ingress/policy_translator.py`](../../src/gateway/governance/ingress/policy_translator.py) |
-| POST /governance/ingest-policy endpoint | HIGH | ❌ Not implemented | Extend `src/gateway/server/hybrid_server.py` |
+| Policy Translation Pipeline | **[BLOCKER]** | ✅ Implemented (offline) | [`src/gateway/governance/ingress/policy_translator.py`](../../src/gateway/governance/ingress/policy_translator.py) |
+| POST /governance/ingest-policy endpoint | N/A | ❌ **Rejected (Offline-Only)** | Superseded by `stpa_compiler.py` offline compilation + CI `stpa-freshness-check` ([`SUBSTRATE_CONTRACT.md` §1.1](../SUBSTRATE_CONTRACT.md#11-offline-compilation-surface-supersedes-draft-post-governanceingest-policy)) |
 | Substrate Contract Specification | HIGH | See `docs/SUBSTRATE_CONTRACT.md` | `docs/SUBSTRATE_CONTRACT.md` |
 | CI/CD Integration Hook | HIGH | ❌ Not implemented | `.github/workflows/policy_compile.yml` (new) |
 
@@ -263,7 +263,7 @@ The following claims from the competitive analysis are now technically substanti
 
 | Claim | Substantiation | File |
 |---|---|---|
-| "Immune to Prompt Breakouts" | The CBF tier has no fail-open flag; missing `dowhy` or stub ground truth refuses startup in production | [`posture.py`](../../src/gateway/governance/governor/posture.py) |
+| "Deterministic Safety Gate" | The CBF tier has no fail-open flag; missing enabled-tier dependencies or stub ground truth refuses startup in production | [`posture.py`](../../src/gateway/governance/governor/posture.py) |
 | "Zero-TOCTOU Guarantee" | Lua atomic check+commit in single Redis hop | [`cbf_engine.py:1632`](../../src/gateway/governance/safety/cbf_engine.py:1632) |
 | "Telco-Grade Velocity" | Confidence ≥ `confidence.agent_threshold` (0.95) clears Tier 2 locally with no external call; no normative-provider round-trip happens outside `EU_ECB` (where the synchronous `fria` tier calls it under `CAGE_NORMATIVE_GATE_TIMEOUT_SECONDS`) | [`confidence.py`](../../src/gateway/governance/governor/stages/confidence.py) |
 | "Compiled AST Invariants" | STPA UCAs compiled to OPA Rego at build time | [`stpa_compiler.py`](../../src/gateway/governance/stpa_compiler.py) |
@@ -368,8 +368,8 @@ AGW's policies are evaluated at runtime by external GCP services. CAGE's STPA UC
 **4. Multi-Jurisdiction Compliance Registry (Structural Advantage)**
 AGW has no built-in multi-jurisdiction compliance registry. CAGE's [`ControlRegistry`](../../src/gateway/governance/constants.py:233) with US_FED / EU_ECB / APAC_MAS profiles, gated on `CAGE_DEPLOYMENT_REGION`, provides a single substrate that satisfies SR 26-2, EU AI Act, DORA, GDPR, and MAS FEAT simultaneously. For any global operator deploying high-reliability agentic AI across jurisdictions — financial services, healthcare, critical infrastructure — this is a significant differentiator. The profile mechanism is domain-agnostic: adding a new vertical or jurisdiction requires only a JSON profile update, not Python source changes.
 
-**5. Causal World-Model Validation (Unique Capability)**
-AGW has no equivalent to CAGE's DoWhy causal gatekeeper ([`causal/gatekeeper.py`](../../src/gateway/governance/causal/gatekeeper.py)). The placebo refutation check validates that the agent's world-model is causally trustworthy before allowing a high-stakes action — a capability that neither AGW, MXC/ACS, nor AAIF implements.
+**5. Causal World-Model Validation (Opt-In Capability)**
+When enabled (`CAGE_CAUSAL_TIER_ENABLED=true`, disabled by default since `#573`), CAGE's DoWhy causal gatekeeper ([`causal/gatekeeper.py`](../../src/gateway/governance/causal/gatekeeper.py)) performs placebo refutation over trade telemetry — an optional capability beyond AGW, MXC/ACS, and AAIF (live feed custody remains tracked under `POAM-2026-094` / `-114`).
 
 **6. DEFER State Machine (Unique Capability)**
 AGW's authorization model is binary: allow or deny. CAGE's [`DeferQueue`](../../src/gateway/governance/defer_queue.py:416) implements a formal DEFER state for situational ambiguity — parking execution contexts in Redis `db=1` with a 4-hour TTL and a three-phase replay flow (PARK → HYDRATE → REPLAY). This prevents operational fatigue from forcing binary decisions on fundamentally incomplete context windows.
@@ -413,7 +413,7 @@ CAGE enforces zero-trust ingress and egress authority directly in-cluster withou
 | **Identity Model** | Linkerd mTLS workload identity (`l5d-client-id`) + KMS routing seal (application) | Container identity | API gateway identity | SPIFFE ID + mTLS + DPoP (network) |
 | **Latency** | No blocking external call on the high-confidence path | Synchronous validation | Sequential evaluation | Synchronous network interception |
 | **Multi-Jurisdiction** | US_FED / EU_ECB / APAC_MAS built-in | None | None | None (operator responsibility) |
-| **Causal Validation** | DoWhy placebo refutation | None | None | None |
+| **Causal Validation** | Opt-in DoWhy placebo refutation (`CAGE_CAUSAL_TIER_ENABLED=false` default) | None | None | None |
 | **DEFER State** | 4-state machine (PARK/HYDRATE/REPLAY) | Binary allow/deny | Binary allow/deny | Binary allow/deny |
 | **Managed Service** | No (self-hosted) | Partial | No | Yes (fully managed GCP) |
 | **Protocol Support** | MCP + gRPC + HTTP | Container-scoped | API gateway | All HTTP + MCP attribute parsing |

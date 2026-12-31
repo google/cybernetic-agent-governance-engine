@@ -32,7 +32,7 @@ This document defines the mandatory retention periods and deletion policies for 
 
 | Field | Details |
 |---|---|
-| **Description** | Per-request governance decision traces: NeMo, OPA, CausalGatekeeper, HITL, FRIA attestation spans |
+| **Description** | Per-request governance decision traces: NeMo, OPA, opt-in CausalGatekeeper (when `CAGE_CAUSAL_TIER_ENABLED=true`), HITL, FRIA attestation spans |
 | **Storage** | Langfuse project (region-specific): `cage-compliance` (US_FED), `cage-eu-ecb` (EU_ECB, Frankfurt), `cage-apac-mas` (APAC_MAS) |
 | **Contains PII?** | No — Presidio PII scrubbing applied before emission (`score_threshold ≥ 0.5`) |
 | **Retention — US_FED** | 3 years (NIST AU-11 HIGH baseline: 3 years) |

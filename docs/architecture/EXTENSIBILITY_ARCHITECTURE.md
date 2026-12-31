@@ -133,7 +133,7 @@ The [`SymbolicGovernor`](../../src/gateway/governance/governor/governor.py) runs
 | 3b   | OPA Rego Policy            | Declarative policy rules in the domain's OPA package    | Kernel stage (package from `DomainConfig.opa_package`) |
 | 4    | Fiscal Limit Reservation   | Atomic Lua reservation against the daily fiscal cap; pending until confirmed after actuation | Finance tier (`FiscalLimitGuard`, [`src/cage_finance/safety/`](../../src/cage_finance/safety/)) |
 | 5    | Multi-Model Consensus      | Heterogeneous critic agreement (kernel `ConsensusGate`, domain-injected critics) | Domain tier |
-| 6    | DoWhy Causal Gatekeeper    | Placebo refutation `p-value ≥ 0.05` (kernel engine, domain-injected `CausalSpec`) | Finance tier |
+| 6 *(opt-in)* | DoWhy Causal Gatekeeper | Placebo refutation `p-value ≥ 0.05` (kernel engine, domain-injected `CausalSpec`; disabled by default via `CAGE_CAUSAL_TIER_ENABLED=false`, suppressed in `EU_ECB`) | Finance tier (opt-in) |
 
 Domain tiers subclass exactly one of two base classes in [`contracts.py`](../../src/gateway/governance/contracts.py) ([ADR-009](../adr/ADR-009-tier-protocol-split.md)): a `ReadOnlyTier` only evaluates (phase 1); a `MutatingTier` also implements `commit()`, `rollback()` and `confirm()` (phase 2). `confirm()` runs only after the actuator accepts the action, via `SymbolicGovernor.settle()`.
 
@@ -587,7 +587,7 @@ The `FINANCE_SR26_2_DORA` profile (current `US_FED_BASELINE.json`) serves as the
 | Cloud KMS HSM signing              | [`kms_signer.py`](../../src/gateway/governance/kms_signer.py), [`src/integrations/gcp/kms_provider.py`](../../src/integrations/gcp/kms_provider.py) | ✅ Production |
 | Heterogeneous multi-model consensus | [`src/gateway/governance/consensus/engine.py`](../../src/gateway/governance/consensus/engine.py)                           | ✅ Production |
 | Fail-closed CBF enforcement        | Unconditional (no `CBF_FAIL_OPEN` override exists)                                       | ✅ Verified   |
-| DoWhy causal gatekeeper            | [`src/gateway/governance/causal/gatekeeper.py`](../../src/gateway/governance/causal/gatekeeper.py)            | ✅ Production |
+| DoWhy causal gatekeeper *(opt-in)* | [`src/gateway/governance/causal/gatekeeper.py`](../../src/gateway/governance/causal/gatekeeper.py)            | 🟡 Opt-in (`CAGE_CAUSAL_TIER_ENABLED=false` default; `POAM-2026-094`) |
 | STPA-to-Policy Compiler            | [`stpa_compiler.py`](../../src/gateway/governance/stpa_compiler.py) → [`src/cage_finance/stpa/`](../../src/cage_finance/stpa/) | ✅ Production |
 | External CBF reconciliation        | [`reconciliation/daemon.py`](../../src/gateway/governance/reconciliation/daemon.py) (`GroundTruthReconciler`) | ✅ Production (simulated ground-truth source) |
 | External Normative Provider (§2.5)| [`normative_provider.py`](../../src/gateway/governance/normative_provider.py)          | ✅ Production |

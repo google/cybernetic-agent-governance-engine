@@ -79,7 +79,7 @@ All components listed below are in scope for AI 600-1. Components marked ★ car
 | Component | File | AI 600-1 Risk Category | Posture |
 |---|---|---|---|
 | ConsensusEngine ★ | `src/gateway/governance/consensus/engine.py` | Confabulation, Human-AI Config | BOTH |
-| CausalGatekeeper ★ | `src/gateway/governance/causal/gatekeeper.py` | Information Security, Data Poisoning | BOTH |
+| CausalGatekeeper *(opt-in)* | `src/gateway/governance/causal/gatekeeper.py` | Trade-risk causal validation *(not prompt injection; disabled by default `CAGE_CAUSAL_TIER_ENABLED=false`, open feed custody `POAM-2026-094` / `-114`)* | DEV / OPT-IN |
 | NeMo Guardrails | `src/integrations/nemo/` (Layer 3 adapter invoked by `langgraph_harness`) | Harmful Bias, Obscene Content | BOTH |
 | Presidio PII Sanitizer | `src/gateway/governance/pii_sanitizer.py` | Data Privacy | BOTH |
 | OPA Policy Engine | `src/gateway/governance/langgraph_harness/opa_node_factory.py` | Value Chain | BOTH |
@@ -435,8 +435,9 @@ manifests; AgentSight provenance chain active in prod.
 **POAM**: AI600-003 | **AI 600-1 ref**: §2.9 Data Poisoning / Prompt Injection
 **Controls**: `CausalGatekeeper`, `CTRL_WAL_002`
 
-**Current state**: `src/gateway/governance/causal/gatekeeper.py` performs causal
-reasoning checks but does not have a dedicated prompt injection detection layer.
+   > **Correction (2026-12-31):** The draft §6.1 plan below proposed wiring `detect_prompt_injection` into `CausalGatekeeper`; in the shipped architecture prompt-injection screening is handled by [`text_filter.py`](../../../src/gateway/governance/text_filter.py), NeMo Guardrails, and `StpaStage` (`prompt_injection_check`), **not** by `CausalGatekeeper` (which runs DoWhy causal trade-risk refutation only and is disabled by default `CAGE_CAUSAL_TIER_ENABLED=false`).
+
+**Current state *(historical 2026-06 draft note)*:** `src/gateway/governance/causal/gatekeeper.py` performs causal reasoning checks but does not have a dedicated prompt injection detection layer.
 The Aho-Corasick text filter (`src/gateway/governance/text_filter.py`) catches
 keyword-based attacks but not semantic injection patterns.
 
@@ -803,7 +804,7 @@ risk categories and 7 POAM items.
 |---|---|---|---|
 | §2.2 Confabulation | ✅ 95% | ✅ 90% | CTRL_AGT_001 + confabulation scorer |
 | §2.4 Data Privacy | ✅ 90% | ✅ 85% | Presidio + CMEK PII audit log |
-| §2.9 Data Poisoning / Prompt Injection | ✅ 85% | ✅ 80% | Prompt injection detector + CausalGatekeeper |
+| §2.9 Data Poisoning / Prompt Injection | ✅ 85% | ✅ 80% | Prompt injection detector (`text_filter.py` / STPA `prompt_injection_check`) + NeMo rails *(Note: `CausalGatekeeper` is unrelated and disabled by default)* |
 | §2.6 Harmful Bias | ⚠️ 40% | ⚠️ 35% | NeMo bias rails (partial — ongoing measurement gap) |
 | §2.7 Human-AI Configuration | ✅ 90% | ✅ 85% | `DeferQueue` + `ConsensusEngine` |
 | §2.1 CBRN | ✅ 85% | ✅ 80% | NeMo CBRN rails + Tier-1 CBRN keywords |
@@ -1094,7 +1095,7 @@ implementations. This is required for the ATO package under EO 14110 / OMB M-24-
              - uuid: <generate-uuid>
                control-id: ai-600-1-2.3  # Data Poisoning
                description: >
-                 Prompt injection detector + CausalGatekeeper.
+                 Prompt injection detector (text_filter.py + NeMo + STPA prompt_injection_check; CausalGatekeeper is unrelated and disabled by default).
                props:
                  - name: implementation-status
                    value: implemented

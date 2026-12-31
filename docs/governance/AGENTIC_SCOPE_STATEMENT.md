@@ -39,10 +39,8 @@ The authorized action space is enforced at three independent layers:
    authenticated separately, by Linkerd mTLS workload identity
    (`src/gateway/server/workload_identity.py`).
 
-3. **CausalGatekeeper** (`src/gateway/governance/causal/gatekeeper.py`):
-   Performs DoWhy causal inference + placebo refutation before any high-stakes action.
-   Fails closed when the world-model is untrustworthy (p-value < 0.05 or placebo
-   effect > 0.2).
+3. **Optional Tier 6 — `CausalGatekeeper`** (`src/gateway/governance/causal/gatekeeper.py`, opt-in via `CAGE_CAUSAL_TIER_ENABLED=true`; **disabled by default** since `#573`):
+   When enabled, performs DoWhy causal inference + placebo refutation on trade telemetry (`POAM-2026-094` / `-114` track live telemetry custody). Note that default deployments enforce scope via Tier 0.5/1/2/3a/3b/4/5 and the Routing Seal without Tier 6 active.
 
 ---
 
@@ -130,7 +128,7 @@ workload identity (`src/gateway/server/workload_identity.py`) and mesh-level
 ```
 CAGE Gateway (trusted orchestrator)
   ├── ConsensusEngine (internal — same trust boundary)
-  ├── CausalGatekeeper (internal — same trust boundary)
+  ├── CausalGatekeeper (opt-in when CAGE_CAUSAL_TIER_ENABLED=true — internal, disabled by default)
   ├── NeMo Guardrails (internal — same trust boundary)
   ├── WorkloadIdentityMiddleware (Linkerd mTLS l5d-client-id allowlist)
   └── governed-financial-advisor (downstream — requires Linkerd mTLS + routing seal)
@@ -143,7 +141,7 @@ Any call from the `governed-financial-advisor` to an external service MUST:
 
 1. Present a valid routing seal (HMAC-SHA256, `GOVERNANCE_SALT` key, TTL 30s)
 2. Have passed OPA policy evaluation (`ALLOW` decision)
-3. Have passed the CausalGatekeeper check
+3. Have passed any enabled read-only tiers (including `CausalGatekeeper` when `CAGE_CAUSAL_TIER_ENABLED=true`)
 4. Be within the authorized action space (§1 above)
 
 Calls that fail any of these checks raise `GovernanceError` (from `src/gateway/governance/governor/verdicts.py`)
@@ -164,7 +162,7 @@ of unverified inter-agent trust propagation.
 | OPA policy evaluation | `src/gateway/governance/langgraph_harness/opa_node_factory.py` | §2.7 |
 | Trade governance policy | `src/cage_finance/opa/trade_governance.rego` | §2.7 |
 | Routing seal verification | `src/gateway/governance/routing_seal.py` | §2.7 |
-| CausalGatekeeper | `src/gateway/governance/causal/gatekeeper.py` | §2.3 |
+| CausalGatekeeper *(opt-in; disabled by default)* | `src/gateway/governance/causal/gatekeeper.py` | §2.3 |
 | ConsensusEngine & finance consensus tier | `src/gateway/governance/consensus/engine.py`, `src/cage_finance/tiers/consensus_tier.py` | §2.7 |
 | DeferQueue dual-control approval & deferral | `src/gateway/governance/defer_queue.py`, `src/gateway/governance/governor/stages/confidence.py` | §2.7 |
 | Control Barrier Function | `src/gateway/governance/safety/cbf_engine.py` | §2.7 |
@@ -214,8 +212,7 @@ Llama 3.1 for Compliance Officer — configured via `CONSENSUS_RISK_MANAGER_URL`
 models share the same training data distribution, which means correlated confabulation
 on novel financial scenarios remains a residual risk.
 
-**Compensating control**: The CausalGatekeeper provides a non-LLM causal inference
-check that is independent of the LLM confidence scores.
+**Compensating control**: `ConfidenceStage` (Tier 2), deterministic STPA/CBF/OPA rules, and *(when `CAGE_CAUSAL_TIER_ENABLED=true`, opt-in and disabled by default)* `CausalGatekeeper` provide non-LLM checks independent of the ConsensusEngine LLM confidence scores.
 
 ---
 
@@ -269,7 +266,7 @@ CAGE uses a unified **4.0-hour internal operational SLA** matching `DeferQueue._
 | §2.7 Authorized action space | OPA policy + routing seal | `opa_node_factory.py`, `routing_seal.py` |
 | §2.7 Human oversight | ConsensusEngine + ConsensusTierPlugin + DeferQueue | `src/gateway/governance/consensus/engine.py`, `src/cage_finance/tiers/consensus_tier.py`, `src/gateway/governance/defer_queue.py` |
 | §2.7 Inter-agent trust | Gateway-only orchestration + Linkerd mesh policy | `hybrid_server.py`, `workload_identity.py` |
-| §2.7 Scope limitation | CausalGatekeeper + OPA + FTRA gate | `src/gateway/governance/causal/gatekeeper.py`, `src/gateway/governance/ftra/node_factory.py` |
+| §2.7 Scope limitation | OPA + FTRA gate + RoutingSeal *(plus opt-in CausalGatekeeper when enabled)* | `src/cage_finance/opa/trade_governance.rego`, `src/gateway/governance/ftra/node_factory.py`, `src/gateway/governance/causal/gatekeeper.py` |
 | §3.1 Scope statement | This document | `docs/governance/AGENTIC_SCOPE_STATEMENT.md` |
 | §3.2 HITL SLA (4 hours) | DeferQueue TTL + regional SLA tables | `src/gateway/governance/defer_queue.py`, `src/gateway/governance/constants.py` |
 | §4.1 Agent identity | Linkerd mTLS workload identity (`l5d-client-id`) | `workload_identity.py` |
