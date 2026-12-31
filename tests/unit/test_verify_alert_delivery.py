@@ -846,3 +846,80 @@ class TestNonDestructiveSubscriptionInspection:
         assert res["freshest_bridge_heartbeat_epoch"] == pytest.approx(now_epoch)
         assert res["operational_messages_preserved"] == 1
         assert set(released) == {"ack-op-1", "ack-op-1-redelivery", "ack-tail-hb"}
+
+    def test_scan_treats_long_poll_timeout_as_drained_queue(self) -> None:
+        import urllib.error
+
+        now_epoch = 1795405000.0
+        now_iso = datetime.fromtimestamp(now_epoch, tz=timezone.utc).isoformat()
+        tail_hb = {
+            "ackId": "ack-longpoll-hb",
+            "message": {
+                "messageId": "msg-longpoll-hb",
+                "publishTime": now_iso,
+                "data": _b64_json(
+                    {
+                        "source": "compliance-bridge",
+                        "alert_type": "heartbeat",
+                        "timestamp": now_iso,
+                    }
+                ),
+            },
+        }
+
+        def _wrapped_timeout() -> AlertVerificationError:
+            try:
+                raise urllib.error.URLError(
+                    TimeoutError("The read operation timed out")
+                )
+            except urllib.error.URLError as exc:
+                try:
+                    raise AlertVerificationError(f"Network error: {exc}") from exc
+                except AlertVerificationError as wrapped:
+                    return wrapped
+
+        pulls = [0]
+        released: list[str] = []
+
+        def _fake_http(
+            method: str,
+            url: str,
+            _token: str,
+            payload: Any = None,
+            timeout: float = 30.0,
+        ) -> dict[str, Any]:
+            if url.endswith(":pull"):
+                idx = pulls[0]
+                pulls[0] += 1
+                assert payload["returnImmediately"] is False
+                assert timeout == pytest.approx(6.0)
+                if idx == 0:
+                    return {"receivedMessages": [tail_hb]}
+                raise _wrapped_timeout()
+            if url.endswith(":modifyAckDeadline"):
+                if payload["ackDeadlineSeconds"] == 0:
+                    released.extend(payload["ackIds"])
+                return {}
+            raise AssertionError(f"Unexpected URL {url}")
+
+        with patch.object(verifier, "_http_json", side_effect=_fake_http):
+            res = verifier.inspect_subscription_batch(
+                subscription_path=SUB_PATH,
+                token="tok",
+                trip_started_epoch=now_epoch - 5.0,
+            )
+
+        assert pulls[0] == 2
+        assert res["freshest_bridge_heartbeat_epoch"] == pytest.approx(now_epoch)
+        assert released == ["ack-longpoll-hb"]
+
+        def _non_timeout_error(*_args: Any, **_kw: Any) -> dict[str, Any]:
+            raise AlertVerificationError("HTTP 500 calling POST")
+
+        with patch.object(verifier, "_http_json", side_effect=_non_timeout_error):
+            with pytest.raises(AlertVerificationError, match="HTTP 500"):
+                verifier.inspect_subscription_batch(
+                    subscription_path=SUB_PATH,
+                    token="tok",
+                    trip_started_epoch=now_epoch - 5.0,
+                )
