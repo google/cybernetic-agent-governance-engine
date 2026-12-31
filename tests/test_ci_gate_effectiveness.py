@@ -74,7 +74,7 @@ MAKEFILE_PATH = REPO_ROOT / "Makefile"
 GITLEAKS_TOML_PATH = REPO_ROOT / ".gitleaks.toml"
 STAGING_LIFECYCLE_PATH = REPO_ROOT / "scripts" / "staging_lifecycle.sh"
 
-# Complete classification of all 25 workflows in .github/workflows/
+# Complete classification of all 26 workflows in .github/workflows/
 NON_GATE_WORKFLOWS: frozenset[str] = frozenset(
     {
         "publish-client-sdk.yml",  # Tag/manual release workflow building & pushing cage-client wheel/GHCR package
@@ -121,6 +121,7 @@ GATE_WORKFLOWS: frozenset[str] = frozenset(
         "review-bypass-attestation.yml",
         "review-bypass-ledger.yml",
         "sbom.yml",
+        "security-scan-nightly.yml",
         "security-scan.yml",
         "test-hermetic.yml",
         "tlc-model-check.yml",
@@ -175,7 +176,7 @@ def test_workflow_inventory_is_complete_and_classified() -> None:
         "Register new workflows in GATE_WORKFLOWS and add adversarial gate tests."
     )
     assert not missing, f"Classified workflow(s) missing from disk: {missing}"
-    assert len(on_disk) == 25, f"Expected 25 workflows, found {len(on_disk)}"
+    assert len(on_disk) == 26, f"Expected 26 workflows, found {len(on_disk)}"
 
     # Verify publish-client-sdk.yml is genuinely a release workflow, not a disguised test gate
     pub_data = yaml.safe_load(
@@ -3036,6 +3037,47 @@ def test_security_scan_syft_excludes_ephemeral_venv_only() -> None:
     grype_step = steps["Check for critical CVEs with Grype (RA-5 / POAM-010)"]
     assert "--ignore" not in grype_step["run"]
     assert "--exclude" not in grype_step["run"]
+
+
+def test_security_scan_has_no_schedule_and_nightly_rescan_is_isolated() -> None:
+    """`security-scan.yml` must not run on `schedule` (which stamped `skipped` required checks on `main`), and `security-scan-nightly.yml` must stay schedule/dispatch-only with zero required-check name collisions."""
+    sec_yaml = yaml.safe_load(
+        (WORKFLOWS_DIR / "security-scan.yml").read_text(encoding="utf-8")
+    )
+    sec_on = sec_yaml.get("on", sec_yaml.get(True)) or {}
+    assert "push" in sec_on
+    assert "pull_request" in sec_on
+    assert "schedule" not in sec_on, (
+        "security-scan.yml must not declare on.schedule (use security-scan-nightly.yml)"
+    )
+    for req_job in ("rego-policy-lint", "secret-scan"):
+        assert "if" not in sec_yaml["jobs"][req_job], (
+            f"security-scan.yml::{req_job} must not conditionally skip"
+        )
+
+    nightly_yaml = yaml.safe_load(
+        (WORKFLOWS_DIR / "security-scan-nightly.yml").read_text(encoding="utf-8")
+    )
+    nightly_on = nightly_yaml.get("on", nightly_yaml.get(True)) or {}
+    assert "schedule" in nightly_on
+    assert "workflow_dispatch" in nightly_on
+    assert "push" not in nightly_on
+    assert "pull_request" not in nightly_on
+    assert nightly_yaml["permissions"] == {"contents": "read", "actions": "read"}
+
+    from scripts.check_repo_rules import EXPECTED_MAIN_PUSH_CHECKS
+
+    nightly_names = {str(job.get("name", "")) for job in nightly_yaml["jobs"].values()}
+    assert nightly_names.isdisjoint(set(EXPECTED_MAIN_PUSH_CHECKS)), (
+        "Nightly jobs must not reuse main required-check context names"
+    )
+    for job_name, job_cfg in nightly_yaml["jobs"].items():
+        assert (job_cfg.get("permissions") or {}).get("contents") == "read"
+        for step in job_cfg.get("steps", []):
+            if str(step.get("uses", "")).startswith("actions/checkout@"):
+                assert (step.get("with") or {}).get("persist-credentials") is False, (
+                    f"security-scan-nightly.yml::{job_name} checkout must set persist-credentials: false"
+                )
 
 
 def test_lula_validate_workflow_runs_pinned_lula_tools_lint() -> None:

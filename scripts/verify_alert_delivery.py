@@ -457,16 +457,17 @@ def inspect_subscription_batch(
     trip_started_epoch: float,
     expected_ondemand_probe_id: str | None = None,
     expected_violation_head_sha: str | None = None,
-    max_batches: int = 10,
+    max_batches: int = 100,
+    max_scan_seconds: float = 35.0,
 ) -> dict[str, Any]:
-    """Drain up to ``max_batches`` Pub/Sub pulls, acking only synthetic probes.
+    """Drain up to ``max_batches`` Pub/Sub pulls within ``max_scan_seconds``.
 
     Pub/Sub ``pull(returnImmediately=True)`` frequently returns partial shards
     (~20-30 messages) even when ``maxMessages=50``. Holding temporary 45s ack
-    leases across ``max_batches`` consecutive pulls before releasing all
-    operational messages (``ackDeadlineSeconds=0``) in ``finally`` guarantees
-    new heartbeats at the tail of an unacked operational backlog are observed
-    without consuming real alerts.
+    leases across consecutive pulls before releasing all operational messages
+    (``ackDeadlineSeconds=0``) in ``finally`` lets a sweep scan up to 5,000
+    backlog messages while capping wall-time below the 45s shard lease so early
+    leases cannot expire before operational alerts are released cleanly.
     """
     pull_url = f"{PUBSUB_API_BASE}/{subscription_path}:pull"
     ack_ids: list[str] = []
@@ -483,9 +484,12 @@ def inspect_subscription_batch(
     expected_violation_norm = (expected_violation_head_sha or "").strip().lower()
     expected_violation_observed = False
     operational_preserved = 0
+    scan_started = time.monotonic()
 
     try:
-        for _ in range(max(1, max_batches)):
+        for batch_idx in range(max(1, max_batches)):
+            if batch_idx > 0 and (time.monotonic() - scan_started) >= max_scan_seconds:
+                break
             resp = _http_json(
                 "POST",
                 pull_url,

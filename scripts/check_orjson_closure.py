@@ -137,6 +137,7 @@ CLIENT_SDK_CLEAN_EXTRAS: tuple[tuple[str, ...], ...] = ((), ("http2",))
 CLIENT_SDK_EXCLUDED_PACKAGES = EXCLUDED_CLUSTER_PACKAGES
 SUPPRESSION_WORKFLOWS: tuple[str, ...] = (
     ".github/workflows/dependency-review.yml",
+    ".github/workflows/security-scan-nightly.yml",
     ".github/workflows/security-scan.yml",
 )
 
