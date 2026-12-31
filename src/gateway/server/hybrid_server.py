@@ -246,8 +246,15 @@ async def _gateway_lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
         governance_app.state.governor = governor
 
         # ── Record effective threshold baseline on the evidence stream (CM-6) ───
-        from src.gateway.governance.schemas.thresholds import publish_thresholds_loaded
+        from src.gateway.governance.schemas.thresholds import (
+            publish_thresholds_loaded,
+            resolve_thresholds_attestation_interval_seconds,
+            run_thresholds_attestation_loop,
+        )
 
+        thresholds_attestation_interval = (
+            resolve_thresholds_attestation_interval_seconds()
+        )
         await publish_thresholds_loaded(evidence_sink)
         if daemon is not None:
             await daemon.publish_posture(evidence_sink)
@@ -335,6 +342,13 @@ async def _gateway_lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
 
         app.state.nemo_reload_task = _start_nemo_reload_subscriber(shared_redis, app)
         app.state.loop_lag_task = asyncio.create_task(run_loop_lag_monitor())
+        thresholds_attestation_task = asyncio.create_task(
+            run_thresholds_attestation_loop(
+                evidence_sink,
+                interval_seconds=thresholds_attestation_interval,
+            )
+        )
+        app.state.thresholds_attestation_task = thresholds_attestation_task
     except BaseException:
         metrics_srv = getattr(app.state, "metrics_server", None)
         if metrics_srv is not None:
@@ -371,6 +385,15 @@ async def _gateway_lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
         loop_lag_task.cancel()
         try:
             await loop_lag_task
+        except asyncio.CancelledError:
+            pass
+
+    # Shutdown: cancel periodic CM-6 thresholds attestation task if running
+    attestation_task = getattr(app.state, "thresholds_attestation_task", None)
+    if attestation_task is not None:
+        attestation_task.cancel()
+        try:
+            await attestation_task
         except asyncio.CancelledError:
             pass
 

@@ -18,11 +18,12 @@
 # Queries compliance-bridge GET /v1/compliance/cm6 (backed by KMS-signed
 # GOVERNANCE_THRESHOLDS_LOADED and GOVERNANCE_DECISION custody records in
 # cage:evidence:stream) and asserts thresholds_loaded_valid:
-#   1. A verified GOVERNANCE_THRESHOLDS_LOADED record is present with a valid
-#      64-hex SHA-256 thresholds_digest, schema_version >= 1, non-empty
+#   1. A verified GOVERNANCE_THRESHOLDS_LOADED record is present (emitted at
+#      gateway startup and refreshed periodically every 24h by default) with a
+#      valid 64-hex SHA-256 thresholds_digest, schema_version >= 1, non-empty
 #      domain_sections, and region matching the active CAGE_DEPLOYMENT_REGION.
 #   2. Zero thresholds_digest drift (digest_mismatches == 0) across subsequent
-#      GOVERNANCE_DECISION records since that load.
+#      GOVERNANCE_DECISION records within the contiguous baseline epoch.
 #
 # It does not assert a Kubernetes ConfigMap/governance-thresholds-config (no
 # Terraform module creates one; config/governance_thresholds.json ships inside
@@ -51,7 +52,7 @@ component-definition:
     remarks: |-
       Auto-converted from standalone lula validation format.
       Region: US_FED. Posture: nist-sp800-53.
-      Notes: NIST SP 800-53 Rev 5 CM-6: Configuration Settings. Queries compliance-bridge GET /v1/compliance/cm6 (with GET /v1/config/cm6 alias) to verify that the active gateway emitted a KMS-signed GOVERNANCE_THRESHOLDS_LOADED custody record with a 64-hex SHA-256 thresholds_digest, region matching CAGE_DEPLOYMENT_REGION, schema_version >= 1, and non-empty domain_sections, and that zero subsequent GOVERNANCE_DECISION records drifted from that digest (digest_mismatches == 0). Replaces the vacuous ConfigMap/cage-deployment fallback (POAM-2026-151 Option 2 Step 2); remains rated Stub in compliance/lula/README.md pending a recorded live cluster Lula run. The NeMo Guardrails configuration is not asserted (opt-in under W6). See: compliance/continuous-monitoring/ISCM_STRATEGY.md — CM-6 monitoring cadence. See: docs/POAM.md — POAM-2026-151.
+      Notes: NIST SP 800-53 Rev 5 CM-6: Configuration Settings. Queries compliance-bridge GET /v1/compliance/cm6 (with GET /v1/config/cm6 alias) to verify that the active gateway emitted a KMS-signed GOVERNANCE_THRESHOLDS_LOADED custody record (at startup and periodically thereafter, 86400s default) with a 64-hex SHA-256 thresholds_digest, region matching CAGE_DEPLOYMENT_REGION, schema_version >= 1, and non-empty domain_sections, and that zero subsequent GOVERNANCE_DECISION records across the contiguous matching baseline epoch drifted from that digest (digest_mismatches == 0). Replaces the vacuous ConfigMap/cage-deployment fallback (POAM-2026-151 Option 2 Step 2); remains rated Stub in compliance/lula/README.md pending a recorded live cluster Lula run. The NeMo Guardrails configuration is not asserted (opt-in under W6). See: compliance/continuous-monitoring/ISCM_STRATEGY.md — CM-6 monitoring cadence. See: docs/POAM.md — POAM-2026-151.
   components:
   - uuid: d5fa035a-4fb3-5485-88a4-347630f5fe50
     type: software

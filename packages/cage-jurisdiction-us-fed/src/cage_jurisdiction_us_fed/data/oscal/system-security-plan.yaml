@@ -1336,13 +1336,16 @@ system-security-plan:
         uuid: e3c7f9f4-f102-5e59-9a71-1d0ff1d770c2
         description: 'governance_thresholds.json and the regional baseline overlay
           are validated before any governor is assembled; tests/governor/test_regional_overlay.py
-          observes each fail-closed path. Changes require PR review and CI validation.
-          Lula validation: compliance/lula/lula-validation-cm6.yaml queries compliance-bridge
-          GET /v1/compliance/cm6 (alias GET /v1/config/cm6) to verify a KMS-signed
-          GOVERNANCE_THRESHOLDS_LOADED SHA-256 thresholds_digest, matching active
-          region, schema_version, domain_sections, and zero GOVERNANCE_DECISION digest_mismatches;
-          it remains rated Stub in compliance/lula/README.md under POAM-2026-151 pending
-          a recorded live in-cluster Lula run.
+          observes each fail-closed path, and the gateway emits GOVERNANCE_THRESHOLDS_LOADED
+          at startup and periodically thereafter (24h default via run_thresholds_attestation_loop)
+          to keep in-window CM-6 evidence current across long-lived instances. Changes
+          require PR review and CI validation. Lula validation: compliance/lula/lula-validation-cm6.yaml
+          queries compliance-bridge GET /v1/compliance/cm6 (alias GET /v1/config/cm6)
+          to verify a KMS-signed GOVERNANCE_THRESHOLDS_LOADED SHA-256 thresholds_digest,
+          matching active region, schema_version, domain_sections, and zero GOVERNANCE_DECISION
+          digest_mismatches across the contiguous matching baseline epoch; it remains
+          rated Stub in compliance/lula/README.md under POAM-2026-151 pending a recorded
+          live in-cluster Lula run.
 
           '
         implementation-status:

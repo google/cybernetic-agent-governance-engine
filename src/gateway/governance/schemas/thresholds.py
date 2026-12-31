@@ -30,9 +30,11 @@ deployment region: the global ``domains.<section>`` blocks with the region's
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
+import math
 import os
 import sys
 from collections.abc import Mapping
@@ -1000,12 +1002,15 @@ async def publish_thresholds_loaded(
     sink: Any = None,
     thresholds: GovernanceThresholds | None = None,
 ) -> str | None:
-    """Publish ``GOVERNANCE_THRESHOLDS_LOADED`` to the evidence stream at startup.
+    """Publish ``GOVERNANCE_THRESHOLDS_LOADED`` to the evidence stream.
 
-    No-ops cleanly when the evidence sink has no Redis client attached (e.g.
-    hermetic local tests). Under ``EVIDENCE_CHAIN_BLOCKING=true``, commits
-    synchronously via ``sink.ingest_sync`` so startup fails closed if the
-    evidence chain cannot record the active threshold baseline.
+    Emitted at gateway startup and periodically via
+    :func:`run_thresholds_attestation_loop` so long-lived instances keep an
+    in-window CM-6 baseline attestation. No-ops cleanly when the evidence sink
+    has no Redis client attached (e.g. hermetic local tests). Under
+    ``EVIDENCE_CHAIN_BLOCKING=true``, commits synchronously via
+    ``sink.ingest_sync`` so startup fails closed if the evidence chain cannot
+    record the active threshold baseline.
     """
     from src.gateway.governance.evidence.stream import (
         get_evidence_sink,
@@ -1023,3 +1028,89 @@ async def publish_thresholds_loaded(
         return str(commit.evidence_id)
     result = await target_sink.ingest(event)
     return str(result) if result is not None else None
+
+
+THRESHOLDS_ATTESTATION_INTERVAL_ENV = "CAGE_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS"
+DEFAULT_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS = 86400
+MAX_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS = 86400
+
+
+def resolve_thresholds_attestation_interval_seconds() -> float:
+    """Resolve and validate ``CAGE_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS``.
+
+    Defaults to ``86400`` seconds (24 hours) so long-lived gateway pods
+    re-emit ``GOVERNANCE_THRESHOLDS_LOADED`` well inside the 168-hour compliance
+    evidence window. Fails closed with ``ValueError`` when configured to an
+    empty, non-numeric, non-finite, non-positive, or ``> 86400`` value.
+    """
+    raw = os.environ.get(THRESHOLDS_ATTESTATION_INTERVAL_ENV)
+    if raw is None:
+        return float(DEFAULT_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS)
+    stripped = raw.strip()
+    if not stripped:
+        raise ValueError(
+            f"{THRESHOLDS_ATTESTATION_INTERVAL_ENV} must not be empty when set"
+        )
+    try:
+        interval = float(stripped)
+    except ValueError as exc:
+        raise ValueError(
+            f"{THRESHOLDS_ATTESTATION_INTERVAL_ENV} must be a positive finite "
+            f"number <= {MAX_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS}, got {raw!r}"
+        ) from exc
+    if (
+        not math.isfinite(interval)
+        or interval <= 0
+        or interval > MAX_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS
+    ):
+        raise ValueError(
+            f"{THRESHOLDS_ATTESTATION_INTERVAL_ENV} must be in "
+            f"(0, {MAX_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS}], got {raw!r}"
+        )
+    return interval
+
+
+async def run_thresholds_attestation_loop(
+    sink: Any = None,
+    *,
+    thresholds: GovernanceThresholds | None = None,
+    interval_seconds: float | None = None,
+    max_iterations: int | None = None,
+) -> None:
+    """Periodically re-emit ``GOVERNANCE_THRESHOLDS_LOADED`` (CM-6) while serving.
+
+    Assumes startup has already published the initial baseline event, so each
+    cycle sleeps ``interval_seconds`` first before emitting a refresh event.
+    Transient publish exceptions are logged and retried on subsequent cycles so
+    periodic compliance attestation does not die silently, while
+    ``asyncio.CancelledError`` propagates promptly on shutdown.
+    """
+    interval = (
+        resolve_thresholds_attestation_interval_seconds()
+        if interval_seconds is None
+        else float(interval_seconds)
+    )
+    if (
+        not math.isfinite(interval)
+        or interval <= 0
+        or interval > MAX_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS
+    ):
+        raise ValueError(
+            f"interval_seconds must be in "
+            f"(0, {MAX_THRESHOLDS_ATTESTATION_INTERVAL_SECONDS}], got {interval_seconds!r}"
+        )
+
+    iteration = 0
+    while max_iterations is None or iteration < max_iterations:
+        await asyncio.sleep(interval)
+        try:
+            await publish_thresholds_loaded(sink=sink, thresholds=thresholds)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — keep periodic attestation running
+            logger.warning(
+                "Periodic GOVERNANCE_THRESHOLDS_LOADED emission failed: %s",
+                exc,
+                exc_info=True,
+            )
+        iteration += 1
