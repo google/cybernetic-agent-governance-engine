@@ -59,8 +59,8 @@ This document records the FRIA for the EU_ECB deployment profile.
 **Risk:** The AI model may exhibit demographic bias in financial recommendations, potentially providing lower-quality advice to persons based on age, sex, national origin, or other protected characteristics.
 
 **Mitigation measures:**
-- DoWhy causal gatekeeper (CTRL_AGT_001) performs counterfactual fairness assessment on all recommendations
-- AI Fairness Assessment (DPD threshold ≤ 0.05) — see `docs/compliance/universal/AI_FAIRNESS_ASSESSMENT.md`
+- Confidence floor and regional threshold enforcement (`CTRL_AGT_001` via `ConfidenceStage` / `TradeConfidenceTier`, 0.97 floor in `EU_ECB`) + OPA policy / `FriaTier` (`CTRL_FRIA_006`) gating before execution *(note: the DoWhy `CausalGatekeeper` does not perform demographic counterfactual fairness and is suppressed in `EU_ECB` per GDPR telemetry scope; disabled by default under `CAGE_CAUSAL_TIER_ENABLED=false`)*
+- AI Fairness Assessment (DPD threshold ≤ 0.05; quarterly offline FIA procedure, **pending first run**) — see `docs/compliance/universal/AI_FAIRNESS_ASSESSMENT.md`
 - MAS FEAT F2 quantitative fairness metrics computed quarterly
 - HITL review required for all high-value recommendations
 

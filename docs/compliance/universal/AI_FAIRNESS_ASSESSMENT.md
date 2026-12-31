@@ -194,7 +194,7 @@ Per MAS TRM Guidelines §6.3, CAGE's AI model governance must document:
 | Requirement | CAGE Implementation | Status |
 |---|---|---|
 | Model development documentation | `docs/compliance/universal/MODEL_CARD_REVIEW.md` | ✅ Available |
-| Model validation | DoWhy causal gatekeeper (CTRL_AGT_001) + quarterly FIA | ✅ Operational |
+| Model validation | Deterministic confidence gating (`CTRL_AGT_001` via `ConfidenceStage` / `TradeConfidenceTier`) + offline quarterly FIA *(planned; first run pending under `MAS-001`)*. Note: optional DoWhy `CausalGatekeeper` models trade-risk regression only (`CAGE_CAUSAL_TIER_ENABLED=false` by default) and does not validate demographic fairness. | ⚠️ Partial (quarterly FIA pending) |
 | Model deployment controls | OPA policy, HITL gate, NeMo guardrails | ✅ Operational |
 | Model performance monitoring | Langfuse safety_rate, confabulation_rate metrics | ✅ Operational |
 | Drift detection | Quarterly FIA DPD/EOD trend analysis | 🟡 Q2 2026 baseline pending |

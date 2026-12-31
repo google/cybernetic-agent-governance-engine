@@ -42,7 +42,7 @@ The system emits specific ISO Control IDs in its OpenTelemetry spans to prove co
 | Control ID | Requirement                   | Implementation Component              | Telemetry Attribute                                |
 | :--------- | :---------------------------- | :------------------------------------ | :------------------------------------------------- |
 | **A.10.1** | Transparency & Explainability | **Governance Client** (`client.py`)   | `langfuse.trace.metadata.iso.control_id`           |
-| **A.8.4**  | AI System Impact Assessment   | **Consensus Engine** (`consensus.py`) | `langfuse.trace.metadata.iso.control_id`           |
+| **A.8.4**  | AI System Impact Assessment   | **Consensus Engine** ([`src/gateway/governance/consensus/engine.py`](../../../src/gateway/governance/consensus/engine.py)) | `langfuse.trace.metadata.iso.control_id`           |
 | **A.4.2**  | Risk Management               | **Consensus Engine** (Escalation)     | `langfuse.trace.metadata.iso.control_id_secondary` |
 
 ## 4. Governance Mechanisms
@@ -75,7 +75,7 @@ The [`SymbolicGovernor`](../../../src/gateway/governance/governor/pipeline.py) i
 | **Tier 3** | Fiscal Limit Pre-Reservation | `FiscalLimitGuard.reserve()` (Redis WATCH/MULTI/EXEC) | Closes TOCTOU race on daily fiscal cap |
 | **Tier 4** | OPA policy evaluation | `asyncio.gather()`; concurrent with Tier 2 | Fail-closed on OPA unavailability |
 | **Tier 5** | Consensus | ≥$10k trades, 30s timeout | Multi-critic unanimity |
-| **Tier 6** | Causal gatekeeper | SCM + `PlaceboTreatmentRefuter` | World-model consistency |
+| **Tier 6 *(opt-in)*** | Causal gatekeeper | SCM + `PlaceboTreatmentRefuter` *(disabled by default via `CAGE_CAUSAL_TIER_ENABLED=false` -> `DisabledTier`; suppressed in `EU_ECB`)* | World-model consistency *(when enabled)* |
 
 > Under `CAGE_DEPLOYMENT_REGION=EU_ECB` only, the jurisdiction registry adds a phase-1 `fria` tier (EU AI Act Art. 27, `CTRL_FRIA_006`) that runs right after the causal gatekeeper; see §5.2.
 
@@ -125,11 +125,11 @@ risk_score = 1.0 − confidence
 
 A `risk_score` approaching 1.0 indicates high hallucination risk. Confabulation scoring is a standalone Langfuse observability metric computed independently of the confidence band in §5.2.
 
-### 5.4. Causal Marginal Risk Boundary
+### 5.4. Causal Marginal Risk Boundary *(Opt-In Tier 6 — `CAGE_CAUSAL_TIER_ENABLED=false` Default)*
 
 **Source:** [`src/gateway/governance/causal/gatekeeper.py`](../../../src/gateway/governance/causal/gatekeeper.py)
 
-The causal gatekeeper applies a marginal risk boundary to prevent trades whose estimated marginal causal effect exceeds the configured risk budget:
+When Tier 6 is enabled (`CAGE_CAUSAL_TIER_ENABLED=true`; disabled by default since `#573` and suppressed in `EU_ECB`), the causal gatekeeper applies a marginal risk boundary to prevent trades whose estimated marginal causal effect exceeds the configured risk budget:
 
 ```
 (β × amount / normalization_scale) > CAUSAL_LOCK_RISK_BOUNDARY

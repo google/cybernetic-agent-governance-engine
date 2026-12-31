@@ -100,7 +100,7 @@ Current state of the handshake:
 - [`src/gateway/governance/ingress/lula_adapter.py`](../../src/gateway/governance/ingress/lula_adapter.py) — `translate_lula()` extracts OPA Rego modules and Kubernetes resource specs from Lula validation manifests
 - [`src/gateway/governance/ingress/aaif_adapter.py`](../../src/gateway/governance/ingress/aaif_adapter.py) — `translate_aaif()` maps AAIF stage names to CAGE tiers
 
-The remaining gap is a `POST /governance/ingest-policy` CI/CD-callable endpoint (not yet implemented) and a bidirectional push webhook from CAGE to the Governance Layer.
+The offline ingress adapters (OSCAL, Lula, ACS, AAIF) and [`policy_translator.py`](../../src/gateway/governance/ingress/policy_translator.py) translate external policy artifacts prior to CI compilation (`stpa_compiler.py`), while a draft `POST /governance/ingest-policy` runtime HTTP route was **rejected** (see [`SUBSTRATE_CONTRACT.md` §1.1](../SUBSTRATE_CONTRACT.md#11-offline-compilation-surface-supersedes-draft-post-governanceingest-policy)); bidirectional evidence push webhooks to external governance consumers remain future work.
 
 ---
 
@@ -122,21 +122,11 @@ items in §9.
 
 **What it does:** `translate_lula()` extracts inline Rego from OSCAL-wrapped Lula back-matter and Kubernetes resource specs from Lula validation manifests. `lula_to_opa_bundle_patch()` produces an OPA bundle patch for the policy engine.
 
-### 3.3 Policy Ingestion API Endpoint
+### 3.3 Policy Compilation Boundary (Draft `POST /governance/ingest-policy` Rejected)
 
-**What it does:** Exposes `POST /governance/ingest-policy` on the Gateway
-Service, accepting ACS/AAIF/OSCAL/Lula specs and returning a compiled artifact
-bundle with a `policy_version_id`.
+**Status:** **Rejected / Offline-Only** (supersedes draft HTTP endpoint design; see [`SUBSTRATE_CONTRACT.md` §1.1](../SUBSTRATE_CONTRACT.md#11-offline-compilation-surface-supersedes-draft-post-governanceingest-policy) and [`CONFORMANCE_VERIFIER_SPEC.md`](CONFORMANCE_VERIFIER_SPEC.md) §4).
 
-**Why it closes the gap:** Makes the handshake callable from CI/CD pipelines.
-A governance architect authors controls in OSCAL; the CI/CD pipeline calls
-`POST /governance/ingest-policy`; CAGE returns compiled OPA Rego + CBF
-parameters + NeMo Colang rails; the pipeline deploys the compiled artifacts.
-This is the "commit boundary" enforcement the framing describes.
-
-**Proposed location:** Extend [`src/gateway/server/hybrid_server.py`](../../src/gateway/server/hybrid_server.py) with the new endpoint; add §11 to [`docs/CAGE_OPEN_INTEROP_SPEC.md`](../CAGE_OPEN_INTEROP_SPEC.md).
-
-> **Note:** The individual ingress adapters (OSCAL, Lula, AAIF, AGW) are implemented in `src/gateway/governance/ingress/`. The unified `POST /governance/ingest-policy` HTTP endpoint is not yet implemented.
+Because [`stpa_compiler.py`](../../src/gateway/governance/stpa_compiler.py) emits executable Python modules (`uca_rules.py`, `saga_nodes.py`) alongside OPA Rego and FTRA registries, runtime HTTP policy ingestion was rejected as an unsafe remote code-generation surface. External specs (ACS, AAIF, OSCAL, Lula) are translated offline via [`src/gateway/governance/ingress/policy_translator.py`](../../src/gateway/governance/ingress/policy_translator.py) and [`stpa_compiler.py`](../../src/gateway/governance/stpa_compiler.py), gated in CI by `scripts/check_stpa_freshness.py`, and inspected at runtime via read-only `GET /governance/policy-version` (`thresholds_digest`).
 
 ---
 
@@ -260,7 +250,7 @@ proprietary "how" that should not be disclosed in external positioning:
 |---|---|
 | Redis Lua script for atomic CBF check+commit | The specific Lua implementation of `h(S(t+1)) >= (1-γ)*h(S(t))` at the database commit tier is the core substrate moat — it is not replicable without understanding the CBF formulation and the Redis WATCH/MULTI/EXEC interaction |
 | 4-state DEFER router thresholds (0.95 / 0.70) | The specific confidence band thresholds and the PARK → HYDRATE → REPLAY state machine are implementation IP |
-| DoWhy causal gatekeeper (placebo refutation, 50 sims, p < 0.05) | The causal world-model validation is a unique capability with no competitor equivalent |
+| Opt-in DoWhy causal gatekeeper (placebo refutation, 50 sims, p < 0.05) | Optional world-model validation (`CAGE_CAUSAL_TIER_ENABLED=false` by default; `POAM-2026-094` / `-114`) |
 | Production startup assertions | The specific fail-closed posture checks run by `bootstrap_governor()` before the gateway serves are an implementation detail that should not be disclosed to adversaries |
 | `ControlRegistry.active_hash` policy version pinning | The version pinning mechanism that detects runtime policy drift is implementation IP |
 
@@ -276,24 +266,24 @@ and defensible without disclosing the implementation.
 The framing implies three categories of new functionality that are not yet
 fully implemented in CAGE. These are ordered by strategic priority.
 
-### 6.1 Category 1: Specification Ingestion (Phase A — Q3 2026)
+### 6.1 Category 1: Specification Ingestion (Offline Translation — HTTP Route Rejected)
 
 **What the framing implies:** "policy-as-code (OSCAL/Lula) feeds directly into
 infrastructure-as-code (CAGE-style substrate boundaries)"
 
-**What is missing:** The OSCAL and Lula ingress adapters now exist alongside
-the ACS and AAIF adapters (§3.1, §3.2), and
+**Current state:** The OSCAL and Lula ingress adapters alongside the ACS and
+AAIF adapters (§3.1, §3.2) and
 [`policy_translator.py`](../../src/gateway/governance/ingress/policy_translator.py)
-provides the multi-format entry point. What is missing is the CI/CD-callable
-HTTP endpoint that exposes it.
+provide offline multi-format normalization, feeding build-time compilation via
+[`stpa_compiler.py`](../../src/gateway/governance/stpa_compiler.py). The draft
+runtime `POST /governance/ingest-policy` HTTP endpoint was **rejected** because
+`stpa_compiler.py` emits executable Python (see [`SUBSTRATE_CONTRACT.md` §1.1](../SUBSTRATE_CONTRACT.md#11-offline-compilation-surface-supersedes-draft-post-governanceingest-policy)).
 
-**New work implied:**
-
-| New module | Purpose | Proposed location |
+| Module / Surface | Status | Location |
 |---|---|---|
-| ~~`oscal_adapter.py`~~ | ✅ Implemented — parse OSCAL component definitions → CAGE UCA YAML | [`src/gateway/governance/ingress/oscal_adapter.py`](../../src/gateway/governance/ingress/oscal_adapter.py) |
-| ~~`lula_adapter.py`~~ | ✅ Implemented — parse Lula validation manifests → OPA constraints | [`src/gateway/governance/ingress/lula_adapter.py`](../../src/gateway/governance/ingress/lula_adapter.py) |
-| `POST /governance/ingest-policy` | CI/CD-callable policy ingestion endpoint | Extend `src/gateway/server/hybrid_server.py` |
+| `oscal_adapter.py` | ✅ Implemented (offline) — parse OSCAL component definitions → CAGE UCA YAML | [`src/gateway/governance/ingress/oscal_adapter.py`](../../src/gateway/governance/ingress/oscal_adapter.py) |
+| `lula_adapter.py` | ✅ Implemented (offline) — parse Lula validation manifests → OPA constraints | [`src/gateway/governance/ingress/lula_adapter.py`](../../src/gateway/governance/ingress/lula_adapter.py) |
+| `POST /governance/ingest-policy` | ❌ **Rejected / Retired** — offline compilation only (`stpa_compiler.py` + `stpa-freshness-check`) | [`SUBSTRATE_CONTRACT.md` §1.1](../SUBSTRATE_CONTRACT.md#11-offline-compilation-surface-supersedes-draft-post-governanceingest-policy) |
 
 **Change category:** Cat-N (Normal) — Python modules only, no new
 infrastructure.
@@ -350,7 +340,7 @@ document (and corresponding OpenAPI schema) that defines:
 | New document | Purpose | Proposed location |
 |---|---|---|
 | `SUBSTRATE_CONTRACT.md` | Versioned substrate contract specification | `docs/SUBSTRATE_CONTRACT.md` |
-| OpenAPI schema extension | Add `POST /governance/ingest-policy` to the interop spec | Extend `docs/CAGE_OPEN_INTEROP_SPEC.md` §11 |
+| Interop spec §11 | Offline compilation contract (`POST /governance/ingest-policy` rejected; read-only `GET /governance/policy-version`) | [`CAGE_OPEN_INTEROP_SPEC.md`](../CAGE_OPEN_INTEROP_SPEC.md) §11 |
 
 **Change category:** Cat-S (Standard) — documentation only.
 
@@ -413,8 +403,7 @@ infrastructure-as-code" claim end-to-end.
 
 | Action | Priority |
 |---|---|
-| Expose `policy_translator.py` as the `POST /governance/ingest-policy` endpoint on the gateway (the OSCAL/Lula adapters are implemented) | HIGH |
-| Add `POST /governance/ingest-policy` to `CAGE_OPEN_INTEROP_SPEC.md` §11 | HIGH |
+| Offline policy translation (`policy_translator.py`) + STPA compilation (`stpa_compiler.py`) validated in CI (`stpa-freshness-check`); runtime `POST /governance/ingest-policy` **rejected** ([`SUBSTRATE_CONTRACT.md` §1.1](../SUBSTRATE_CONTRACT.md#11-offline-compilation-surface-supersedes-draft-post-governanceingest-policy)) | N/A (resolved offline) |
 | Incorporate "Governance Layer vs. Enforcement Substrate" vocabulary into `CAGE_ONE_PAGER.md` Problem/Solution framing | MEDIUM |
 | Add `governance_webhook.py` and `POST /v1/webhooks/register` | MEDIUM |
 | Update `CAGE_OPEN_INTEROP_SPEC.md` §12 with Governance Webhook specification | MEDIUM |

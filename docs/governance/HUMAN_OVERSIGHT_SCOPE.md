@@ -26,7 +26,7 @@ CAGE automatically escalates governance decisions to human review when any of th
 |---|---|---|
 | **Consensus notional / critic split** | [`src/cage_finance/tiers/consensus_tier.py`](../../src/cage_finance/tiers/consensus_tier.py) (`ConsensusTierPlugin`) + [`src/gateway/governance/consensus/engine.py`](../../src/gateway/governance/consensus/engine.py) | Trade amount > $10,000 USD (`domains.finance.consensus.threshold_usd` in `config/governance_thresholds.json`) with critic split (`ViolationKind.HITL` → `REQUIRE_APPROVAL`) |
 | **Model confidence in approval band** | [`src/gateway/governance/governor/stages/confidence.py`](../../src/gateway/governance/governor/stages/confidence.py) (`ConfidenceStage`) | `0.70 <= confidence < 0.95` (`CTRL_AGT_001` → `ViolationKind.HITL` / `REQUIRE_APPROVAL`; `< 0.70` emits `ViolationKind.DEFERRABLE` → turn-terminal `DEFER` hold) |
-| **CausalGatekeeper block** | `src/gateway/governance/causal/gatekeeper.py` `causal_safety_check()` | World-model p-value < `get_causal_lock_p_value_threshold()` (0.05) or marginal risk boundary exceeded |
+| **CausalGatekeeper block *(opt-in Tier 6, disabled by default)*** | `src/gateway/governance/causal/gatekeeper.py` `causal_safety_check()` | When `CAGE_CAUSAL_TIER_ENABLED=true`: world-model p-value < `get_causal_lock_p_value_threshold()` (0.05), placebo `|effect| > 0.2`, or marginal risk boundary exceeded |
 | **OPA MANUAL_REVIEW decision** | `src/cage_finance/opa/trade_governance.rego` | OPA policy (package `trade.governance`) returns `"MANUAL_REVIEW"` |
 | **Governance confidence low** | `src/gateway/governance/consensus/engine.py` `ConsensusEngine` | ConsensusEngine self-reported confidence < threshold |
 | **NeMo Policy Refinement Proposal (CR-2)** | `src/governed_financial_advisor/server.py` | `POST /v1/nemo/approve-refinement/{proposal_id}` requires human risk officer sign-off with rationale |
@@ -129,11 +129,11 @@ the DeferQueue. Background audit logging for consensus decisions is handled by
 `_AUDIT_QUEUE` (`asyncio.Queue(maxsize=1000)`) and a background audit worker
 task.
 
-### Causal Lock Escalation
+### Causal Lock Escalation *(Opt-In Tier 6 — `CAGE_CAUSAL_TIER_ENABLED=false` Default)*
 
 **Source:** [`src/gateway/governance/causal/gatekeeper.py`](../../src/gateway/governance/causal/gatekeeper.py)
 
-When the causal gatekeeper's marginal risk boundary condition is triggered:
+When Tier 6 is enabled (`CAGE_CAUSAL_TIER_ENABLED=true`) and the causal gatekeeper's marginal risk boundary condition is triggered:
 
 ```
 (β × amount / normalization_scale) > CAUSAL_LOCK_RISK_BOUNDARY  (0.45)
@@ -254,7 +254,7 @@ Human oversight is **out of scope** for:
 - Tier 1 keyword blocks (Aho-Corasick) — these are bright-line safety controls that are not overridable
 - CBRN content blocks — these are immutable Cat-M controls (no override permitted without AO pre-approval)
 - SC-8 TLS validation failures — infrastructure-level controls not subject to HITL
-- Phase 1 or Phase 2 `ViolationKind.HARD` refusals (STPA unsafe control actions, CBF liquidity barrier breaches `CBF_BARRIER_VIOLATED`, causal gatekeeper `CAUSAL_CHECK_FAILED` rejections) — denied before reaching HITL (`hard_preview_denies_before_hitl`)
+- Phase 1 or Phase 2 `ViolationKind.HARD` refusals (STPA unsafe control actions, CBF liquidity barrier breaches `CBF_BARRIER_VIOLATED`, and — when opt-in Tier 6 is enabled — causal gatekeeper `CAUSAL_CHECK_FAILED` rejections) — denied before reaching HITL (`hard_preview_denies_before_hitl`)
 - `DeferReason.FTRA_IRREVERSIBLE_TERMINAL` tokens in `replay_evaluate()` — terminal-state tokens cannot be released via automated hydration replay
 
 ---
