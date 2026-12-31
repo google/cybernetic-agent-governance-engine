@@ -458,16 +458,19 @@ def inspect_subscription_batch(
     expected_ondemand_probe_id: str | None = None,
     expected_violation_head_sha: str | None = None,
     max_batches: int = 100,
-    max_scan_seconds: float = 35.0,
+    max_scan_seconds: float = 75.0,
+    max_consecutive_empty: int = 3,
 ) -> dict[str, Any]:
     """Drain up to ``max_batches`` Pub/Sub pulls within ``max_scan_seconds``.
 
-    Pub/Sub ``pull(returnImmediately=True)`` frequently returns partial shards
-    (~20-30 messages) even when ``maxMessages=50``. Holding temporary 45s ack
-    leases across consecutive pulls before releasing all operational messages
-    (``ackDeadlineSeconds=0``) in ``finally`` lets a sweep scan up to 5,000
-    backlog messages while capping wall-time below the 45s shard lease so early
-    leases cannot expire before operational alerts are released cleanly.
+    Pub/Sub ``pull(returnImmediately=True)`` frequently returns partial or
+    empty shards while other partitions hold queued messages. Holding temporary
+    120s ack leases across consecutive 200-message pulls (stopping only after
+    ``max_consecutive_empty`` consecutive empty/duplicate pulls) before releasing
+    all operational messages (``ackDeadlineSeconds=0``) in ``finally`` lets a
+    sweep scan up to 20,000 backlog messages while capping wall-time well below
+    the 120s shard lease so early leases cannot expire before operational alerts
+    are released cleanly.
     """
     pull_url = f"{PUBSUB_API_BASE}/{subscription_path}:pull"
     ack_ids: list[str] = []
@@ -485,6 +488,8 @@ def inspect_subscription_batch(
     expected_violation_observed = False
     operational_preserved = 0
     scan_started = time.monotonic()
+    consecutive_idle = 0
+    idle_limit = max(1, max_consecutive_empty)
 
     try:
         for batch_idx in range(max(1, max_batches)):
@@ -494,12 +499,15 @@ def inspect_subscription_batch(
                 "POST",
                 pull_url,
                 token,
-                payload={"returnImmediately": True, "maxMessages": 50},
+                payload={"returnImmediately": True, "maxMessages": 200},
                 timeout=20.0,
             )
             received = resp.get("receivedMessages") or []
             if not received:
-                break
+                consecutive_idle += 1
+                if consecutive_idle >= idle_limit:
+                    break
+                continue
 
             batch_lease_ids = [
                 str(it.get("ackId", "")).strip()
@@ -508,7 +516,7 @@ def inspect_subscription_batch(
             ]
             # Extend lease across the multi-batch scan so subsequent pulls fetch
             # remaining queued messages rather than repeating the first shard.
-            _modify_ack_deadline(subscription_path, token, batch_lease_ids, 45)
+            _modify_ack_deadline(subscription_path, token, batch_lease_ids, 120)
 
             new_in_batch = 0
             for item in received:
@@ -641,7 +649,11 @@ def inspect_subscription_batch(
                     operational_preserved += 1
 
             if new_in_batch == 0:
-                break
+                consecutive_idle += 1
+                if consecutive_idle >= idle_limit:
+                    break
+            else:
+                consecutive_idle = 0
 
         freshest_bridge_epoch = _retain_newest_periodic(
             periodic_bridge_heartbeats, nack_ids, ack_ids
