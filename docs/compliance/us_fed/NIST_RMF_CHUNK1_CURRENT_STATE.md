@@ -321,7 +321,7 @@ The `tests/` directory contains **644 tests** across 28+ test files spanning uni
 - `scripts/verify_remote.py`: Remote deployment verification script.
 - `tests/opa_snapshots/`: Historical OPA decision snapshot fixtures (`385e502e:scripts/canary_opa_policy.sh`, retired). Domain policy regression tests run in [`constraints_test.rego`](../../../compliance/postures/us_fed/opa/constraints_test.rego) and [`dosing_governance_test.rego`](../../../src/cage_healthcare/opa/dosing_governance_test.rego) via the CI `rego-policy-lint` job.
 
-**Additional test files:** `test_agent_accuracy.py`, `test_agent_performance.py`, `test_cage_graph.py`, `test_config_manager.py`, `test_demo.py`, `test_deployment_verification.py`, `test_evaluator_mcp.py`, `test_gateway_client_perf.py`, `test_gateway_connectivity.py`, `test_governance_client.py`, `test_langfuse_evaluation.py`, `test_pipeline_compilation.py`, `test_profile_check.py`, `test_redis_config.py`, `test_trades_mcp.py`, `test_transpiler_llm.py`.
+**Additional test files:** `test_agent_accuracy.py`, `test_agent_performance.py`, `test_cage_graph.py`, `test_config_manager.py`, `test_demo.py`, `test_deployment_verification.py`, `test_evaluator_mcp.py`, `test_gateway_client_perf.py`, `test_gateway_connectivity.py`, `test_governance_client.py`, `test_langfuse_evaluation.py`, `test_pipeline_compilation.py`, `test_profile_check.py`, `test_redis_config.py`, `test_trade_contract.py`, `test_trade_executor.py`, `test_transpiler_llm.py`.
 
 ### 5.2 Key Artifacts
 

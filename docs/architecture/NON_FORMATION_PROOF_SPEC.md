@@ -274,7 +274,7 @@ in §5-§8 is justified by exactly one row below.
 | # | Proof Element | Question Answered | Primary CAGE Mechanism (existing) | Gap Closed By (new, §5) |
 |---|---|---|---|---|
 | 1 | **Intent (Movement)** | What action did the agent attempt? | `attempted_params` field, already captured in `RefusalReceipt` v2 ([`src/gateway/governance/governor/verdicts.py`](../../src/gateway/governance/governor/verdicts.py)) | `intent` sub-object with full pre-normalization params + `action_hash` (JCS) |
-| 2 | **Baseline (Present standing)** | By what authority did it claim permission? | `standing_snapshot` from `GovernanceTierFailure.governing_state` ([`contracts.py:55`](../../src/gateway/governance/contracts.py:55)) + `agent_catalog.rego` SPIFFE scope check | `baseline` sub-object: agent identity, claimed scope, `policy_version` hash at evaluation time |
+| 2 | **Baseline (Present standing)** | By what authority did it claim permission? | `standing_snapshot` from `GovernanceTierFailure.governing_state` ([`contracts.py:55`](../../src/gateway/governance/contracts.py:55)) + OPA scope check ([`trade_governance.rego`](../../src/cage_finance/opa/trade_governance.rego); legacy `agent_catalog.rego` retired) | `baseline` sub-object: agent identity, claimed scope, `policy_version` hash at evaluation time |
 | 3 | **Failure (Lost standing)** | Which specific rule/threshold caused refusal? | `control_id` + `violated_rule` + `tier_failures[]` ([`contracts.py:77-89`](../../src/gateway/governance/contracts.py:77)) | `failure` sub-object: full `tier_failures[]` array (not just first), each resolved through `ControlRegistry.get_mapping()` to external citation |
 | 4 | **Block (No-bind)** | Cryptographic proof governance seal was rejected/never issued | Implicit: `run_sealed()` returns without calling `issue_seal()` when the pipeline has violations, and `govern()` then raises `GovernanceError` ([`sealing.py`](../../src/gateway/governance/governor/sealing.py)) | Explicit `no_bind_proof` sub-object: signed attestation that no `routing_seal` record exists for this `action_hash`+`thread_id` in the evidence stream (§6.5) |
 | 5 | **Protection (Unformed consequence)** | Proof external API/consequence was never touched | `protected_consequence` string field (human-readable only) ([`contracts.py:87`](../../src/gateway/governance/contracts.py:87)) | `protection_proof` sub-object: `formation_boundary` enum (§6.3) + reference to CBF/actuator state showing no mutation occurred, or rollback evidence if it did (Saga case) |
@@ -298,11 +298,11 @@ in §5-§8 is justified by exactly one row below.
 | [`ControlRegistry.active_hash`](../../src/gateway/governance/constants.py:287) | ✅ Existing | Direct precedent for `rule_snapshot.rule_digest` |
 | [`ProvenanceRecord`](../../src/gateway/governance/provenance_chain.py:94) hash-chain pattern | ✅ Existing (pattern reused) | Template for `rule_lineage` chain (§6.4) |
 | `GovernanceDecision.DENY` ([`decisions.py:99`](../../src/gateway/governance/decisions.py:99)) | ✅ Existing | Trigger condition for receipt issuance |
-| `evidence_stream.py` hash-chained Redis→GCS WORM pipeline | ✅ Existing (repurposed) | Persistence layer for `GovernanceRefusalReceipt` records (§6.7) |
+| [`src/gateway/governance/evidence/stream.py`](../../src/gateway/governance/evidence/stream.py) hash-chained Redis→GCS WORM pipeline | ✅ Existing (repurposed) | Persistence layer for `GovernanceRefusalReceipt` records (§6.7) |
 | `proof/model.py` BFS state-space proof | ✅ Existing (referenced, not modified) | Source of the `containment_attestation.proof_artifact_digest` (§6.6) |
 | `ControlRegistry.get_mapping()` | ✅ Existing | Resolves `control_id` → external citation for `failure.tier_failures[].external_citation` |
 | **`GovernanceRefusalReceipt` v3 dataclass** | 🆕 New | The unified 9-field schema (§6) |
-| **`no_bind_proof` sub-object + evidence-stream absence-check** | 🆕 New | Closes proof element 4 — needs a new query helper against `evidence_stream.py` (§6.5) |
+| **`no_bind_proof` sub-object + evidence-stream absence-check** | 🆕 New | Closes proof element 4 — needs a new query helper against [`src/gateway/governance/evidence/stream.py`](../../src/gateway/governance/evidence/stream.py) (§6.5) |
 | **`formation_boundary` enum + protection-proof binding** | 🆕 New | Closes proof element 5 — new enum + CBF-state reference (§6.3) |
 | **`containment_attestation` sub-object** | 🆕 New | Closes proof element 6 — new field referencing pinned `proof/model.py` digest + deployed commit SHA (§6.6) |
 | **`rule_snapshot` + `rule_lineage` chain** | 🆕 New | Closes proof element 9 — new chained structure mirroring `ProvenanceRecord` (§6.4) |
@@ -342,9 +342,9 @@ in §5-§8 is justified by exactly one row below.
 4. **No-bind proof is an absence-proof, not a presence-proof.** Proving a
    negative ("no seal was issued") cryptographically requires binding the
    *absence* to a verifiable position in an append-only, hash-chained
-   evidence stream (`evidence_stream.py`) — i.e., proving that between two
    known, signed evidence-stream sequence numbers, no `routing_seal`-typed
-   record for this `action_hash` exists. This is structurally different from
+   record for this `action_hash` exists
+   ([`src/gateway/governance/evidence/stream.py`](../../src/gateway/governance/evidence/stream.py)). This is structurally different from
    (and complementary to) `verify_seal()`'s job of validating a seal that
    *does* exist (§6.5).
 
