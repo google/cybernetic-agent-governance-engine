@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from unittest.mock import patch
-
 import pytest
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
@@ -94,8 +92,7 @@ def test_graph_compilation():
         pytest.fail(f"Graph compilation failed: {e}")
 
 
-@patch("src.governed_financial_advisor.graph.nodes.adapters.run_adk_agent")
-def test_cage_flow_structure(mock_run_agent):
+def test_cage_flow_structure():
     """Verifies structure of the CAGE graph — successful compilation implies nodes exist."""
     graph = create_graph()
     assert graph is not None

@@ -12,75 +12,92 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""Profile handling of the execution analyst node that the advisor graph runs."""
+
 from __future__ import annotations
 
-from unittest.mock import patch
+import json
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-import src.governed_financial_advisor.graph.nodes.adapters as adapters
-from src.governed_financial_advisor.graph.nodes.adapters import (
-    _AGENT_REGISTRY,
-    execution_analyst_node,
-    inject_agent,
-)
+from src.governed_financial_advisor.graph.nodes import agent_nodes
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 
-class _MockAgent:
-    name = "execution_analyst_agent"
+def _plan(**profile: str) -> str:
+    """Return a valid plan as the model would, with no trade ticker to quote."""
+    return json.dumps(
+        {
+            "plan_id": "test",
+            "rationale": "Collect what is needed before a trade is planned.",
+            "steps": [
+                {
+                    "id": "1",
+                    "action": "check_market_status",
+                    "description": "Check that the market is open",
+                }
+            ],
+            **profile,
+        }
+    )
 
 
-def test_missing_profile() -> None:
-    """POAM-2026-278: Missing profile fields trigger clarification instead of invoking the agent."""
-    state = {
-        "messages": [{"content": "I want a trade strategy", "type": "human"}],
-        "risk_attitude": None,
-        "investment_period": None,
-    }
-    orig = _AGENT_REGISTRY.get("execution_analyst")
-    try:
-        inject_agent("execution_analyst", _MockAgent())
-        result = execution_analyst_node(state)
-    finally:
-        if orig is None:
-            _AGENT_REGISTRY.pop("execution_analyst", None)
-        else:
-            _AGENT_REGISTRY["execution_analyst"] = orig
+async def _run(state: dict[str, Any], plan: str) -> tuple[str, dict[str, Any]]:
+    """Run the node with a stub model. Return the prompt it sent and its update."""
+    chain = MagicMock()
+    chain.ainvoke = AsyncMock(return_value=MagicMock(content=plan))
+    with (
+        patch.object(agent_nodes, "create_execution_analyst_agent", return_value=chain),
+        patch.object(agent_nodes, "get_tracer", return_value=MagicMock()),
+    ):
+        result = await agent_nodes.execution_analyst_node(state)
 
-    assert "messages" in result and len(result["messages"]) == 1
-    assert "Risk Attitude" in result["messages"][0][1]
-    assert "Investment Period" in result["messages"][0][1]
-    assert "execution_plan_output" not in result
+    chain.ainvoke.assert_awaited_once()
+    return chain.ainvoke.await_args.args[0]["messages"][0].content, result
 
 
-def test_present_profile() -> None:
-    """Complete profile invokes run_adk_agent and parses structured execution plan."""
-    state = {
-        "messages": [{"content": "I want a trade strategy", "type": "human"}],
-        "risk_attitude": "aggressive",
-        "investment_period": "long-term",
-    }
+@pytest.mark.asyncio
+async def test_missing_profile() -> None:
+    """POAM-2026-278: Without a profile, the model is told to ask the user for it."""
+    prompt, result = await _run(
+        {"messages": [("human", "I want a trade strategy")]}, _plan()
+    )
 
-    class _MockResponse:
-        def __init__(self, answer: str) -> None:
-            self.answer = answer
+    assert "Risk Attitude: Unknown, Horizon: Unknown" in prompt
+    assert "your plan should be to ask the user" in prompt
+    # The node must not make up a profile that the user did not give.
+    assert "risk_attitude" not in result
+    assert "investment_period" not in result
 
-    orig = _AGENT_REGISTRY.get("execution_analyst")
-    try:
-        inject_agent("execution_analyst", _MockAgent())
-        with patch.object(
-            adapters,
-            "run_adk_agent",
-            return_value=_MockResponse('{"plan_id": "test"}'),
-        ) as mock_run:
-            result = execution_analyst_node(state)
-    finally:
-        if orig is None:
-            _AGENT_REGISTRY.pop("execution_analyst", None)
-        else:
-            _AGENT_REGISTRY["execution_analyst"] = orig
 
-    mock_run.assert_called_once()
-    assert result["execution_plan_output"] == {"plan_id": "test"}
+@pytest.mark.asyncio
+async def test_present_profile() -> None:
+    """A complete profile reaches the model, and the parsed plan reaches the state."""
+    prompt, result = await _run(
+        {
+            "messages": [("human", "I want a trade strategy")],
+            "risk_attitude": "aggressive",
+            "investment_period": "long-term",
+        },
+        _plan(),
+    )
+
+    assert "Risk Attitude: aggressive, Horizon: long-term" in prompt
+    assert "I want a trade strategy" in prompt
+    assert result["execution_plan_output"]["plan_id"] == "test"
+    assert "risk profile (aggressive)" in result["messages"][0][1]
+
+
+@pytest.mark.asyncio
+async def test_profile_from_plan_is_saved() -> None:
+    """A profile that the model reads from the conversation is saved to the state."""
+    _, result = await _run(
+        {"messages": [("human", "I am conservative and plan for the short term")]},
+        _plan(user_risk_attitude="conservative", user_investment_period="short-term"),
+    )
+
+    assert result["risk_attitude"] == "conservative"
+    assert result["investment_period"] == "short-term"

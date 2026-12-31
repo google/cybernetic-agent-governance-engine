@@ -69,10 +69,3 @@ except AttributeError:
         logger.warning(f"⚠️ Failed to register models with LiteLLM: {e}")
 except Exception as e:
     logger.warning(f"⚠️ Failed to register models with LiteLLM: {e}")
-
-
-def get_adk_model(model_name: str, api_base: str | None = None) -> str:
-    """Helper to format the model string for LiteLLM/ADK compatibility."""
-    # Trust the environment config
-
-    return model_name
