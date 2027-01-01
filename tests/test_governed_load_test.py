@@ -19,6 +19,7 @@ from __future__ import annotations
 import datetime
 import json
 import subprocess
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,7 @@ from tests.load.locustfile import (
     FAILURE_CATEGORY_MCP_404,
     FAILURE_CATEGORY_RATE_LIMIT_429,
     FAILURE_CATEGORY_SEAL_EVIDENCE_CHAIN,
+    GovernanceUser,
     GovernedTradeUser,
     classify_load_failure,
 )
@@ -189,6 +191,8 @@ def test_governed_trade_user_assigns_distinct_principals_and_executes_flow(
         assert not {"trader_role", "trader_id"} & set(call["json"]["params"])
     assert user_a.client.calls[1]["url"] == "/tools/execute"
     assert user_a.client.calls[1]["json"]["tool_name"] == "execute_trade_action"
+    exec_params = user_a.client.calls[1]["json"]["params"]
+    assert uuid.UUID(exec_params["idempotency_key"]).version == 4
     assert user_a.client.calls[2]["url"] == "/mcp/"
     assert r1.marked_success is True
     assert r2.marked_success is True
@@ -385,3 +389,47 @@ def test_run_scaling_benchmark_script_syntax_and_summary(tmp_path: Path) -> None
     # 429s=5, CBF=2, Seal=0, MCP=3
     assert "| 2 | 8.20 | 140/360/510 | 300/880/1300 |" in row
     assert "| 3.00 | 0.200 | 5 | 2 | 0 | 3 |" in row
+
+
+def test_users_accept_enveloped_403_denied_and_reject_middleware_403(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LOAD_TEST_ENABLE_MCP", "false")
+    enveloped_403 = {
+        "schema_version": "3.0",
+        "payload": {"schema_version": "2.0.0", "verdict": "DENIED"},
+        "signature": "sig",
+    }
+    middleware_403 = {
+        "detail": "Forbidden: caller workload identity is not authorized for this route."
+    }
+
+    gov_denial = _FakeResponse(403, enveloped_403)
+    gov_authz = _FakeResponse(403, middleware_403)
+    gov_user = GovernanceUser.__new__(GovernanceUser)
+    gov_user.client = _FakeClient([gov_denial, gov_authz])  # type: ignore[assignment]
+    gov_user.on_start()
+    gov_user.validate_action()
+    gov_user.validate_action()
+    assert gov_denial.marked_success is True
+    assert gov_authz.failure_message is not None
+    assert "HTTP 403 (non-governance)" in gov_authz.failure_message
+
+    trade_denial = _FakeResponse(403, enveloped_403)
+    trade_exec = _FakeResponse(
+        200, {"status": "SUCCESS", "output": "DRY_RUN: APPROVED by OPA"}
+    )
+    trade_authz = _FakeResponse(403, middleware_403)
+    trade_exec_2 = _FakeResponse(
+        200, {"status": "SUCCESS", "output": "DRY_RUN: APPROVED by OPA"}
+    )
+    trade_user = GovernedTradeUser.__new__(GovernedTradeUser)
+    trade_user.client = _FakeClient(
+        [trade_denial, trade_exec, trade_authz, trade_exec_2]
+    )  # type: ignore[assignment]
+    trade_user.on_start()
+    trade_user.governed_trade_flow()
+    trade_user.governed_trade_flow()
+    assert trade_denial.marked_success is True
+    assert trade_authz.failure_message is not None
+    assert "HTTP 403 (non-governance)" in trade_authz.failure_message

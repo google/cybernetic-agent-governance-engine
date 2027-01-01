@@ -16,6 +16,8 @@ import itertools
 import json
 import os
 import random
+import uuid
+from collections.abc import Mapping
 from typing import Any
 
 try:
@@ -118,6 +120,22 @@ ACTION_TYPES = [
 # (GovernanceDecision vocabulary; DENY is a 403, external DEFER a 202).
 _VERDICTS_200 = frozenset({"ALLOW", "NARROW", "REQUIRE_APPROVAL", "DEFER"})
 
+
+def _extract_verdict(data: Any) -> str:
+    """Return top-level or envelope-wrapped ``payload.verdict`` from JSON responses."""
+    if not isinstance(data, Mapping):
+        return ""
+    raw = data.get("verdict")
+    if isinstance(raw, str) and raw:
+        return raw
+    payload = data.get("payload")
+    if isinstance(payload, Mapping):
+        inner = payload.get("verdict")
+        if isinstance(inner, str):
+            return inner
+    return ""
+
+
 TICKERS = ["AAPL", "GOOGL", "MSFT", "AMZN", "TSLA", "JPM", "V", "NVDA", "BRK.B"]
 RISK_LEVELS = ["low", "moderate", "high", "speculative"]
 TIME_HORIZONS = ["short_term", "medium_term", "long_term"]
@@ -149,13 +167,15 @@ def _make_committing_trade_params() -> dict:
 
     No trader_role / trader_id: the gateway binds both from the caller's
     verified workload identity (GHSA-w39v-5v7h-fxg9), and execute_trade_action
-    takes neither.
+    takes neither. A fresh UUIDv4 idempotency_key is required by
+    execute_trade_action on every call (UCA-4).
     """
     return {
         "symbol": random.choice(TICKERS),
         "amount": float(random.randint(10, 250)),
         "currency": "USD",
         "confidence": round(random.uniform(0.96, 0.99), 2),
+        "idempotency_key": str(uuid.uuid4()),
         "dry_run": True,
         "side": "buy",
     }
@@ -229,11 +249,7 @@ class GovernanceUser(HttpUser):
             if response.status_code == 200:
                 try:
                     data = response.json()
-                    # ALLOW / NARROW arrive wrapped in a signed envelope whose
-                    # payload carries the verdict; other verdicts are bare.
-                    verdict = data.get("verdict") or data.get("payload", {}).get(
-                        "verdict", ""
-                    )
+                    verdict = _extract_verdict(data)
                     if verdict in _VERDICTS_200:
                         if verdict == "REQUIRE_APPROVAL":
                             events.request.fire(
@@ -252,10 +268,10 @@ class GovernanceUser(HttpUser):
                 # External DEFER hold — valid business outcome
                 response.success()
             elif response.status_code == 403:
-                # GovernanceError hard-denial — valid business outcome
+                # GovernanceError hard-denial (bare or signed GovernanceEnvelope)
                 try:
                     data = response.json()
-                    if data.get("verdict") == "DENIED":
+                    if _extract_verdict(data) == "DENIED":
                         events.request.fire(
                             request_type="Governance_Block",
                             name="validate_action_hard_denied",
@@ -357,7 +373,7 @@ class GovernedTradeUser(HttpUser):
             elif response.status_code == 403:
                 try:
                     data = response.json()
-                    if data.get("verdict") == "DENIED":
+                    if _extract_verdict(data) == "DENIED":
                         response.success()
                     else:
                         response.failure(

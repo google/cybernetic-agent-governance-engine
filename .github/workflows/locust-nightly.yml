@@ -65,14 +65,15 @@ jobs:
       - name: Install dependencies
         run: uv sync --all-groups --all-extras
       # Started after checkout (service containers start before it) so the
-      # finance domain policy can be mounted. Same allowlist as
-      # infra/modules/opa_policy/main.tf: only trade_governance.rego is served.
+      # finance domain policy and system.authz immutability policy can be
+      # mounted. Matches docker-compose.yml and infra/modules/opa_policy/main.tf.
       - name: Start OPA with the finance domain policy
         run: |
           docker run -d --name opa -p 8181:8181 \
             -v "${GITHUB_WORKSPACE}/src/cage_finance/opa:/policies:ro" \
+            -v "${GITHUB_WORKSPACE}/config/opa/system_authz.rego:/etc/opa/authz/system_authz.rego:ro" \
             openpolicyagent/opa:0.70.0-static@sha256:5679cbbedd1908063b7a68e8af28e662dce4ae3e069b4b5459531b141c6b6ff0 \
-            run --server --addr=:8181 /policies
+            run --server --addr=:8181 --authorization=basic --ignore=.* /policies /etc/opa/authz/system_authz.rego
           ok=0
           for _ in $(seq 1 30); do
             if curl -sf http://localhost:8181/health >/dev/null; then ok=1; break; fi
@@ -85,10 +86,22 @@ jobs:
           fi
       - name: Start gateway under test (background)
         env:
-          CAGE_ENV: "ci"
+          # POAM-2026-167 / LT-1: CI-local loopback load tests without Linkerd
+          # require the dual-condition dev loopback channel (CAGE_ENV=development
+          # plus CAGE_ALLOW_DEV_LOOPBACK_IDENTITY=true), matching docker-compose.yml.
+          CAGE_ENV: "development"
+          CAGE_ALLOW_DEV_LOOPBACK_IDENTITY: "true"
+          CAGE_DEPLOYMENT_REGION: "US_FED"
           CAGE_DOMAIN: "finance"
+          # Asymmetric EdDSA seals required by CAGE_SEAL_STRICT_MODE=true in dev
+          # without Cloud KMS (matching docker-compose.yml).
+          CAGE_KMS_PROVIDER: "ed25519"
+          USE_MOCK_BROKER: "true"
           OPA_URL: "http://localhost:8181"
           REDIS_URL: "redis://localhost:6379/0"
+          # Single-node CI Redis service container has no read replicas; avoid
+          # 2x1000 ms WAIT timeouts per committing request.
+          CAGE_REDIS_WAIT_REPLICAS: "0"
           EVIDENCE_STREAM_ENABLED: "true"
           OPENAI_API_KEY: "sk-dummy"
           MODEL_FAST: "Qwen/Qwen2.5-7B-Instruct"
