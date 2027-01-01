@@ -55,6 +55,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+import tomllib
+
 # Directories considered shipping Python code when present under repo_root.
 DEFAULT_SHIPPING_ROOTS = ("src", "packages", "contrib")
 EXCLUDED_DIR_PARTS = frozenset(
@@ -72,9 +74,12 @@ EXCLUDED_DIR_PARTS = frozenset(
     }
 )
 
-# Decorators indicating framework-dispatched entry points (not dead when lacking
-# direct Python call sites). Note: @staticmethod/@classmethod are NOT included.
-FRAMEWORK_DECORATOR_ATTRS = frozenset(
+# Decorators indicating verified runtime server/MCP/worker entry points
+# (not dead when lacking direct Python call sites). Class lifecycle hooks
+# (@property, Pydantic validators/serializers) are tracked separately and
+# only count as live when their enclosing class is instantiated/referenced.
+# Note: @staticmethod/@classmethod/@overload/@abstractmethod are NOT entrypoints.
+RUNTIME_ENTRYPOINT_DECORATORS = frozenset(
     {
         "get",
         "post",
@@ -92,19 +97,33 @@ FRAMEWORK_DECORATOR_ATTRS = frozenset(
         "tool",
         "resource",
         "prompt",
+        "action",  # NeMo decorator (note: requires separate Colang flow check)
+    }
+)
+FRAMEWORK_DECORATOR_ATTRS = RUNTIME_ENTRYPOINT_DECORATORS
+CLASS_HOOK_DECORATOR_ATTRS = frozenset(
+    {
+        "property",
+        "cached_property",
         "field_validator",
         "model_validator",
         "validator",
         "root_validator",
         "field_serializer",
         "model_serializer",
-        "property",
-        "cached_property",
-        "overload",
-        "abstractmethod",
-        "action",  # NeMo decorator (note: requires separate Colang flow check)
     }
 )
+LIFECYCLE_DUNDERS = frozenset(
+    {
+        "__init__",
+        "__new__",
+        "__post_init__",
+        "__call__",
+        "__enter__",
+        "__aenter__",
+    }
+)
+MAX_REACHABILITY_DEPTH = 64
 
 # Prose cues immediately surrounding a symbol indicating negative/historical
 # evidence rather than a live active control claim.
@@ -227,6 +246,7 @@ class FuncDef:
     is_abstract_or_stub: bool
     is_framework_entrypoint: bool
     decorators: tuple[str, ...]
+    is_class_hook: bool = False
 
 
 @dataclass(frozen=True)
@@ -378,6 +398,113 @@ def _call_tail(fn: ast.expr, import_aliases: dict[str, str]) -> str:
     return ""
 
 
+def _is_main_guard(node: ast.If) -> bool:
+    test = node.test
+    if (
+        isinstance(test, ast.Compare)
+        and len(test.ops) == 1
+        and isinstance(test.ops[0], ast.Eq)
+        and isinstance(test.left, ast.Name)
+        and test.left.id == "__name__"
+    ):
+        return any(
+            isinstance(c, ast.Constant) and c.value == "__main__"
+            for c in test.comparators
+        )
+    return False
+
+
+def _build_module_map(
+    repo_root: Path, py_files: list[Path]
+) -> tuple[dict[str, str], dict[str, tuple[str, ...]]]:
+    mod_to_rel: dict[str, str] = {}
+    rel_pkg_parts: dict[str, tuple[str, ...]] = {}
+    for p in py_files:
+        rel = str(p.relative_to(repo_root))
+        parts = p.relative_to(repo_root).parts
+        if parts[0] in ("packages", "contrib") and "src" in parts:
+            sub = parts[parts.index("src") + 1 :]
+        elif parts[0] == "src":
+            sub = parts[1:]
+        else:
+            sub = parts
+        pkg_sub = tuple(sub[:-1])
+        rel_pkg_parts[rel] = pkg_sub
+        mod = (
+            ".".join(pkg_sub)
+            if sub[-1] == "__init__.py"
+            else ".".join([*pkg_sub, sub[-1][:-3]])
+        )
+        if mod:
+            mod_to_rel[mod] = rel
+        if parts[0] == "src":
+            full_parts = (
+                parts[:-1]
+                if parts[-1] == "__init__.py"
+                else (*parts[:-1], parts[-1][:-3])
+            )
+            full_mod = ".".join(full_parts)
+            if full_mod:
+                mod_to_rel[full_mod] = rel
+    return mod_to_rel, rel_pkg_parts
+
+
+def _discover_pyproject_entrypoints(
+    repo_root: Path, mod_to_rel: dict[str, str]
+) -> tuple[set[str], set[str]]:
+    """Return (symbol_ids, class_ids) declared under [project.scripts] / [project.entry-points]."""
+    sym_ids: set[str] = set()
+    cls_ids: set[str] = set()
+    candidates = [repo_root / "pyproject.toml"]
+    pkgs_dir = repo_root / "packages"
+    if pkgs_dir.is_dir():
+        candidates.extend(sorted(pkgs_dir.glob("*/pyproject.toml")))
+    for pp in candidates:
+        if not pp.is_file():
+            continue
+        try:
+            data = tomllib.loads(pp.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            continue
+        proj = data.get("project", {})
+        if not isinstance(proj, dict):
+            continue
+        specs: list[str] = []
+        scripts = proj.get("scripts")
+        if isinstance(scripts, dict):
+            specs.extend(str(v) for v in scripts.values())
+        eps = proj.get("entry-points")
+        if isinstance(eps, dict):
+            for group in eps.values():
+                if isinstance(group, dict):
+                    specs.extend(str(v) for v in group.values())
+        for spec in specs:
+            if ":" not in spec:
+                continue
+            mod, obj = spec.split(":", 1)
+            rel = mod_to_rel.get(mod.strip())
+            if rel:
+                target = obj.strip().split(".")[0]
+                sid = f"{rel}::{target}"
+                sym_ids.add(sid)
+                cls_ids.add(sid)
+    return sym_ids, cls_ids
+
+
+def _format_caller_label(caller_id: str) -> str:
+    if caller_id.startswith("<global>:"):
+        return f"global {caller_id.split('::', 1)[1]}"
+    if caller_id.startswith("<class>:"):
+        return f"class {caller_id.split('::', 1)[1]}"
+    if caller_id.startswith("<main>:"):
+        return "__main__"
+    if caller_id.startswith("<module>:"):
+        return "module-level"
+    if "::" in caller_id:
+        return caller_id.split("::", 1)[1]
+    return caller_id
+
+
 def _infer_cls_from_expr(expr: ast.expr, import_aliases: dict[str, str]) -> str | None:
     """Infer an uppercase class name from ``Cls(...)`` or ``Cls.factory(...)``."""
     if not isinstance(expr, ast.Call):
@@ -503,29 +630,48 @@ def _collect_deferred_reg_expr_ids(
 
 
 class _FileIndexer(ast.NodeVisitor):
-    """Collect concrete FunctionDefs and non-self call/value references in one file."""
+    """Collect concrete defs, scopes, classes, imports, and call/value refs in one file."""
 
-    def __init__(self, relpath: str) -> None:
+    def __init__(
+        self,
+        relpath: str,
+        *,
+        pkg_sub: tuple[str, ...] = (),
+        mod_to_rel: dict[str, str] | None = None,
+    ) -> None:
         self.relpath = relpath
+        self._pkg_sub = pkg_sub
+        self._mod_to_rel = mod_to_rel or {}
         self.defs: list[FuncDef] = []
         self.sites: list[CallSite] = []
         self.import_sources: dict[str, tuple[str, str]] = {}
+        self.imported_modules: set[str] = set()
+        self.imported_symbols: dict[str, set[str]] = defaultdict(set)
+        self.mod_aliases: dict[str, str] = {}
+        self.classes: dict[str, tuple[str, tuple[str, ...]]] = {}
         self.server_lifespan_refs: list[tuple[str, str | None]] = []
+        self.asgi_root: bool = False
+        self.asgi_component_refs: list[tuple[str, str | None]] = []
+        self.has_main_guard: bool = False
         self.bg_registrar_callers: set[str] = set()
+        self.defined_globals: set[str] = set()
         self._class_stack: list[tuple[str, bool]] = []
         self._fn_stack: list[str] = []
-        self._local_types_stack: list[dict[str, str]] = []
+        self._scope_stack: list[str] = [f"<module>:{relpath}"]
+        self._in_main_guard: bool = False
+        self._local_types_stack: list[dict[str, str]] = [{}]
         self._deferred_ids_stack: list[set[int]] = []
         self._in_annotation_depth = 0
         self._in_all_depth = 0
         self._call_func_ids: set[int] = set()
         self._import_aliases: dict[str, str] = {}
+        self._extra_global_links: list[tuple[str, str]] = []
 
     def _resolve_alias(self, name: str) -> str:
         return self._import_aliases.get(name, name)
 
-    def _current_caller(self) -> str | None:
-        return self._fn_stack[-1] if self._fn_stack else None
+    def _current_caller(self) -> str:
+        return self._scope_stack[-1]
 
     def _is_deferred(self, node: ast.AST) -> str | None:
         if self._deferred_ids_stack and id(node) in self._deferred_ids_stack[-1]:
@@ -559,8 +705,13 @@ class _FileIndexer(ast.NodeVisitor):
         qualname = f"{class_name}.{node.name}" if class_name else node.name
         symbol_id = f"{self.relpath}::{qualname}"
         decs = tuple(_decorator_tail(d) for d in node.decorator_list)
-        is_fw = any(d in FRAMEWORK_DECORATOR_ATTRS for d in decs)
-        is_stub = _body_is_abstract_or_stub(node)
+        is_fw = any(d in RUNTIME_ENTRYPOINT_DECORATORS for d in decs)
+        is_hook = any(d in CLASS_HOOK_DECORATOR_ATTRS for d in decs)
+        is_stub = (
+            _body_is_abstract_or_stub(node)
+            or ("abstractmethod" in decs)
+            or ("overload" in decs)
+        )
         if node.name == "register_background_task":
             self.bg_registrar_callers.add(symbol_id)
         self.defs.append(
@@ -574,17 +725,19 @@ class _FileIndexer(ast.NodeVisitor):
                 end_line=getattr(node, "end_lineno", node.lineno) or node.lineno,
                 is_method=class_name is not None,
                 is_protocol_or_abc=in_proto,
-                is_abstract_or_stub=is_stub or ("abstractmethod" in decs),
+                is_abstract_or_stub=is_stub,
                 is_framework_entrypoint=is_fw,
                 decorators=decs,
+                is_class_hook=is_hook,
             )
         )
-        # Visit decorators under the enclosing caller scope, but attribute
-        # default argument expressions to this function itself so an unwired
-        # function using `fn=helper` as a default doesn't make `helper` look live.
+        # Visit decorators under the enclosing scope, and attribute default
+        # argument expressions to this function itself so dead fn(default=helper)
+        # never makes helper look live.
         for d in node.decorator_list:
             self.visit(d)
         self._fn_stack.append(symbol_id)
+        self._scope_stack.append(symbol_id)
         self._local_types_stack.append({})
         self._deferred_ids_stack.append(set())
         for d in node.args.defaults:
@@ -594,8 +747,9 @@ class _FileIndexer(ast.NodeVisitor):
                 self.visit(kw_d)
         self._deferred_ids_stack.pop()
         self._local_types_stack.pop()
+        self._scope_stack.pop()
         self._fn_stack.pop()
-        # Skip visiting annotations entirely (type hints aren't calls).
+        # Skip visiting function annotations (type hints aren't calls).
         self._in_annotation_depth += 1
         for arg in (
             list(node.args.posonlyargs)
@@ -617,6 +771,7 @@ class _FileIndexer(ast.NodeVisitor):
             self.bg_registrar_callers.add(symbol_id)
 
         self._fn_stack.append(symbol_id)
+        self._scope_stack.append(symbol_id)
         self._local_types_stack.append({})
         self._deferred_ids_stack.append(deferred_ids)
         for stmt in node.body:
@@ -630,15 +785,47 @@ class _FileIndexer(ast.NodeVisitor):
             self.visit(stmt)
         self._deferred_ids_stack.pop()
         self._local_types_stack.pop()
+        self._scope_stack.pop()
         self._fn_stack.pop()
+
+    def visit_If(self, node: ast.If) -> None:
+        if (
+            _is_main_guard(node)
+            and not self._fn_stack
+            and not self._class_stack
+            and not self._in_main_guard
+        ):
+            self.has_main_guard = True
+            self._in_main_guard = True
+            self._scope_stack.append(f"<main>:{self.relpath}")
+            self._local_types_stack.append({})
+            for s in node.body:
+                self.visit(s)
+            self._local_types_stack.pop()
+            self._scope_stack.pop()
+            self._in_main_guard = False
+            for s in node.orelse:
+                self.visit(s)
+            return
+        self.generic_visit(node)
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         is_proto = _class_is_protocol_or_abc(node)
+        bases: list[str] = []
+        for b in node.bases:
+            if isinstance(b, ast.Name):
+                bases.append(b.id)
+            elif isinstance(b, ast.Attribute):
+                bases.append(b.attr)
+            self.visit(b)
         for d in node.decorator_list:
             self.visit(d)
-        for b in node.bases:
-            self.visit(b)
+        cls_key = f"{self.relpath}::{node.name}"
+        cls_scope = f"<class>:{cls_key}"
+        self.classes[cls_key] = (cls_scope, tuple(bases))
         self._class_stack.append((node.name, is_proto))
+        self._scope_stack.append(cls_scope)
+        self._local_types_stack.append({})
         for stmt in node.body:
             if (
                 isinstance(stmt, ast.Expr)
@@ -647,6 +834,8 @@ class _FileIndexer(ast.NodeVisitor):
             ):
                 continue
             self.visit(stmt)
+        self._local_types_stack.pop()
+        self._scope_stack.pop()
         self._class_stack.pop()
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
@@ -657,13 +846,53 @@ class _FileIndexer(ast.NodeVisitor):
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         self.visit(node.target)
+        # Collect uppercase class names referenced inside class field annotations
+        # (e.g. `ucas: list[UCAModel]`) so nested Pydantic/dataclass models
+        # become live when the enclosing class is live.
+        if self._scope_stack and self._scope_stack[-1].startswith("<class>:"):
+            for sub in ast.walk(node.annotation):
+                if isinstance(sub, ast.Name) and sub.id and sub.id[0].isupper():
+                    self.sites.append(
+                        CallSite(
+                            relpath=self.relpath,
+                            line=node.lineno,
+                            caller_id=self._current_caller(),
+                            target_name=self._resolve_alias(sub.id),
+                            qualifier=None,
+                            kind="ref",
+                            registration_kind=None,
+                        )
+                    )
         self._in_annotation_depth += 1
         self.visit(node.annotation)
         self._in_annotation_depth -= 1
         if node.value is not None:
             if isinstance(node.target, ast.Name):
                 self._update_local_type(node.target.id, node.value)
+            if (
+                not self._fn_stack
+                and not self._class_stack
+                and not self._in_main_guard
+                and isinstance(node.target, ast.Name)
+            ):
+                gname = f"<global>:{self.relpath}::{node.target.id}"
+                self.defined_globals.add(gname)
+                self._scope_stack.append(gname)
+                self._local_types_stack.append({})
+                self.visit(node.value)
+                self._local_types_stack.pop()
+                self._scope_stack.pop()
+                return
             self.visit(node.value)
+
+    def _extract_target_names(self, targets: list[ast.expr]) -> list[str]:
+        names: list[str] = []
+        for tgt in targets:
+            if isinstance(tgt, ast.Name):
+                names.append(tgt.id)
+            elif isinstance(tgt, (ast.Tuple, ast.List)):
+                names.extend(self._extract_target_names(tgt.elts))
+        return names
 
     def visit_Assign(self, node: ast.Assign) -> None:
         if _is_all_assignment(node):
@@ -671,6 +900,24 @@ class _FileIndexer(ast.NodeVisitor):
         for tgt in node.targets:
             if isinstance(tgt, ast.Name):
                 self._update_local_type(tgt.id, node.value)
+        if not self._fn_stack and not self._class_stack and not self._in_main_guard:
+            t_names = self._extract_target_names(node.targets)
+            is_asgi_app = isinstance(node.value, ast.Call) and _call_tail(
+                node.value.func, self._import_aliases
+            ) in ("FastAPI", "Starlette", "FastMCP", "APIRouter")
+            if t_names and not is_asgi_app:
+                primary = f"<global>:{self.relpath}::{t_names[0]}"
+                self.defined_globals.add(primary)
+                for alias_name in t_names[1:]:
+                    g_alias = f"<global>:{self.relpath}::{alias_name}"
+                    self.defined_globals.add(g_alias)
+                    self._extra_global_links.append((g_alias, primary))
+                self._scope_stack.append(primary)
+                self._local_types_stack.append({})
+                self.visit(node.value)
+                self._local_types_stack.pop()
+                self._scope_stack.pop()
+                return
         self.generic_visit(node)
 
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
@@ -679,17 +926,103 @@ class _FileIndexer(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Import(self, node: ast.Import) -> None:
+        for a in node.names:
+            cur = a.name
+            while cur:
+                if cur in self._mod_to_rel:
+                    self.imported_modules.add(self._mod_to_rel[cur])
+                if "." not in cur:
+                    break
+                cur = cur.rsplit(".", 1)[0]
+            asname = a.asname or a.name.split(".")[0]
+            if a.name in self._mod_to_rel:
+                self.mod_aliases[asname] = self._mod_to_rel[a.name]
         return
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        base = node.module or ""
+        if node.level > 0:
+            keep = max(0, len(self._pkg_sub) - (node.level - 1))
+            anchor = self._pkg_sub[:keep]
+            base = ".".join([*anchor, base]) if base else ".".join(anchor)
+        if base in self._mod_to_rel:
+            self.imported_modules.add(self._mod_to_rel[base])
         for alias in node.names:
             if alias.name == "*":
                 continue
-            if node.module and node.level == 0:
-                self.import_sources[alias.name] = (node.module, alias.name)
+            cand = f"{base}.{alias.name}" if base else alias.name
+            if cand in self._mod_to_rel:
+                target_rel = self._mod_to_rel[cand]
+                self.imported_modules.add(target_rel)
+                self.mod_aliases[alias.asname or alias.name] = target_rel
+            elif base:
+                self.import_sources[alias.name] = (base, alias.name)
+                if base in self._mod_to_rel:
+                    self.imported_symbols[alias.asname or alias.name].add(
+                        self._mod_to_rel[base]
+                    )
+                    if alias.asname and alias.asname != alias.name:
+                        self.imported_symbols[alias.name].add(self._mod_to_rel[base])
             if alias.asname and alias.asname != alias.name:
                 self._import_aliases[alias.asname] = alias.name
         return
+
+    def _has_asgi_framework(self) -> bool:
+        if self.asgi_root:
+            return True
+        if any(
+            d.name in ("FastAPI", "Starlette", "FastMCP", "APIRouter")
+            for d in self.defs
+        ):
+            return True
+        for mod_name, sym_name in self.import_sources.values():
+            if sym_name in ("FastAPI", "Starlette", "FastMCP", "APIRouter"):
+                return True
+            if mod_name == "fastapi" or mod_name.startswith(
+                ("fastapi.", "starlette.", "fastmcp.", "mcp.")
+            ):
+                return True
+        return False
+
+    def _record_asgi_targets(self, fn_name: str, node: ast.Call) -> None:
+        if fn_name in ("FastAPI", "Starlette", "FastMCP"):
+            self.asgi_root = True
+            for kw in node.keywords:
+                if kw.arg == "lifespan":
+                    if isinstance(kw.value, ast.Name):
+                        self.server_lifespan_refs.append(
+                            (self._resolve_alias(kw.value.id), None)
+                        )
+                    elif isinstance(kw.value, ast.Attribute):
+                        self.server_lifespan_refs.append(
+                            (
+                                kw.value.attr,
+                                self._resolve_qualifier(kw.value.value),
+                            )
+                        )
+        elif (
+            fn_name
+            in (
+                "add_middleware",
+                "mount",
+                "include_router",
+                "add_exception_handler",
+            )
+            and self._has_asgi_framework()
+        ):
+            self.asgi_root = True
+            arg_nodes = list(node.args) + [
+                kw.value
+                for kw in node.keywords
+                if kw.arg in ("middleware_class", "app", "router", "handler")
+            ]
+            for arg in arg_nodes:
+                if isinstance(arg, ast.Name):
+                    self.asgi_component_refs.append((self._resolve_alias(arg.id), None))
+                elif isinstance(arg, ast.Attribute):
+                    self.asgi_component_refs.append(
+                        (arg.attr, self._resolve_qualifier(arg.value))
+                    )
 
     def visit_Call(self, node: ast.Call) -> None:
         if self._in_annotation_depth == 0:
@@ -698,20 +1031,7 @@ class _FileIndexer(ast.NodeVisitor):
             if isinstance(fn, ast.Name):
                 self._call_func_ids.add(id(fn))
                 resolved = self._resolve_alias(fn.id)
-                if resolved in ("FastAPI", "Starlette"):
-                    for kw in node.keywords:
-                        if kw.arg == "lifespan":
-                            if isinstance(kw.value, ast.Name):
-                                self.server_lifespan_refs.append(
-                                    (self._resolve_alias(kw.value.id), None)
-                                )
-                            elif isinstance(kw.value, ast.Attribute):
-                                self.server_lifespan_refs.append(
-                                    (
-                                        kw.value.attr,
-                                        self._resolve_qualifier(kw.value.value),
-                                    )
-                                )
+                self._record_asgi_targets(resolved, node)
                 self.sites.append(
                     CallSite(
                         relpath=self.relpath,
@@ -726,20 +1046,7 @@ class _FileIndexer(ast.NodeVisitor):
             elif isinstance(fn, ast.Attribute):
                 self._call_func_ids.add(id(fn))
                 qual = self._resolve_qualifier(fn.value)
-                if fn.attr in ("FastAPI", "Starlette"):
-                    for kw in node.keywords:
-                        if kw.arg == "lifespan":
-                            if isinstance(kw.value, ast.Name):
-                                self.server_lifespan_refs.append(
-                                    (self._resolve_alias(kw.value.id), None)
-                                )
-                            elif isinstance(kw.value, ast.Attribute):
-                                self.server_lifespan_refs.append(
-                                    (
-                                        kw.value.attr,
-                                        self._resolve_qualifier(kw.value.value),
-                                    )
-                                )
+                self._record_asgi_targets(fn.attr, node)
                 self.sites.append(
                     CallSite(
                         relpath=self.relpath,
@@ -809,6 +1116,9 @@ class ShippingCallGraph:
         self, repo_root: Path, roots: tuple[str, ...] = DEFAULT_SHIPPING_ROOTS
     ) -> None:
         self.repo_root = repo_root
+        py_files = _iter_shipping_files(repo_root, roots)
+        self.mod_to_rel, self.rel_pkg_parts = _build_module_map(repo_root, py_files)
+
         self.defs_by_id: dict[str, FuncDef] = {}
         self.defs_by_name: dict[str, list[FuncDef]] = defaultdict(list)
         self.defs_by_qual: dict[str, list[FuncDef]] = defaultdict(list)
@@ -816,12 +1126,24 @@ class ShippingCallGraph:
         self.sites_by_name: dict[str, list[CallSite]] = defaultdict(list)
         self.sites_by_caller: dict[str | None, list[CallSite]] = defaultdict(list)
         self.file_imports: dict[str, dict[str, tuple[str, str]]] = {}
+        self.imported_modules_by_file: dict[str, set[str]] = defaultdict(set)
+        self.imported_symbols_by_file: dict[str, dict[str, set[str]]] = defaultdict(
+            lambda: defaultdict(set)
+        )
+        self.mod_aliases_by_file: dict[str, dict[str, str]] = defaultdict(dict)
+        self.classes: dict[str, tuple[str, tuple[str, ...]]] = {}
+        self.classes_by_name: dict[str, list[str]] = defaultdict(list)
+        self.asgi_root_files: set[str] = set()
+        self.main_files: set[str] = set()
         self.bg_registrar_callers: set[str] = set()
+        self.defined_globals: set[str] = set()
         raw_lifespan_refs: list[tuple[str, str, str | None]] = []
+        raw_asgi_component_refs: list[tuple[str, str, str | None]] = []
+        extra_global_links: list[tuple[str, str]] = []
         self.files_indexed = 0
         self.parse_errors: list[str] = []
 
-        for py_path in _iter_shipping_files(repo_root, roots):
+        for py_path in py_files:
             rel = str(py_path.relative_to(repo_root))
             try:
                 tree = ast.parse(
@@ -831,12 +1153,32 @@ class ShippingCallGraph:
                 self.parse_errors.append(f"{rel}:{exc.lineno}: {exc.msg}")
                 continue
             self.files_indexed += 1
-            idx = _FileIndexer(rel)
+            idx = _FileIndexer(
+                rel,
+                pkg_sub=self.rel_pkg_parts.get(rel, ()),
+                mod_to_rel=self.mod_to_rel,
+            )
             idx.visit(tree)
             self.file_imports[rel] = idx.import_sources
+            self.imported_modules_by_file[rel] = idx.imported_modules
+            self.imported_symbols_by_file[rel] = idx.imported_symbols
+            self.mod_aliases_by_file[rel] = idx.mod_aliases
+            self.classes.update(idx.classes)
+            for ck in idx.classes:
+                self.classes_by_name[ck.split("::", 1)[1]].append(ck)
+            if idx.asgi_root:
+                self.asgi_root_files.add(rel)
+            if idx.has_main_guard:
+                self.main_files.add(rel)
             self.bg_registrar_callers.update(idx.bg_registrar_callers)
-            for name, qual in idx.server_lifespan_refs:
-                raw_lifespan_refs.append((rel, name, qual))
+            self.defined_globals.update(idx.defined_globals)
+            raw_lifespan_refs.extend(
+                (rel, name, qual) for name, qual in idx.server_lifespan_refs
+            )
+            raw_asgi_component_refs.extend(
+                (rel, name, qual) for name, qual in idx.asgi_component_refs
+            )
+            extra_global_links.extend(idx._extra_global_links)
             for d in idx.defs:
                 self.defs_by_id[d.symbol_id] = d
                 self.defs_by_name[d.name].append(d)
@@ -857,7 +1199,278 @@ class ShippingCallGraph:
                 ):
                     seen_ep.add(fd.symbol_id)
                     self.server_lifespans.append(fd)
+
+        # Build verified runtime entrypoint roots.
+        self.runtime_entrypoints: set[str] = set()
+        for d in self.defs_by_id.values():
+            if (
+                d.is_framework_entrypoint
+                and "action" not in d.decorators
+                and not (d.is_protocol_or_abc or d.is_abstract_or_stub)
+            ):
+                self.runtime_entrypoints.add(d.symbol_id)
+        for sl in self.server_lifespans:
+            self.runtime_entrypoints.add(sl.symbol_id)
+        pp_syms, pp_clss = _discover_pyproject_entrypoints(repo_root, self.mod_to_rel)
+        self.runtime_entrypoints.update(pp_syms)
+        for ck in pp_clss:
+            if ck in self.classes:
+                self.runtime_entrypoints.add(ck)
+        for mr in self.main_files:
+            self.runtime_entrypoints.add(f"<main>:{mr}")
+        for ar in self.asgi_root_files:
+            self.runtime_entrypoints.add(f"<module>:{ar}")
+        for rel, name, qual in raw_asgi_component_refs:
+            for ck in self.classes_by_name.get(name, ()):
+                c_rel = ck.split("::", 1)[0]
+                if c_rel == rel or c_rel in self.imported_modules_by_file.get(rel, ()):
+                    self.runtime_entrypoints.add(ck)
+            for fd in self._resolve_ref_in_file(rel, name, qual):
+                if not (fd.is_protocol_or_abc or fd.is_abstract_or_stub):
+                    self.runtime_entrypoints.add(fd.symbol_id)
+
+        # Build forward call graph edges + deferred RTA edges.
+        self._fwd: dict[str, set[str]] = defaultdict(set)
+        self._fwd_reg: dict[str, list[tuple[str, str]]] = defaultdict(list)
+        self._rta_by_caller: dict[str, list[tuple[str, str, str | None]]] = defaultdict(
+            list
+        )
+        self._rta_by_class: dict[str, list[tuple[str, str, str | None]]] = defaultdict(
+            list
+        )
+        for alias_node, primary_node in extra_global_links:
+            self._fwd[alias_node].add(primary_node)
+
+        self._build_forward_graph()
+        self._live_direct, _ = self._propagate_reach(
+            self.runtime_entrypoints, allow_reg=False
+        )
+        self._live_with_reg, self._hooks_by_node = self._propagate_reach(
+            self.runtime_entrypoints, allow_reg=True
+        )
+        self._without_cache: dict[
+            tuple[frozenset[str], bool], tuple[set[str], dict[str, frozenset[str]]]
+        ] = {}
         self._bg_dispatch_cache: _BgDispatchState | None = None
+
+    def _add_graph_edge(self, cs: str, reg_kind: str | None, target_id: str) -> None:
+        if reg_kind is None:
+            self._fwd[cs].add(target_id)
+        else:
+            self._fwd_reg[cs].append((target_id, reg_kind))
+
+    def _build_forward_graph(self) -> None:
+        all_sites = [s for lst in self.sites_by_caller.values() for s in lst]
+        for site in all_sites:
+            cs = site.caller_id
+            if cs is None:
+                continue
+            src_rel = site.relpath
+            tgt = site.target_name
+            qual = site.qualifier
+            reg_kind = site.registration_kind
+
+            # 1. Explicit module alias qualifier (e.g. `mod.fn()` or `mod.Cls`)
+            if qual and qual in self.mod_aliases_by_file.get(src_rel, {}):
+                t_rel = self.mod_aliases_by_file[src_rel][qual]
+                cand = f"{t_rel}::{tgt}"
+                if cand in self.defs_by_id:
+                    fd = self.defs_by_id[cand]
+                    if not (fd.is_protocol_or_abc or fd.is_abstract_or_stub):
+                        self._add_graph_edge(cs, reg_kind, cand)
+                g_cand = f"<global>:{t_rel}::{tgt}"
+                if g_cand in self.defined_globals:
+                    self._add_graph_edge(cs, reg_kind, g_cand)
+                if cand in self.classes:
+                    self._add_graph_edge(cs, reg_kind, cand)
+                continue
+
+            # 2. Module globals in same file or explicitly imported files
+            g_local = f"<global>:{src_rel}::{tgt}"
+            if g_local in self.defined_globals:
+                self._add_graph_edge(cs, reg_kind, g_local)
+            for t_rel in self.imported_symbols_by_file.get(src_rel, {}).get(tgt, ()):
+                g_imp = f"<global>:{t_rel}::{tgt}"
+                if g_imp in self.defined_globals:
+                    self._add_graph_edge(cs, reg_kind, g_imp)
+
+            # 3. Class instantiation or class reference
+            for ck in self.classes_by_name.get(tgt, ()):
+                c_rel = ck.split("::", 1)[0]
+                if (
+                    c_rel == src_rel
+                    or c_rel in self.imported_modules_by_file.get(src_rel, ())
+                    or site.kind == "call"
+                ):
+                    self._add_graph_edge(cs, reg_kind, ck)
+
+            # 4. Function / method targets (respecting same-file & explicit import bindings)
+            imp_files = self.imported_symbols_by_file.get(src_rel, {}).get(tgt, set())
+            bound_top_defs: list[FuncDef] = []
+            if qual is None:
+                for t_rel in imp_files:
+                    cand_fd = self.defs_by_id.get(f"{t_rel}::{tgt}")
+                    if cand_fd is not None and not cand_fd.is_method:
+                        bound_top_defs.append(cand_fd)
+                same_fd = self.defs_by_id.get(f"{src_rel}::{tgt}")
+                if same_fd is not None and not same_fd.is_method and not bound_top_defs:
+                    bound_top_defs.append(same_fd)
+
+            candidates = (
+                bound_top_defs if bound_top_defs else self.defs_by_name.get(tgt, ())
+            )
+            for fd in candidates:
+                if fd.is_protocol_or_abc or fd.is_abstract_or_stub:
+                    continue
+                if cs == fd.symbol_id:
+                    continue
+                if (
+                    qual
+                    and qual[0].isupper()
+                    and fd.class_name
+                    and qual != fd.class_name
+                ):
+                    continue
+                if site.kind == "ref" and fd.is_method and qual is None:
+                    continue
+                if (
+                    fd.name in AMBIGUOUS_METHOD_NAMES
+                    and fd.class_name
+                    and site.kind != "call"
+                ):
+                    continue
+                if not fd.is_method and qual is None and fd.relpath != src_rel:
+                    local_same = self.defs_by_id.get(f"{src_rel}::{tgt}")
+                    if local_same is not None and not local_same.is_method:
+                        continue
+                if (fd.name.startswith("_") and not fd.is_method) or fd.name == "main":
+                    if not self._can_resolve_in_file(src_rel, fd.relpath, qual):
+                        continue
+                if fd.is_method and fd.relpath != src_rel:
+                    if fd.name.startswith("_") and qual != fd.class_name:
+                        if fd.relpath not in self.imported_modules_by_file.get(
+                            src_rel, ()
+                        ):
+                            continue
+                    if (
+                        (
+                            fd.name in AMBIGUOUS_METHOD_NAMES
+                            or qual is None
+                            or not qual[0].isupper()
+                        )
+                        and qual != fd.class_name
+                        and fd.relpath
+                        not in self.imported_modules_by_file.get(src_rel, ())
+                    ):
+                        if site.kind == "call" and fd.class_name:
+                            ckey = f"{fd.relpath}::{fd.class_name}"
+                            self._rta_by_caller[cs].append(
+                                (ckey, fd.symbol_id, reg_kind)
+                            )
+                            self._rta_by_class[ckey].append(
+                                (cs, fd.symbol_id, reg_kind)
+                            )
+                        continue
+                self._add_graph_edge(cs, reg_kind, fd.symbol_id)
+
+    def _can_resolve_in_file(
+        self, src_rel: str, tgt_rel: str, qual: str | None
+    ) -> bool:
+        if src_rel == tgt_rel:
+            return True
+        if qual and qual in self.mod_aliases_by_file.get(src_rel, {}):
+            return self.mod_aliases_by_file[src_rel][qual] == tgt_rel
+        return tgt_rel in self.imported_modules_by_file.get(src_rel, ())
+
+    def _propagate_reach(
+        self,
+        seeds: set[str],
+        *,
+        allow_reg: bool = False,
+        blocked: set[str] | None = None,
+        follow_imports: bool = True,
+    ) -> tuple[set[str], dict[str, frozenset[str]]]:
+        blocked_set = blocked or set()
+        live: set[str] = {s for s in seeds if s not in blocked_set}
+        hooks: dict[str, set[str]] = defaultdict(set)
+        queue: list[str] = list(live)
+        idx = 0
+
+        def _enqueue(node: str, inherited_hooks: set[str] | None = None) -> None:
+            if node in blocked_set:
+                return
+            changed = False
+            if inherited_hooks:
+                prev = hooks[node]
+                if not inherited_hooks.issubset(prev):
+                    hooks[node].update(inherited_hooks)
+                    changed = True
+            if node not in live:
+                live.add(node)
+                queue.append(node)
+            elif changed:
+                queue.append(node)
+
+        while idx < len(queue):
+            cur = queue[idx]
+            idx += 1
+            cur_hooks = hooks.get(cur, set())
+
+            # Propagate class lifecycle hooks, dunders, and base classes when class is live.
+            if cur in self.classes:
+                cls_scope, bases = self.classes[cur]
+                c_rel, cls_name = cur.split("::", 1)
+                _enqueue(cls_scope, cur_hooks)
+                if follow_imports:
+                    _enqueue(f"<module>:{c_rel}", cur_hooks)
+                for caller_cs, sym_id, reg_kind in self._rta_by_class.get(cur, ()):
+                    if reg_kind is not None and not allow_reg:
+                        continue
+                    if caller_cs in live:
+                        nxt_hooks = set(hooks.get(caller_cs, ()))
+                        if reg_kind is not None:
+                            nxt_hooks.add(reg_kind)
+                        _enqueue(sym_id, nxt_hooks)
+                for fd in self.defs_by_relpath.get(c_rel, ()):
+                    if fd.class_name == cls_name and not (
+                        fd.is_protocol_or_abc or fd.is_abstract_or_stub
+                    ):
+                        if fd.name in LIFECYCLE_DUNDERS or fd.is_class_hook:
+                            _enqueue(fd.symbol_id, cur_hooks)
+                for b in bases:
+                    for b_ck in self.classes_by_name.get(b, ()):
+                        _enqueue(b_ck, cur_hooks)
+
+            # Activate RTA edges awaiting this caller.
+            for ckey, sym_id, reg_kind in self._rta_by_caller.get(cur, ()):
+                if reg_kind is not None and not allow_reg:
+                    continue
+                if ckey in live:
+                    nxt_hooks = set(cur_hooks)
+                    if reg_kind is not None:
+                        nxt_hooks.add(reg_kind)
+                    _enqueue(sym_id, nxt_hooks)
+
+            # Propagate static imports from live modules / live functions.
+            if follow_imports:
+                rel_owner: str | None = None
+                if cur.startswith(("<module>:", "<main>:")):
+                    rel_owner = cur.split(":", 1)[1]
+                elif cur in self.defs_by_id:
+                    rel_owner = self.defs_by_id[cur].relpath
+                if rel_owner is not None:
+                    for imp_rel in self.imported_modules_by_file.get(rel_owner, ()):
+                        _enqueue(f"<module>:{imp_rel}", cur_hooks)
+
+            for nxt in self._fwd.get(cur, ()):
+                _enqueue(nxt, cur_hooks)
+
+            if allow_reg:
+                for nxt, reg_kind in self._fwd_reg.get(cur, ()):
+                    _enqueue(nxt, cur_hooks | {reg_kind})
+
+        frozen_hooks = {k: frozenset(v) for k, v in hooks.items() if v}
+        return live, frozen_hooks
 
     def _module_defs(self, mod_path: str, name: str) -> list[FuncDef]:
         rel_mod = mod_path.replace(".", "/")
@@ -877,6 +1490,11 @@ class ShippingCallGraph:
     def _resolve_ref_in_file(
         self, relpath: str, name: str, qual: str | None
     ) -> list[FuncDef]:
+        if qual and qual in self.mod_aliases_by_file.get(relpath, {}):
+            t_rel = self.mod_aliases_by_file[relpath][qual]
+            fd = self.defs_by_id.get(f"{t_rel}::{name}")
+            if fd is not None:
+                return [fd]
         if qual is None:
             same = self.defs_by_id.get(f"{relpath}::{name}")
             if same is not None:
@@ -898,6 +1516,13 @@ class ShippingCallGraph:
     def _resolve_callee_defs(
         self, caller_relpath: str, site: CallSite
     ) -> list[FuncDef]:
+        if site.qualifier and site.qualifier in self.mod_aliases_by_file.get(
+            caller_relpath, {}
+        ):
+            t_rel = self.mod_aliases_by_file[caller_relpath][site.qualifier]
+            fd = self.defs_by_id.get(f"{t_rel}::{site.target_name}")
+            if fd is not None:
+                return [fd]
         imp = self.file_imports.get(caller_relpath, {}).get(site.target_name)
         if imp is not None and site.qualifier is None:
             mod_defs = self._module_defs(imp[0], imp[1])
@@ -921,21 +1546,10 @@ class ShippingCallGraph:
         return candidates
 
     def _forward_reachable(self, entry_id: str) -> set[str]:
-        visited: set[str] = {entry_id}
-        queue: list[str] = [entry_id]
-        while queue:
-            cur_id = queue.pop(0)
-            cur_fd = self.defs_by_id.get(cur_id)
-            if cur_fd is None:
-                continue
-            for site in self.sites_by_caller.get(cur_id, []):
-                if site.registration_kind is not None:
-                    continue
-                for callee in self._resolve_callee_defs(cur_fd.relpath, site):
-                    if callee.symbol_id not in visited:
-                        visited.add(callee.symbol_id)
-                        queue.append(callee.symbol_id)
-        return visited
+        reach, _ = self._propagate_reach(
+            {entry_id}, allow_reg=False, follow_imports=False
+        )
+        return reach
 
     def _background_task_dispatch_state(self) -> _BgDispatchState:
         if self._bg_dispatch_cache is not None:
@@ -958,15 +1572,12 @@ class ShippingCallGraph:
 
         start_all_live = False
         for sd in start_defs:
-            if sd.is_framework_entrypoint and "action" not in sd.decorators:
+            if sd.symbol_id in self._live_direct:
                 start_all_live = True
                 break
             for s in self._matching_sites(sd):
-                if s.registration_kind is not None:
+                if s.registration_kind is not None or s.caller_id is None:
                     continue
-                if s.caller_id is None:
-                    start_all_live = True
-                    break
                 live, _ = self._is_caller_live(
                     s.caller_id, {sd.symbol_id}, allow_reg=False
                 )
@@ -1018,6 +1629,12 @@ class ShippingCallGraph:
             # Exclude self-recursion / references inside the function's own body.
             if s.caller_id == fd.symbol_id:
                 continue
+            # If the site explicitly qualifies with a module alias, require module match.
+            if s.qualifier and s.qualifier in self.mod_aliases_by_file.get(
+                s.relpath, {}
+            ):
+                if self.mod_aliases_by_file[s.relpath][s.qualifier] != fd.relpath:
+                    continue
             # If the site explicitly qualifies with a capitalized class name, require match.
             if (
                 s.qualifier
@@ -1039,6 +1656,19 @@ class ShippingCallGraph:
                 # Avoid attributing unrelated `.validate()` / `.check()` calls to fd.
                 if s.kind != "call":
                     continue
+            # Block unrelated cross-file collisions for top-level private helpers / main().
+            if (fd.name.startswith("_") and not fd.is_method) or fd.name == "main":
+                if not self._can_resolve_in_file(s.relpath, fd.relpath, s.qualifier):
+                    continue
+            # Block cross-file private method collisions without class qualifier or import.
+            if (
+                fd.is_method
+                and fd.relpath != s.relpath
+                and fd.name.startswith("_")
+                and s.qualifier != fd.class_name
+                and fd.relpath not in self.imported_modules_by_file.get(s.relpath, ())
+            ):
+                continue
             out.append(s)
         return out
 
@@ -1061,16 +1691,19 @@ class ShippingCallGraph:
             res.note = "Protocol/ABC/abstract stub only"
             return res
 
-        # If any concrete definition is a framework-decorated entry point, treat reachable.
-        # Note: @action is flagged separately because NeMo @action still needs a Colang flow!
+        # Only verified runtime server/MCP/worker entrypoints or declared script/lifespan
+        # entrypoints count as FRAMEWORK_ENTRYPOINT immediately; class lifecycle hooks
+        # (@property, @field_validator, etc.) require their enclosing class to be live.
         fw_defs = [
             d
             for d in concrete
-            if d.is_framework_entrypoint and "action" not in d.decorators
+            if (d.is_framework_entrypoint and "action" not in d.decorators)
+            or d.symbol_id in self.runtime_entrypoints
         ]
         if fw_defs:
             res.status = "FRAMEWORK_ENTRYPOINT"
-            res.note = f"Framework-dispatched ({', '.join(fw_defs[0].decorators)})"
+            decs = ", ".join(fw_defs[0].decorators) or "runtime entrypoint"
+            res.note = f"Framework-dispatched ({decs})"
             return res
 
         def_files = {d.relpath for d in concrete}
@@ -1089,7 +1722,15 @@ class ShippingCallGraph:
             {f"{s.relpath}:{s.line} ({s.kind})" for s in external_sites}
         )
 
-        if not direct_sites:
+        # Class lifecycle hooks (@property, @model_validator, etc.) are invoked dynamically
+        # when their enclosing class is instantiated/validated in live runtime code.
+        live_hook_defs = [
+            d
+            for d in concrete
+            if (d.is_class_hook or d.name in LIFECYCLE_DUNDERS)
+            and d.symbol_id in self._live_direct
+        ]
+        if not direct_sites and not live_hook_defs:
             res.status = "UNREACHABLE"
             res.note = "Zero non-test, non-self call/ref sites in shipping code"
             return res
@@ -1100,23 +1741,20 @@ class ShippingCallGraph:
         visited = set() if _visited is None else set(_visited)
         visited.update(d.symbol_id for d in concrete)
 
-        live: list[str] = []
+        live: list[str] = [
+            f"{d.relpath}:{d.line} (class hook on {d.class_name})"
+            for d in live_hook_defs
+        ]
         dead_chain: list[str] = []
         for s in direct_sites:
-            if s.registration_kind is not None:
-                continue
-            if s.caller_id is None:
-                live.append(f"{s.relpath}:{s.line} (module-level)")
+            if s.registration_kind is not None or s.caller_id is None:
                 continue
             caller_live, _ = self._is_caller_live(s.caller_id, visited, allow_reg=False)
+            label = f"{s.relpath}:{s.line} (in {_format_caller_label(s.caller_id)})"
             if caller_live:
-                live.append(
-                    f"{s.relpath}:{s.line} (in {s.caller_id.split('::', 1)[1]})"
-                )
+                live.append(label)
             else:
-                dead_chain.append(
-                    f"{s.relpath}:{s.line} (in {s.caller_id.split('::', 1)[1]})"
-                )
+                dead_chain.append(label)
 
         if live:
             res.live_callers = sorted(set(live))
@@ -1129,22 +1767,16 @@ class ShippingCallGraph:
         hook_dead: list[str] = list(dead_chain)
         for s in direct_sites:
             if s.caller_id is None:
-                if s.registration_kind is not None:
-                    hook_kinds.add(s.registration_kind)
-                    hook_live.append(f"{s.relpath}:{s.line} (module-level)")
                 continue
             ok, hooks = self._is_caller_live(s.caller_id, visited, allow_reg=True)
             if s.registration_kind is not None:
                 hooks = hooks | {s.registration_kind}
+            label = f"{s.relpath}:{s.line} (in {_format_caller_label(s.caller_id)})"
             if ok and hooks:
                 hook_kinds.update(hooks)
-                hook_live.append(
-                    f"{s.relpath}:{s.line} (in {s.caller_id.split('::', 1)[1]})"
-                )
+                hook_live.append(label)
             elif not ok:
-                hook_dead.append(
-                    f"{s.relpath}:{s.line} (in {s.caller_id.split('::', 1)[1]})"
-                )
+                hook_dead.append(label)
 
         if hook_live and "background_tasks" in hook_kinds:
             bg = self._background_task_dispatch_state()
@@ -1197,35 +1829,32 @@ class ShippingCallGraph:
         *,
         allow_reg: bool = False,
     ) -> tuple[bool, frozenset[str]]:
-        if depth > 12:
-            return True, frozenset()  # conservatively stop deep recursion
-        if caller_id in visited:
+        if depth > MAX_REACHABILITY_DEPTH or caller_id in visited:
             return False, frozenset()
-        fd = self.defs_by_id.get(caller_id)
-        if fd is None:
-            return True, frozenset()
-        if fd.is_framework_entrypoint and "action" not in fd.decorators:
-            return True, frozenset()
-        # Class lifecycle dunders are treated live when the class itself has external refs.
-        if fd.name.startswith("__") and fd.name.endswith("__"):
-            return True, frozenset()
-        visited = visited | {caller_id}
-        for s in self._matching_sites(fd):
-            if s.registration_kind is not None and not allow_reg:
-                continue
-            edge_hooks = (
-                frozenset({s.registration_kind})
-                if s.registration_kind is not None
+        live_pool = self._live_with_reg if allow_reg else self._live_direct
+        if caller_id not in live_pool:
+            return False, frozenset()
+        relevant_blocked = frozenset(visited & live_pool)
+        if not relevant_blocked:
+            hooks = (
+                self._hooks_by_node.get(caller_id, frozenset())
+                if allow_reg
                 else frozenset()
             )
-            if s.caller_id is None:
-                return True, edge_hooks
-            sub_live, sub_hooks = self._is_caller_live(
-                s.caller_id, visited, depth + 1, allow_reg=allow_reg
+            return True, hooks
+        cache_key = (relevant_blocked, allow_reg)
+        cached = self._without_cache.get(cache_key)
+        if cached is None:
+            cached = self._propagate_reach(
+                self.runtime_entrypoints,
+                allow_reg=allow_reg,
+                blocked=set(relevant_blocked),
             )
-            if sub_live:
-                return True, edge_hooks | sub_hooks
-        return False, frozenset()
+            self._without_cache[cache_key] = cached
+        sub_live, sub_hooks = cached
+        if caller_id not in sub_live:
+            return False, frozenset()
+        return True, sub_hooks.get(caller_id, frozenset()) if allow_reg else frozenset()
 
 
 def _extract_poam_closed_symbols(

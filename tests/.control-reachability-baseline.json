@@ -1,15 +1,38 @@
 {
   "schema_version": 2,
-  "detector_sha256": "14a41ead980cba8ab891601df25dfbef88ca823d236d563ebb455f5e5050b3bb",
-  "count": 25,
+  "detector_sha256": "2b0a7a49ea01211bd368910c6689d5c3747169cd3b20a11e853b76d5982448c6",
+  "count": 28,
   "max_untriaged": 0,
   "category_caps": {
     "ast_dynamic_dispatch": 7,
     "citation_update_only": 4,
-    "dead_helper_or_future_seam": 9,
+    "dead_code_closure": 2,
+    "dead_helper_or_future_seam": 10,
     "non_runtime_eval_or_script": 5
   },
   "entries": [
+    {
+      "id": "ConsequenceAuthorityStore.consume_once|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-155"
+      ],
+      "category": "dead_helper_or_future_seam",
+      "known_closed_dates": {
+        "POAM-2026-155": "2026-11-01"
+      },
+      "note": "Called only by ConsequenceGateway.evaluate() (consequence_gateway.py:375), which has zero instantiations in src/ (explicitly rated NOT_IN_FORCE off-ALLOW FlowSignal seam in compliance/oscal/evidence_claim_census.jsonl)."
+    },
+    {
+      "id": "_check_region_guard|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-267"
+      ],
+      "category": "dead_code_closure",
+      "known_closed_dates": {
+        "POAM-2026-267": "2026-12-01"
+      },
+      "note": "Called only by WebhookRegistry.register() (governance_webhook.py:348); governance_webhook.py has zero callers in src/ (previously masked by dangling module-level webhook_registry = WebhookRegistry())."
+    },
     {
       "id": "_classify_terminal_path|DEAD_ISLAND",
       "poam": [
@@ -144,6 +167,17 @@
         "POAM-2026-253": "2026-11-25"
       },
       "note": "Enforcement is live under DeferQueue.check_redemption()/consume_redemption(); active OSCAL/Lula/doc/comment citations updated in #1179. Exit condition: NOT further citation edits \u2014 derived from historical docs/POAM.md Closed Findings prose while compatibility wrapper def remains; clears only by deleting the wrapper."
+    },
+    {
+      "id": "create_async_client|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-011"
+      ],
+      "category": "dead_code_closure",
+      "known_closed_dates": {
+        "POAM-2026-011": "2027-01-01"
+      },
+      "note": "Called only by GcpOidcCredentialProvider._get_client() (credential_provider.py:125 -> outbound_credential_factory.py), itself uncalled in src/; create_sync_client() and direct create_hardened_client_context() callsites remain live."
     },
     {
       "id": "evaluate_policy_dry_run|UNREACHABLE",
@@ -310,5 +344,5 @@
       "note": "Zero shipping callers (upper_bound_guard.py:250, cbf_engine.py:697)."
     }
   ],
-  "reason": "PR 0 (real_debt 2->0): wire ac_cbrn_keyword_scan across Stage-1 paths and wire create_hardened_client_context/create_sync_client across src/ HTTP/TLS clients (POAM-2026-011)"
+  "reason": "PR 1: tighten _is_caller_live() (fail-closed depth/cycle, live class/RTA propagation, <global>/<module>/<main> scoping, cross-file private/import precision) and generalize runtime entrypoint reachability"
 }
