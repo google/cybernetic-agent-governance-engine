@@ -80,7 +80,9 @@ jobs:
           REPO_SLUG: ${{ github.repository }}
           INPUT_GRACE_HOURS: ${{ inputs.latest_grace_hours || '672' }}
           INPUT_SKIP_GHCR: ${{ inputs.skip_ghcr || false }}
-          INPUT_SYNC_ISSUE: ${{ inputs.sync_github_issue != false }}
+          # Avoid `!= false`: on `schedule`, `inputs.sync_github_issue` is null,
+          # and GitHub Actions coerces `null == false` to true (`!= false` -> false).
+          INPUT_SYNC_ISSUE: ${{ github.event_name != 'workflow_dispatch' || inputs.sync_github_issue == true }}
         run: |
           set -euo pipefail
           extra_args=()
