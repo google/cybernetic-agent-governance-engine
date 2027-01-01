@@ -25,13 +25,14 @@
     {
       "id": "_check_region_guard|DEAD_ISLAND",
       "poam": [
-        "POAM-2026-267"
+        "POAM-2026-267",
+        "POAM-2026-337"
       ],
       "category": "dead_code_closure",
       "known_closed_dates": {
         "POAM-2026-267": "2026-12-01"
       },
-      "note": "Called only by WebhookRegistry.register() (governance_webhook.py:348); governance_webhook.py has zero callers in src/ (previously masked by dangling module-level webhook_registry = WebhookRegistry())."
+      "note": "Called only by WebhookRegistry.register() (governance_webhook.py:348); governance_webhook.py has zero callers in src/ (previously masked by dangling module-level webhook_registry = WebhookRegistry()). Split to open POAM-2026-337 (2027-01-01)."
     },
     {
       "id": "_classify_terminal_path|DEAD_ISLAND",
@@ -171,13 +172,14 @@
     {
       "id": "create_async_client|DEAD_ISLAND",
       "poam": [
-        "POAM-2026-011"
+        "POAM-2026-011",
+        "POAM-2026-336"
       ],
       "category": "dead_code_closure",
       "known_closed_dates": {
         "POAM-2026-011": "2027-01-01"
       },
-      "note": "Called only by GcpOidcCredentialProvider._get_client() (credential_provider.py:125 -> outbound_credential_factory.py), itself uncalled in src/; create_sync_client() and direct create_hardened_client_context() callsites remain live."
+      "note": "Called only by GcpOidcCredentialProvider._get_client() (credential_provider.py:125 -> outbound_credential_factory.py), itself uncalled in src/; create_sync_client() and direct create_hardened_client_context() callsites remain live. Split to open POAM-2026-336 (2027-01-01)."
     },
     {
       "id": "evaluate_policy_dry_run|UNREACHABLE",
