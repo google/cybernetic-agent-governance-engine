@@ -460,3 +460,81 @@ class GovernedTradeUser(HttpUser):
                     response.failure(
                         f"HTTP {response.status_code}: {response.text[:200]}"
                     )
+
+
+def _validate_chat_completion_payload(data: Any) -> str | None:
+    """Return a failure reason if ``data`` is not a valid OpenAI chat completion."""
+    if not isinstance(data, Mapping):
+        return "invalid completion payload: expected JSON object"
+    if data.get("object") != "chat.completion":
+        return f"invalid completion payload: object={data.get('object')!r}"
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return "invalid completion payload: missing choices"
+    first = choices[0]
+    message = first.get("message") if isinstance(first, Mapping) else None
+    if not isinstance(message, Mapping):
+        return "invalid completion payload: missing message"
+    content = message.get("content")
+    tool_calls = message.get("tool_calls")
+    has_content = isinstance(content, str) and bool(content.strip())
+    has_tools = isinstance(tool_calls, list) and bool(tool_calls)
+    if not (has_content or has_tools):
+        return "invalid completion payload: empty assistant message"
+    return None
+
+
+class InferenceProxyUser(HttpUser):
+    """Exercises normal-payload ``POST /v1/chat/completions`` through the inference proxy.
+
+    Drives ingress Stage 1 Aho-Corasick scanning, Redis ``TokenQuotaProxy``
+    reservation/reconciliation, outbound/inbound ``scrub_pii()``, and egress
+    schema reconstruction against the configured backend (``inference_stub`` in
+    CI). Dense ``U+2800`` ``128 KiB`` payloads remain excluded until
+    ``POAM-2026-332`` offloads synchronous scrubbing off ``uvloop``.
+    """
+
+    wait_time = between(1, 3)
+
+    def on_start(self) -> None:
+        seq = next(_PRINCIPAL_SEQ)
+        self.principal_id = f"load_principal_{seq}"
+        self.client.headers["l5d-client-id"] = _DEFAULT_CLIENT_ID
+        self.client.headers["x-cage-principal"] = self.principal_id
+
+    @task(1)
+    def chat_completion(self) -> None:
+        """Send a benign chat completion request with an isolated session quota key."""
+        symbol = random.choice(TICKERS)
+        payload = {
+            "model": "default",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": f"Provide a concise market risk summary for {symbol}.",
+                }
+            ],
+            "max_tokens": 64,
+            "temperature": 0.0,
+        }
+        with self.client.post(
+            "/v1/chat/completions",
+            json=payload,
+            headers={"x-cage-session-id": str(uuid.uuid4())},
+            name="POST /v1/chat/completions",
+            catch_response=True,
+            timeout=30,
+        ) as response:
+            if response.status_code == 200:
+                try:
+                    data = response.json()
+                except json.JSONDecodeError:
+                    response.failure("POST /v1/chat/completions returned invalid JSON")
+                    return
+                err = _validate_chat_completion_payload(data)
+                if err is None:
+                    response.success()
+                else:
+                    response.failure(err)
+            else:
+                response.failure(f"HTTP {response.status_code}: {response.text[:200]}")

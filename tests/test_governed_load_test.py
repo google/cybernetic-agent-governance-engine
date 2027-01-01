@@ -40,6 +40,7 @@ from tests.load.locustfile import (
     FAILURE_CATEGORY_SEAL_EVIDENCE_CHAIN,
     GovernanceUser,
     GovernedTradeUser,
+    InferenceProxyUser,
     classify_load_failure,
 )
 
@@ -433,3 +434,43 @@ def test_users_accept_enveloped_403_denied_and_reject_middleware_403(
     assert trade_denial.marked_success is True
     assert trade_authz.failure_message is not None
     assert "HTTP 403 (non-governance)" in trade_authz.failure_message
+
+
+def test_inference_proxy_user_sends_valid_chat_payload_and_fails_closed() -> None:
+    valid_completion = _FakeResponse(
+        200,
+        {
+            "id": "chatcmpl-stub-1",
+            "object": "chat.completion",
+            "choices": [
+                {"index": 0, "message": {"role": "assistant", "content": "ok"}}
+            ],
+        },
+    )
+    empty_choices = _FakeResponse(
+        200,
+        {"id": "chatcmpl-stub-2", "object": "chat.completion", "choices": []},
+    )
+    backend_down = _FakeResponse(503, {"error": "inference_backend_unavailable"})
+
+    user = InferenceProxyUser.__new__(InferenceProxyUser)
+    user.client = _FakeClient([valid_completion, empty_choices, backend_down])  # type: ignore[assignment]
+    user.on_start()
+    user.chat_completion()
+    user.chat_completion()
+    user.chat_completion()
+
+    first_call = user.client.calls[0]
+    assert first_call["url"] == "/v1/chat/completions"
+    assert first_call["json"]["model"] == "default"
+    assert first_call["json"]["temperature"] == 0.0
+    assert uuid.UUID(first_call["headers"]["x-cage-session-id"]).version == 4
+    assert valid_completion.marked_success is True
+
+    assert empty_choices.marked_success is False
+    assert empty_choices.failure_message is not None
+    assert "missing choices" in empty_choices.failure_message
+
+    assert backend_down.marked_success is False
+    assert backend_down.failure_message is not None
+    assert "HTTP 503" in backend_down.failure_message

@@ -12,7 +12,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Nightly load test of a CI-local gateway (review round 2, WS-G G3).
+# CI-local functional & relative regression guard only — NOT validation of
+# the staging/production 2,000 ms turn budget or docs/operations/PERF_BASELINE.md:
+#   - CAGE_KMS_PROVIDER=ed25519 replaces Cloud KMS RPCs (890-1,390 ms staging
+#     reference for tools/execute) with in-memory Ed25519 signing.
+#   - CAGE_REDIS_WAIT_REPLICAS=0 omits Redis replica WAIT RTT (POAM-2026-327).
+#   - locustfile.py sends dry_run=True on POST /tools/execute, returning after
+#     verify_and_consume_seal() before ActuatorRegistry / broker execution (so
+#     tools/execute p95 measures seal verification rather than execution).
+#   - CAGE_INFERENCE_BACKEND=stub exercises normal-payload /v1/chat/completions
+#     proxy paths and excludes dense U+2800 128 KiB inputs (POAM-2026-332).
 # Never runs on pull requests: schedule and manual dispatch only.
 name: locust-nightly
 
@@ -84,6 +93,24 @@ jobs:
             echo "::error::OPA did not become healthy within 30 s"
             exit 1
           fi
+      - name: Start deterministic inference stub (background)
+        env:
+          CAGE_ENV: "development"
+          INFERENCE_STUB_HOST: "127.0.0.1"
+          INFERENCE_STUB_PORT: "8081"
+        run: |
+          uv run python -m src.integrations.inference_stub.server > /tmp/inference_stub.log 2>&1 &
+          ok=0
+          for _ in $(seq 1 30); do
+            if curl -sf http://localhost:8081/health >/dev/null; then ok=1; break; fi
+            sleep 1
+          done
+          if [ "$ok" -ne 1 ]; then
+            tail -n 100 /tmp/inference_stub.log
+            echo "::error::Inference stub did not become healthy within 30 s"
+            exit 1
+          fi
+          echo "Inference stub ready."
       - name: Start gateway under test (background)
         env:
           # POAM-2026-167 / LT-1: CI-local loopback load tests without Linkerd
@@ -103,6 +130,8 @@ jobs:
           # 2x1000 ms WAIT timeouts per committing request.
           CAGE_REDIS_WAIT_REPLICAS: "0"
           EVIDENCE_STREAM_ENABLED: "true"
+          # Route POST /v1/chat/completions to the deterministic stub above.
+          CAGE_INFERENCE_BACKEND: "stub"
           OPENAI_API_KEY: "sk-dummy"
           MODEL_FAST: "Qwen/Qwen2.5-7B-Instruct"
           VLLM_API_KEY: "dummy"
@@ -110,8 +139,7 @@ jobs:
           GOVERNANCE_SALT: "ci-only-insecure-placeholder-salt-not-for-production-use"
           CAGE_TRUSTED_CLIENT_IDENTITIES: ${{ env.CLIENT_ID }}
           # The per-IP /validate-action limiter (60/min, GHSA-v3h4-8458-5ww3)
-          # stays on; all 10 Locust users share one IP (~160 req/min), so the
-          # CI-local gateway raises the limit instead of measuring 429s.
+          # stays on; shared loopback users stay under this raised CI ceiling.
           VALIDATE_ACTION_RATE_LIMIT: "1200"
           LANGSMITH_TRACING: "false"
           LANGCHAIN_TRACING_V2: "false"
@@ -129,21 +157,27 @@ jobs:
             exit 1
           fi
           echo "Gateway ready."
-      - name: Run Locust headless (10 users, 30 s)
+      - name: Run Locust headless (15 users, 30 s)
         run: |
           # Locust is not a project dependency (it would pull gevent into every
           # --all-groups job); pin it here, for this workflow only.
           uv run --with "locust==2.46.6" locust -f tests/load/locustfile.py \
-            --headless -u 10 -r 5 -t 30s \
+            --headless -u 15 -r 5 -t 30s \
             --host http://localhost:8080 \
             --html /tmp/locust-report.html \
             --csv /tmp/locust-stats \
             --exit-code-on-error 1
-      - name: Assert p95 latency regression gate
+      - name: Assert CI-local p95 latency regression gate
         run: |
+          # Tightened CI-local regression ceilings (~2-3x observed runner
+          # latency), NOT the 2,000 ms staging KMS/replica-WAIT/execution SLO.
           uv run python scripts/check_locust_baseline.py \
             --stats-csv /tmp/locust-stats_stats.csv \
-            --p95-baseline-ms 2000
+            --p95-baseline-ms 250 \
+            --endpoint-p95 "GET /health=50" \
+            --endpoint-p95 "POST /governance/validate-action=150" \
+            --endpoint-p95 "POST /tools/execute=250" \
+            --endpoint-p95 "POST /v1/chat/completions=250"
       - name: Upload Locust report and gateway log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -152,4 +186,5 @@ jobs:
           path: |
             /tmp/locust-*.html
             /tmp/gateway.log
+            /tmp/inference_stub.log
           retention-days: 30
