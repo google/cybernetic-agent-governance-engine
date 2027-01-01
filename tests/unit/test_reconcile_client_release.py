@@ -522,3 +522,13 @@ def test_client_reconciler_workflow_follows_security_invariants() -> None:
     for step in job["steps"]:
         if "run" in step:
             assert "${{" not in step["run"]
+
+    reconcile_step = next(
+        s
+        for s in job["steps"]
+        if "reconcile_client_release.py" in str(s.get("run", ""))
+    )
+    sync_expr = str(reconcile_step["env"]["INPUT_SYNC_ISSUE"])
+    assert "!= false" not in sync_expr
+    assert "github.event_name != 'workflow_dispatch'" in sync_expr
+    assert "inputs.sync_github_issue == true" in sync_expr

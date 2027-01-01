@@ -3170,3 +3170,351 @@ def test_lula_validate_workflow_runs_pinned_lula_tools_lint() -> None:
         'invalid = [r for r in results if not r.get("valid", False)]'
         in lint_step["run"]
     )
+
+
+def _gha_to_number(value: Any) -> float | None:
+    """Coerce a GitHub Actions expression operand to number (`None` means NaN)."""
+    if value is None or value is False:
+        return 0.0
+    if value is True:
+        return 1.0
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return 0.0
+        try:
+            return float(stripped)
+        except ValueError:
+            return None
+    return None
+
+
+def _gha_equals(left: Any, right: Any) -> bool:
+    """GitHub Actions abstract equality (`null == false` coerces both to `0`)."""
+    if isinstance(left, bool) and isinstance(right, bool):
+        return left is right
+    if type(left) is type(right) and not isinstance(left, (dict, list)):
+        return bool(left == right)
+    if isinstance(left, str) and isinstance(right, str):
+        return left.lower() == right.lower()
+    if isinstance(left, (dict, list)) or isinstance(right, (dict, list)):
+        return left is right
+    num_l = _gha_to_number(left)
+    num_r = _gha_to_number(right)
+    if num_l is None or num_r is None:
+        return False
+    return num_l == num_r
+
+
+def _gha_truthy(value: Any) -> bool:
+    if value is None or value is False or value == 0:
+        return False
+    if isinstance(value, str) and value == "":
+        return False
+    return True
+
+
+def _eval_gha_expr(expr: str, ctx: dict[str, Any]) -> Any:
+    """Evaluate a GitHub Actions `${{ ... }}` expression using GHA coercion semantics."""
+    token_spec = re.compile(
+        r"\s+|(&&|\|\||==|!=|[!()])|('(?:[^']|'')*')|([A-Za-z_][A-Za-z0-9_.]*)|(\d+(?:\.\d+)?)"
+    )
+    tokens: list[tuple[str, str]] = []
+    pos = 0
+    while pos < len(expr):
+        m = token_spec.match(expr, pos)
+        if m is None:
+            raise AssertionError(
+                f"Unsupported GitHub Actions expression syntax at {pos}: {expr!r}"
+            )
+        pos = m.end()
+        op, sq, ident, num = m.groups()
+        if op:
+            tokens.append(("OP", op))
+        elif sq is not None:
+            tokens.append(("STR", sq[1:-1].replace("''", "'")))
+        elif ident is not None:
+            tokens.append(("IDENT", ident))
+        elif num is not None:
+            tokens.append(("NUM", num))
+
+    idx = 0
+
+    def peek() -> tuple[str, str] | None:
+        return tokens[idx] if idx < len(tokens) else None
+
+    def consume() -> tuple[str, str]:
+        nonlocal idx
+        tok = tokens[idx]
+        idx += 1
+        return tok
+
+    def parse_or() -> Any:
+        val = parse_and()
+        while peek() == ("OP", "||"):
+            consume()
+            rhs = parse_and()
+            val = val if _gha_truthy(val) else rhs
+        return val
+
+    def parse_and() -> Any:
+        val = parse_eq()
+        while peek() == ("OP", "&&"):
+            consume()
+            rhs = parse_eq()
+            val = rhs if _gha_truthy(val) else val
+        return val
+
+    def parse_eq() -> Any:
+        val = parse_unary()
+        while peek() in {("OP", "=="), ("OP", "!=")}:
+            _, op = consume()
+            rhs = parse_unary()
+            eq = _gha_equals(val, rhs)
+            val = eq if op == "==" else not eq
+        return val
+
+    def parse_unary() -> Any:
+        if peek() == ("OP", "!"):
+            consume()
+            return not _gha_truthy(parse_unary())
+        return parse_primary()
+
+    def parse_primary() -> Any:
+        tok = consume()
+        kind, raw = tok
+        if kind == "OP" and raw == "(":
+            val = parse_or()
+            assert consume() == ("OP", ")"), f"Unclosed '(' in {expr!r}"
+            return val
+        if kind == "STR":
+            return raw
+        if kind == "NUM":
+            return float(raw) if "." in raw else int(raw)
+        if kind == "IDENT":
+            if raw == "true":
+                return True
+            if raw == "false":
+                return False
+            if raw == "null":
+                return None
+            cur: Any = ctx
+            for part in raw.split("."):
+                if isinstance(cur, dict) and part in cur:
+                    cur = cur[part]
+                else:
+                    return None
+            return cur
+        raise AssertionError(f"Unexpected token {tok!r} in {expr!r}")
+
+    result = parse_or()
+    assert idx == len(tokens), f"Trailing tokens in {expr!r}: {tokens[idx:]}"
+    return result
+
+
+def _render_gha_env_string(raw: Any, ctx: dict[str, Any]) -> str:
+    if isinstance(raw, bool):
+        return "true" if raw else "false"
+    text = str(raw)
+
+    def _sub(match: re.Match[str]) -> str:
+        val = _eval_gha_expr(match.group(1), ctx)
+        if val is None:
+            return ""
+        if isinstance(val, bool):
+            return "true" if val else "false"
+        return str(val)
+
+    return re.sub(r"\$\{\{\s*(.*?)\s*\}\}", _sub, text)
+
+
+def _capture_python_argv_for_step(
+    tmp_path: Path, step: dict[str, Any], ctx: dict[str, Any]
+) -> list[list[str]]:
+    """Run a workflow step's shell script with a shim `python3` recording argv."""
+    bin_dir = tmp_path / "shim_bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    log_file = tmp_path / "recorded_argv.json"
+    if log_file.exists():
+        log_file.unlink()
+    shim = bin_dir / "python3"
+    shim.write_text(
+        f"#!{sys.executable}\n"
+        "import json, pathlib, sys\n"
+        f"p = pathlib.Path({str(log_file)!r})\n"
+        "calls = json.loads(p.read_text()) if p.exists() else []\n"
+        "calls.append(sys.argv[1:])\n"
+        "p.write_text(json.dumps(calls))\n",
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+
+    env = {
+        "PATH": f"{bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+        "HOME": str(tmp_path),
+    }
+    for k, v in (step.get("env") or {}).items():
+        env[str(k)] = _render_gha_env_string(v, ctx)
+
+    proc = subprocess.run(
+        ["/usr/bin/bash", "-euo", "pipefail", "-c", str(step["run"])],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, (
+        f"Step {step.get('name')!r} failed under event={ctx['github']['event_name']!r}: "
+        f"stderr={proc.stderr!r}"
+    )
+    assert log_file.exists(), (
+        f"Step {step.get('name')!r} did not invoke python3: stdout={proc.stdout!r}"
+    )
+    return json.loads(log_file.read_text(encoding="utf-8"))
+
+
+def test_scheduled_issue_and_alert_sinks_activate_under_null_schedule_inputs(
+    tmp_path: Path,
+) -> None:
+    """Scheduled surfacing workflows must enable issue syncing when `inputs` is null."""
+    # Planted defect check: GitHub Actions coerces `null == false` -> true, so
+    # `inputs.sync_github_issue != false` evaluates False when `schedule` runs.
+    null_schedule_ctx: dict[str, Any] = {
+        "github": {"event_name": "schedule", "repository": "google/cage-test"},
+        "inputs": {},
+        "vars": {},
+        "secrets": {},
+        "steps": {},
+    }
+    assert (
+        _eval_gha_expr("inputs.sync_github_issue != false", null_schedule_ctx) is False
+    )
+
+    bad_negations: list[str] = []
+    scheduled_issue_writers: set[str] = set()
+    expr_re = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
+    neq_false_re = re.compile(r"\b(?:inputs|vars)\.[A-Za-z0-9_]+\s*!=\s*false\b")
+
+    for path, wf in _iter_workflows():
+        wf_map: dict[Any, Any] = wf
+        on_block = wf_map.get("on", wf_map.get(True)) or {}
+        if "schedule" not in on_block:
+            continue
+        raw_text = path.read_text(encoding="utf-8")
+        for match in expr_re.finditer(raw_text):
+            if neq_false_re.search(match.group(1)):
+                bad_negations.append(f"{path.name}: {match.group(0)}")
+        for job in (wf.get("jobs") or {}).values():
+            if not isinstance(job, dict):
+                continue
+            perms = job.get("permissions") or {}
+            wf_perms = wf.get("permissions") or {}
+            issues_perm = (
+                perms.get("issues")
+                if isinstance(perms, dict) and "issues" in perms
+                else (wf_perms.get("issues") if isinstance(wf_perms, dict) else None)
+            )
+            if issues_perm == "write":
+                scheduled_issue_writers.add(path.name)
+
+    assert not bad_negations, (
+        "Scheduled workflows must not use `!= false` on nullable inputs/vars "
+        "(coerces `null` to `false` -> expression evaluates `false` on `schedule`):\n"
+        + "\n".join(bad_negations)
+    )
+
+    expected_writers = {
+        "client-release-reconciler.yml",
+        "conformance-release-reconciler.yml",
+        "main-result-reconciler.yml",
+    }
+    assert scheduled_issue_writers == expected_writers, (
+        f"Update surfacing workflow coverage; found {sorted(scheduled_issue_writers)}"
+    )
+
+    # Verify every scheduled issue-syncing workflow actually passes `--sync-github-issue`
+    # when invoked under a null-input `schedule` event, and respects opt-out on dispatch.
+    base_ctx: dict[str, Any] = {
+        "github": {"event_name": "schedule", "repository": "google/cage-test"},
+        "inputs": {},
+        "vars": {
+            "CAGE_ALERT_VERIFIER_WIF_PROVIDER": "wif-provider",
+            "CAGE_ALERT_VERIFIER_SERVICE_ACCOUNT": "sa@example.iam.gserviceaccount.com",
+            "CAGE_ALERT_VERIFY_GCP_PROJECT": "proj",
+            "CAGE_ALERT_VERIFY_PUBSUB_TOPIC": "topic",
+            "CAGE_MAIN_RECONCILER_FLOOR_SHA": "a" * 40,
+        },
+        "secrets": {},
+        "steps": {"gcp_auth": {"outputs": {"access_token": "tok"}}},
+    }
+
+    for idx, wf_name in enumerate(sorted(scheduled_issue_writers)):
+        wf_data = yaml.safe_load((WORKFLOWS_DIR / wf_name).read_text(encoding="utf-8"))
+        steps = [
+            s
+            for job in wf_data["jobs"].values()
+            for s in job["steps"]
+            if "scripts/reconcile_" in str(s.get("run", ""))
+        ]
+        assert steps, f"{wf_name} missing reconcile_* step"
+        for step_idx, step in enumerate(steps):
+            calls = _capture_python_argv_for_step(
+                tmp_path / f"sched_{idx}_{step_idx}", step, base_ctx
+            )
+            assert len(calls) == 1
+            assert "--sync-github-issue" in calls[0], (
+                f"{wf_name} omitted --sync-github-issue under `schedule` (argv={calls[0]!r})"
+            )
+
+        step = steps[0]
+        on_block = wf_data.get("on", wf_data.get(True)) or {}
+        dispatch_inputs = (on_block.get("workflow_dispatch") or {}).get("inputs") or {}
+        if "sync_github_issue" in dispatch_inputs:
+            dispatch_true_ctx = {
+                **base_ctx,
+                "github": {**base_ctx["github"], "event_name": "workflow_dispatch"},
+                "inputs": {"sync_github_issue": True},
+            }
+            calls_true = _capture_python_argv_for_step(
+                tmp_path / f"disp_true_{idx}", step, dispatch_true_ctx
+            )
+            assert "--sync-github-issue" in calls_true[0], wf_name
+
+            dispatch_false_ctx = {
+                **base_ctx,
+                "github": {**base_ctx["github"], "event_name": "workflow_dispatch"},
+                "inputs": {"sync_github_issue": False},
+            }
+            calls_false = _capture_python_argv_for_step(
+                tmp_path / f"disp_false_{idx}", step, dispatch_false_ctx
+            )
+            assert "--sync-github-issue" not in calls_false[0], wf_name
+
+    # Also confirm scheduled alert-delivery verification runs under null schedule inputs.
+    alert_wf = yaml.safe_load(
+        (WORKFLOWS_DIR / "alert-delivery-check.yml").read_text(encoding="utf-8")
+    )
+    alert_step = next(
+        s
+        for job in alert_wf["jobs"].values()
+        for s in job["steps"]
+        if "scripts/verify_alert_delivery.py" in str(s.get("run", ""))
+    )
+    alert_ctx: dict[str, Any] = {
+        **base_ctx,
+        "vars": {
+            **base_ctx["vars"],
+            "CAGE_ALERT_VERIFY_PUBSUB_SUBSCRIPTION": "sub",
+            "CAGE_ALERT_VERIFY_EXPECTED_CHANNEL": "chan",
+        },
+    }
+    alert_calls = _capture_python_argv_for_step(
+        tmp_path / "alert_sched", alert_step, alert_ctx
+    )
+    assert len(alert_calls) == 1
+    assert "--project" in alert_calls[0]
+    assert "--subscription" in alert_calls[0]
+    assert "--emit-bridge-heartbeat-topic" not in alert_calls[0]
