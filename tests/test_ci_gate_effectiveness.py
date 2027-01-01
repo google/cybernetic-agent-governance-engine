@@ -1539,6 +1539,29 @@ def test_gate_locust_baseline_catches_planted_p95_regression(tmp_path: Path) -> 
     )
 
 
+def test_locust_nightly_configures_opa_system_authz_and_dev_loopback() -> None:
+    """`locust-nightly.yml` must boot OPA with `system_authz.rego` and enable LT-1 dev loopback."""
+    wf = yaml.safe_load(
+        (WORKFLOWS_DIR / "locust-nightly.yml").read_text(encoding="utf-8")
+    )
+    steps = {
+        s.get("name"): s
+        for s in wf["jobs"]["locust-load-test"]["steps"]
+        if isinstance(s, dict)
+    }
+    opa_run = str(steps["Start OPA with the finance domain policy"]["run"])
+    assert "config/opa/system_authz.rego:/etc/opa/authz/system_authz.rego:ro" in opa_run
+    assert "--authorization=basic" in opa_run
+    assert "/etc/opa/authz/system_authz.rego" in opa_run
+
+    gw_env = steps["Start gateway under test (background)"]["env"]
+    assert gw_env["CAGE_ENV"] == "development"
+    assert str(gw_env["CAGE_ALLOW_DEV_LOOPBACK_IDENTITY"]).lower() == "true"
+    assert gw_env["CAGE_DEPLOYMENT_REGION"] == "US_FED"
+    assert gw_env["CAGE_KMS_PROVIDER"] == "ed25519"
+    assert str(gw_env["CAGE_REDIS_WAIT_REPLICAS"]) == "0"
+
+
 def test_gate_hermetic_environment_script_catches_planted_ml_package() -> None:
     """`test-hermetic.yml` environment verification script must exit non-zero if an ML package is present."""
     herm_data = yaml.safe_load(
