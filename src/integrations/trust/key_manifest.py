@@ -26,6 +26,9 @@ Trust Anchor Invariant:
 Security properties:
 - URL scheme allow-list (http/https/file, narrowable per caller) checked before
   any fetch (Bandit B310).
+- Plaintext ``http://`` manifests are refused in enforcing postures
+  (:func:`require_secure_trust_anchor_url`), so the trust anchor cannot be
+  substituted by whoever answers on the network path.
 - Only ``kty=OKP, crv=Ed25519`` keys are loaded.
 - TTL-bounded in-memory cache with a single warm-cache refresh on unknown ``kid``
   so newly rotated keys verify immediately while rotated-out keys stop verifying.
@@ -44,9 +47,51 @@ from urllib.parse import urlparse
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from src.gateway.governance.env_posture import is_enforcing, resolve_posture
+
 logger = logging.getLogger("cage.integrations.trust.key_manifest")
 
 _ALLOWED_SCHEMES = ("http", "https", "file")
+
+#: Schemes that carry a manifest with no transport authentication, so whoever
+#: answers on the path chooses the keys the caller then trusts.
+_PLAINTEXT_SCHEMES = frozenset({"http"})
+
+
+def require_secure_trust_anchor_url(url: str, *, label: str) -> None:
+    """Refuse a plaintext ``http://`` trust-anchor URL in an enforcing posture.
+
+    A key manifest decides whether a partner signature is genuine, so fetching
+    it over ``http://`` lets anyone who can answer on that path serve their own
+    JWKS under the expected ``kid`` and have forged artefacts verify. ``https://``
+    and ``file://`` (an out-of-band mounted volume) keep that decision off the
+    wire. ``http://`` stays available in ``dev``, ``test`` and ``ci`` for loopback
+    sandboxes, conformance harnesses and hermetic tests.
+
+    Mirrors :meth:`FileJWKSClient.__init__` in
+    ``src/integrations/provider_06/jwks_client.py`` and
+    :func:`validate_jwks_uri` in ``src/compliance_bridge/oidc_verifier.py``.
+
+    Args:
+        url: Trust-anchor URL to check. A value with no scheme is left alone;
+            the fetch itself fails closed on it.
+        label: What the URL configures, named in the error message.
+
+    Raises:
+        ValueError: ``url`` is plaintext ``http://`` and the posture enforces.
+    """
+    scheme = urlparse(url).scheme.lower()
+    if scheme not in _PLAINTEXT_SCHEMES:
+        return
+    posture = resolve_posture()
+    if not is_enforcing(posture):
+        return
+    raise ValueError(
+        f"{label} must use https://, or file:// for an out-of-band mounted "
+        f"manifest, in enforcing posture (posture={posture.value!r}, got {url!r}): "
+        "plaintext http:// lets whoever answers on the path choose the keys "
+        "this process then trusts."
+    )
 
 
 class Ed25519KeyResolver(Protocol):
@@ -67,7 +112,8 @@ class Ed25519KeyManifestClient:
     ) -> None:
         """
         Args:
-            manifest_url: JWKS manifest location (http://, https://, or file://).
+            manifest_url: JWKS manifest location (https://, file://, or http://
+                outside an enforcing posture).
             cache_ttl_seconds: Cache lifetime before the manifest is re-fetched.
             timeout_seconds: HTTP fetch timeout.
             allowed_schemes: Non-empty subset of ``("http", "https", "file")``
@@ -76,7 +122,8 @@ class Ed25519KeyManifestClient:
 
         Raises:
             ValueError: If ``allowed_schemes`` or the URL scheme is not allow-listed
-                (Bandit B310).
+                (Bandit B310), or if ``manifest_url`` is plaintext ``http://`` in
+                an enforcing posture.
         """
         if not allowed_schemes or any(
             s not in _ALLOWED_SCHEMES for s in allowed_schemes
@@ -93,6 +140,7 @@ class Ed25519KeyManifestClient:
                 f"Invalid JWKS URL scheme: {parsed.scheme!r}. "
                 f"Only {schemes_str} allowed (Bandit B310 compliance)."
             )
+        require_secure_trust_anchor_url(manifest_url, label="Key manifest URL")
 
         self._manifest_url = manifest_url
         self._cache_ttl_seconds = cache_ttl_seconds

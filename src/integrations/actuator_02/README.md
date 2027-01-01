@@ -14,7 +14,7 @@ Per `AGENTS.md` (*Generic in Code, Specific in Prose*), the package path and run
    - Brokers credentials via [`CredentialBrokerAdapter.fetch_credential()`](../../gateway/governance/seams/credential_broker.py). Brokered headers can never set `X-CAGE-*` headers.
    - Canonicalizes the clearance envelope per RFC 8785 (JCS), signs the assertion with `CAGE_SANDBOX_ASSERTION_V1:` (`X-CAGE-Sandbox-Assertion`), and submits to the Sandbox Supervisor over mTLS (`ACTUATOR_02_ENDPOINT`, `ACTUATOR_02_CERT_PATH`, `ACTUATOR_02_KEY_PATH`, `ACTUATOR_02_CA_PATH`).
    - Sends the seal out of band (`X-CAGE-Routing-Seal`, `X-CAGE-Seal-Profile: cage-seal/1`) for independent Supervisor verification. The seal is never in the envelope body. See [`SEAL_VERIFICATION_PROFILE.md`](../../../docs/partners/actuator_02/SEAL_VERIFICATION_PROFILE.md).
-   - Verifies the Supervisor's detached Ed25519 receipt signature against an out-of-band `kid`-resolved key manifest (`ACTUATOR_02_RECEIPT_KEY_MANIFEST_URL`).
+   - Verifies the Supervisor's detached Ed25519 receipt signature against an out-of-band `kid`-resolved key manifest (`ACTUATOR_02_RECEIPT_KEY_MANIFEST_URL`, `https://` or `file://` in enforcing postures).
 
 2. **OCSF Telemetry Hash-Chain Ingestion (`OcsfEvidenceIngestor`)**:
    - Ingests OpenShell **OCSF (Open Cybersecurity Schema Framework)** events (`class_uid` `1001` File System Activity, `1007` Process Activity, `4001` Network Activity).

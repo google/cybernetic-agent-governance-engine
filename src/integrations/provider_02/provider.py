@@ -92,6 +92,7 @@ from src.integrations.provider_02.governed_cer import (
     verify_governed_cer,
 )
 from src.integrations.provider_02.resolver import Provider02CERResolver
+from src.integrations.trust.key_manifest import require_secure_trust_anchor_url
 
 logger = logging.getLogger("cage.provider_02")
 
@@ -344,6 +345,11 @@ class Provider02AttestationProvider(AttestationProvider):
         self._attest_path = _ATTEST_PATH
         self._verify_path = _VERIFY_PATH
 
+        if self._jwk_endpoint:
+            require_secure_trust_anchor_url(
+                self._resolved_jwk_url(), label="Provider 02 JWK endpoint"
+            )
+
         # CER resolver for fetching receipts during verification
         # Extract base URL without the /v1 suffix if present
         resolver_base_url = (
@@ -376,6 +382,22 @@ class Provider02AttestationProvider(AttestationProvider):
     def from_env(cls) -> Provider02AttestationProvider:
         """Instantiate provider from environment variables."""
         return cls()
+
+    def _resolved_jwk_url(self) -> str:
+        """Absolute URL of the JWK manifest, resolving a relative endpoint.
+
+        ``PROVIDER_02_JWK_ENDPOINT`` defaults to the relative
+        ``/.well-known/nexart-node.json``, so the manifest inherits the scheme
+        and host of ``PROVIDER_02_API_ENDPOINT``.
+        """
+        if not self._jwk_endpoint.startswith("/"):
+            return self._jwk_endpoint
+        base = (
+            self._endpoint.rsplit("/v1", 1)[0]
+            if self._endpoint.endswith("/v1")
+            else self._endpoint
+        )
+        return f"{base}{self._jwk_endpoint}"
 
     def _build_httpx_kwargs(self) -> dict[str, Any]:
         """Build httpx.AsyncClient configuration with optional mTLS."""
@@ -1064,17 +1086,7 @@ class Provider02AttestationProvider(AttestationProvider):
                 if self._jwk_cache.etag and self._jwk_cache.has_keys:
                     headers["If-None-Match"] = self._jwk_cache.etag
 
-                # Construct full URL: if jwk_endpoint is relative, prepend base endpoint
-                jwk_url = self._jwk_endpoint
-                if self._jwk_endpoint.startswith("/"):
-                    base = (
-                        self._endpoint.rsplit("/v1", 1)[0]
-                        if self._endpoint.endswith("/v1")
-                        else self._endpoint
-                    )
-                    jwk_url = f"{base}{self._jwk_endpoint}"
-
-                resp = await client.get(jwk_url, headers=headers)
+                resp = await client.get(self._resolved_jwk_url(), headers=headers)
 
                 if resp.status_code == 304:
                     if "If-None-Match" not in headers or not self._jwk_cache.has_keys:
