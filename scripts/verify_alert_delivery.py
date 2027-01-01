@@ -450,6 +450,15 @@ def _retain_newest_periodic(
     return freshest_epoch
 
 
+def _is_timeout_error(exc: Exception) -> bool:
+    """Return True when an exception represents a socket/urlopen read timeout."""
+    if isinstance(exc, TimeoutError):
+        return True
+    cause = exc.__cause__
+    reason = getattr(cause, "reason", None)
+    return isinstance(cause, TimeoutError) or isinstance(reason, TimeoutError)
+
+
 def inspect_subscription_batch(
     *,
     subscription_path: str,
@@ -463,10 +472,11 @@ def inspect_subscription_batch(
 ) -> dict[str, Any]:
     """Drain up to ``max_batches`` Pub/Sub pulls within ``max_scan_seconds``.
 
-    Pub/Sub ``pull(returnImmediately=True)`` frequently returns partial or
-    empty shards while other partitions hold queued messages. Holding temporary
-    120s ack leases across consecutive 200-message pulls (stopping only after
-    ``max_consecutive_empty`` consecutive empty/duplicate pulls) before releasing
+    Uses bounded synchronous long-poll (``returnImmediately=False``, 6s HTTP
+    timeout) so Pub/Sub delivers across shards instead of returning leading
+    empty responses from ``returnImmediately=True``; a 6s long-poll timeout or
+    ``max_consecutive_empty`` consecutive empty/duplicate pulls ends the sweep.
+    Holding temporary 120s ack leases across 200-message pulls before releasing
     all operational messages (``ackDeadlineSeconds=0``) in ``finally`` lets a
     sweep scan up to 20,000 backlog messages while capping wall-time well below
     the 120s shard lease so early leases cannot expire before operational alerts
@@ -495,13 +505,18 @@ def inspect_subscription_batch(
         for batch_idx in range(max(1, max_batches)):
             if batch_idx > 0 and (time.monotonic() - scan_started) >= max_scan_seconds:
                 break
-            resp = _http_json(
-                "POST",
-                pull_url,
-                token,
-                payload={"returnImmediately": True, "maxMessages": 200},
-                timeout=20.0,
-            )
+            try:
+                resp = _http_json(
+                    "POST",
+                    pull_url,
+                    token,
+                    payload={"returnImmediately": False, "maxMessages": 200},
+                    timeout=6.0,
+                )
+            except (TimeoutError, AlertVerificationError) as exc:
+                if _is_timeout_error(exc):
+                    break
+                raise
             received = resp.get("receivedMessages") or []
             if not received:
                 consecutive_idle += 1
