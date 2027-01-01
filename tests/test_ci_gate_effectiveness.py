@@ -1540,10 +1540,9 @@ def test_gate_locust_baseline_catches_planted_p95_regression(tmp_path: Path) -> 
 
 
 def test_locust_nightly_configures_opa_system_authz_and_dev_loopback() -> None:
-    """`locust-nightly.yml` must boot OPA with `system_authz.rego` and enable LT-1 dev loopback."""
-    wf = yaml.safe_load(
-        (WORKFLOWS_DIR / "locust-nightly.yml").read_text(encoding="utf-8")
-    )
+    """`locust-nightly.yml` must boot OPA/stub, tighten CI thresholds, and state its non-staging scope."""
+    wf_text = (WORKFLOWS_DIR / "locust-nightly.yml").read_text(encoding="utf-8")
+    wf = yaml.safe_load(wf_text)
     steps = {
         s.get("name"): s
         for s in wf["jobs"]["locust-load-test"]["steps"]
@@ -1554,12 +1553,31 @@ def test_locust_nightly_configures_opa_system_authz_and_dev_loopback() -> None:
     assert "--authorization=basic" in opa_run
     assert "/etc/opa/authz/system_authz.rego" in opa_run
 
+    stub_step = steps["Start deterministic inference stub (background)"]
+    assert "src.integrations.inference_stub.server" in str(stub_step["run"])
+    assert str(stub_step["env"]["INFERENCE_STUB_PORT"]) == "8081"
+
     gw_env = steps["Start gateway under test (background)"]["env"]
     assert gw_env["CAGE_ENV"] == "development"
     assert str(gw_env["CAGE_ALLOW_DEV_LOOPBACK_IDENTITY"]).lower() == "true"
     assert gw_env["CAGE_DEPLOYMENT_REGION"] == "US_FED"
     assert gw_env["CAGE_KMS_PROVIDER"] == "ed25519"
     assert str(gw_env["CAGE_REDIS_WAIT_REPLICAS"]) == "0"
+    assert gw_env["CAGE_INFERENCE_BACKEND"] == "stub"
+
+    gate_run = str(steps["Assert CI-local p95 latency regression gate"]["run"])
+    assert "--p95-baseline-ms 250" in gate_run
+    for ep in (
+        "GET /health=",
+        "POST /governance/validate-action=",
+        "POST /tools/execute=",
+        "POST /v1/chat/completions=",
+    ):
+        assert ep in gate_run
+
+    assert "dry_run=True" in wf_text
+    assert "POAM-2026-332" in wf_text
+    assert "U+2800" in wf_text
 
 
 def test_gate_hermetic_environment_script_catches_planted_ml_package() -> None:
