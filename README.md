@@ -567,7 +567,7 @@ cybernetic-agent-governance-engine/
 │   └── governed_financial_advisor/   # Reference application (a client of the gateway)
 ├── packages/
 │   ├── cage-client/                  # Client SDK (0.6.0)
-│   └── cage-conformance/             # Standalone verifier (0.4.2), standard library only
+│   └── cage-conformance/             # Standalone verifier (0.5.0), standard library only
 ├── proof/                            # Formal model, stream invariants, TLA+ specifications
 ├── config/
 │   ├── governance_thresholds.json    #   Kernel threshold defaults
@@ -598,7 +598,7 @@ Worth being direct about the boundaries:
 
 ## Project status
 
-Active development, pre-1.0 on the external contract. The Substrate Contract is versioned and carries deprecation guarantees; everything under `src/` may move. The platform is at 4.1.4, `cage-client` at 0.6.0 (`client-v0.6.0`) and `cage-conformance` at 0.4.2 (`conformance-v0.4.2`).
+Active development, pre-1.0 on the external contract. The Substrate Contract is versioned and carries deprecation guarantees; everything under `src/` may move. The platform is at 4.1.4, `cage-client` at 0.6.0 (`client-v0.6.0`) and `cage-conformance` at 0.5.0 (`conformance-v0.5.0`).
 
 - Release notes, including everything earlier READMEs carried as "What's New": [`CHANGELOG.md`](CHANGELOG.md)
 - Breaking changes: [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)

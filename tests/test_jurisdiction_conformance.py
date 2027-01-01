@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import tomllib
 import yaml
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -254,10 +255,14 @@ def _build_real_region_bundle(
 
 
 def test_version_mode_profiles_and_parties_include_jurisdiction_v1() -> None:
-    pyproject = (_PACKAGE_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "0.5.0"' in pyproject
-    assert 'status = "unreleased"' in pyproject
-    assert cc.__version__ == "0.5.0"
+    parsed = tomllib.loads(
+        (_PACKAGE_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    version = parsed["project"]["version"]
+    release_status = parsed["tool"]["cage"]["release"]["status"]
+    assert version == cc.__version__
+    assert tuple(int(part) for part in version.split(".")) >= (0, 5, 0)
+    assert release_status in {"published", "unreleased"}
     assert cc.MODE_PROFILES["jurisdiction"] == "jurisdiction-v1"
     parties = cc.default_parties()
     assert "jurisdiction-v1" in parties
