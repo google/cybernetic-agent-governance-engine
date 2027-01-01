@@ -73,6 +73,7 @@ from src.gateway.governance.seams.normative import (
     NormativeBaseline,
     ValidationResult,
 )
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 from src.integrations.provider_06.jwks_client import (
     FileJWKSClient,
     Provider06KeyManifestClient,
@@ -540,7 +541,11 @@ class Provider06AgentIntegrityAdapter:
         transport = self._transport
         if transport is None and self._socket_path:
             transport = httpx.AsyncHTTPTransport(uds=self._socket_path)
-        return httpx.AsyncClient(timeout=self._timeout, transport=transport)
+        return httpx.AsyncClient(
+            timeout=self._timeout,
+            verify=create_hardened_client_context(),
+            transport=transport,
+        )
 
     def _verify_release_url(self) -> str:
         base = self._endpoint or ("http://localhost" if self._socket_path else "")
@@ -1264,7 +1269,9 @@ class Provider06AgentIntegrityAdapter:
         url = f"{self._endpoint}/verify"
 
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout, verify=create_hardened_client_context()
+            ) as client:
                 resp = await client.post(url, json=payload, headers=self._headers())
                 resp.raise_for_status()
                 data = resp.json()
@@ -1364,7 +1371,9 @@ class Provider06AgentIntegrityAdapter:
         url = f"{self._endpoint}/receipt"
 
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout, verify=create_hardened_client_context()
+            ) as client:
                 resp = await client.post(
                     url,
                     json={

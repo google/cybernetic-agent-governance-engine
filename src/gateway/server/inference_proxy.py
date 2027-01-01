@@ -70,7 +70,7 @@ from src.gateway.governance.inference_backend import (
     inference_disabled,
 )
 from src.gateway.governance.iso_control import stamp_iso_control
-from src.gateway.governance.text_filter import ac_keyword_scan
+from src.gateway.governance.text_filter import ac_cbrn_keyword_scan, ac_keyword_scan
 from src.gateway.governance.token_quota_proxy import (
     QuotaCheckResult,
     QuotaExceededError,
@@ -79,6 +79,7 @@ from src.gateway.governance.token_quota_proxy import (
 from src.gateway.governance.uca_logger import _get_uca_logger
 from src.gateway.infrastructure.config_manager import config_manager
 from src.gateway.infrastructure.privacy import scrub_pii
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 from src.gateway.observability.attributes import (
     SPAN_ATTR_CONTENT_INPUT_LENGTH,
     SPAN_ATTR_CONTENT_OUTPUT_LENGTH,
@@ -763,6 +764,7 @@ def _get_http_client() -> httpx.AsyncClient:
                 keepalive_expiry=30,
             ),
             timeout=httpx.Timeout(connect=5.0, read=120.0, write=30.0, pool=5.0),
+            verify=create_hardened_client_context(),
         )
     return _http_client
 
@@ -1849,7 +1851,7 @@ async def chat_completions(
         span.set_attribute(SPAN_ATTR_CONTENT_INPUT_LENGTH, len(stage1_scan_text))
 
         # 1. Ingress Stage 1 keyword scan — applied to ALL messages and top-level schema text.
-        if ac_keyword_scan(stage1_scan_text):
+        if ac_keyword_scan(stage1_scan_text) or ac_cbrn_keyword_scan(stage1_scan_text):
             stamp_iso_control(span, ingress_stage=1, control="A.5.2", outcome="BLOCK")
             try:
                 await _emit_proxy_evidence(

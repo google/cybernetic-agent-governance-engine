@@ -40,6 +40,7 @@ import httpx
 import jwt as pyjwt
 
 from src.gateway.governance.env_posture import env_flag, is_enforcing
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 
 logger = logging.getLogger(__name__)
 
@@ -261,6 +262,7 @@ class OidcVerifier:
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(5.0, connect=2.0),
                 follow_redirects=False,
+                verify=create_hardened_client_context(),
                 transport=self._http_transport,
             ) as client:
                 response = await client.get(validated_uri)

@@ -36,7 +36,7 @@ from opentelemetry import trace
 
 from src.gateway.governance.feature_flags import nemo_rails_enabled
 from src.gateway.governance.langgraph_harness.types import NemoNodeConfig, StateDict
-from src.gateway.governance.text_filter import ac_keyword_scan
+from src.gateway.governance.text_filter import ac_cbrn_keyword_scan, ac_keyword_scan
 from src.gateway.infrastructure.privacy import scrub_pii
 from src.gateway.observability.attributes import OBSERVATION_TYPE
 
@@ -583,7 +583,9 @@ def create_nemo_guardrail_node(config: NemoNodeConfig | None = None) -> Callable
                 combined_scan_text = (
                     f"{prior_text} {user_input}".strip() if prior_text else user_input
                 )
-                if ac_keyword_scan(combined_scan_text):
+                if ac_keyword_scan(combined_scan_text) or ac_cbrn_keyword_scan(
+                    combined_scan_text
+                ):
                     reason = "STPA Violation UCA-7: Request contains systemic bypass attempt."
                     logger.warning(
                         "nemo_guardrail_node: input BLOCKED by deterministic Aho-Corasick fast-path — reason: %s",

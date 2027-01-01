@@ -43,6 +43,7 @@ import httpx
 from src.gateway.governance.content_address import ContentAddress, ContentAddressKind
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
 from src.gateway.governance.seams.attestation import AttestationStatus
+from src.gateway.infrastructure.tls_context import resolve_httpx_verify
 from src.integrations.provider_02.governed_cer import CER_BUNDLE_TYPE
 
 logger = logging.getLogger("cage.provider_02_resolver")
@@ -229,7 +230,7 @@ class Provider02CERResolver:
         if self._client is None:
             self._client = httpx.AsyncClient(
                 timeout=self._timeout,
-                verify=self._verify,
+                verify=resolve_httpx_verify(self._verify),
                 follow_redirects=True,
             )
         return self._client

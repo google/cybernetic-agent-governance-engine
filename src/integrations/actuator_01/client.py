@@ -27,6 +27,8 @@ from typing import Any
 
 import httpx
 
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
+
 logger = logging.getLogger(__name__)
 
 
@@ -60,8 +62,8 @@ class ActuatorHttpClient:
         self.tenant_id = tenant_id
 
         # Create SSL context with TLS 1.3 only
-        ssl_context = ssl.create_default_context(
-            purpose=ssl.Purpose.SERVER_AUTH, cafile=ca_path
+        ssl_context = create_hardened_client_context(
+            ssl.Purpose.SERVER_AUTH, cafile=ca_path
         )
         ssl_context.load_cert_chain(certfile=cert_path, keyfile=key_path)
 

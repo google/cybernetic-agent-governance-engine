@@ -44,6 +44,8 @@ from urllib.parse import urlparse
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
+
 logger = logging.getLogger("cage.integrations.trust.key_manifest")
 
 _ALLOWED_SCHEMES = ("http", "https", "file")
@@ -144,7 +146,10 @@ class Ed25519KeyManifestClient:
             with open(Path(parsed.path), encoding="utf-8") as f:
                 jwks_data = json.load(f)
         else:
-            async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout_seconds,
+                verify=create_hardened_client_context(),
+            ) as client:
                 response = await client.get(self._manifest_url)
                 response.raise_for_status()
                 jwks_data = response.json()

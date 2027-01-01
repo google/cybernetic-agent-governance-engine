@@ -1,7 +1,14 @@
 {
   "schema_version": 2,
   "detector_sha256": "14a41ead980cba8ab891601df25dfbef88ca823d236d563ebb455f5e5050b3bb",
-  "count": 27,
+  "count": 25,
+  "max_untriaged": 0,
+  "category_caps": {
+    "ast_dynamic_dispatch": 7,
+    "citation_update_only": 4,
+    "dead_helper_or_future_seam": 9,
+    "non_runtime_eval_or_script": 5
+  },
   "entries": [
     {
       "id": "_classify_terminal_path|DEAD_ISLAND",
@@ -72,17 +79,6 @@
       "note": "Called only by AttestationAggregator.from_env() (attestation_aggregator.py:163), itself uncalled in src/."
     },
     {
-      "id": "ac_cbrn_keyword_scan|UNREACHABLE",
-      "poam": [
-        "POAM-2026-025"
-      ],
-      "category": "dead_code_closure",
-      "known_closed_dates": {
-        "POAM-2026-025": "2026-12-17"
-      },
-      "note": "Closed 2026-12-17 citing direct unit tests; zero shipping call sites. Re-closing without wiring and shrinking baseline fails CI."
-    },
-    {
       "id": "call_commit_tool|DEAD_ISLAND",
       "poam": [
         "POAM-2026-249",
@@ -96,19 +92,6 @@
         "POAM-2026-255": "2026-11-25"
       },
       "note": "Called only by MCPBoundTool.ainvoke_commit() (mcp_client.py:795), which has zero callers inside src/."
-    },
-    {
-      "id": "confirm|DEAD_ISLAND",
-      "poam": [
-        "POAM-2026-092",
-        "POAM-2026-232"
-      ],
-      "category": "ast_dynamic_dispatch",
-      "known_closed_dates": {
-        "POAM-2026-092": "2026-10-03",
-        "POAM-2026-232": "2026-11-24"
-      },
-      "note": "Dynamic governor stage/tier confirm() dispatch (FiscalLimitGuard.confirm called at fiscal_tier.py:193)."
     },
     {
       "id": "confirm_barrier|DEAD_ISLAND",
@@ -133,6 +116,19 @@
       "note": "Called by confirm_barrier() (barrier_tier.py:345) and ControlBarrierFunction.confirm_debit() (cbf_engine.py:2285)."
     },
     {
+      "id": "confirm|DEAD_ISLAND",
+      "poam": [
+        "POAM-2026-092",
+        "POAM-2026-232"
+      ],
+      "category": "ast_dynamic_dispatch",
+      "known_closed_dates": {
+        "POAM-2026-092": "2026-10-03",
+        "POAM-2026-232": "2026-11-24"
+      },
+      "note": "Dynamic governor stage/tier confirm() dispatch (FiscalLimitGuard.confirm called at fiscal_tier.py:193)."
+    },
+    {
       "id": "consume_approval|UNREACHABLE",
       "poam": [
         "POAM-2026-233",
@@ -147,16 +143,7 @@
         "POAM-2026-245": "2026-11-23",
         "POAM-2026-253": "2026-11-25"
       },
-      "note": "Enforcement is live under DeferQueue.check_redemption()/consume_redemption(); active OSCAL/Lula/doc/comment citations updated in #1179. Exit condition: NOT further citation edits — derived from historical docs/POAM.md Closed Findings prose while compatibility wrapper def remains; clears only by deleting the wrapper."
-    },
-    {
-      "id": "create_hardened_client_context|UNREACHABLE",
-      "poam": [
-        "POAM-2026-011"
-      ],
-      "category": "reopened_dead_code_closure",
-      "known_closed_dates": {},
-      "note": "Reopened 2026-11-05 (F-104); zero shipping call sites. Moving POAM-2026-011 to Closed Findings without wiring and shrinking baseline fails CI."
+      "note": "Enforcement is live under DeferQueue.check_redemption()/consume_redemption(); active OSCAL/Lula/doc/comment citations updated in #1179. Exit condition: NOT further citation edits \u2014 derived from historical docs/POAM.md Closed Findings prose while compatibility wrapper def remains; clears only by deleting the wrapper."
     },
     {
       "id": "evaluate_policy_dry_run|UNREACHABLE",
@@ -261,7 +248,7 @@
       "known_closed_dates": {
         "POAM-2026-245": "2026-11-23"
       },
-      "note": "Enforcement is live under DeferQueue.check_redemption()/consume_redemption(); active docs updated in #1179. Exit condition: NOT further citation edits — derived from historical docs/POAM.md Closed Findings prose while compatibility wrapper def remains; clears only by deleting the wrapper."
+      "note": "Enforcement is live under DeferQueue.check_redemption()/consume_redemption(); active docs updated in #1179. Exit condition: NOT further citation edits \u2014 derived from historical docs/POAM.md Closed Findings prose while compatibility wrapper def remains; clears only by deleting the wrapper."
     },
     {
       "id": "sanitize_mcp_tool_response|DEAD_ISLAND",
@@ -276,7 +263,7 @@
         "POAM-2026-254": "2026-11-25",
         "POAM-2026-255": "2026-11-25"
       },
-      "note": "Compatibility wrapper chain (governance_middleware.py:500 -> mcp_tracing.py:90); replacement evaluate_post_execution_output() is live (mcp_tracing.py:203, mcp_tool_server.py:953); active docstrings updated in #1179. Exit condition: NOT further citation edits — derived from historical docs/POAM.md Closed Findings prose while wrapper defs remain; clears only by deleting the wrappers."
+      "note": "Compatibility wrapper chain (governance_middleware.py:500 -> mcp_tracing.py:90); replacement evaluate_post_execution_output() is live (mcp_tracing.py:203, mcp_tool_server.py:953); active docstrings updated in #1179. Exit condition: NOT further citation edits \u2014 derived from historical docs/POAM.md Closed Findings prose while wrapper defs remain; clears only by deleting the wrappers."
     },
     {
       "id": "verify_commit_outcome_wire|DEAD_ISLAND",
@@ -309,7 +296,7 @@
       "known_closed_dates": {
         "POAM-2026-104": "2026-10-10"
       },
-      "note": "Stateless offline audit helper (NOT a compatibility wrapper); EU_ECB SSP and architecture docs updated in #1179 to cite live runtime binding (_index_evidence_binding(), verify_and_consume_seal(), proof/stream_invariants.py) alongside it. Exit condition: NOT further citation edits — remains derived from the SSP parenthetical while retained for offline auditors."
+      "note": "Stateless offline audit helper (NOT a compatibility wrapper); EU_ECB SSP and architecture docs updated in #1179 to cite live runtime binding (_index_evidence_binding(), verify_and_consume_seal(), proof/stream_invariants.py) alongside it. Exit condition: NOT further citation edits \u2014 remains derived from the SSP parenthetical while retained for offline auditors."
     },
     {
       "id": "verify_trajectory|UNREACHABLE",
@@ -323,15 +310,5 @@
       "note": "Zero shipping callers (upper_bound_guard.py:250, cbf_engine.py:697)."
     }
   ],
-  "reason": "Auto-derived standing baseline at 66d291f2, tightened 30 -> 29 on 2026-12-26 after wiring BoundingContractEnforcer.validate_instrument() (POAM-2026-329), tightened 29 -> 28 after wiring reconcile_unknown_actuations() into FinanceCagePlugin.contribute() background_tasks (POAM-2026-232 / POAM-2026-252), and tightened 28 -> 27 after wiring pii_audit_log() at runtime in PIISanitizer and scrub_pii() (POAM-2026-035 / POAM-2026-306). Per-category shrink-only caps: real_debt=2 (dead_code_closure=1, reopened=1, unwired_config=0), citation_update_only=4, ast_dynamic_dispatch=7, non_runtime_eval_or_script=5, dead_helper_or_future_seam=9, max_untriaged=0. Note on citation_update_only=4 after #1179: all live citations are already updated, so further citation edits will NOT move this count — 3 entries (consume_approval, redeemable_token, sanitize_mcp_tool_response) remain derived from historical Closed Findings prose until their compatibility wrapper defs are deleted, and verify_seal_against_evidence is a retained stateless offline audit helper cited in the EU_ECB SSP. Detector updated for multi-entrypoint background_tasks reachability.",
-  "max_untriaged": 0,
-  "category_caps": {
-    "ast_dynamic_dispatch": 7,
-    "citation_update_only": 4,
-    "dead_code_closure": 1,
-    "dead_helper_or_future_seam": 9,
-    "non_runtime_eval_or_script": 5,
-    "reopened_dead_code_closure": 1,
-    "unwired_config_control": 0
-  }
+  "reason": "PR 0 (real_debt 2->0): wire ac_cbrn_keyword_scan across Stage-1 paths and wire create_hardened_client_context/create_sync_client across src/ HTTP/TLS clients (POAM-2026-011)"
 }

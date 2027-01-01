@@ -35,6 +35,7 @@ import opentelemetry.trace
 
 from src.gateway.governance.env_posture import resolve_deployment_region
 from src.gateway.governance.iso_control import get_iso_control_map
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 from src.gateway.observability.attributes import TRACE_TAGS
 
 logger = logging.getLogger(__name__)
@@ -113,6 +114,7 @@ class PromptRegistry:
             self._client = httpx.AsyncClient(
                 timeout=httpx.Timeout(connect=2.0, read=5.0, write=5.0, pool=2.0),
                 limits=httpx.Limits(max_keepalive_connections=4, max_connections=8),
+                verify=create_hardened_client_context(),
             )
         return self._client
 

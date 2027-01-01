@@ -17,6 +17,8 @@ import os
 
 import httpx
 
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
+
 logger = logging.getLogger(__name__)
 
 
@@ -41,7 +43,9 @@ class MarketService:
             }
             logger.info(f"Fetching AlphaVantage sentiment for {symbol}...")
 
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(
+                verify=create_hardened_client_context()
+            ) as client:
                 response = await client.get(self.base_url, params=params, timeout=10.0)  # type: ignore[arg-type]
                 response.raise_for_status()
                 data = response.json()
@@ -89,7 +93,7 @@ class MarketService:
                 "apikey": self.api_key,
             }
 
-            with httpx.Client() as client:
+            with httpx.Client(verify=create_hardened_client_context()) as client:
                 response = client.get(self.base_url, params=params, timeout=10.0)
                 data = response.json()
 
@@ -194,7 +198,7 @@ def get_current_price(symbol: str) -> float | None:
             "apikey": market_service.api_key,
         }
 
-        with httpx.Client() as client:
+        with httpx.Client(verify=create_hardened_client_context()) as client:
             response = client.get(market_service.base_url, params=params, timeout=5.0)
             data = response.json()
 

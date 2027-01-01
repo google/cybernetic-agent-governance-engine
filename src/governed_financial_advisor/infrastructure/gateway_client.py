@@ -44,6 +44,7 @@ from src.gateway.governance.seams.state_commitment import (
     StateCommitmentLinkage,
     StateCommitmentReceipt,
 )
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 from src.governed_financial_advisor.graph.annotations import side_effect_node
 from src.governed_financial_advisor.models.principal import principal_header_value
 
@@ -165,6 +166,7 @@ class GatewayClient:
             self._http = httpx.AsyncClient(
                 base_url=self._base_url,  # type: ignore[attr-defined]
                 timeout=60.0,
+                verify=create_hardened_client_context(),
             )
         return self._http
 

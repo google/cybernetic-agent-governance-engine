@@ -66,6 +66,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from opentelemetry.propagate import inject as otel_inject
 
 from src.gateway.governance.env_posture import is_enforcing
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 from src.governed_financial_advisor.graph.nodes.approval_node import (
     resolve_hitl_approval_ttl_seconds,
 )
@@ -181,6 +182,7 @@ class GatewayCheckpointSaver(BaseCheckpointSaver[str]):
             base_url=self._base_url,
             transport=self._transport,
             timeout=self._timeout,
+            verify=create_hardened_client_context(),
             follow_redirects=False,
         )
         self._async_client_loop = current_loop
@@ -250,6 +252,7 @@ class GatewayCheckpointSaver(BaseCheckpointSaver[str]):
                 base_url=self._base_url,
                 transport=self._transport,
                 timeout=self._timeout,
+                verify=create_hardened_client_context(),
                 follow_redirects=False,
             ) as temp_client:
                 return await coro_factory(temp_client)

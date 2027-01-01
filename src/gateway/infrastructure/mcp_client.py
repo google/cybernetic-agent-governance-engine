@@ -35,6 +35,7 @@ from src.gateway.governance.commit_outcome import (
     verify_commit_outcome_wire,
 )
 from src.gateway.governance.env_posture import is_enforcing, resolve_posture
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 from src.gateway.observability.attributes import (
     OBSERVATION_TYPE,
     SPAN_ATTR_GEN_AI_OPERATION_NAME,
@@ -198,6 +199,7 @@ class GatewayMCPClient:
             headers=self._build_headers(),
             timeout=httpx.Timeout(30.0, connect=3.0, read=60.0),
             limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
+            verify=create_hardened_client_context(),
             transport=self._http_transport,
             follow_redirects=True,
         )

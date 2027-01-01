@@ -89,6 +89,7 @@ from src.gateway.governance.seams.state_commitment import (
     StateCommitmentLinkage,
     StateCommitter,
 )
+from src.gateway.infrastructure.tls_context import resolve_httpx_verify
 from src.integrations.provider_02.governed_cer import (
     AttestationVerdict,
     topology_to_wire,
@@ -904,12 +905,12 @@ class Provider02Client:
                 self._client_key,
             )
 
-        # Server verification (CA bundle or system trust)
+        # Server verification (CA bundle or system trust via hardened TLS 1.2+ context)
         if self._ca_bundle:
-            kwargs["verify"] = self._ca_bundle
+            kwargs["verify"] = resolve_httpx_verify(self._ca_bundle)
             logger.debug("[Provider02Client] Custom CA bundle: %s", self._ca_bundle)
         else:
-            kwargs["verify"] = True  # Use system trust store
+            kwargs["verify"] = resolve_httpx_verify(True)
 
         return kwargs
 

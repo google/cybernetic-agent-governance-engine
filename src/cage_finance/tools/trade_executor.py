@@ -31,6 +31,7 @@ import httpx
 from src.cage_finance.models.trade_order import TradeOrder
 from src.gateway.infrastructure.config_manager import config_manager
 from src.gateway.infrastructure.redis_client import redis_client
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 
 logger = logging.getLogger(__name__)
 
@@ -314,7 +315,9 @@ async def _execute_trade(
         if http_client is not None:
             resp = await http_client.post(orders_url, json=payload, headers=headers)
         else:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            async with httpx.AsyncClient(
+                timeout=10.0, verify=create_hardened_client_context()
+            ) as client:
                 resp = await client.post(orders_url, json=payload, headers=headers)
         phase = DispatchPhase.RESPONSE_RECEIVED
     except (

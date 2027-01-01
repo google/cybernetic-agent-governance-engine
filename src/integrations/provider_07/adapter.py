@@ -55,6 +55,7 @@ from src.gateway.governance.seams.normative import (
     NormativeBaseline,
     ValidationResult,
 )
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 from src.integrations.trust.key_manifest import (
     Ed25519KeyManifestClient,
     Ed25519KeyResolver,
@@ -230,7 +231,10 @@ class Provider07NormativeProvider:
             if self._api_key:
                 headers["Authorization"] = f"Bearer {self._api_key}"
 
-            async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout_seconds,
+                verify=create_hardened_client_context(),
+            ) as client:
                 response = await client.get(url, headers=headers)
                 response.raise_for_status()
                 data = response.json()
@@ -312,7 +316,10 @@ class Provider07NormativeProvider:
             if self._api_key:
                 headers["Authorization"] = f"Bearer {self._api_key}"
 
-            async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout_seconds,
+                verify=create_hardened_client_context(),
+            ) as client:
                 response = await client.post(
                     url,
                     json=request_data.model_dump(),
@@ -576,7 +583,10 @@ class Provider07NormativeProvider:
 
             payload = {"evidence_hash": evidence_hash}
 
-            async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout_seconds,
+                verify=create_hardened_client_context(),
+            ) as client:
                 response = await client.post(url, json=payload, headers=headers)
                 response.raise_for_status()
                 data = response.json()

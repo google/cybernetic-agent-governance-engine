@@ -50,7 +50,7 @@ from src.gateway.governance.content_safety import (
     refusal_reason,
 )
 from src.gateway.governance.iso_control import stamp_iso_control
-from src.gateway.governance.text_filter import ac_keyword_scan
+from src.gateway.governance.text_filter import ac_cbrn_keyword_scan, ac_keyword_scan
 from src.gateway.observability.attributes import (
     OBSERVATION_METADATA_FALLBACK_REASON,
     OBSERVATION_METADATA_GOVERNANCE_STATE,
@@ -359,13 +359,14 @@ def initialize_rails() -> LLMRails:
 
 
 def _detect_bypass(text: str) -> bool:
-    """Return True if *text* contains any known bypass attempt.
+    """Return True if *text* contains any known bypass or CBRN attempt.
 
-    Delegates to ``ac_keyword_scan()`` from ``text_filter.py`` — the
-    canonical Aho-Corasick Tier-1 scanner — so that all bypass detection
-    shares a single keyword list and automaton (REC-6).
+    Delegates to ``ac_keyword_scan()`` and ``ac_cbrn_keyword_scan()`` from
+    ``text_filter.py`` — the canonical Aho-Corasick Tier-1 scanners — so that
+    all Stage-1 screening shares a single normalized automaton authority (REC-6,
+    POAM-2026-025).
     """
-    return ac_keyword_scan(text)
+    return ac_keyword_scan(text) or ac_cbrn_keyword_scan(text)
 
 
 # ---------------------------------------------------------------------------

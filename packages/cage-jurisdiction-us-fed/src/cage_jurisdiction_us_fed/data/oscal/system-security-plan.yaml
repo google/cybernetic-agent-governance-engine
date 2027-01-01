@@ -3,7 +3,7 @@ system-security-plan:
   metadata:
     title: CAGE System Security Plan (US_FED — NIST SP 800-53 Rev 5 HIGH)
     published: '2026-03-06T00:00:00Z'
-    last-modified: '2026-12-31T00:29:14Z'
+    last-modified: '2027-01-01T19:22:29Z'
     version: 1.0.1-draft+stpa
     oscal-version: 1.0.4
     remarks: 'REFERENCE-ARCHITECTURE DECLARATION (PERMANENT NON-OPERATING END STATE):
@@ -2108,11 +2108,12 @@ system-security-plan:
         value: infra/modules/service_mesh/main.tf, infra/modules/gateway/mesh-policy/templates/policy.yaml,
           infra/modules/compliance_bridge/mesh-policy/templates/policy.yaml, infra/targets/gcp-gke/charts/workload-mesh-policy/templates/servers-and-authz.yaml,
           infra/modules/memorystore_valkey/main.tf, infra/modules/cloudsql_postgres/main.tf,
-          tests/integration/test_linkerd_mesh_conformance.py, tests/infrastructure/test_mesh_proxy_required_policy.py,
-          tests/test_redis_async_builder.py
+          src/gateway/infrastructure/tls_context.py, tests/integration/test_linkerd_mesh_conformance.py,
+          tests/infrastructure/test_mesh_proxy_required_policy.py, tests/test_redis_async_builder.py,
+          tests/test_tls_enforcement.py, tests/test_tls_enforcement_wiring.py
       - name: poam-refs
-        value: POAM-011 (SC-8), POAM-2026-011 (SC-8), POAM-2026-080 (IA-9/SC-8), POAM-2026-086
-          (SC-8), POAM-2026-167 (IA-9/SC-8), POAM-2026-195 (SC-8)
+        value: POAM-011 (SC-8), POAM-2026-080 (IA-9/SC-8), POAM-2026-086 (SC-8), POAM-2026-167
+          (IA-9/SC-8), POAM-2026-195 (SC-8)
       responsible-roles:
       - role-id: system-administrator
       remarks: 'Pods in the governance-stack namespace are meshed by Linkerd (linkerd.io/inject=enabled)
@@ -2135,9 +2136,10 @@ system-security-plan:
         PostgreSQL enforces ssl_mode=ENCRYPTED_ONLY (infra/modules/cloudsql_postgres/main.tf).
         Open gaps keep this control partial: the application Memorystore instance
         (memorystore_app in infra/targets/gcp-gke/main.tf) runs with transit encryption
-        and authentication disabled, and outbound Python HTTP clients use default
-        SSL contexts with a TLS 1.2 floor because create_hardened_client_context in
-        src/gateway/infrastructure/tls_context.py has no production call site (POAM-2026-011).'
+        and authentication disabled, and published packages/cage-client (0.7.0) manages
+        TLS outside src/; in src/, outbound HTTP and TLS clients now route through
+        create_hardened_client_context() and resolve_httpx_verify() in src/gateway/infrastructure/tls_context.py
+        (POAM-2026-011 closed, guarded by tests/test_tls_enforcement.py and tests/test_tls_enforcement_wiring.py).'
     - uuid: fe1d5abe-85c3-5691-94dd-a9b3fa180bbc
       control-id: sc-39
       props:

@@ -45,6 +45,7 @@ import httpx
 
 from src.gateway.governance.contracts import CanaryProbe
 from src.gateway.governance.plugin_loader import active_domain_config
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 
 logger = logging.getLogger("Gateway.Canary")
 
@@ -161,7 +162,9 @@ async def run_canary_loop(
         resolved_interval,
     )
 
-    async with httpx.AsyncClient(timeout=resolved_timeout) as client:
+    async with httpx.AsyncClient(
+        timeout=resolved_timeout, verify=create_hardened_client_context()
+    ) as client:
         while not shutdown.is_set():
             await run_canary_probe_once(client, resolved_url, probe)
             try:

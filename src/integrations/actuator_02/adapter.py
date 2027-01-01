@@ -53,6 +53,7 @@ from src.gateway.governance.seams.credential_broker import (
     CredentialBrokerAdapter,
     CredentialBrokerError,
 )
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 from src.integrations.actuator_02.constants import (
     ACTUATOR_02_ID,
     ASSERTION_DOMAIN_TAG,
@@ -288,7 +289,7 @@ class Actuator02Adapter:
 
         import ssl
 
-        ssl_ctx = ssl.create_default_context(cafile=ca_path)
+        ssl_ctx = create_hardened_client_context(cafile=ca_path)
         ssl_ctx.load_cert_chain(certfile=cert_path, keyfile=key_path)
         http_client = httpx.AsyncClient(verify=ssl_ctx, timeout=10.0)
 

@@ -58,6 +58,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from src.gateway.governance.env_posture import resolve_deployment_region
+from src.gateway.governance.http_client_factory import create_sync_client
 from src.gateway.governance.inference_backend import (
     INFERENCE_BACKEND_URL_MISSING,
     semantic_model_reason_code,
@@ -171,8 +172,6 @@ def validate_langfuse_credentials(env: Mapping[str, str] | None = None) -> None:
 
 
 def _make_compliance_langfuse():  # type: ignore[no-untyped-def]
-    import httpx
-
     return _get_langfuse_class()(
         public_key=os.environ.get("LANGFUSE_COMPLIANCE_PUBLIC_KEY", ""),
         secret_key=os.environ.get("LANGFUSE_COMPLIANCE_SECRET_KEY", ""),
@@ -180,7 +179,7 @@ def _make_compliance_langfuse():  # type: ignore[no-untyped-def]
             "LANGFUSE_COMPLIANCE_HOST",
             os.environ.get("LANGFUSE_HOST", "https://cloud.langfuse.com"),
         ),
-        httpx_client=httpx.Client(timeout=_LANGFUSE_SDK_TIMEOUT_S),
+        httpx_client=create_sync_client(timeout_seconds=_LANGFUSE_SDK_TIMEOUT_S),
     )
 
 

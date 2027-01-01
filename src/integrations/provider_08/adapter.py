@@ -62,6 +62,7 @@ from src.gateway.governance.seams.normative import (
     NormativeBaseline,
     ValidationResult,
 )
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 
 from .schema import (
     Provider08BaselineResponse,
@@ -166,7 +167,9 @@ class Provider08NormativeProvider:
         """Fetch unauthenticated provider tier discovery metadata from ``GET {endpoint}``."""
         url = self._endpoint
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout, verify=create_hardened_client_context()
+            ) as client:
                 resp = await client.get(url, headers={"Accept": "application/json"})
                 resp.raise_for_status()
                 payload = resp.json()
@@ -198,7 +201,9 @@ class Provider08NormativeProvider:
         """
         url = f"{self._endpoint}/legal-baseline/{quote(region, safe='')}"
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout, verify=create_hardened_client_context()
+            ) as client:
                 resp = await client.get(url, headers=self._headers())
                 resp.raise_for_status()
                 parsed = Provider08BaselineResponse(**resp.json())
@@ -223,7 +228,9 @@ class Provider08NormativeProvider:
         """Submit CAGE's ``action_context`` unchanged for the synchronous gate."""
         url = f"{self._endpoint}/validate/fria"
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout, verify=create_hardened_client_context()
+            ) as client:
                 resp = await client.post(url, json=payload, headers=self._headers())
                 resp.raise_for_status()
                 data = resp.json()
@@ -322,7 +329,9 @@ class Provider08NormativeProvider:
 
         url = f"{self._endpoint}/evidence-chain/{quote(thread_id, safe='')}"
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout, verify=create_hardened_client_context()
+            ) as client:
                 resp = await client.get(
                     url,
                     headers=self._headers(),

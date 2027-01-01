@@ -25,8 +25,9 @@ directly to ensure consistent NIST SP 800-52 Rev. 2 posture.
 
 from __future__ import annotations
 
+import os
 import ssl
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ssl import SSLContext
@@ -34,6 +35,10 @@ if TYPE_CHECKING:
 
 def create_hardened_client_context(
     purpose: ssl.Purpose = ssl.Purpose.SERVER_AUTH,
+    *,
+    cafile: str | os.PathLike[str] | None = None,
+    capath: str | os.PathLike[str] | None = None,
+    cadata: str | bytes | None = None,
 ) -> SSLContext:
     """Create a hardened SSLContext enforcing NIST SP 800-52 Rev. 2 (TLS 1.2+).
 
@@ -47,6 +52,9 @@ def create_hardened_client_context(
     Args:
         purpose: The purpose of this SSL context (default: SERVER_AUTH for
             client-side HTTPS connections).
+        cafile: Optional path to a PEM CA bundle file.
+        capath: Optional path to a directory of CA certificates.
+        cadata: Optional ASCII/DER certificate bytes or PEM string.
 
     Returns:
         An SSLContext configured with:
@@ -71,7 +79,9 @@ def create_hardened_client_context(
     """
     # Start with Python's hardened default context (cert verification, secure
     # cipher suites, etc.)
-    ctx = ssl.create_default_context(purpose)
+    ctx = ssl.create_default_context(
+        purpose, cafile=cafile, capath=capath, cadata=cadata
+    )
 
     # Explicitly enforce TLS 1.2 as the protocol floor. This overrides any
     # host OpenSSL configuration that may leave minimum_version at
@@ -85,3 +95,18 @@ def create_hardened_client_context(
     ctx.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1
 
     return ctx
+
+
+def resolve_httpx_verify(verify: Any = True) -> Any:
+    """Resolve an ``httpx`` ``verify`` setting into a hardened ``SSLContext``.
+
+    Upgrades default ``True``/``None`` and CA bundle paths (``str`` / ``PathLike``)
+    to :func:`create_hardened_client_context` so TLS 1.0/1.1 remain disabled even
+    when custom CA bundles are supplied. Explicit ``False`` or caller-built
+    ``ssl.SSLContext`` instances are returned as-is.
+    """
+    if verify is None or verify is True:
+        return create_hardened_client_context()
+    if isinstance(verify, (str, os.PathLike)):
+        return create_hardened_client_context(cafile=verify)
+    return verify

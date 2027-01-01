@@ -33,6 +33,8 @@ from typing import TypeVar
 import httpx
 from pydantic import BaseModel
 
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
+
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
@@ -80,6 +82,7 @@ async def _get_async_client(timeout: float = 30.0) -> httpx.AsyncClient:
         _async_client = httpx.AsyncClient(
             limits=_POOL_LIMITS,
             timeout=timeout,
+            verify=create_hardened_client_context(),
         )
         return _async_client
 
@@ -279,7 +282,9 @@ class StructuredLLMClient:
 
         import time
 
-        with httpx.Client(timeout=self.timeout) as client:
+        with httpx.Client(
+            timeout=self.timeout, verify=create_hardened_client_context()
+        ) as client:
             last_exc: Exception | None = None
             for attempt in range(1, _MAX_RETRIES + 1):
                 try:

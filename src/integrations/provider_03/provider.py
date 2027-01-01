@@ -51,6 +51,7 @@ from src.gateway.governance.seams.normative import (
     NormativeBaseline,
     ValidationResult,
 )
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 
 logger = logging.getLogger("cage.integrations.provider_03")
 
@@ -126,7 +127,9 @@ class Provider03NormativeProvider:
 
         url = f"{self._endpoint}/baseline/{quote(region, safe='')}"
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout, verify=create_hardened_client_context()
+            ) as client:
                 resp = await client.get(url, headers=self._headers())
                 resp.raise_for_status()
                 try:
@@ -248,7 +251,9 @@ class Provider03NormativeProvider:
                     ", ".join(f"{k}→{v}" for k, v in self._field_map.items()),
                 )
 
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout, verify=create_hardened_client_context()
+            ) as client:
                 resp = await client.post(url, json=payload, headers=self._headers())
                 resp.raise_for_status()
 
@@ -426,7 +431,9 @@ class Provider03NormativeProvider:
 
         url = f"{self._endpoint}/evidence/{quote(thread_id, safe='')}"
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout, verify=create_hardened_client_context()
+            ) as client:
                 resp = await client.post(
                     url,
                     json={"evidence_hash": evidence_hash},

@@ -401,22 +401,26 @@ PLATFORM_CONTROL_NARRATIVES: dict[str, dict[str, dict[str, str]]] = {
                 "(infra/modules/cloudsql_postgres/main.tf). Open gaps keep this control "
                 "partial: the application Memorystore instance (memorystore_app in "
                 "infra/targets/gcp-gke/main.tf) runs with transit encryption and authentication "
-                "disabled, and outbound Python HTTP clients use default SSL contexts with a "
-                "TLS 1.2 floor because create_hardened_client_context in "
-                "src/gateway/infrastructure/tls_context.py has no production call site "
-                "(POAM-2026-011)."
+                "disabled, and published packages/cage-client (0.7.0) manages TLS outside src/; "
+                "in src/, outbound HTTP and TLS clients now route through "
+                "create_hardened_client_context() and resolve_httpx_verify() in "
+                "src/gateway/infrastructure/tls_context.py (POAM-2026-011 closed, guarded by "
+                "tests/test_tls_enforcement.py and tests/test_tls_enforcement_wiring.py)."
             ),
             "evidence": (
                 "infra/modules/service_mesh/main.tf, infra/modules/gateway/mesh-policy/templates/policy.yaml, "
                 "infra/modules/compliance_bridge/mesh-policy/templates/policy.yaml, "
                 "infra/targets/gcp-gke/charts/workload-mesh-policy/templates/servers-and-authz.yaml, "
                 "infra/modules/memorystore_valkey/main.tf, infra/modules/cloudsql_postgres/main.tf, "
+                "src/gateway/infrastructure/tls_context.py, "
                 "tests/integration/test_linkerd_mesh_conformance.py, "
                 "tests/infrastructure/test_mesh_proxy_required_policy.py, "
-                "tests/test_redis_async_builder.py"
+                "tests/test_redis_async_builder.py, "
+                "tests/test_tls_enforcement.py, "
+                "tests/test_tls_enforcement_wiring.py"
             ),
             "poam_refs": (
-                "POAM-011 (SC-8), POAM-2026-011 (SC-8), POAM-2026-080 (IA-9/SC-8), "
+                "POAM-011 (SC-8), POAM-2026-080 (IA-9/SC-8), "
                 "POAM-2026-086 (SC-8), POAM-2026-167 (IA-9/SC-8), POAM-2026-195 (SC-8)"
             ),
         },
