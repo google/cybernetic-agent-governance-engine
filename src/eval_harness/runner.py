@@ -51,6 +51,7 @@ from src.eval_harness.harness import (
     SkillEvalCase,
     SkillLiftReport,
 )
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 
 if TYPE_CHECKING:
     pass
@@ -772,7 +773,11 @@ class HttpRolloutAdapter(BaseRolloutAdapter):
         if not self.endpoint_url.startswith(("http://", "https://")):
             raise ValueError("Unsupported URL scheme")
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-        with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:  # nosec B310  # scheme validated to http/https above
+        with urllib.request.urlopen(
+            req,
+            timeout=self.timeout_seconds,
+            context=create_hardened_client_context(),
+        ) as resp:  # nosec B310  # scheme validated to http/https above
             raw_bytes = resp.read(self.max_response_bytes + 1)
         if len(raw_bytes) > self.max_response_bytes:
             raise ValueError(

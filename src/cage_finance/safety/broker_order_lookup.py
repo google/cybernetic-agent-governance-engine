@@ -29,6 +29,7 @@ import httpx
 
 from src.gateway.governance.execution_idempotency import is_valid_idempotency_key
 from src.gateway.infrastructure.config_manager import config_manager
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +117,9 @@ async def lookup_broker_order_status(
         if http_client is not None:
             resp = await http_client.get(lookup_url, headers=headers)
         else:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            async with httpx.AsyncClient(
+                timeout=10.0, verify=create_hardened_client_context()
+            ) as client:
                 resp = await client.get(lookup_url, headers=headers)
     except Exception as exc:
         logger.warning(

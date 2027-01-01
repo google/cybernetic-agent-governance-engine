@@ -46,6 +46,7 @@ from src.gateway.governance.seams.quarantine import (
     QuarantineReceipt,
     QuarantineTriggerReason,
 )
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 from src.integrations.actuator_03.constants import (
     ACTUATOR_03_ID,
     QUARANTINE_ASSERTION_DOMAIN_TAG,
@@ -244,7 +245,7 @@ class Actuator03Adapter:
 
         import ssl
 
-        ssl_ctx = ssl.create_default_context(cafile=ca_path)
+        ssl_ctx = create_hardened_client_context(cafile=ca_path)
         ssl_ctx.load_cert_chain(certfile=cert_path, keyfile=key_path)
         http_client = httpx.AsyncClient(verify=ssl_ctx, timeout=5.0)
 

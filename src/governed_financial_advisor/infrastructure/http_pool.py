@@ -25,6 +25,8 @@ import logging
 
 import httpx
 
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
+
 logger = logging.getLogger(__name__)
 
 _async_client: httpx.AsyncClient | None = None
@@ -59,6 +61,7 @@ async def _get_async_client() -> httpx.AsyncClient:
         _async_client = httpx.AsyncClient(
             timeout=httpx.Timeout(30.0),
             limits=httpx.Limits(max_connections=50, max_keepalive_connections=20),
+            verify=create_hardened_client_context(),
         )
         return _async_client
 

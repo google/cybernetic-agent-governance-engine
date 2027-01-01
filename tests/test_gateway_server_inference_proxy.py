@@ -40,7 +40,8 @@ def _make_import_patches():
             verify_input=AsyncMock(),
         ),
         "src.gateway.governance.text_filter": MagicMock(
-            ac_keyword_scan=MagicMock(return_value=False)
+            ac_keyword_scan=MagicMock(return_value=False),
+            ac_cbrn_keyword_scan=MagicMock(return_value=False),
         ),
         "src.gateway.governance.token_quota_proxy": MagicMock(
             _get_token_quota_proxy=MagicMock(

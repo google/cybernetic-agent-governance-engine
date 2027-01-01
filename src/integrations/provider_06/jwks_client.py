@@ -56,6 +56,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from src.gateway.governance.env_posture import is_enforcing, resolve_posture
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 from src.integrations.trust.key_manifest import Ed25519KeyManifestClient
 
 logger = logging.getLogger("cage.integrations.provider_06.jwks_client")
@@ -340,7 +341,10 @@ class FileJWKSClient(Ed25519KeyManifestClient):
             file_path = Path(unquote(parsed.path))
             raw_bytes = file_path.read_bytes()
         else:
-            async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout_seconds,
+                verify=create_hardened_client_context(),
+            ) as client:
                 response = await client.get(self._manifest_url)
                 response.raise_for_status()
                 raw_bytes = response.content

@@ -44,6 +44,9 @@ from typing import ClassVar
 import httpx
 from redis.credentials import CredentialProvider
 
+from src.gateway.governance.http_client_factory import create_sync_client
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
+
 logger = logging.getLogger(__name__)
 
 # GCP metadata server endpoint for OAuth2 access tokens
@@ -92,7 +95,7 @@ class GcpRedisIamCredentialProvider(CredentialProvider):
     def _fetch_token_from_metadata(self) -> tuple[str, float]:
         """Fetch access token from GCP metadata server."""
         try:
-            with httpx.Client(timeout=self.metadata_timeout) as client:
+            with create_sync_client(timeout_seconds=self.metadata_timeout) as client:
                 resp = client.get(
                     GCP_METADATA_TOKEN_ENDPOINT,
                     headers={"Metadata-Flavor": "Google"},
@@ -114,7 +117,10 @@ class GcpRedisIamCredentialProvider(CredentialProvider):
     async def _fetch_token_from_metadata_async(self) -> tuple[str, float]:
         """Asynchronously fetch access token from GCP metadata server without blocking the event loop."""
         try:
-            async with httpx.AsyncClient(timeout=self.metadata_timeout) as client:
+            async with httpx.AsyncClient(
+                timeout=self.metadata_timeout,
+                verify=create_hardened_client_context(),
+            ) as client:
                 resp = await client.get(
                     GCP_METADATA_TOKEN_ENDPOINT,
                     headers={"Metadata-Flavor": "Google"},

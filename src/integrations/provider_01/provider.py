@@ -77,6 +77,7 @@ from src.gateway.governance.seams.normative import (
     NormativeBaseline,
     ValidationResult,
 )
+from src.gateway.infrastructure.tls_context import resolve_httpx_verify
 
 if TYPE_CHECKING:
     from src.gateway.governance.consequence_magnitude import ConsequenceMagnitudes
@@ -735,6 +736,12 @@ class Provider01NormativeProvider:
             kwargs["cert"] = (self._client_cert, self._client_key)
         return kwargs
 
+    def _resolved_client_kwargs(self) -> dict[str, Any]:
+        """Resolve client kwargs into a hardened TLS 1.2+ SSLContext for transport use."""
+        kwargs = self._client_kwargs()
+        kwargs["verify"] = resolve_httpx_verify(kwargs.get("verify", True))
+        return kwargs
+
     def _headers(self) -> dict[str, str]:
         """Construct authorization headers supporting Cloud Run DRS dual-header auth."""
         headers: dict[str, str] = {"Content-Type": "application/json"}
@@ -755,7 +762,7 @@ class Provider01NormativeProvider:
 
         url = f"{self._endpoint}/legal-baseline/{quote(region, safe='')}"
         try:
-            async with httpx.AsyncClient(**self._client_kwargs()) as client:
+            async with httpx.AsyncClient(**self._resolved_client_kwargs()) as client:
                 resp = await client.get(url, headers=self._headers())
                 resp.raise_for_status()
                 data = resp.json()
@@ -864,7 +871,7 @@ class Provider01NormativeProvider:
 
         url = f"{self._endpoint}{_VALIDATE_PATH}"
         try:
-            async with httpx.AsyncClient(**self._client_kwargs()) as client:
+            async with httpx.AsyncClient(**self._resolved_client_kwargs()) as client:
                 resp = await client.post(
                     url, json=cage_payload, headers=self._headers()
                 )
@@ -987,7 +994,7 @@ class Provider01NormativeProvider:
 
         url = f"{self._endpoint}/evidence-chain/{quote(thread_id, safe='')}"
         try:
-            async with httpx.AsyncClient(**self._client_kwargs()) as client:
+            async with httpx.AsyncClient(**self._resolved_client_kwargs()) as client:
                 resp = await client.get(
                     url,
                     headers=self._headers(),

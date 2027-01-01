@@ -74,6 +74,7 @@ from urllib.parse import urlparse
 import httpx
 
 from src.gateway.governance.env_posture import is_enforcing
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 
 from .types import OscalFinding
 
@@ -118,7 +119,9 @@ async def _get_notifier_http_client() -> httpx.AsyncClient:
     if _notifier_http_client is None or _notifier_http_client.is_closed:
         async with _notifier_http_lock:
             if _notifier_http_client is None or _notifier_http_client.is_closed:
-                _notifier_http_client = httpx.AsyncClient(timeout=30.0)
+                _notifier_http_client = httpx.AsyncClient(
+                    timeout=30.0, verify=create_hardened_client_context()
+                )
                 logger.info("[notifier] Shared HTTP client initialized")
     return _notifier_http_client
 

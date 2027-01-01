@@ -62,6 +62,7 @@ from typing import Any
 import httpx
 
 from src.gateway.governance.env_posture import DeploymentPosture, resolve_posture
+from src.gateway.infrastructure.tls_context import resolve_httpx_verify
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +149,8 @@ def create_async_client(
         )
         kwargs.pop("timeout")
 
+    kwargs["verify"] = resolve_httpx_verify(kwargs.get("verify"))
+
     logger.debug(
         "Creating httpx.AsyncClient with timeout=%.1fs (posture=%s)",
         timeout_seconds,
@@ -207,6 +210,8 @@ def create_sync_client(
             timeout_seconds,
         )
         kwargs.pop("timeout")
+
+    kwargs["verify"] = resolve_httpx_verify(kwargs.get("verify"))
 
     logger.debug(
         "Creating httpx.Client with timeout=%.1fs (posture=%s)",

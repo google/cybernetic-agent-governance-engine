@@ -70,10 +70,21 @@
         "src/integrations/provider_06/adapter.py": "9c73efd19f8955c6da03726926b46cde74b784770011f949e5b007c6735aae7e"
       },
       "reason": "Fail closed on missing, malformed, or timezone-naive receipt expiresAt in _verify_receipt (now >= expires_at) and require CAGE_AGENT_INTEGRITY_HMAC_SECRET on /v1/verify-release in enforcing postures. Wire contract, schemas, and sidecar CLI conformance scenarios are unchanged."
+    },
+    {
+      "sequence": 7,
+      "date": "2027-01-01",
+      "paths": [
+        "src/integrations/provider_06/adapter.py"
+      ],
+      "previousSha256": {
+        "src/integrations/provider_06/adapter.py": "3f06e6c70167595050c01b97cf80ddd467ddf92b289d0940b86a474eff97ea4c"
+      },
+      "reason": "Route all outbound httpx.AsyncClient instances (UDS and HTTPS endpoints) through create_hardened_client_context() for POAM-2026-011 / SC-8 TLS 1.2+ enforcement. Wire contract, schemas, and sidecar CLI conformance scenarios are unchanged."
     }
   ],
   "protectedFiles": {
-    "src/integrations/provider_06/adapter.py": "3f06e6c70167595050c01b97cf80ddd467ddf92b289d0940b86a474eff97ea4c",
+    "src/integrations/provider_06/adapter.py": "b3b93419a58b684577f79580c1d7b5844de4fa9627d6642911af42dbd57b6a44",
     "src/integrations/provider_06/mock_endpoint.py": "236e8646b603a79b4a6016a5d963b39cb23b696942a200de33c985384f55283d",
     "third_party/agent-integrity/schemas/integrity-envelope.schema.json": "ea5e92b16d54403bbfa2a18e27d065442d20033184e24caa589145666a58c328",
     "third_party/agent-integrity/schemas/integrity-receipt.schema.json": "cf328f2476c1f5b6a47c52c4680fef853a2b4738c655c78e5fed4150c5110379"

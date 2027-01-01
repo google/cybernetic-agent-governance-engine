@@ -82,6 +82,7 @@ from src.gateway.governance.env_posture import (
     resolve_deployment_region,
     resolve_posture,
 )
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 
 logger = logging.getLogger("ComplianceBridge.GovernanceWebhook")
 
@@ -162,6 +163,7 @@ def _get_webhook_http_client() -> _httpx.AsyncClient:
                 keepalive_expiry=30,
             ),
             timeout=_httpx.Timeout(_REQUEST_TIMEOUT),
+            verify=create_hardened_client_context(),
         )
     return _webhook_http_client
 

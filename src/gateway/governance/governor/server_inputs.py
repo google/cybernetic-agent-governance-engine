@@ -58,7 +58,7 @@ from src.gateway.governance.contracts import (
 from src.gateway.governance.env_posture import is_enforcing
 from src.gateway.governance.prompt_injection_detector import detect_prompt_injection
 from src.gateway.governance.refusal_projection import SERVER_INPUT_INFRA_ERRORS_KEY
-from src.gateway.governance.text_filter import ac_keyword_scan
+from src.gateway.governance.text_filter import ac_cbrn_keyword_scan, ac_keyword_scan
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +185,7 @@ def _matches_prompt_injection(text: str) -> bool:
         and (
             detect_prompt_injection(text).detected
             or ac_keyword_scan(text)
+            or ac_cbrn_keyword_scan(text)
             or _SYSTEM_OVERRIDE_MARKER in text.lower()
         )
     )

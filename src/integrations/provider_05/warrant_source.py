@@ -66,6 +66,7 @@ from src.gateway.governance.warrant import (
     Warrant,
     WarrantTrustAnchor,
 )
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 
 logger = logging.getLogger("cage.integrations.provider_05.warrant_source")
 
@@ -318,7 +319,9 @@ class Provider05WarrantSource:
                     url, params=params, timeout=self._timeout
                 )
             else:
-                async with httpx.AsyncClient(timeout=self._timeout) as client:
+                async with httpx.AsyncClient(
+                    timeout=self._timeout, verify=create_hardened_client_context()
+                ) as client:
                     response = await client.get(url, params=params)
         except httpx.TimeoutException as exc:
             raise TimeoutError(

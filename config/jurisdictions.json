@@ -1,6 +1,6 @@
 {
   "schema_version": "cage-jurisdictions/1",
-  "manifest_sha256": "b85f29b7d9dc3b3ff6f6d07068ac610aa556c80b57e3b11b323ea2dcb080e3d8",
+  "manifest_sha256": "6d8b7e6129484de92958e9f2ba58703c47b640530d1784808a42d541fc85d64e",
   "jurisdictions": {
     "US_FED": {
       "origin": "package",
@@ -27,7 +27,7 @@
       "kind": "data",
       "distribution": "cage-jurisdiction-us-fed",
       "version": "0.1.0",
-      "content_tree_sha256": "67f290d9d843ae2fe55bcbcd455ea7911619be72e98b0ceed38984cb0416a9fc",
+      "content_tree_sha256": "075ad8e87f697b0e3142c95d16469fa3261467ac7267c2f62a77df7ad97f48cb",
       "artifacts": [
         {
           "logical": "config/thresholds/US_FED_BASELINE.json",

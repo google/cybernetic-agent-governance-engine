@@ -43,6 +43,8 @@ from pathlib import Path
 
 import httpx
 
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
+
 logger = logging.getLogger("cage.provider_06.lifecycle")
 
 READY_PATH = "/health/ready"
@@ -114,7 +116,11 @@ class SidecarHealthCheck:
         transport = self._transport
         if transport is None and self._socket_path:
             transport = httpx.AsyncHTTPTransport(uds=self._socket_path)
-        return httpx.AsyncClient(timeout=self._timeout, transport=transport)
+        return httpx.AsyncClient(
+            timeout=self._timeout,
+            verify=create_hardened_client_context(),
+            transport=transport,
+        )
 
     async def is_ready(self) -> bool:
         """True iff ``GET /health/ready`` answers HTTP 200 with ready state."""

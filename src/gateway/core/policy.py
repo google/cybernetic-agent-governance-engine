@@ -36,6 +36,7 @@ from opentelemetry.trace import Span, Status, StatusCode
 
 from config.settings import Config
 from src.gateway.governance.contracts import PolicyEngineUnavailableError
+from src.gateway.infrastructure.tls_context import create_hardened_client_context
 from src.gateway.observability.attributes import (
     OBSERVATION_NAME,
     OBSERVATION_TYPE,
@@ -141,7 +142,9 @@ async def _explain_worker() -> None:
             if auth_token:
                 headers["Authorization"] = f"Bearer {auth_token}"
 
-            async with httpx.AsyncClient(transport=transport) as client:
+            async with httpx.AsyncClient(
+                verify=create_hardened_client_context(), transport=transport
+            ) as client:
                 response = await client.post(
                     explain_url,
                     json={"input": input_data},
@@ -600,6 +603,7 @@ class OPAClient:
                     keepalive_expiry=30,
                 ),
                 timeout=httpx.Timeout(connect=2.0, read=5.0, write=5.0, pool=2.0),
+                verify=create_hardened_client_context(),
             )
         return self._http_client
 

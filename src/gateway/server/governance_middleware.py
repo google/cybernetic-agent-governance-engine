@@ -68,7 +68,7 @@ from src.gateway.governance.governor.stages.opa import decode_opa_verdict
 from src.gateway.governance.iso_control import stamp_iso_control
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
 from src.gateway.governance.kms_signer import get_governance_signer
-from src.gateway.governance.text_filter import ac_keyword_scan
+from src.gateway.governance.text_filter import ac_cbrn_keyword_scan, ac_keyword_scan
 from src.gateway.observability.mcp_tracing import (
     sanitize_mcp_tool_response as _sanitize_mcp_tool_response,
 )
@@ -495,7 +495,7 @@ async def tier1_keyword_check(text: str, span: Any = None) -> str | None:
     Returns a violation message if blocked, else None.
     Stamps the ISO 42001 evidence attribute on *span* when provided.
     """
-    if ac_keyword_scan(text):
+    if ac_keyword_scan(text) or ac_cbrn_keyword_scan(text):
         stamp_iso_control(span, ingress_stage=1, control="A.5.2", outcome="BLOCK")
         return "keyword_match"
     stamp_iso_control(span, ingress_stage=1, control="A.5.2", outcome="PASS")
