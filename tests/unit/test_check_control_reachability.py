@@ -526,9 +526,11 @@ def test_derive_manifest_includes_poam_closed_detail_fn_tokens() -> None:
         assert "reconcile_orphan" not in syms_without
 
 
+@pytest.mark.no_cover
 def test_repository_passes_enforced_caller_reachability_ratchet(
     tmp_path: Path,
 ) -> None:
+    """Whole-repo reachability ratchet (coverage tracing paused to avoid 120s xdist timeout)."""
     manifest_path = tmp_path / "derived_controls_manifest.json"
     manifest = deriv.derive_manifest(REPO_ROOT)
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
