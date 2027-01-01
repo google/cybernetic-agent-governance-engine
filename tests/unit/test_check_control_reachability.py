@@ -112,7 +112,9 @@ def test_poam_closed_scanner_catches_uncalled_and_skips_deleted_prose() -> None:
         _write(
             root,
             "src/pkg/main.py",
-            "from pkg.ctrl import live_control\nlive_control()\n",
+            "from pkg.ctrl import live_control\n"
+            "if __name__ == '__main__':\n"
+            "    live_control()\n",
         )
         _write(
             root,
@@ -181,7 +183,9 @@ def test_import_alias_counts_as_caller() -> None:
         _write(
             root,
             "src/pkg/app.py",
-            "from pkg.factory import init_rails as _init\n_init()\n",
+            "from pkg.factory import init_rails as _init\n"
+            "if __name__ == '__main__':\n"
+            "    _init()\n",
         )
         rep = gate.run_gate(root, symbols=["init_rails"])
         assert rep["failing_count"] == 0
@@ -280,7 +284,11 @@ def test_allowlist_and_monotonic_ratchet() -> None:
         )
         assert rc == 2
 
-        _write(root, "src/pkg/main.py", "from pkg.ctrl import dead_a\ndead_a()\n")
+        _write(
+            root,
+            "src/pkg/main.py",
+            "from pkg.ctrl import dead_a\nif __name__ == '__main__':\n    dead_a()\n",
+        )
         rc = gate.main(
             [
                 "--repo-root",
@@ -689,3 +697,223 @@ def test_background_task_with_zero_start_all_callers_fails_closed() -> None:
         assert rep["failing_count"] == 1
         assert rep["results"][0]["status"] == "DEAD_ISLAND"
         assert rep["results"][0]["missing_entrypoints"] == ["src/pkg/app.py::lifespan"]
+
+
+def test_dangling_module_level_global_and_unimported_calls_are_unreachable() -> None:
+    """Module globals without live readers and unimported top-level calls must not pass."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(
+            root,
+            "src/pkg/controls.py",
+            "def dangling_global_fn():\n    return 1\n"
+            "def live_table_fn():\n    return 2\n"
+            "def orphan_mod_fn():\n    return 3\n"
+            "def cli_only_fn():\n    return 4\n",
+        )
+        _write(
+            root,
+            "src/pkg/tables.py",
+            "from pkg.controls import dangling_global_fn, live_table_fn\n"
+            "_DANGLING = dangling_global_fn\n"
+            "_ACTIVE = {'deny': live_table_fn}\n"
+            "@app.post('/eval')\n"
+            "def handle():\n"
+            "    return _ACTIVE['deny']()\n",
+        )
+        _write(
+            root,
+            "src/pkg/orphan.py",
+            "from pkg.controls import orphan_mod_fn\norphan_mod_fn()\n",
+        )
+        _write(
+            root,
+            "src/pkg/cli.py",
+            "from pkg.controls import cli_only_fn\n"
+            "if __name__ == '__main__':\n"
+            "    cli_only_fn()\n",
+        )
+        rep = gate.run_gate(
+            root,
+            symbols=[
+                "dangling_global_fn",
+                "live_table_fn",
+                "orphan_mod_fn",
+                "cli_only_fn",
+            ],
+        )
+        by_sym = {r["symbol"]: r["status"] for r in rep["results"]}
+        assert by_sym["dangling_global_fn"] == "DEAD_ISLAND"
+        assert by_sym["live_table_fn"] == "REACHABLE"
+        assert by_sym["orphan_mod_fn"] == "DEAD_ISLAND"
+        assert by_sym["cli_only_fn"] == "REACHABLE"
+
+
+def test_deep_dead_chain_and_isolated_cycle_stay_unreachable() -> None:
+    """Dead chains deeper than 12 hops and isolated cycles must not become live."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        dead_lines = ["def deep_dead_guard():\n    return True\n"]
+        prev = "deep_dead_guard"
+        for i in range(16):
+            fn = f"dead_step_{i}"
+            dead_lines.append(f"def {fn}():\n    return {prev}()\n")
+            prev = fn
+        _write(root, "src/pkg/deep_dead.py", "".join(dead_lines))
+
+        live_lines = ["def deep_live_guard():\n    return True\n"]
+        prev_live = "deep_live_guard"
+        for i in range(16):
+            fn = f"live_step_{i}"
+            live_lines.append(f"def {fn}():\n    return {prev_live}()\n")
+            prev_live = fn
+        live_lines.append(
+            f"@app.post('/deep')\ndef entry():\n    return {prev_live}()\n"
+        )
+        _write(root, "src/pkg/deep_live.py", "".join(live_lines))
+
+        _write(
+            root,
+            "src/pkg/cycles.py",
+            "def cycle_guard():\n    return True\n"
+            "def cyc_a():\n    return cyc_b()\n"
+            "def cyc_b():\n    cycle_guard()\n    return cyc_a()\n",
+        )
+        rep = gate.run_gate(
+            root, symbols=["deep_dead_guard", "deep_live_guard", "cycle_guard"]
+        )
+        by_sym = {r["symbol"]: r["status"] for r in rep["results"]}
+        assert by_sym["deep_dead_guard"] == "DEAD_ISLAND"
+        assert by_sym["deep_live_guard"] == "REACHABLE"
+        assert by_sym["cycle_guard"] == "DEAD_ISLAND"
+
+
+def test_class_dunders_and_lifecycle_hooks_require_live_class() -> None:
+    """__init__, @property, and @model_validator on dead classes must fail closed."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(
+            root,
+            "src/pkg/controls.py",
+            "def dead_init_ctrl():\n    return 1\n"
+            "def dead_prop_ctrl():\n    return 2\n"
+            "def dead_val_ctrl():\n    return 3\n"
+            "def live_init_ctrl():\n    return 4\n"
+            "def live_nested_val_ctrl():\n    return 5\n",
+        )
+        _write(
+            root,
+            "src/pkg/models.py",
+            "from pkg.controls import (\n"
+            "    dead_init_ctrl, dead_prop_ctrl, dead_val_ctrl,\n"
+            "    live_init_ctrl, live_nested_val_ctrl,\n"
+            ")\n"
+            "class DeadWidget:\n"
+            "    def __init__(self):\n"
+            "        dead_init_ctrl()\n"
+            "    @property\n"
+            "    def p(self):\n"
+            "        return dead_prop_ctrl()\n"
+            "    @model_validator(mode='after')\n"
+            "    def v(self):\n"
+            "        dead_val_ctrl()\n"
+            "        return self\n"
+            "class NestedLiveSpec:\n"
+            "    @model_validator(mode='after')\n"
+            "    def v_nested(self):\n"
+            "        live_nested_val_ctrl()\n"
+            "        return self\n"
+            "class LiveWidget:\n"
+            "    spec: NestedLiveSpec\n"
+            "    def __init__(self):\n"
+            "        live_init_ctrl()\n"
+            "@app.post('/w')\n"
+            "def endpoint():\n"
+            "    return LiveWidget()\n",
+        )
+        rep = gate.run_gate(
+            root,
+            symbols=[
+                "dead_init_ctrl",
+                "dead_prop_ctrl",
+                "dead_val_ctrl",
+                "DeadWidget.v",
+                "live_init_ctrl",
+                "live_nested_val_ctrl",
+            ],
+        )
+        by_sym = {r["symbol"]: r["status"] for r in rep["results"]}
+        assert by_sym["dead_init_ctrl"] == "DEAD_ISLAND"
+        assert by_sym["dead_prop_ctrl"] == "DEAD_ISLAND"
+        assert by_sym["dead_val_ctrl"] == "DEAD_ISLAND"
+        assert by_sym["DeadWidget.v"] == "UNREACHABLE"
+        assert by_sym["live_init_ctrl"] == "REACHABLE"
+        assert by_sym["live_nested_val_ctrl"] == "REACHABLE"
+
+
+def test_rta_polymorphic_dispatch_and_private_cross_file_isolation() -> None:
+    """Polymorphic stage.run() requires a live class; unimported _private calls never collide."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(
+            root,
+            "src/pkg/controls.py",
+            "def live_stage_ctrl():\n    return True\n"
+            "def dead_stage_ctrl():\n    return True\n",
+        )
+        _write(
+            root,
+            "src/pkg/live_stage.py",
+            "from pkg.controls import live_stage_ctrl\n"
+            "class LiveStage:\n"
+            "    def run(self):\n"
+            "        return live_stage_ctrl()\n",
+        )
+        _write(
+            root,
+            "src/pkg/dead_stage.py",
+            "from pkg.controls import dead_stage_ctrl\n"
+            "class DeadStage:\n"
+            "    def run(self):\n"
+            "        return dead_stage_ctrl()\n",
+        )
+        _write(
+            root,
+            "src/pkg/pipeline.py",
+            "def run_pipeline(stages):\n    return [s.run() for s in stages]\n",
+        )
+        _write(
+            root,
+            "src/pkg/server.py",
+            "from pkg.live_stage import LiveStage\n"
+            "from pkg.pipeline import run_pipeline\n"
+            "@app.post('/run')\n"
+            "def go():\n"
+            "    return run_pipeline([LiveStage()])\n",
+        )
+        _write(
+            root,
+            "src/pkg/mod_a.py",
+            "def _shared_helper():\n    return 1\n"
+            "@app.get('/a')\n"
+            "def ep():\n    return _shared_helper()\n",
+        )
+        _write(
+            root,
+            "src/pkg/mod_b.py",
+            "def _shared_helper():\n    return 2\n",
+        )
+        rep = gate.run_gate(
+            root,
+            symbols=[
+                "live_stage_ctrl",
+                "dead_stage_ctrl",
+                "src/pkg/mod_a.py::_shared_helper",
+                "src/pkg/mod_b.py::_shared_helper",
+            ],
+        )
+        by_sym = {r["symbol"]: r["status"] for r in rep["results"]}
+        assert by_sym["live_stage_ctrl"] == "REACHABLE"
+        assert by_sym["dead_stage_ctrl"] == "DEAD_ISLAND"
+        assert by_sym["src/pkg/mod_a.py::_shared_helper"] == "REACHABLE"
+        assert by_sym["src/pkg/mod_b.py::_shared_helper"] == "UNREACHABLE"
