@@ -26,6 +26,8 @@ from scripts.check_producer_consumer_keys import (
     MIN_ENVELOPE_CONSUMER_FILES,
     MIN_PRODUCED_EVENT_TYPES,
     MIN_STREAM_CONSUMER_FILES,
+    MIN_VERIFIED_CACHE_ARTIFACTS,
+    MIN_VERIFIED_COLANG_RAILS,
     MIN_VERIFIED_KEY_READS,
     MIN_VERIFIED_TEST_FIXTURE_RESPONSES,
     main,
@@ -40,13 +42,14 @@ def _write(path: Path, content: str) -> None:
     path.write_text(textwrap.dedent(content).lstrip("\n"), encoding="utf-8")
 
 
+@pytest.mark.no_cover
 def test_live_repo_passes_with_zero_baseline_and_floors(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Live repository passes Gate 11 with zero baseline file and non-vacuous floors."""
     assert not (DEFAULT_REPO_ROOT / ".key-drift-baseline").exists()
 
-    violations, stats = run_check(DEFAULT_REPO_ROOT, enforce_floors=True, verbose=False)
+    violations, stats = run_check(DEFAULT_REPO_ROOT, enforce_floors=True, verbose=True)
     assert violations == [], "Unexpected Gate 11 violations:\n" + "\n".join(
         v.format() for v in violations
     )
@@ -57,11 +60,12 @@ def test_live_repo_passes_with_zero_baseline_and_floors(
     assert (
         stats["verified_test_fixture_responses"] >= MIN_VERIFIED_TEST_FIXTURE_RESPONSES
     )
+    assert stats["verified_cache_env_and_artifacts"] >= MIN_VERIFIED_CACHE_ARTIFACTS
+    assert stats["verified_colang_rails"] >= MIN_VERIFIED_COLANG_RAILS
 
-    rc = main(["--repo-root", str(DEFAULT_REPO_ROOT), "--verbose"])
     captured = capsys.readouterr()
-    assert rc == 0
-    assert "OK: Gate 11 passed" in captured.out
+    assert "[Gate 11] Produced event types" in captured.out
+    assert "cache-dir/generated artifacts" in captured.out
 
 
 def test_planted_check8b_refusal_and_fence_mismatch_fails(tmp_path: Path) -> None:
@@ -279,11 +283,11 @@ def test_corpus_floors_fail_closed_on_empty_tree(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Running without --no-floors on an empty tree fails closed on all 6 floors."""
+    """Running without --no-floors on an empty tree fails closed on all 8 floors."""
     rc = main(["--repo-root", str(tmp_path)])
     captured = capsys.readouterr()
     assert rc == 1
-    assert captured.err.count("[corpus-floor]") == 6
+    assert captured.err.count("[corpus-floor]") == 8
 
 
 def test_planted_gateway_test_fixture_mismatches_fail_closed(tmp_path: Path) -> None:
@@ -483,3 +487,154 @@ def test_planted_unproduced_rego_input_key_fails_and_bound_keys_pass(
     assert violations[0].kind == "unproduced-rego-input-key"
     assert "input.unwired_override_flag" in violations[0].detail
     assert stats["verified_rego_input_reads"] == 6
+
+
+def test_planted_unconsumed_cache_dir_and_generated_artifact_fail(
+    tmp_path: Path,
+) -> None:
+    """Cache dir written in src/ without an external shipping reader fails (POAM-2026-334 class)."""
+    _write(
+        tmp_path / "src/gateway/governance/normative_provider.py",
+        """
+        import json
+        import os
+        from pathlib import Path
+
+        NORMATIVE_CACHE_DIR_ENV_VAR = "CAGE_NORMATIVE_CACHE_DIR"
+
+        def _normative_cache_dir() -> Path:
+            return Path(os.environ.get(NORMATIVE_CACHE_DIR_ENV_VAR, "/tmp/x"))
+
+        def write_cache(data: dict[str, object]) -> None:
+            p = _normative_cache_dir() / "EU_ECB_BASELINE.json"
+            p.write_text(json.dumps(data), encoding="utf-8")
+
+        def internal_fallback_only() -> dict[str, object]:
+            p = _normative_cache_dir() / "EU_ECB_BASELINE.json"
+            return json.loads(p.read_text(encoding="utf-8"))
+        """,
+    )
+    _write(
+        tmp_path / "src/gateway/governance/constants.py",
+        """
+        # Does NOT import or read CAGE_NORMATIVE_CACHE_DIR!
+        def load_static() -> dict[str, object]:
+            return {}
+        """,
+    )
+    _write(
+        tmp_path / "src/gateway/governance/compiler.py",
+        """
+        from pathlib import Path
+
+        _REPO_ROOT = Path(__file__).resolve()
+        _OUT = _REPO_ROOT / "config" / "orphan" / "generated_orphan_policy.yaml"
+
+        def emit() -> None:
+            _OUT.write_text("version: 1\\n", encoding="utf-8")
+        """,
+    )
+
+    violations, stats = run_check(tmp_path, enforce_floors=False)
+    kinds = {v.kind for v in violations}
+    assert "unconsumed-cache-dir" in kinds
+    assert "unconsumed-generated-artifact" in kinds
+    assert stats["verified_cache_env_and_artifacts"] == 2
+
+    # Wiring a real shipping reader outside the writer clears the cache-dir violation.
+    _write(
+        tmp_path / "src/gateway/governance/normative_provider.py",
+        """
+        import json
+        import os
+        from pathlib import Path
+
+        NORMATIVE_CACHE_DIR_ENV_VAR = "CAGE_NORMATIVE_CACHE_DIR"
+
+        def _normative_cache_dir() -> Path:
+            return Path(os.environ.get(NORMATIVE_CACHE_DIR_ENV_VAR, "/tmp/x"))
+
+        def write_cache(data: dict[str, object]) -> None:
+            (_normative_cache_dir() / "EU_ECB_BASELINE.json").write_text(
+                json.dumps(data), encoding="utf-8"
+            )
+
+        def read_verified_cached_baseline() -> dict[str, object]:
+            return json.loads((_normative_cache_dir() / "EU_ECB_BASELINE.json").read_bytes())
+        """,
+    )
+    _write(
+        tmp_path / "src/gateway/governance/constants.py",
+        """
+        def load_registry():
+            from src.gateway.governance.normative_provider import read_verified_cached_baseline
+
+            return read_verified_cached_baseline()
+        """,
+    )
+    _write(
+        tmp_path / "src/gateway/governance/compiler.py",
+        "def emit() -> None:\n    pass\n",
+    )
+    clean_violations, _ = run_check(tmp_path, enforce_floors=False)
+    assert clean_violations == []
+
+
+def test_planted_colang_rail_reachability_and_cbrn_classification(
+    tmp_path: Path,
+) -> None:
+    """Unwired .co rails, ConfigMap drift, missing config flows, and stale CBRN notices fail."""
+    _write(
+        tmp_path / "src/integrations/nemo/manager.py",
+        """
+        def create_nemo_manager(config_path: str = "config/rails"):
+            return RailsConfig.from_path(config_path)
+        """,
+    )
+    _write(
+        tmp_path / "config/rails/config.yml",
+        """
+        rails:
+          input:
+            flows:
+              - self check input
+        """,
+    )
+    _write(
+        tmp_path / "config/rails/main_logic.co",
+        "flow main\n  pass\n\nflow self check input\n  pass\n",
+    )
+    _write(
+        tmp_path / "infra/modules/nemo_guardrails/nemo-rails-configmap.yaml",
+        """
+        apiVersion: v1
+        kind: ConfigMap
+        data:
+          other.co: |-
+            flow other
+              pass
+        """,
+    )
+    _write(
+        tmp_path / "src/integrations/nemo/colang/shadow_orphan.co",
+        "define flow shadow\n  pass\n",
+    )
+    _write(
+        tmp_path / "src/integrations/nemo/colang/cbrn_rails.co",
+        "# Missing POAM-2026-025 notice\n",
+    )
+
+    violations, stats = run_check(tmp_path, enforce_floors=False)
+    kinds = {v.kind for v in violations}
+    assert "colang-configmap-drift" in kinds
+    assert "unwired-colang-rail" in kinds
+    assert "stale-unwired-colang-classification" in kinds
+    assert stats["verified_colang_rails"] == 3
+
+    # Missing flow referenced by config.yml also fails.
+    _write(
+        tmp_path / "config/rails/main_logic.co",
+        "flow main\n  pass\n",
+    )
+    violations_flow, _ = run_check(tmp_path, enforce_floors=False)
+    assert "missing-colang-flow" in {v.kind for v in violations_flow}

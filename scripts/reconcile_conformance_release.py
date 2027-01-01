@@ -49,6 +49,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -75,8 +76,40 @@ DEFAULT_ISSUE_LABEL_DESCRIPTION = (
     "Durable conformance-v* tag, wheel, and GHCR release drift status"
 )
 CONFORMANCE_TAG_PREFIX = "conformance-v"
-CONFORMANCE_WATCH_PATHS: tuple[str, ...] = ("proof/", "packages/cage-conformance/")
 CONFORMANCE_PYPROJECT_PATH = "packages/cage-conformance/pyproject.toml"
+
+
+def _load_conformance_sync_module() -> Any:
+    """Load sibling ``check_conformance_sync.py`` whether imported via ``scripts`` or CLI."""
+    for mod_name in ("scripts.check_conformance_sync", "check_conformance_sync"):
+        existing = sys.modules.get(mod_name)
+        if existing is not None:
+            return existing
+    target = Path(__file__).resolve().with_name("check_conformance_sync.py")
+    spec = importlib.util.spec_from_file_location("check_conformance_sync", target)
+    if spec is None or spec.loader is None:
+        raise ReconcilerOperationalError(
+            f"Unable to load conformance sync configuration from {target}"
+        )
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["check_conformance_sync"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def derive_conformance_watch_paths(
+    sync_pairs: Sequence[tuple[str, str]] | None = None,
+) -> tuple[str, ...]:
+    """Derive release watch paths from ``check_conformance_sync.SYNC_PAIRS``."""
+    pairs = (
+        _load_conformance_sync_module().SYNC_PAIRS if sync_pairs is None else sync_pairs
+    )
+    return tuple(
+        dict.fromkeys([*(src for src, _dst in pairs), "packages/cage-conformance/"])
+    )
+
+
+CONFORMANCE_WATCH_PATHS: tuple[str, ...] = derive_conformance_watch_paths()
 OCI_REVISION_ENFORCED_MIN_SEMVER: tuple[int, int, int] = (0, 4, 2)
 
 GITHUB_API_HOST = "api.github.com"
@@ -702,7 +735,7 @@ def sync_github_issue(
     unreleased = status_report.get("unreleased_commits", [])
     if unreleased:
         lines.append(
-            "### Unreleased Commits Touching `proof/` or `packages/cage-conformance/`"
+            "### Unreleased Commits Touching Replicated `proof/` Modules or `packages/cage-conformance/`"
         )
         lines.append("")
         for commit in unreleased[:20]:
@@ -827,7 +860,7 @@ def reconcile_conformance_release(
             findings.append(
                 DriftFinding(
                     "STALE_CONFORMANCE_RELEASE",
-                    f"{len(unreleased)} commit(s) touched proof/ or packages/cage-conformance/ "
+                    f"{len(unreleased)} commit(s) touched {', '.join(CONFORMANCE_WATCH_PATHS)} "
                     f"since {latest_tag} ({tag_sha[:8]}); oldest unreleased commit "
                     f"{oldest.sha[:8]} is {oldest_age_hours:.1f}h old (>= {grace_hours:.1f}h grace)",
                 )

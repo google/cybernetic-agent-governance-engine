@@ -688,6 +688,10 @@ locals {
           value = local.normative_provider_normalized != "" ? local.normative_provider_normalized : "static"
         },
         {
+          name  = "CAGE_NORMATIVE_CACHE_DIR"
+          value = "/var/cache/cage/normative"
+        },
+        {
           name  = "CAGE_NORMATIVE_ENDPOINT"
           value = local.normative_endpoint_trimmed
         },
@@ -719,6 +723,11 @@ locals {
         {
           name      = "tmp"
           mountPath = "/tmp"
+          readOnly  = false
+        },
+        {
+          name      = "normative-cache"
+          mountPath = "/var/cache/cage/normative"
           readOnly  = false
         },
       ],
@@ -789,6 +798,13 @@ locals {
         emptyDir = {
           medium    = "Memory"
           sizeLimit = "128Mi"
+        }
+      },
+      {
+        name = "normative-cache"
+        emptyDir = {
+          medium    = "Memory"
+          sizeLimit = "16Mi"
         }
       },
       {
