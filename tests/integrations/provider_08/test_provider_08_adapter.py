@@ -590,9 +590,33 @@ async def test_live_fixture_keyed_allow_mints_and_verifies_consequence_token(
     ``build/Pytest Logic Tests`` exercises the live test's real
     ``_build_live_provider()``, ``_run_local_signer()``, and
     ``test_live_validate_fria_with_key()`` contract against a mocked Verdict
-    ``ALLOW`` response.
+    ``ALLOW`` response using real ``CONSEQUENCE_MAGNITUDES`` (``execute_trade``
+    + ``params.amount`` extraction).
     """
+    import json
+
+    from src.cage_finance import CONSEQUENCE_MAGNITUDES
+    from src.gateway.governance.consequence_magnitude import (
+        ConsequenceMagnitudes,
+        MagnitudeReason,
+        magnitude_violations,
+    )
     from tests.integrations.provider_08 import test_provider_08_live as p08_live
+
+    assert p08_live._MAGNITUDES == ConsequenceMagnitudes(CONSEQUENCE_MAGNITUDES)
+    assert [
+        v.reason
+        for v in magnitude_violations(
+            p08_live._MAGNITUDES, {"action": "execute_trade", "params": {}}
+        )
+    ] == [MagnitudeReason.ABSENT]
+    assert [
+        v.reason
+        for v in magnitude_violations(
+            p08_live._MAGNITUDES,
+            {"action": "execute_trade", "params": {"amount": 12.345}},
+        )
+    ] == [MagnitudeReason.INVALID]
 
     monkeypatch.setenv("PROVIDER_08_ENDPOINT", BASE)
     monkeypatch.setenv("PROVIDER_08_API_KEY", KEY)
@@ -621,3 +645,6 @@ async def test_live_fixture_keyed_allow_mints_and_verifies_consequence_token(
 
     assert route.calls.call_count == 1
     assert route.calls.last.request.headers["Authorization"] == f"Bearer {KEY}"
+    sent_payload = json.loads(route.calls.last.request.content)
+    assert sent_payload["action"] == "execute_trade"
+    assert sent_payload["params"] == {"amount": 2500.0}
