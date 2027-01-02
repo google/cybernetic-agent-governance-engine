@@ -7,7 +7,7 @@
   },
   "experiment": "provider-06-agent-integrity-verification-conformance",
   "protectedFiles": {
-    "src/integrations/provider_06/adapter.py": "b3b93419a58b684577f79580c1d7b5844de4fa9627d6642911af42dbd57b6a44",
+    "src/integrations/provider_06/adapter.py": "021e0e3dd62124235af71ec0cafd8244e23579367786682b8364838870470cbb",
     "src/integrations/provider_06/mock_endpoint.py": "236e8646b603a79b4a6016a5d963b39cb23b696942a200de33c985384f55283d",
     "third_party/agent-integrity/schemas/integrity-envelope.schema.json": "ea5e92b16d54403bbfa2a18e27d065442d20033184e24caa589145666a58c328",
     "third_party/agent-integrity/schemas/integrity-receipt.schema.json": "cf328f2476c1f5b6a47c52c4680fef853a2b4738c655c78e5fed4150c5110379"
@@ -19,7 +19,7 @@
     "cageBase": "364e91b8164584062b434d72ee31719fa75d1a7b",
     "cageEvidenceBinding": "pinned-manifest-plus-protected-file-sha256",
     "generatorVersion": 2,
-    "protectedBaselineSha256": "2a1539d64d01fede54fb68a0d7e9c9610c5ba9a61635cd6823d8fe0993d778c6"
+    "protectedBaselineSha256": "2662c72691be107a5176ea9f091bf8e63ae54f358471300ffdc50375736d0be0"
   },
   "requiredScenariosPassed": 7,
   "requiredScenariosTotal": 7,

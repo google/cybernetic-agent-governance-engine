@@ -1589,3 +1589,25 @@ class TestProvider07Step2SignedVectors:
 
         assert result.admitted is False
         assert result.findings[0]["code"] == "PROVIDER_07_SIGNATURE_INVALID"
+
+    @pytest.mark.asyncio
+    async def test_submit_evidence_rejects_blank_thread_id_and_evidence_hash(
+        self,
+    ) -> None:
+        """submit_evidence() fails closed on blank thread_id or evidence_hash without HTTP I/O."""
+        adapter = Provider07NormativeProvider(
+            endpoint="https://provider07-cage-staging.example.com",
+            api_key="test-key",
+        )
+        with patch("httpx.AsyncClient") as MockClient:
+            for bad in ("", "   "):
+                res_tid = await adapter.submit_evidence(bad, "sha256:valid")
+                assert res_tid.error is not None
+                assert "thread_id" in res_tid.error
+                assert not res_tid.seal_hash
+
+                res_hash = await adapter.submit_evidence("thread-valid", bad)
+                assert res_hash.error is not None
+                assert "evidence_hash" in res_hash.error
+                assert not res_hash.seal_hash
+            MockClient.assert_not_called()

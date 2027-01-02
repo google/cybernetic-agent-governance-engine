@@ -573,6 +573,17 @@ class Provider07NormativeProvider:
             Never raises exceptions. HTTP/network/schema errors are captured
             in EvidenceSeal.error field (fail-closed).
         """
+        if not isinstance(thread_id, str) or not thread_id.strip():
+            return EvidenceSeal(
+                thread_id="",
+                error="thread_id must be a non-empty string",
+            )
+        if not isinstance(evidence_hash, str) or not evidence_hash.strip():
+            return EvidenceSeal(
+                thread_id=thread_id,
+                error="evidence_hash must be a non-empty string",
+            )
+
         url = f"{self._endpoint}/evidence-chain/{thread_id}"
         logger.info("provider_07: Submitting evidence to %s", url)
 
@@ -592,7 +603,11 @@ class Provider07NormativeProvider:
                 data = response.json()
 
             evidence_response = Provider07EvidenceResponse(**data)
-            if evidence_response.thread_id != thread_id:
+            if (
+                not isinstance(evidence_response.thread_id, str)
+                or not evidence_response.thread_id.strip()
+                or evidence_response.thread_id != thread_id
+            ):
                 raise ValueError(
                     f"Evidence seal thread_id mismatch: expected={thread_id!r} got={evidence_response.thread_id!r}"
                 )

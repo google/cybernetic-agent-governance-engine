@@ -534,3 +534,67 @@ def _stub_pipeline(mock_result):
         "src.gateway.governance.governor.governor.run_pipeline",
         new=AsyncMock(return_value=result),
     )
+
+
+@pytest.mark.asyncio
+async def test_check_policy_pin_rejects_blank_pins_and_uninitialized_active_hash(
+    mock_dependencies,
+    classification_engine,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """_check_policy_pin rejects blank policy_version_id even when active_hash is empty."""
+    from src.cage_finance.tiers.cbf_tier import CBFTierPlugin
+    from src.cage_finance.tiers.consensus_tier import ConsensusTierPlugin
+    from src.gateway.governance.governor.governor import _check_policy_pin
+
+    opa_client, safety_filter, consensus_engine = mock_dependencies
+    with monkeypatch.context() as mp:
+        mp.setattr(ControlRegistry, "active_hash", property(lambda _self: ""))
+        assert ControlRegistry().active_hash == ""
+
+        # Explicit None opts out of pinning
+        _check_policy_pin(None)
+
+        # Empty or whitespace pin must NEVER match empty active_hash == ""
+        for bad_pin in ("", "   "):
+            with pytest.raises(GovernanceError, match="Substrate Policy Drift"):
+                _check_policy_pin(bad_pin)
+
+        # Any pin while active_hash is uninitialized must fail closed
+        with pytest.raises(GovernanceError, match="Substrate Policy Drift"):
+            _check_policy_pin("sha256:valid-pin")
+
+        # HTTP POST /validate-action with empty pin and empty active_hash returns signed 403
+        gov = make_governor(
+            opa=opa_client,
+            safety_filter=safety_filter,
+            consensus=consensus_engine,
+            classifier=classification_engine,
+            domain_tiers=(
+                CBFTierPlugin(safety_filter),
+                ConsensusTierPlugin(consensus_engine),
+            ),
+        )
+        # Keep active_hash == "" after make_governor initialization
+        mp.setattr(ControlRegistry, "active_hash", property(lambda _self: ""))
+        monkeypatch.setattr(governance_app.state, "governor", gov, raising=False)
+
+        client = TestClient(governance_app, raise_server_exceptions=False)
+        with patch(
+            "src.gateway.server.governance_middleware._emit_refusal_receipt",
+            new_callable=AsyncMock,
+        ) as mock_emit:
+            resp = client.post(
+                "/validate-action",
+                json={
+                    "action": "execute_trade",
+                    "params": {"amount": 100},
+                    "policy_version_id": "",
+                },
+            )
+            assert resp.status_code == 403
+            envelope = resp.json()
+            assert envelope["envelope_version"] == "3.0"
+            assert envelope["payload"]["verdict"] == "DENIED"
+            assert "Substrate Policy Drift" in envelope["payload"]["violations"][0]
+            mock_emit.assert_awaited_once()

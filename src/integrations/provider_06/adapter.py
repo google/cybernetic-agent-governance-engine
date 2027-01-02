@@ -587,10 +587,48 @@ class Provider06AgentIntegrityAdapter:
         """
         import httpx
 
-        req_id = request_id or f"req-{uuid.uuid4().hex}"
-        idem_key = idempotency_key or req_id
-        b_id = bundle_id or self._bundle_id
-        req_nonce = nonce or f"nonce-{uuid.uuid4().hex}"
+        if request_id is not None and (
+            not isinstance(request_id, str) or not request_id.strip()
+        ):
+            return self._parse_failure_outcome(
+                "", "request_id must be a non-empty string when provided"
+            )
+        req_id = (
+            request_id.strip()
+            if isinstance(request_id, str)
+            else f"req-{uuid.uuid4().hex}"
+        )
+        if idempotency_key is not None and (
+            not isinstance(idempotency_key, str) or not idempotency_key.strip()
+        ):
+            return self._parse_failure_outcome(
+                req_id, "idempotency_key must be a non-empty string when provided"
+            )
+        idem_key = (
+            idempotency_key.strip() if isinstance(idempotency_key, str) else req_id
+        )
+        if bundle_id is not None and (
+            not isinstance(bundle_id, str) or not bundle_id.strip()
+        ):
+            return self._parse_failure_outcome(
+                req_id, "bundle_id must be a non-empty string when provided"
+            )
+        b_id = bundle_id.strip() if isinstance(bundle_id, str) else self._bundle_id
+        if nonce is not None and (not isinstance(nonce, str) or not nonce.strip()):
+            return self._parse_failure_outcome(
+                req_id, "nonce must be a non-empty string when provided"
+            )
+        req_nonce = (
+            nonce.strip() if isinstance(nonce, str) else f"nonce-{uuid.uuid4().hex}"
+        )
+        if timestamp_ms is not None and (
+            isinstance(timestamp_ms, bool)
+            or not isinstance(timestamp_ms, int)
+            or timestamp_ms < 0
+        ):
+            return self._parse_failure_outcome(
+                req_id, "timestamp_ms must be a non-negative integer when provided"
+            )
         ts_ms = timestamp_ms if timestamp_ms is not None else int(time.time() * 1000)
 
         if not self._endpoint and not self._socket_path:
@@ -613,9 +651,42 @@ class Provider06AgentIntegrityAdapter:
             and envelope.get("serviceProtocolVersion") == SIDECAR_PROTOCOL_VERSION
             and "envelope" in envelope
         ):
-            req_id = str(envelope.get("requestId", req_id))
-            idem_key = str(envelope.get("idempotencyKey", idem_key))
-            b_id = str(envelope.get("bundleId", b_id))
+            if "requestId" in envelope:
+                raw_req_id = envelope["requestId"]
+                if not isinstance(raw_req_id, str) or not raw_req_id.strip():
+                    return self._parse_failure_outcome(
+                        req_id,
+                        "Pre-wrapped envelope requestId must be a non-empty string",
+                    )
+                if request_id is not None and raw_req_id.strip() != req_id:
+                    return self._parse_failure_outcome(
+                        req_id,
+                        "Pre-wrapped envelope requestId does not match caller request_id",
+                    )
+                req_id = raw_req_id.strip()
+                if idempotency_key is None and "idempotencyKey" not in envelope:
+                    idem_key = req_id
+            if "idempotencyKey" in envelope:
+                raw_idem_key = envelope["idempotencyKey"]
+                if not isinstance(raw_idem_key, str) or not raw_idem_key.strip():
+                    return self._parse_failure_outcome(
+                        req_id,
+                        "Pre-wrapped envelope idempotencyKey must be a non-empty string",
+                    )
+                if idempotency_key is not None and raw_idem_key.strip() != idem_key:
+                    return self._parse_failure_outcome(
+                        req_id,
+                        "Pre-wrapped envelope idempotencyKey does not match caller idempotency_key",
+                    )
+                idem_key = raw_idem_key.strip()
+            if "bundleId" in envelope:
+                raw_bundle_id = envelope["bundleId"]
+                if not isinstance(raw_bundle_id, str) or not raw_bundle_id.strip():
+                    return self._parse_failure_outcome(
+                        req_id,
+                        "Pre-wrapped envelope bundleId must be a non-empty string",
+                    )
+                b_id = raw_bundle_id.strip()
             actual_envelope = envelope["envelope"]
         else:
             actual_envelope = envelope
@@ -758,8 +829,6 @@ class Provider06AgentIntegrityAdapter:
         try:
             payload = resp.json()
             if isinstance(payload, dict):
-                if isinstance(payload.get("requestId"), str):
-                    req_id = payload["requestId"]
                 err_obj = payload.get("error")
                 if isinstance(err_obj, dict):
                     raw_code = err_obj.get("code")
@@ -805,6 +874,11 @@ class Provider06AgentIntegrityAdapter:
         expected_request_id: str,
         envelope: dict[str, Any],
     ) -> VerifyReleaseOutcome:
+        if not isinstance(expected_request_id, str) or not expected_request_id.strip():
+            return self._parse_failure_outcome(
+                "", "expected_request_id must be a non-empty string"
+            )
+
         if not isinstance(data, dict):
             return self._parse_failure_outcome(
                 expected_request_id, "Service response must be a JSON object"
@@ -815,7 +889,12 @@ class Provider06AgentIntegrityAdapter:
                 expected_request_id, "Unsupported or missing serviceProtocolVersion"
             )
 
-        if data.get("requestId") != expected_request_id:
+        resp_request_id = data.get("requestId")
+        if (
+            not isinstance(resp_request_id, str)
+            or not resp_request_id.strip()
+            or resp_request_id != expected_request_id
+        ):
             return self._parse_failure_outcome(
                 expected_request_id, "Response requestId does not match request"
             )
@@ -1362,6 +1441,17 @@ class Provider06AgentIntegrityAdapter:
         """Submit governance evidence hash to Agent Integrity for sealing."""
         import httpx
 
+        if not isinstance(thread_id, str) or not thread_id.strip():
+            return EvidenceSeal(
+                thread_id="",
+                error="thread_id must be a non-empty string",
+            )
+        if not isinstance(evidence_hash, str) or not evidence_hash.strip():
+            return EvidenceSeal(
+                thread_id=thread_id,
+                error="evidence_hash must be a non-empty string",
+            )
+
         if not self._endpoint:
             return EvidenceSeal(
                 thread_id=thread_id,
@@ -1416,6 +1506,10 @@ class Provider06AgentIntegrityAdapter:
         evidence_hash: str,
     ) -> str | None:
         """Verify cryptographic integrity of Agent Integrity receipt."""
+        if not isinstance(evidence_hash, str) or not evidence_hash.strip():
+            logger.error("[Provider06] Expected evidence_hash is empty or invalid")
+            return "Receipt evidence_hash must be a non-empty string"
+
         if not verify_receipt_digest(receipt):
             logger.error("[Provider06] Receipt digest verification FAILED")
             return "Receipt digest verification failed"
@@ -1439,7 +1533,11 @@ class Provider06AgentIntegrityAdapter:
             return "Receipt signature verification failed"
 
         envelope_digest = receipt.get("envelopeDigest")
-        if not isinstance(envelope_digest, str) or envelope_digest != evidence_hash:
+        if (
+            not isinstance(envelope_digest, str)
+            or not envelope_digest.strip()
+            or envelope_digest != evidence_hash
+        ):
             logger.error(
                 "[Provider06] Envelope digest mismatch: expected=%s got=%s",
                 evidence_hash,

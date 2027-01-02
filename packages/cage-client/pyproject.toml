@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cage-client"
-version = "0.7.0"
+version = "0.7.1"
 description = "Lightweight LangGraph / LangChain PEP Client for CAGE Governance Gateway"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -51,4 +51,4 @@ cage_client = ["py.typed"]
 #   - "published": tag client-v<version> must exist, match packages/cage-client/src/cage_client/
 #     byte-for-byte (zero post-tag drift), and have its GHCR manifest sha256 pinned in
 #     scripts/reconcile_client_release.py (EXPECTED_RELEASE_DIGESTS).
-status = "published"
+status = "unreleased"
