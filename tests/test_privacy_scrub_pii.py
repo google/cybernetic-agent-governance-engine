@@ -155,3 +155,67 @@ def test_pii_sanitizer_and_telemetry_scrub_obfuscated_credentials_and_bic() -> N
     )
     assert "[REDACTED_BEARER_TOKEN]" in span_out
     assert "eyJhbGciOi" not in span_out
+
+
+@pytest.mark.unit
+@pytest.mark.local
+def test_scrub_pii_redacts_encoded_pii_iban_luhn_bic_and_credentials() -> None:
+    """GHSA-8836-rxmp-xcw6: encoded PII, IBANs, Luhn PANs, BIC, and secrets redact cleanly."""
+    import base64
+
+    b64_email = base64.b64encode(b"alice.dummy@example.com").decode("ascii")
+    b64_url_ssn = base64.urlsafe_b64encode(b"123-45-6789").decode("ascii").rstrip("=")
+    b64_nested = base64.b64encode(b64_email.encode("ascii")).decode("ascii")
+    hex_email = b"alice@example.com".hex()
+    prefixed_hex = f"0x{b'123-45-6789'.hex()}"
+    url_email = "alice%40example.com"
+    url_iban = "DE89%203704%200044%200532%200130%2000"
+    url_path_b64 = f"https://evil.example/leak/{b64_email}"
+    rel_path_b64 = f"/api/export/{b64_email}"
+    obfuscated_b64 = b64_email[:6] + "\u200b" + b64_email[6:]
+    blank_iban = "DE89\u2800370400440532013000"
+
+    samples = [
+        (f"enc {b64_email}", b64_email, "[REDACTED_ENCODED_PII]"),
+        (f"u={b64_url_ssn}", b64_url_ssn, "[REDACTED_ENCODED_PII]"),
+        (f"d2={b64_nested}", b64_nested, "[REDACTED_ENCODED_PII]"),
+        (f"hex {hex_email}", hex_email, "[REDACTED_ENCODED_PII]"),
+        (f"h2 {prefixed_hex}", prefixed_hex, "[REDACTED_ENCODED_PII]"),
+        (f"url {url_email}", url_email, "[REDACTED_ENCODED_PII]"),
+        (f"iban_u {url_iban}", "DE89", "[REDACTED_ENCODED_PII]"),
+        (url_path_b64, b64_email, "https://evil.example/leak/[REDACTED_ENCODED_PII]"),
+        (rel_path_b64, b64_email, "/api/export/[REDACTED_ENCODED_PII]"),
+        (f"`{b64_email}`", b64_email, "`[REDACTED_ENCODED_PII]`"),
+        (f"|{b64_email}|", b64_email, "|[REDACTED_ENCODED_PII]|"),
+        (f"**{b64_email}**", b64_email, "**[REDACTED_ENCODED_PII]**"),
+        (f"zw {obfuscated_b64}", "YWxp", "[REDACTED_ENCODED_PII]"),
+        ("iban DE89370400440532013000 ok", "DE893704", "[REDACTED_IBAN]"),
+        ("iban DE89 3704 0044 0532 0130 00 ok", "3704", "[REDACTED_IBAN]"),
+        # Visa-digit IBANs must redact as a single [REDACTED_IBAN], not partial card.
+        ("wire DE95 4111 1111 1111 1111 00 ok", "DE95", "[REDACTED_IBAN]"),
+        ("wire FR80 4000 6000 0112 3456 7890 189", "7890", "[REDACTED_IBAN]"),
+        (f"blank {blank_iban}", "3704", "[REDACTED_IBAN]"),
+        ("luhn 4111.1111.1111.1111 ok", "4111", "[REDACTED-CREDIT_CARD-UCA-3]"),
+        ("BIC: DEUTDEFF APPROVED", "DEUTDEFF", "[REDACTED_SWIFT]"),
+        ("key=sk-proj-" + ("a" * 28), "aaaa", "[REDACTED_API_KEY]"),
+    ]
+    for raw, leaked, expected in samples:
+        out = scrub_pii(raw)
+        assert leaked not in out, f"{leaked!r} leaked in {out!r}"
+        assert expected in out, f"expected {expected!r} in {out!r}"
+        assert scrub_pii(out) == out, f"scrub_pii not idempotent on {out!r}"
+
+    # Combined message preserves UUIDs, UCA-3 plaintext markers, and extra markers together.
+    corr = "84119661-6585-4371-ab77-f4f1ecb70374"
+    mixed = f"id={corr} plain=alice@example.com enc={b64_email} iban=DE89370400440532013000 bic=BIC: DEUTDEFF APPROVED"
+    out_mixed = scrub_pii(mixed)
+    assert corr in out_mixed
+    assert "[REDACTED-EMAIL-UCA-3]" in out_mixed
+    assert "[REDACTED_ENCODED_PII]" in out_mixed
+    assert "[REDACTED_IBAN]" in out_mixed
+    assert "[REDACTED_SWIFT]" in out_mixed
+    assert "APPROVED" in out_mixed
+    assert "alice@example.com" not in out_mixed
+    assert b64_email not in out_mixed
+    assert "DE893704" not in out_mixed
+    assert scrub_pii(out_mixed) == out_mixed

@@ -249,6 +249,20 @@ def test_refactored_runtime_readers_preserve_exact_regional_behavior(
         assert any("GDPR Art. 17" in rec.message for rec in caplog.records)
 
         caplog.clear()
+        scrub_pii("iban DE89370400440532013000", emit_jurisdiction_audit=True)
+        assert any(
+            "GDPR Art. 17" in rec.message and "IBAN" in rec.message
+            for rec in caplog.records
+        )
+
+        caplog.clear()
+        scrub_pii("enc YWxpY2VAZXhhbXBsZS5jb20=", emit_jurisdiction_audit=True)
+        assert any(
+            "GDPR Art. 17" in rec.message and "ENCODED_PII" in rec.message
+            for rec in caplog.records
+        )
+
+        caplog.clear()
         monkeypatch.setenv("CAGE_DEPLOYMENT_REGION", "US_FED")
         scrub_pii("alice@example.com", emit_jurisdiction_audit=True)
         assert not any("PII erasure audit" in rec.message for rec in caplog.records)
