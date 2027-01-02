@@ -169,6 +169,35 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [4.2.0] - 2027-01-02
+
+> **Release Summary:** Security, dependency-removal, and runtime-governance minor release giving released-tag consumers an explicit upgrade target for **`GHSA-pf96-cc98-qqg6`** (`#1201`, `3bc5d6bf`), **`GHSA-8836-rxmp-xcw6`** (`#1230`, `c6d8b700`), and root `[advisor]` cleanup eliminating **`CVE-2026-18236`** and **`CVE-2026-4810`** (**`AD-01`**, `#1205`, `4deeb9b8`). Bumped from `4.1.4` to `4.2.0` because **`AD-01`** removes unused `google-adk` (and 7 exclusive transitive packages) from `[project.optional-dependencies.advisor]` and **`PY-01`** narrows root `requires-python` to `>=3.12,<3.13`.
+
+### Changed
+
+- **BREAKING — Remove unused `google-adk` from `[project.optional-dependencies.advisor]`, eliminating `CVE-2026-18236` (`GHSA-8qg5-x5vm-75jx`) and `CVE-2026-4810` (`POAM-017`) (`AD-01`, `#1205` / `4deeb9b8`, `#1206` / `52ab90b4`)** (`chore(advisor)!`, [`pyproject.toml`](pyproject.toml), [`uv.lock`](uv.lock), [`Dockerfile`](Dockerfile), [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), [`BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md), [`test_vulnerability_scan_posture.py`](tests/test_vulnerability_scan_posture.py)).
+  - Drops `google-adk>=1.28.1` and its 7 exclusive transitive dependencies (`aiosqlite`, `authlib`, `google-genai`, `joserfc`, `pyopenssl`, `tzlocal`, `watchdog`) from the advisor closure (`0` runtime imports across `src/` and `packages/`), while preserving pure-Python `eval_harness` ADK session adapters and enforcing absence in `tests/test_vulnerability_scan_posture.py`.
+- **BREAKING — Align root `requires-python` on `>=3.12,<3.13` and scope PR Gitleaks scans (`PY-01`, `#1214`, `c9aa6f5e`)** (`ci(security)!`, [`pyproject.toml`](pyproject.toml), [`uv.lock`](uv.lock), [`BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md), [`security-scan.yml`](.github/workflows/security-scan.yml)).
+  - Matches production Python 3.12 containers, points all remaining `3.11` workflow jobs at `python-version-file: "pyproject.toml"`, and keeps `cage-client` and `cage-conformance` on `>=3.10`.
+- **Periodic `GOVERNANCE_THRESHOLDS_LOADED` (`CM-6`) attestations and scoped `APPROVAL_CONTEXT_DRIFT` (`#1213` / `47546c75`, `#1211` / `61fcb3ad`)** (`feat(governance)`, [`thresholds.py`](src/gateway/governance/schemas/thresholds.py), [`hybrid_server.py`](src/gateway/server/hybrid_server.py), [`metrics.py`](src/compliance_bridge/metrics.py), [`governor.py`](src/gateway/governance/governor/governor.py)).
+  - Re-emits `CM-6` threshold attestations periodically (`<= 86400s`) during gateway lifespan with contiguous baseline epoch tracking in `Compliance Bridge`, and scopes `APPROVAL_CONTEXT_DRIFT` to the request-captured dependency slice compared against effective assembled governor state.
+- **Publish `cage-conformance 0.5.0` (`#1218`, `2803594e`)** (`chore(docs)`, [`README.md`](README.md), [`EVALUATOR_GUIDE.md`](docs/EVALUATOR_GUIDE.md)).
+
+### Security
+
+- **Fold all `60` non-compatibility Unicode `Nd` decimal-digit blocks into ASCII inside `scan_projections()` and `scan_projections_with_map()` (`GHSA-pf96-cc98-qqg6`, `#1201`, `3bc5d6bf`)** (`fix(gateway)`, [`scan_normalization.py`](src/gateway/governance/scan_normalization.py), [`SECURITY.md`](SECURITY.md)).
+  - Eliminates both non-ASCII `Nd` evasion across `PIISanitizer`, `scrub_pii()`, and `ac_keyword_scan()` and false SSN redaction of localized invalid ranges (`#868` Phase 2, reported by `@oyesanyf`, fix contributed by `@imshubhampy`).
+- **Unify `privacy.scrub_pii()` with `PIISanitizer` via single-pass shared projection caching, harden encoded-layer rules, and qualify `POAM-2026-332` (`GHSA-8836-rxmp-xcw6`, `#1230` / `c6d8b700`, `#1231` / `70dfd008`)** (`fix(privacy)`, [`pii_sanitizer.py`](src/gateway/governance/pii_sanitizer.py), [`privacy.py`](src/gateway/infrastructure/privacy.py), [`scan_normalization.py`](src/gateway/governance/scan_normalization.py), [`inference_proxy.py`](src/gateway/server/inference_proxy.py), [`POAM.md`](docs/POAM.md), [`SECURITY.md`](SECURITY.md)).
+  - Resolves encoded PII (Base64, URL-safe Base64, nested Base64, hex, `0x`-hex, URL `%`-encoding, Markdown wrappers, trailing URL path segments) and IBAN/BIC/credential bypasses in `_scrub_outbound_body()` and `_mask_output()` while preserving `[REDACTED-*-UCA-3]` markers, consolidated `PII_AUDIT`, and `EU_ECB`/`APAC_MAS` GDPR Art. 17 category logging (reported and initial fix prototyped by `@Bhavesh189`). Keeps `POAM-2026-332` open (`128 KiB` ASCII `scrub_pii()` increased `3.2×` to `119.9 ms` on the single-worker `uvloop` event loop, unexercised by short small-payload Locust runs).
+- **Wire `pii_audit_log()`, Stage-1 CBRN scan, hardened TLS client context, and bounding contract floor (`#1198` / `eb189e9c`, `#1221` / `830e901d`, `#1227` / `1a2f7e07`)** (`fix(privacy)`, `fix(governance)`, `fix(finance)`).
+- **Add STPA self-modification guards (`UCA-14..17`), hardened `ControlRegistry` normative cache, and CI parity/reachability gates (`#1208`, `#1209`, `#1210`, `#1222`, `#1225`, `#1226`)** (`feat(stpa)`, `feat(gates)`, [`stpa_compiler.py`](src/gateway/governance/stpa_compiler.py), [`check_producer_consumer_keys.py`](scripts/check_producer_consumer_keys.py), [`check_control_reachability.py`](scripts/check_control_reachability.py), [`check_doc_references.py`](scripts/check_doc_references.py)).
+
+### Fixed
+
+- **Reconciliation, compliance accuracy, and CI/monitoring hardening (`#1189`, `#1196`, `#1197`, `#1200`, `#1202`, `#1203`, `#1207`, `#1212`, `#1215`, `#1216`, `#1217`, `#1219`, `#1220`, `#1223`, `#1224`, `#1228`, `#1229`):** Wires `UnknownActuationReconcilerWorker` and standalone MCP `background_tasks`, supports bounded `Unfixed` advisory rows in [`check_advisory_traces.py`](scripts/check_advisory_traces.py), reconciles causal-tier/FPR/ingestion docs (`POAM-2026-336`/`-337` residuals on `-011`/`-267`), separates nightly security scans, updates GitHub Actions workflow pins (`#1189`), repairs alert Pub/Sub sweep and scheduled issue sync, and restores nightly Locust (`inference_stub` + tighter thresholds) and `provider_08` live magnitude fixtures.
+
+---
+
 ## [4.1.4] - 2026-12-30
 
 > **Release Summary:** Coordinated security and hardening release resolving `GHSA-fxjh-42v5-m4pv` (`#1192` / `83cb9876`, `#1191` / `005e95e4`, **`PE-2`** in [`docs/BREAKING_CHANGES.md`](docs/BREAKING_CHANGES.md)), `GHSA-cj47-j7m9-7fx5` (`#1191`, `005e95e4`), and `GHSA-c93v-98g5-gxfm` (`#1191`, `005e95e4`), plus outbound PII scrubbing, fail-closed empty/zero-choice SSE stream handling, and guarded advisory tooling ([`patch_advisory.py`](scripts/patch_advisory.py)). Numbered `4.1.4` rather than `5.0.0` (consistent with `v4.1.1`–`v4.1.3`) because the external wire schema and `cage-client` SDK APIs are unchanged and **PE-2** enforces existing `/evidence-chain/{thread_id}` `evidence_hash` echo parity.

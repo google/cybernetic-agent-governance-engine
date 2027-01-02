@@ -1570,7 +1570,7 @@ Tightens `_DEFAULT_MAX_REQUEST_BODY_BYTES` in [`src/gateway/server/inference_pro
 
 ---
 
-## Unreleased — `google-adk` Removed from `[advisor]` Optional Extra (`POAM-017`)
+## Released (`v4.2.0`) — `google-adk` Removed from `[advisor]` Optional Extra (`POAM-017`, `#1205`, `4deeb9b8`)
 
 Drops `google-adk>=1.28.1` from `[project.optional-dependencies.advisor]` in [`pyproject.toml`](../pyproject.toml) and removes its transitive dependency chain from [`uv.lock`](../uv.lock). Nothing in CAGE imports `google.adk` at runtime; offline ATIF trace normalization (`adk_session_to_atif()` in [`src/eval_harness/adapters.py`](../src/eval_harness/adapters.py) and `ADKSessionRolloutAdapter` in [`src/eval_harness/runner.py`](../src/eval_harness/runner.py)) operates on plain session dictionaries using stdlib Python and stays intact.
 
@@ -1578,7 +1578,7 @@ Drops `google-adk>=1.28.1` from `[project.optional-dependencies.advisor]` in [`p
 |---|---|---|---|---|
 | **AD-01** | `[project.optional-dependencies.advisor]` dependency surface ([`pyproject.toml`](../pyproject.toml), [`uv.lock`](../uv.lock), [`Dockerfile`](../Dockerfile), [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)) | Removes `"google-adk>=1.28.1"` from the `advisor` optional extra, pruning `google-adk` along with its seven exclusive transitive packages (`aiosqlite`, `authlib`, `google-genai`, `joserfc`, `pyopenssl`, `tzlocal`, `watchdog`) from `uv.lock` and advisor container builds while keeping `[tool.uv].override-dependencies` OpenTelemetry pins (`opentelemetry-exporter-prometheus~=1.42.1` and `opentelemetry-sdk==1.45.1 -> opentelemetry-api==1.45.1` still require them). | CAGE had zero runtime imports of `google.adk`, `google.genai`, `authlib`, `joserfc`, or `pyopenssl`, yet carrying `google-adk` produced repeated security advisories (`CVE-2026-4810` / `POAM-017`, `CVE-2026-18236` / `GHSA-8qg5-x5vm-75jx`) and exposed `authlib`/`joserfc`/`pyopenssl` in the advisor container image and SBOM. Eliminating the unused dependency closes the surface permanently without affecting CAGE's LangGraph advisor runtime or pure-Python `eval_harness` ADK trace adapters. | Installs using `cybernetic-governance-engine[advisor]` (or `.[advisor]`) no longer install `google-adk`, `google-genai`, `authlib`, `joserfc`, `aiosqlite`, `pyopenssl`, `tzlocal`, or `watchdog`. Downstream applications importing any of those packages from CAGE's `advisor` extra must declare and lock them explicitly in their own environment. |
 
-## Unreleased — Root `requires-python` Narrowed to `>=3.12,<3.13`
+## Released (`v4.2.0`) — Root `requires-python` Narrowed to `>=3.12,<3.13` (`#1214`, `c9aa6f5e`)
 
 Narrows the root `cybernetic-governance-engine` package's `requires-python` specifier in [`pyproject.toml`](../pyproject.toml) from `>=3.11.5,<3.13` to `>=3.12,<3.13` and points all remaining `3.11` CI workflow jobs at `python-version-file: "pyproject.toml"`. No container or deployment runs Python 3.11 (all production Dockerfiles already build on Python 3.12), and the standalone distributable packages [`cage-client`](../packages/cage-client/pyproject.toml) and [`cage-conformance`](../packages/cage-conformance/pyproject.toml) retain `requires-python = ">=3.10"`.
 
@@ -1588,4 +1588,4 @@ Narrows the root `cybernetic-governance-engine` package's `requires-python` spec
 
 ---
 
-**Last updated:** December 31, 2026
+**Last updated:** January 2, 2027
