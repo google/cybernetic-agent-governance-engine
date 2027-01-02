@@ -95,7 +95,7 @@ class TestC1PostHITLRevalidationFailClosed:
         with pytest.raises(GovernanceInfrastructureError) as exc_info:
             await mock_governor.revalidate_post_hitl(
                 action="execute_trade",
-                params={"symbol": "AAPL", "amount": 100},
+                params={"symbol": "AAPL", "amount": 100, "confidence": 0.99},
                 approval=approval,
             )
 
@@ -121,7 +121,7 @@ class TestC1PostHITLRevalidationFailClosed:
         with pytest.raises(GovernanceError) as exc_info:
             await mock_governor.revalidate_post_hitl(
                 action="execute_trade",
-                params={"symbol": "AAPL", "amount": 100},
+                params={"symbol": "AAPL", "amount": 100, "confidence": 0.99},
                 approval=granted_approval(),
             )
 
@@ -145,7 +145,7 @@ class TestC1PostHITLRevalidationFailClosed:
         with pytest.raises(GovernanceError) as exc_info:
             await mock_governor.revalidate_post_hitl(
                 action="execute_trade",
-                params={"symbol": "AAPL", "amount": 100},
+                params={"symbol": "AAPL", "amount": 100, "confidence": 0.99},
                 approval=granted_approval(),
             )
 
@@ -174,7 +174,7 @@ class TestC1PostHITLRevalidationFailClosed:
             # Execute: should return the sealed action (non-empty routing seal)
             governed = await mock_governor.revalidate_post_hitl(
                 action="execute_trade",
-                params={"symbol": "AAPL", "amount": 100},
+                params={"symbol": "AAPL", "amount": 100, "confidence": 0.99},
                 approval=granted_approval(),
             )
 
@@ -185,7 +185,11 @@ class TestC1PostHITLRevalidationFailClosed:
             assert governed.seal == "mock_seal_12345"
             # The seal commits to the evaluated params (no server input binds
             # anything for execute_trade here, so they equal the request).
-            assert governed.params == {"symbol": "AAPL", "amount": 100}
+            assert governed.params == {
+                "symbol": "AAPL",
+                "amount": 100,
+                "confidence": 0.99,
+            }
 
     @pytest.mark.asyncio
     async def test_revalidate_still_fails_on_unsafe_prefix(self, mock_governor):
@@ -203,13 +207,59 @@ class TestC1PostHITLRevalidationFailClosed:
         with pytest.raises(GovernanceError) as exc_info:
             await mock_governor.revalidate_post_hitl(
                 action="execute_trade",
-                params={"symbol": "AAPL", "amount": 100},
+                params={"symbol": "AAPL", "amount": 100, "confidence": 0.99},
                 approval=granted_approval(),
             )
 
         # Assert
         assert "CBF_BARRIER_VIOLATED" in str(exc_info.value)
         assert exc_info.value.receipt is not None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "params",
+        [
+            {"symbol": "AAPL", "amount": 100},
+            {"symbol": "AAPL", "amount": 100, "confidence": None},
+            {"symbol": "AAPL", "amount": 100, "confidence": True},
+            {"symbol": "AAPL", "amount": 100, "confidence": float("nan")},
+            {"symbol": "AAPL", "amount": 100, "confidence": 1.5},
+            {"symbol": "AAPL", "amount": 100, "confidence": -0.1},
+            {"symbol": "AAPL", "amount": 100, "confidence": float("inf")},
+            {"symbol": "AAPL", "amount": 100, "confidence": float("-inf")},
+        ],
+        ids=[
+            "absent",
+            "none",
+            "bool",
+            "nan",
+            "gt_one",
+            "negative",
+            "inf",
+            "neg_inf",
+        ],
+    )
+    async def test_revalidate_fails_closed_when_confidence_absent_or_invalid(
+        self, mock_governor, params
+    ):
+        """ConfidenceStage must reject missing/invalid confidence under POST_HITL before CBF commit."""
+        mock_governor.components.safety_filter.atomic_verify_and_commit = AsyncMock(
+            return_value=(True, "OK", 0.0)
+        )
+        mock_governor.components.opa.evaluate_policy = AsyncMock(
+            return_value={"allow": "ALLOW"}
+        )
+
+        with pytest.raises(GovernanceError) as exc_info:
+            await mock_governor.revalidate_post_hitl(
+                action="execute_trade",
+                params=params,
+                approval=granted_approval(),
+            )
+
+        assert "CTRL_AGT_001" in str(exc_info.value)
+        assert exc_info.value.receipt is not None
+        mock_governor.components.safety_filter.atomic_verify_and_commit.assert_not_called()
 
 
 class TestC2PostHITLSequentialOrdering:
@@ -236,7 +286,7 @@ class TestC2PostHITLSequentialOrdering:
         with pytest.raises(GovernanceError) as exc_info:
             await mock_governor.revalidate_post_hitl(
                 action="execute_trade",
-                params={"symbol": "AAPL", "amount": 100},
+                params={"symbol": "AAPL", "amount": 100, "confidence": 0.99},
                 approval=granted_approval(),
             )
 
@@ -266,7 +316,7 @@ class TestC2PostHITLSequentialOrdering:
         with pytest.raises(GovernanceError) as exc_info:
             await mock_governor.revalidate_post_hitl(
                 action="execute_trade",
-                params={"symbol": "AAPL", "amount": 100},
+                params={"symbol": "AAPL", "amount": 100, "confidence": 0.99},
                 approval=granted_approval(),
             )
 
@@ -297,13 +347,17 @@ class TestC2PostHITLSequentialOrdering:
             # Execute
             governed = await mock_governor.revalidate_post_hitl(
                 action="execute_trade",
-                params={"symbol": "AAPL", "amount": 100},
+                params={"symbol": "AAPL", "amount": 100, "confidence": 0.99},
                 approval=granted_approval(),
             )
 
             # Assert: Seal issued (happy path)
             assert governed.seal == "mock_seal_c2_test"
-            assert governed.params == {"symbol": "AAPL", "amount": 100}
+            assert governed.params == {
+                "symbol": "AAPL",
+                "amount": 100,
+                "confidence": 0.99,
+            }
 
             # C2 Assertion: CBF was called exactly once (after OPA passed)
             mock_governor.components.safety_filter.atomic_verify_and_commit.assert_called_once()
@@ -324,7 +378,7 @@ class TestC2PostHITLSequentialOrdering:
         with pytest.raises(GovernanceError) as exc_info:
             await mock_governor.revalidate_post_hitl(
                 action="execute_trade",
-                params={"symbol": "AAPL", "amount": 100},
+                params={"symbol": "AAPL", "amount": 100, "confidence": 0.99},
                 approval=granted_approval(),
             )
 
@@ -366,7 +420,7 @@ class TestC2PostHITLSequentialOrdering:
             # Execute
             await mock_governor.revalidate_post_hitl(
                 action="execute_trade",
-                params={"symbol": "AAPL", "amount": 100},
+                params={"symbol": "AAPL", "amount": 100, "confidence": 0.99},
                 approval=granted_approval(),
             )
 

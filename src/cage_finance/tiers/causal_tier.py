@@ -120,6 +120,8 @@ class CausalTierPlugin(ReadOnlyTier):
     = 300 s), trades fail closed.
     """
 
+    revalidated_after_approval = True
+
     def __init__(
         self,
         causal_gatekeeper: CausalGatekeeper | None = None,

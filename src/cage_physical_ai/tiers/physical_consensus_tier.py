@@ -73,6 +73,8 @@ class PhysicalSafetyConsensusTier(ReadOnlyTier):
     physical actions (e.g. entering restricted zones or executing high-speed trajectories).
     """
 
+    revalidated_after_approval = True
+
     def __init__(self, consensus_engine: Any = None) -> None:
         if consensus_engine is None or (
             isinstance(consensus_engine, ConsensusGate) and not consensus_engine.critics

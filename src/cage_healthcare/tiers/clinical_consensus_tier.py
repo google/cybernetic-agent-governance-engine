@@ -51,6 +51,7 @@ def build_healthcare_consensus_gate() -> _cs.ConsensusGate:
 class ClinicalConsensusTier(_ct.ReadOnlyTier):
     tier_name: str = "clinical_consensus"
     order: int = 5
+    revalidated_after_approval: bool = True
 
     def __init__(self, consensus_engine: Any = None) -> None:
         e = consensus_engine
