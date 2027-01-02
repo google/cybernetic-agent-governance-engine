@@ -17,6 +17,12 @@
 Executes live HTTP requests against the Verdict sandbox endpoint
 (https://verdict.systems/api/cage) over the physical wire.
 
+ConsequenceTokens are minted on CAGE's side of the boundary using a run-local
+Ed25519 key (``SoftwareEd25519Provider``) so the live run does not depend on
+the runner's Cloud KMS configuration (``ci-partner-integration.yml`` leaves
+``KMS_GOVERNANCE_KEY`` unset for ``provider_08``). A token minted here verifies
+the live integration flow and is never Cloud KMS evidence.
+
 Markers:
     partner_integration: External partner integration tests
     live_external: Hits external partner APIs (requires network)
@@ -25,20 +31,35 @@ Markers:
 
 from __future__ import annotations
 
+import hashlib
 import os
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from unittest.mock import patch
 
 import httpx
 import pytest
 
+from src.gateway.governance.consequence_magnitude import ConsequenceMagnitudes
+from src.gateway.governance.consequence_token import ConsequenceToken
+from src.gateway.governance.consequence_token_service import (
+    FINDING_CODE_CONSEQUENCE_TOKEN,
+    FINDING_CODE_CONSEQUENCE_TOKEN_MINT_FAILED,
+)
+from src.gateway.governance.contracts import ConsequenceMagnitude
+from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
+from src.gateway.governance.kms_signer import (
+    KMSGovernanceSigner,
+    SoftwareEd25519Provider,
+)
 from src.gateway.governance.seams.normative import (
     NormativeBaseline,
     ValidationResult,
 )
 from src.integrations.provider_08.adapter import (
     FINDING_CODE_ENDPOINT_ERROR,
-    FINDING_CODE_EXTERNAL_HOLD,
     FINDING_CODE_PARSE_ERROR,
-    FINDING_CODE_REFUSE,
     Provider08NormativeProvider,
 )
 
@@ -49,6 +70,7 @@ pytestmark = [
 ]
 
 _DEFAULT_LIVE_ENDPOINT = "https://verdict.systems/api/cage"
+_MAGNITUDES = ConsequenceMagnitudes((ConsequenceMagnitude("execute_transfer", ()),))
 
 
 def _get_live_config() -> tuple[str, str]:
@@ -64,14 +86,38 @@ def _get_live_config() -> tuple[str, str]:
     return endpoint, api_key
 
 
-@pytest.fixture
-def live_provider() -> Provider08NormativeProvider:
+def _build_live_provider() -> Provider08NormativeProvider:
     endpoint, api_key = _get_live_config()
     return Provider08NormativeProvider(
         endpoint=endpoint,
         api_key=api_key,
         timeout_seconds=10.0,
+        consequence_magnitudes=_MAGNITUDES,
     )
+
+
+@contextmanager
+def _run_local_signer() -> Iterator[KMSGovernanceSigner]:
+    run_signer = KMSGovernanceSigner(
+        provider=SoftwareEd25519Provider(key_id="provider-08-live-run")
+    )
+    with patch(
+        "src.gateway.governance.consequence_token_service.get_governance_signer",
+        return_value=run_signer,
+    ):
+        yield run_signer
+
+
+@pytest.fixture
+def live_provider() -> Provider08NormativeProvider:
+    return _build_live_provider()
+
+
+@pytest.fixture
+def signer() -> Iterator[KMSGovernanceSigner]:
+    """Run-local Ed25519 signer CAGE mints ConsequenceTokens with."""
+    with _run_local_signer() as run_signer:
+        yield run_signer
 
 
 @pytest.mark.asyncio
@@ -141,15 +187,16 @@ async def test_live_validate_fria_fail_closed_without_key() -> None:
 @pytest.mark.asyncio
 async def test_live_validate_fria_with_key(
     live_provider: Provider08NormativeProvider,
+    signer: KMSGovernanceSigner,
 ) -> None:
-    """Verify keyed FRIA endpoint returns an authentic verdict (not ENDPOINT_ERROR/PARSE_ERROR)."""
+    """Verify keyed FRIA ALLOW mints and verifies a bound ConsequenceToken."""
     _, api_key = _get_live_config()
     assert api_key, (
         "PROVIDER_08_API_KEY (or CAGE_NORMATIVE_API_KEY_SECRET) must be set "
         "for keyed Verdict live FRIA verification"
     )
     payload = {
-        "thread_id": "thread-cage-live-test-keyed-01",
+        "thread_id": f"thread-cage-live-test-keyed-{uuid.uuid4().hex[:12]}",
         "action": "execute_transfer",
         "action_hash": "a" * 64,
         "agent_id": "agent://test",
@@ -165,7 +212,18 @@ async def test_live_validate_fria_with_key(
     assert FINDING_CODE_PARSE_ERROR not in codes, (
         f"Keyed FRIA response failed schema validation: {result.findings}"
     )
-    if not result.admitted:
-        assert any(
-            c in (FINDING_CODE_REFUSE, FINDING_CODE_EXTERNAL_HOLD) for c in codes
-        ), f"Unexpected denial findings without REFUSE/EXTERNAL_HOLD: {result.findings}"
+    assert FINDING_CODE_CONSEQUENCE_TOKEN_MINT_FAILED not in codes, (
+        f"Keyed FRIA ALLOW failed ConsequenceToken minting: {result.findings}"
+    )
+    assert result.admitted is True, (
+        f"Expected ALLOW + minted ConsequenceToken on valid FRIA payload, got: {result.findings}"
+    )
+    token_finding = result.findings[0]
+    assert token_finding["code"] == FINDING_CODE_CONSEQUENCE_TOKEN
+    assert token_finding.get("authority_record_id")
+    claims = ConsequenceToken.verify(token_finding["token"], signer=signer)
+    assert claims.rec
+    assert claims.rec == token_finding["authority_record_id"]
+    assert claims.act == hashlib.sha256(jcs_canonicalize_plan(payload)).hexdigest()
+    assert (claims.sub, claims.tid) == (payload["agent_id"], payload["thread_id"])
+    assert any(f.get("provider") == "provider_08" for f in result.findings[1:])

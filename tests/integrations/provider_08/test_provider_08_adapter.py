@@ -578,3 +578,46 @@ async def test_probe_metadata_fails_safe_to_empty_dict(
         respx.get(BASE).mock(return_value=httpx.Response(503, json={"error": "down"}))
         meta = await provider.probe_metadata()
     assert meta == {}
+
+
+@pytest.mark.asyncio
+async def test_live_fixture_keyed_allow_mints_and_verifies_consequence_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hermetic CI coverage for test_provider_08_live's keyed fixture + signer.
+
+    Mirrors ``ci-partner-integration.yml`` with ``KMS_GOVERNANCE_KEY=""`` so
+    ``build/Pytest Logic Tests`` exercises the live test's real
+    ``_build_live_provider()``, ``_run_local_signer()``, and
+    ``test_live_validate_fria_with_key()`` contract against a mocked Verdict
+    ``ALLOW`` response.
+    """
+    from tests.integrations.provider_08 import test_provider_08_live as p08_live
+
+    monkeypatch.setenv("PROVIDER_08_ENDPOINT", BASE)
+    monkeypatch.setenv("PROVIDER_08_API_KEY", KEY)
+    monkeypatch.setenv("KMS_GOVERNANCE_KEY", "")
+
+    with respx.mock:
+        route = respx.post(f"{BASE}/validate/fria").mock(
+            return_value=httpx.Response(
+                200,
+                json=fria(
+                    "ALLOW",
+                    findings=[
+                        {
+                            "code": "SUBSTANTIVE_REVIEW_NOT_EVALUATED",
+                            "status": "not_applicable",
+                            "severity": "info",
+                            "message": "Structural gate only",
+                        }
+                    ],
+                ),
+            )
+        )
+        live_provider = p08_live._build_live_provider()
+        with p08_live._run_local_signer() as signer:
+            await p08_live.test_live_validate_fria_with_key(live_provider, signer)
+
+    assert route.calls.call_count == 1
+    assert route.calls.last.request.headers["Authorization"] == f"Bearer {KEY}"
