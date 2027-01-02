@@ -41,13 +41,13 @@ from unittest.mock import patch
 import httpx
 import pytest
 
+from src.cage_finance import CONSEQUENCE_MAGNITUDES
 from src.gateway.governance.consequence_magnitude import ConsequenceMagnitudes
 from src.gateway.governance.consequence_token import ConsequenceToken
 from src.gateway.governance.consequence_token_service import (
     FINDING_CODE_CONSEQUENCE_TOKEN,
     FINDING_CODE_CONSEQUENCE_TOKEN_MINT_FAILED,
 )
-from src.gateway.governance.contracts import ConsequenceMagnitude
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
 from src.gateway.governance.kms_signer import (
     KMSGovernanceSigner,
@@ -70,7 +70,7 @@ pytestmark = [
 ]
 
 _DEFAULT_LIVE_ENDPOINT = "https://verdict.systems/api/cage"
-_MAGNITUDES = ConsequenceMagnitudes((ConsequenceMagnitude("execute_transfer", ()),))
+_MAGNITUDES = ConsequenceMagnitudes(CONSEQUENCE_MAGNITUDES)
 
 
 def _get_live_config() -> tuple[str, str]:
@@ -169,10 +169,12 @@ async def test_live_validate_fria_fail_closed_without_key() -> None:
         endpoint=endpoint,
         api_key="",
         timeout_seconds=10.0,
+        consequence_magnitudes=_MAGNITUDES,
     )
     payload = {
         "thread_id": "thread-cage-live-test-unkeyed-01",
-        "action": "execute_transfer",
+        "action": "execute_trade",
+        "params": {"amount": 2500.0},
         "action_hash": "a" * 64,
         "agent_id": "agent://test",
         "policy_version": "v1.0",
@@ -197,7 +199,8 @@ async def test_live_validate_fria_with_key(
     )
     payload = {
         "thread_id": f"thread-cage-live-test-keyed-{uuid.uuid4().hex[:12]}",
-        "action": "execute_transfer",
+        "action": "execute_trade",
+        "params": {"amount": 2500.0},
         "action_hash": "a" * 64,
         "agent_id": "agent://test",
         "policy_version": "v1.0",
