@@ -981,7 +981,7 @@ _SIG_MUTANTS: list[tuple[str, str, str, tuple[_SigEdit, ...], _SigProbe]] = [
         "_check_expected_binding",
         (
             (
-                "    if expected_idempotency_key is not None and idempotency_key is not None:\n",
+                "    if expected_idempotency_key is not None:\n",
                 "    if False:\n",
             ),
         ),
@@ -993,7 +993,7 @@ _SIG_MUTANTS: list[tuple[str, str, str, tuple[_SigEdit, ...], _SigProbe]] = [
         "_check_expected_binding",
         (
             (
-                "    if expected_tool_name is not None and tool_name is not None:\n",
+                "    if expected_tool_name is not None:\n",
                 "    if False:\n",
             ),
         ),
@@ -1065,3 +1065,64 @@ def test_sig_mutation_set_covers_sig_m1_to_sig_m5() -> None:
     assert [m[0].split(":")[0] for m in _SIG_MUTANTS] == [
         f"SIG-M{i}" for i in range(1, 6)
     ]
+
+
+@pytest.mark.asyncio
+async def test_expected_binding_rejects_omitted_fields_and_blank_expectations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Omitting tool_name/idempotency_key or passing blank expected_* must fail closed even unsigned."""
+    monkeypatch.setenv("CAGE_ENV", "test")
+
+    base_unsigned = CommitOutcome(
+        CommitStatus.EXECUTED,
+        "FILLED",
+    ).to_wire(include_signature=False)
+
+    # Omitting bound fields when caller expects them must fail in CommitOutcome.from_wire
+    with pytest.raises(CommitOutcomeDecodeError, match="tool_name mismatch"):
+        CommitOutcome.from_wire(
+            base_unsigned,
+            expected_tool_name="execute_trade_action",
+        )
+
+    with pytest.raises(CommitOutcomeDecodeError, match="idempotency_key mismatch"):
+        CommitOutcome.from_wire(
+            base_unsigned,
+            expected_idempotency_key=_KEY_1,
+        )
+
+    # Unsigned verify_commit_outcome_wire must also refuse missing bindings when expected_* set
+    with pytest.raises(CommitOutcomeDecodeError, match="tool_name mismatch"):
+        await verify_commit_outcome_wire(
+            base_unsigned,
+            require_signature=False,
+            expected_tool_name="execute_trade_action",
+        )
+
+    with pytest.raises(CommitOutcomeDecodeError, match="idempotency_key mismatch"):
+        await verify_commit_outcome_wire(
+            base_unsigned,
+            require_signature=False,
+            expected_idempotency_key=_KEY_1,
+        )
+
+    # Blank / whitespace expected_* expectations fail closed
+    for bad in ("", "   "):
+        with pytest.raises(CommitOutcomeDecodeError, match="expected_tool_name"):
+            CommitOutcome.from_wire(
+                {**base_unsigned, "tool_name": "execute_trade_action"},
+                expected_tool_name=bad,
+            )
+        with pytest.raises(CommitOutcomeDecodeError, match="expected_idempotency_key"):
+            CommitOutcome.from_wire(
+                {**base_unsigned, "idempotency_key": _KEY_1},
+                expected_idempotency_key=bad,
+            )
+
+    # Without expected_* requested, un-bound unsigned payloads still decode under opt-out
+    decoded = await verify_commit_outcome_wire(
+        base_unsigned,
+        require_signature=False,
+    )
+    assert decoded.status is CommitStatus.EXECUTED

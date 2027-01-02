@@ -384,7 +384,7 @@ wheels = [
 
 [[package]]
 name = "cage-client"
-version = "0.7.0"
+version = "0.7.1"
 source = { directory = "packages/cage-client" }
 dependencies = [
     { name = "cryptography" },

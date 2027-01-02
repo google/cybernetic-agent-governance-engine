@@ -470,6 +470,24 @@ async def test_submit_evidence_thread_id_mismatch_fails_closed(
     ["", "   ", "\t\n"],
     ids=["empty", "spaces", "whitespace"],
 )
+async def test_submit_evidence_blank_thread_id_fails_closed(
+    provider: Provider08NormativeProvider,
+    blank: str,
+) -> None:
+    with respx.mock(assert_all_called=False) as router:
+        seal = await provider.submit_evidence(blank, "e" * 64)
+    assert router.calls.call_count == 0
+    assert seal.error is not None
+    assert "non-empty" in seal.error
+    assert seal.seal_hash == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "blank",
+    ["", "   ", "\t\n"],
+    ids=["empty", "spaces", "whitespace"],
+)
 async def test_submit_evidence_blank_evidence_hash_fails_closed(
     provider: Provider08NormativeProvider,
     blank: str,

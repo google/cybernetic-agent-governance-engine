@@ -836,3 +836,104 @@ async def test_enforcing_posture_requires_non_cleartext_manifest_extension_and_h
     assert called is False
     assert outcome.error is not None
     assert "HMAC secret is required" in outcome.error
+
+
+@pytest.mark.asyncio
+async def test_verify_release_rejects_empty_prewrapped_request_id_and_preserves_outbound_id_on_error(
+    tmp_path: Path,
+) -> None:
+    """Pre-wrapped empty/blank requestId and spoofed technical error requestId fail closed."""
+    authority_sk = Ed25519PrivateKey.generate()
+    receipt_sk = Ed25519PrivateKey.generate()
+    authority_pub_b64u = _b64url_encode(
+        authority_sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    )
+    manifest_path = tmp_path / "jwks.json"
+    manifest_path.write_bytes(
+        jcs_canonicalize_plan(
+            _build_signed_trust_manifest(
+                authority_sk=authority_sk, receipt_sk=receipt_sk
+            )
+        )
+    )
+
+    transport_called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal transport_called
+        transport_called = True
+        return httpx.Response(
+            503,
+            json={
+                "serviceProtocolVersion": SIDECAR_PROTOCOL_VERSION,
+                "requestId": "",
+                "error": {"code": "SERVICE_UNAVAILABLE", "retryable": True},
+            },
+        )
+
+    adapter = Provider06AgentIntegrityAdapter(
+        endpoint="http://sidecar.local",
+        key_manifest_url=str(manifest_path),
+        authority_keys={"cage-manifest-authority-2026-04": authority_pub_b64u},
+        transport=httpx.MockTransport(handler),
+        hmac_secret=b"test-only-hmac-secret-length-32!!",
+        use_verify_release=True,
+    )
+
+    for bad_req_id in ("", "   ", None, 123):
+        outcome = await adapter.verify_release(
+            {
+                "serviceProtocolVersion": SIDECAR_PROTOCOL_VERSION,
+                "requestId": bad_req_id,
+                "idempotencyKey": "idem-valid",
+                "bundleId": "bundle-valid",
+                "envelope": {"response": {"content": "hello"}},
+            }
+        )
+        assert outcome.admitted is False
+        assert transport_called is False
+        assert outcome.error is not None
+        assert "requestId" in outcome.error
+
+    # Technical error attempting to overwrite requestId with "" preserves outbound req_id
+    outcome_err = await adapter.verify_release(
+        {"response": {"content": "hello"}},
+        request_id="req-outbound-expected",
+    )
+    assert outcome_err.admitted is False
+    assert outcome_err.request_id == "req-outbound-expected"
+    assert outcome_err.error_code == "SERVICE_UNAVAILABLE"
+
+    # Direct _process_verify_release_response refuses blank expected_request_id
+    blank_expected = await adapter._process_verify_release_response(
+        data={
+            "serviceProtocolVersion": SIDECAR_PROTOCOL_VERSION,
+            "requestId": "",
+        },
+        expected_request_id="",
+        envelope={"response": {"content": "hello"}},
+    )
+    assert blank_expected.admitted is False
+    assert blank_expected.error is not None
+    assert "expected_request_id" in blank_expected.error
+
+    transport_called = False
+    for bad_nonce in ("", "   "):
+        bad_nonce_outcome = await adapter.verify_release(
+            {"response": {"content": "hello"}},
+            nonce=bad_nonce,
+        )
+        assert bad_nonce_outcome.admitted is False
+        assert transport_called is False
+        assert bad_nonce_outcome.error is not None
+        assert "nonce" in bad_nonce_outcome.error
+
+    for bad_ts in (True, -1):
+        bad_ts_outcome = await adapter.verify_release(
+            {"response": {"content": "hello"}},
+            timestamp_ms=bad_ts,
+        )
+        assert bad_ts_outcome.admitted is False
+        assert transport_called is False
+        assert bad_ts_outcome.error is not None
+        assert "timestamp_ms" in bad_ts_outcome.error

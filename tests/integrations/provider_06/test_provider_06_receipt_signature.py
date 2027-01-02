@@ -680,3 +680,37 @@ class TestTrustAnchorInvariant:
             assert result.error is not None
             assert "expiresat" in result.error.lower()
             assert not result.seal_hash
+
+
+@pytest.mark.asyncio
+async def test_submit_evidence_and_verify_receipt_reject_blank_hashes_and_threads() -> (
+    None
+):
+    """submit_evidence() and _verify_receipt() fail closed on empty/whitespace thread_id or evidence_hash."""
+    adapter = Provider06AgentIntegrityAdapter(
+        endpoint="http://localhost:8090",
+        key_manifest_url="file:///test/manifest.json",
+    )
+
+    for bad_tid in ("", "   "):
+        res = await adapter.submit_evidence(
+            thread_id=bad_tid,
+            evidence_hash="sha256:valid",
+        )
+        assert res.error is not None
+        assert "thread_id" in res.error
+        assert not res.seal_hash
+
+    for bad_hash in ("", "   "):
+        res = await adapter.submit_evidence(
+            thread_id="thread-valid",
+            evidence_hash=bad_hash,
+        )
+        assert res.error is not None
+        assert "evidence_hash" in res.error
+        assert not res.seal_hash
+
+        receipt = create_test_receipt(envelope_digest="")
+        err = await adapter._verify_receipt(receipt, bad_hash)
+        assert err is not None
+        assert "evidence_hash" in err

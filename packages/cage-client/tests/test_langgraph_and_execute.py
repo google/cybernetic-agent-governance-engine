@@ -1529,3 +1529,67 @@ def test_lazy_langgraph_exports_support_attribute_lookup_and_monkeypatch(
         lambda: {"configurable": {"thread_id": "thread-pep562"}},
     )
     assert lg_mod._thread_id_from_langgraph() == "thread-pep562"
+
+
+def test_commit_outcome_binding_fails_closed_when_fields_omitted_or_blank() -> None:
+    """cage-client rejects unsigned/bound CommitOutcome payloads missing expected tool_name or idempotency_key."""
+    from cage_client.outcomes import verify_commit_outcome_payload
+
+    async def _never_called_resolver(_kid: str) -> Any:
+        raise AssertionError("key resolver should not be called for unsigned payload")
+
+    unsigned_unbound = {
+        "schema": COMMIT_OUTCOME_SCHEMA,
+        "status": "EXECUTED",
+        "message": "FILLED",
+        "redemption_refusal": None,
+        "deferred_id": None,
+        "approval_retained": False,
+    }
+
+    with pytest.raises(CommitOutcomeDecodeError, match="tool_name mismatch"):
+        CommitOutcome.from_wire(
+            unsigned_unbound,
+            expected_tool_name="execute_trade_action",
+        )
+
+    with pytest.raises(CommitOutcomeDecodeError, match="idempotency_key mismatch"):
+        CommitOutcome.from_wire(
+            unsigned_unbound,
+            expected_idempotency_key=_KEY_1,
+        )
+
+    async def _run() -> None:
+        with pytest.raises(CommitOutcomeDecodeError, match="tool_name mismatch"):
+            await verify_commit_outcome_payload(
+                unsigned_unbound,
+                resolve_key=_never_called_resolver,
+                require_signature=False,
+                expected_tool_name="execute_trade_action",
+            )
+        with pytest.raises(CommitOutcomeDecodeError, match="idempotency_key mismatch"):
+            await verify_commit_outcome_payload(
+                unsigned_unbound,
+                resolve_key=_never_called_resolver,
+                require_signature=False,
+                expected_idempotency_key=_KEY_1,
+            )
+        for bad in ("", "   "):
+            with pytest.raises(CommitOutcomeDecodeError, match="expected_tool_name"):
+                await verify_commit_outcome_payload(
+                    {**unsigned_unbound, "tool_name": "execute_trade_action"},
+                    resolve_key=_never_called_resolver,
+                    require_signature=False,
+                    expected_tool_name=bad,
+                )
+            with pytest.raises(
+                CommitOutcomeDecodeError, match="expected_idempotency_key"
+            ):
+                await verify_commit_outcome_payload(
+                    {**unsigned_unbound, "idempotency_key": _KEY_1},
+                    resolve_key=_never_called_resolver,
+                    require_signature=False,
+                    expected_idempotency_key=bad,
+                )
+
+    asyncio.run(_run())
