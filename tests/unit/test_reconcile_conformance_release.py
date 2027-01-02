@@ -423,3 +423,48 @@ def test_conformance_workflows_follow_security_and_step_gating_invariants() -> N
         "packages/cage-conformance/Dockerfile" in str(step.get("run", ""))
         for step in smoke_job["steps"]
     )
+
+
+def test_conformance_watch_paths_derived_from_check_conformance_sync(
+    tmp_path: Path,
+) -> None:
+    """CONFORMANCE_WATCH_PATHS tracks check_conformance_sync.SYNC_PAIRS automatically."""
+    from scripts import check_conformance_sync as sync
+
+    assert rec.CONFORMANCE_WATCH_PATHS == rec.derive_conformance_watch_paths(
+        sync.SYNC_PAIRS
+    )
+    assert set(src for src, _ in sync.SYNC_PAIRS) < set(rec.CONFORMANCE_WATCH_PATHS)
+    assert "packages/cage-conformance/" in rec.CONFORMANCE_WATCH_PATHS
+    assert "proof/" not in rec.CONFORMANCE_WATCH_PATHS
+
+    extended = rec.derive_conformance_watch_paths(
+        [
+            *sync.SYNC_PAIRS,
+            (
+                "proof/fourth_module.py",
+                "packages/cage-conformance/src/cage_conformance/fourth_module.py",
+            ),
+        ]
+    )
+    assert "proof/fourth_module.py" in extended
+
+    # An unreplicated TLA+ edit under proof/ does not trigger conformance release drift,
+    # whereas editing a replicated module in SYNC_PAIRS does.
+    repo = _tagged_release_repo(tmp_path)
+    (repo / "proof" / "ControlLoop.tla").write_text(
+        "---- MODULE ControlLoop ----\n", encoding="utf-8"
+    )
+    _git(repo, "add", "proof/ControlLoop.tla")
+    _git(repo, "commit", "-q", "-m", "docs(proof): update TLA+ spec only")
+    tla_only_findings, tla_report = _reconcile_local(repo)
+    assert tla_only_findings == []
+    assert tla_report["behind_commit_count"] == 0
+
+    (repo / "proof" / "model.py").write_text("X = 99\n", encoding="utf-8")
+    _git(
+        repo, "commit", "-q", "-am", "fix(proof): update replicated conformance module"
+    )
+    replicated_findings, replicated_report = _reconcile_local(repo)
+    assert [f.code for f in replicated_findings] == ["STALE_CONFORMANCE_RELEASE"]
+    assert replicated_report["material_changed_paths"] == ["proof/model.py"]

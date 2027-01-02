@@ -61,11 +61,16 @@ lazy-loaded by the factory to enforce supply-chain separation.
 from __future__ import annotations
 
 import asyncio
+import atexit
 import hashlib
+import hmac
 import json
 import logging
 import os
+import shutil
+import stat
 import tempfile
+import threading
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
@@ -76,7 +81,12 @@ from cage_jurisdiction_spi.normative import (
     register_normative_provider_hooks,
 )
 
-from src.gateway.governance.env_posture import resolve_deployment_region
+from src.gateway.governance.env_posture import (
+    is_enforcing,
+    resolve_deployment_region,
+    resolve_posture,
+    supported_regions,
+)
 from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
 from src.gateway.governance.jurisdiction.catalog import (
     JurisdictionCatalogError,
@@ -118,16 +128,118 @@ _REPO_ROOT: Path = Path(__file__).resolve().parents[3]
 _DEFAULT_COMPLIANCE_DIR: Path = _REPO_ROOT / "config" / "compliance"
 _COMPLIANCE_DIR: Path = _DEFAULT_COMPLIANCE_DIR
 NORMATIVE_CACHE_DIR_ENV_VAR = "CAGE_NORMATIVE_CACHE_DIR"
+_CACHE_IO_LOCK = threading.RLock()
+_PROCESS_FALLBACK_CACHE_DIR: Path | None = None
+_FALLBACK_CLEANUP_REGISTERED = False
+_HEX_DIGITS = frozenset("0123456789abcdef")
+
+
+def _cleanup_fallback_cache_dir() -> None:
+    """Remove per-process private fallback cache dir created when env is unset."""
+    global _PROCESS_FALLBACK_CACHE_DIR
+    cache_dir = _PROCESS_FALLBACK_CACHE_DIR
+    _PROCESS_FALLBACK_CACHE_DIR = None
+    if cache_dir is not None:
+        shutil.rmtree(cache_dir, ignore_errors=True)
+
+
+def is_non_static_normative_provider_active() -> bool:
+    """True when ``CAGE_NORMATIVE_PROVIDER`` selects a non-static provider."""
+    raw = os.environ.get("CAGE_NORMATIVE_PROVIDER", "static")
+    return canonicalize_normative_provider_name(raw) != "static"
+
+
+def _validate_cache_region(region: str) -> str:
+    """Validate and normalize region before building cached baseline filenames."""
+    normalized = region.strip().upper()
+    if (
+        not normalized
+        or any(bad in normalized for bad in ("/", "\\", ".."))
+        or normalized not in supported_regions()
+    ):
+        raise PolicyIntegrityError(
+            f"Refusing normative cache access for unsupported region {region!r}"
+        )
+    return normalized
+
+
+def _validate_cache_dir(cache_dir: Path, *, create: bool = False) -> Path:
+    """Ensure normative cache directory exists cleanly without symlinks or world write."""
+    if cache_dir.is_symlink():
+        raise PolicyIntegrityError(
+            f"Refusing symlinked normative cache directory: {cache_dir}"
+        )
+    if create:
+        cache_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if cache_dir.is_symlink():
+            raise PolicyIntegrityError(
+                f"Refusing symlinked normative cache directory: {cache_dir}"
+            )
+    st = cache_dir.stat()
+    if not stat.S_ISDIR(st.st_mode):
+        raise PolicyIntegrityError(
+            f"Normative cache path is not a directory: {cache_dir}"
+        )
+    if create and st.st_uid == os.geteuid() and (st.st_mode & 0o077) != 0:
+        # Owner-only rwx directory permission (0o700) strictly tighter than 0o644 for groups/others.
+        os.chmod(  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
+            cache_dir, stat.S_IRWXU
+        )
+        st = cache_dir.stat()
+    if (st.st_mode & stat.S_IWOTH) != 0:
+        raise PolicyIntegrityError(
+            f"Refusing world-writable normative cache directory: {cache_dir}"
+        )
+    return cache_dir
+
+
+def _atomic_write_private(target: Path, data: bytes) -> None:
+    """Atomically write ``data`` to ``target`` with ``0o600`` permissions."""
+    if target.is_symlink():
+        raise PolicyIntegrityError(
+            f"Refusing to write normative cache through symlink: {target}"
+        )
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            os.fchmod(fh.fileno(), 0o600)
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, target)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
 
 
 def _normative_cache_dir() -> Path:
-    """Return the writable cache directory for provider-fetched baselines."""
+    """Return the writable private cache directory for provider-fetched baselines."""
+    global _PROCESS_FALLBACK_CACHE_DIR, _FALLBACK_CLEANUP_REGISTERED
     if _COMPLIANCE_DIR != _DEFAULT_COMPLIANCE_DIR:
         return Path(_COMPLIANCE_DIR)
     configured = os.environ.get(NORMATIVE_CACHE_DIR_ENV_VAR, "").strip()
     if configured:
         return Path(configured)
-    return Path(tempfile.gettempdir()) / "cage-normative-cache"
+    with _CACHE_IO_LOCK:
+        if (
+            _PROCESS_FALLBACK_CACHE_DIR is None
+            or not _PROCESS_FALLBACK_CACHE_DIR.exists()
+        ):
+            _PROCESS_FALLBACK_CACHE_DIR = Path(
+                tempfile.mkdtemp(prefix="cage-normative-cache-")
+            )
+            if not _FALLBACK_CLEANUP_REGISTERED:
+                atexit.register(_cleanup_fallback_cache_dir)
+                _FALLBACK_CLEANUP_REGISTERED = True
+        return _PROCESS_FALLBACK_CACHE_DIR
 
 
 def _baseline_read_path(region: str) -> Path:
@@ -339,31 +451,40 @@ class PolicyIntegrityError(RuntimeError):
     """
 
 
-def _verify_policy_integrity(policy_path: Path, raw_bytes: bytes) -> None:
+def _verify_policy_integrity(
+    policy_path: Path, raw_bytes: bytes, *, require_digest: bool = False
+) -> None:
     """Verify SHA-256 digest of *raw_bytes* against a companion digest file.
 
     The companion file is expected at ``{policy_path}.sha256`` and must contain
     the lowercase hex digest of the policy file (same format as ``sha256sum``).
 
     If the companion file is absent, a warning is logged and the load proceeds
-    (dev/CI tolerance — digest files are optional in non-production environments).
-    If the companion file is present but the digest mismatches, ``PolicyIntegrityError``
-    is raised and the policy is NOT loaded.
+    in non-enforcing posture unless ``require_digest=True`` (always required for
+    mutable runtime cache files in ``CAGE_NORMATIVE_CACHE_DIR``).
+    If the companion file is present and malformed or mismatches, or if either
+    file is a symlink, ``PolicyIntegrityError`` is raised fail-closed.
 
     Args:
         policy_path: Filesystem path to the policy file (used to locate companion).
-        raw_bytes:   Raw bytes of the policy file already read from disk.
+        raw_bytes: Raw bytes of the policy file already read from disk.
+        require_digest: When True, fail closed even in non-enforcing posture if
+            the companion ``.sha256`` file is absent.
 
     Raises:
-        PolicyIntegrityError: If the digest file exists and the digest mismatches.
+        PolicyIntegrityError: If integrity verification fails.
     """
+    if policy_path.is_symlink():
+        raise PolicyIntegrityError(f"Refusing symlinked policy file: {policy_path}")
     digest_path = policy_path.with_suffix(policy_path.suffix + ".sha256")
+    if digest_path.is_symlink():
+        raise PolicyIntegrityError(
+            f"Refusing symlinked integrity digest file: {digest_path}"
+        )
     if not digest_path.exists():
-        from src.gateway.governance.env_posture import is_enforcing, resolve_posture
-
-        if is_enforcing(resolve_posture()):
+        if require_digest or is_enforcing(resolve_posture()):
             raise PolicyIntegrityError(
-                f"Missing integrity digest file {digest_path.name} for {policy_path.name} in enforcing posture"
+                f"Missing integrity digest file {digest_path.name} for {policy_path.name}"
             )
         logger.warning(
             "normative_provider: no integrity digest found for %s — "
@@ -372,9 +493,18 @@ def _verify_policy_integrity(policy_path: Path, raw_bytes: bytes) -> None:
         )
         return
 
-    expected_hex = digest_path.read_text().strip().split()[0].lower()
+    tokens = digest_path.read_text(encoding="utf-8").strip().split()
+    if not tokens:
+        raise PolicyIntegrityError(
+            f"Empty integrity digest file {digest_path.name} for {policy_path.name}"
+        )
+    expected_hex = tokens[0].lower()
+    if len(expected_hex) != 64 or not all(ch in _HEX_DIGITS for ch in expected_hex):
+        raise PolicyIntegrityError(
+            f"Malformed SHA-256 digest in {digest_path.name} for {policy_path.name}"
+        )
     actual_hex = hashlib.sha256(raw_bytes).hexdigest()
-    if actual_hex != expected_hex:
+    if not hmac.compare_digest(actual_hex, expected_hex):
         raise PolicyIntegrityError(
             f"SHA-256 mismatch for {policy_path.name}: "
             f"expected={expected_hex[:16]}… actual={actual_hex[:16]}… — "
@@ -385,6 +515,48 @@ def _verify_policy_integrity(policy_path: Path, raw_bytes: bytes) -> None:
         policy_path.name,
         actual_hex[:16],
     )
+
+
+def read_verified_cached_baseline(
+    region: str, *, require_digest: bool = True
+) -> tuple[dict[str, Any], Path] | None:
+    """Read and verify the cached baseline for ``region`` if present.
+
+    Returns ``(parsed_profile_dict, cache_path)`` when a verified cached file
+    exists, or ``None`` when no cached file is present on disk. Raises
+    ``PolicyIntegrityError`` fail-closed on symlinks, world-writable cache
+    directories, missing required digests, digest mismatches, or non-object JSON.
+    """
+    normalized_region = _validate_cache_region(region)
+    with _CACHE_IO_LOCK:
+        cache_dir = _normative_cache_dir()
+        if cache_dir.is_symlink():
+            raise PolicyIntegrityError(
+                f"Refusing symlinked normative cache directory: {cache_dir}"
+            )
+        if not cache_dir.exists():
+            return None
+        _validate_cache_dir(cache_dir, create=False)
+        cache_path = cache_dir / f"{normalized_region}_BASELINE.json"
+        if cache_path.is_symlink():
+            raise PolicyIntegrityError(
+                f"Refusing symlinked cached baseline file: {cache_path}"
+            )
+        if not cache_path.exists():
+            return None
+        raw_bytes = cache_path.read_bytes()
+        _verify_policy_integrity(cache_path, raw_bytes, require_digest=require_digest)
+        try:
+            parsed = json.loads(raw_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise PolicyIntegrityError(
+                f"Corrupted cached baseline JSON at {cache_path}: {exc}"
+            ) from exc
+        if not isinstance(parsed, dict) or not parsed:
+            raise PolicyIntegrityError(
+                f"Cached baseline at {cache_path} must be a non-empty JSON object"
+            )
+        return parsed, cache_path
 
 
 # ---------------------------------------------------------------------------
@@ -658,28 +830,49 @@ class NormativeProviderDaemon:
                 self._last_hash[:12],
             )
         else:
-            # Level 2/3: Fall back to writable cache, then read-only bundled baseline.
-            cache_path = _normative_cache_dir() / f"{self._region}_BASELINE.json"
-            fallback_path = cache_path
-            if (
-                not fallback_path.exists()
-                and _COMPLIANCE_DIR == _DEFAULT_COMPLIANCE_DIR
-            ):
+            # Level 2/3: Fall back to verified writable cache, then read-only bundled baseline.
+            cache_dir = _normative_cache_dir()
+            cache_path = cache_dir / f"{self._region}_BASELINE.json"
+            if cache_path.exists() or cache_path.is_symlink():
+                require_cache_digest = (
+                    _COMPLIANCE_DIR == _DEFAULT_COMPLIANCE_DIR
+                    or is_enforcing(resolve_posture())
+                )
+                verified_cache = read_verified_cached_baseline(
+                    self._region, require_digest=require_cache_digest
+                )
+                if verified_cache is not None:
+                    cached, loaded_path = verified_cache
+                    logger.warning(
+                        "[NormativeDaemon] Using verified cached local profile: %s",
+                        loaded_path,
+                    )
+                    self._last_hash = hashlib.sha256(
+                        jcs_canonicalize_plan(cached)
+                    ).hexdigest()
+                    if (
+                        _COMPLIANCE_DIR == _DEFAULT_COMPLIANCE_DIR
+                        or is_non_static_normative_provider_active()
+                    ):
+                        self._reconfigure_registry()
+                    return
+
+            if _COMPLIANCE_DIR == _DEFAULT_COMPLIANCE_DIR:
                 try:
                     fallback_path = _baseline_read_path(self._region)
                 except JurisdictionCatalogError:
                     fallback_path = cache_path
+            else:
+                fallback_path = cache_path
 
             if fallback_path.exists():
                 logger.warning(
-                    "[NormativeDaemon] Using cached local profile: %s",
+                    "[NormativeDaemon] Using local bundled profile fallback: %s",
                     fallback_path,
                 )
-                # Load hash for change detection
-                # BREAKING CHANGE (Phase 2 §5.3): Profile hash computation
-                # migrated to RFC 8785 JCS to match NormativeBaseline.profile_hash property.
-                with open(fallback_path) as fh:
-                    cached = json.load(fh)
+                raw_bytes = fallback_path.read_bytes()
+                _verify_policy_integrity(fallback_path, raw_bytes)
+                cached = json.loads(raw_bytes.decode("utf-8"))
                 self._last_hash = hashlib.sha256(
                     jcs_canonicalize_plan(cached)
                 ).hexdigest()
@@ -746,32 +939,46 @@ class NormativeProviderDaemon:
             self._last_hash = new_hash
 
     def _write_profile(self, baseline: NormativeBaseline) -> None:
-        """Write the fetched profile to the writable normative cache directory."""
-        cache_dir = _normative_cache_dir()
-        output_path = cache_dir / f"{baseline.region}_BASELINE.json"
+        """Atomically write fetched baseline and SHA-256 digest with ``0o700``/``0o600`` perms."""
+        region = _validate_cache_region(baseline.region)
+        payload_bytes = (
+            json.dumps(baseline.profile, indent=2, sort_keys=True) + "\n"
+        ).encode("utf-8")
+        digest_hex = hashlib.sha256(payload_bytes).hexdigest()
         try:
-            cache_dir.mkdir(parents=True, exist_ok=True)
-            with open(output_path, "w") as fh:
-                # Human-readable file write (not hashed), indent for readability
-                json.dump(baseline.profile, fh, indent=2, sort_keys=True)
+            with _CACHE_IO_LOCK:
+                cache_dir = _validate_cache_dir(_normative_cache_dir(), create=True)
+                output_path = cache_dir / f"{region}_BASELINE.json"
+                digest_path = output_path.with_suffix(output_path.suffix + ".sha256")
+                _atomic_write_private(output_path, payload_bytes)
+                _atomic_write_private(
+                    digest_path, f"{digest_hex}  {output_path.name}\n".encode()
+                )
             logger.info("[NormativeDaemon] Profile written to %s", output_path)
+        except PolicyIntegrityError:
+            raise
         except Exception as exc:
             logger.error(
                 "[NormativeDaemon] Failed to write profile to %s: %s",
-                output_path,
+                _normative_cache_dir() / f"{region}_BASELINE.json",
                 exc,
             )
 
     def _reconfigure_registry(self) -> None:
         """Trigger ControlRegistry reconfiguration."""
+        allow_cache = (
+            not is_stub_provider(self._provider) and self._provider_name != "static"
+        )
         try:
             from src.gateway.governance.constants import ControlRegistry
 
-            ControlRegistry.reconfigure(self._region)
+            ControlRegistry.reconfigure(self._region, allow_normative_cache=allow_cache)
             logger.info(
                 "✅ [NormativeDaemon] ControlRegistry reconfigured for region=%s",
                 self._region,
             )
+        except PolicyIntegrityError:
+            raise
         except Exception as exc:
             logger.error(
                 "[NormativeDaemon] ControlRegistry reconfigure failed: %s", exc

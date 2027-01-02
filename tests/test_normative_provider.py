@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import stat
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -461,3 +462,217 @@ async def test_daemon_boot_fetch_cached_hash_uses_jcs():
                 jcs_canonicalize_plan(test_profile)
             ).hexdigest()
             assert daemon._last_hash == expected_hash
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+@pytest.mark.local
+async def test_boot_fetch_updates_real_control_registry_fria_and_hitl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """POAM-2026-334: boot_fetch() writes 0o700/0o600 verified cache read by _load_registry()."""
+    import stat
+
+    from cage_jurisdiction_eu_ecb import registry_assessment_lookup
+
+    from src.gateway.governance import constants as const_mod
+    from src.gateway.governance.constants import (
+        ControlRegistry,
+        GovernanceControl,
+    )
+
+    cache_dir = tmp_path / "normative-cache"
+    monkeypatch.setenv("CAGE_NORMATIVE_CACHE_DIR", str(cache_dir))
+    monkeypatch.setenv("CAGE_NORMATIVE_PROVIDER", "provider_08")
+    monkeypatch.setenv("CAGE_DEPLOYMENT_REGION", "EU_ECB")
+
+    updated_assessed_at = "2027-01-01T12:00:00+00:00"
+    updated_citation = "EU AI Act Art. 14 & Art. 27 (Refreshed Provider Policy)"
+    updated_profile = {
+        "CTRL_FRIA_006": {
+            "assessments": {
+                "execute_trade": {
+                    "assessed_at": updated_assessed_at,
+                    "assessment_id": "fria-live-2027-01",
+                }
+            }
+        },
+        "_hitl": {
+            "citation": updated_citation,
+            "sla_hours": 2.5,
+        },
+    }
+
+    provider = AsyncMock()
+    provider.fetch_baseline = AsyncMock(
+        return_value=NormativeBaseline(region="EU_ECB", profile=updated_profile)
+    )
+    daemon = NormativeProviderDaemon(
+        provider=provider,
+        region="EU_ECB",
+        provider_name="provider_08",
+    )
+
+    ControlRegistry.reset_for_testing()
+    try:
+        await daemon.boot_fetch()
+
+        cache_file = cache_dir / "EU_ECB_BASELINE.json"
+        digest_file = cache_dir / "EU_ECB_BASELINE.json.sha256"
+        assert cache_file.exists()
+        assert digest_file.exists()
+        assert stat.S_IMODE(cache_dir.stat().st_mode) == 0o700
+        assert stat.S_IMODE(cache_file.stat().st_mode) == 0o600
+        assert stat.S_IMODE(digest_file.stat().st_mode) == 0o600
+
+        # Immediate registry mapping reflects cached CTRL_FRIA_006.assessments.
+        reg = ControlRegistry()
+        fria_meta = reg.get_mapping(GovernanceControl.FRIA_ASSESSMENT)
+        assert (
+            fria_meta["assessments"]["execute_trade"]["assessed_at"]
+            == updated_assessed_at
+        )
+        # Bundled baseline controls and non-overridden fields stay intact.
+        assert "internal_id" in fria_meta
+        assert (
+            reg.get_mapping(GovernanceControl.AGENT_CONFIDENCE_THRESHOLD)["internal_id"]
+            == "THR-CONF-001"
+        )
+        artefact = registry_assessment_lookup("execute_trade")
+        assert artefact is not None
+        assert artefact["assessed_at"] == updated_assessed_at
+
+        # _hitl lookup tables refresh cleanly too.
+        assert const_mod.HITL_CITATIONS["EU_ECB"] == updated_citation
+        assert const_mod.HITL_SLA_HOURS["EU_ECB"] == 2.5
+
+        # Drop singleton instance (as register_overlay_dir does in hybrid_server lifespan)
+        # and reload directly via _load_registry() without reconfigure().
+        ControlRegistry._drop_loaded_instance()
+        reloaded = ControlRegistry()
+        assert (
+            reloaded.get_mapping(GovernanceControl.FRIA_ASSESSMENT)["assessments"][
+                "execute_trade"
+            ]["assessed_at"]
+            == updated_assessed_at
+        )
+
+        # Direct call to _load_hitl_constants_from_baselines preserves cached _hitl.
+        const_mod.HITL_CITATIONS.clear()
+        const_mod._load_hitl_constants_from_baselines()
+        assert const_mod.HITL_CITATIONS["EU_ECB"] == updated_citation
+    finally:
+        monkeypatch.delenv("CAGE_NORMATIVE_PROVIDER", raising=False)
+        monkeypatch.delenv("CAGE_NORMATIVE_CACHE_DIR", raising=False)
+        monkeypatch.delenv("CAGE_DEPLOYMENT_REGION", raising=False)
+        ControlRegistry.reset_for_testing()
+        const_mod._load_hitl_constants_from_baselines()
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+@pytest.mark.local
+async def test_level2_cache_fallback_loads_verified_cache_and_rejects_tamper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Level 2 fallback loads .sha256-verified cache and fails closed on tamper/missing digest/world-writable dir."""
+    from src.gateway.governance import constants as const_mod
+    from src.gateway.governance.constants import ControlRegistry, GovernanceControl
+    from src.gateway.governance.normative_provider import (
+        PolicyIntegrityError,
+        _normative_cache_dir,
+    )
+
+    cache_dir = tmp_path / "cache"
+    monkeypatch.setenv("CAGE_NORMATIVE_CACHE_DIR", str(cache_dir))
+    monkeypatch.setenv("CAGE_NORMATIVE_PROVIDER", "provider_08")
+    monkeypatch.setenv("CAGE_DEPLOYMENT_REGION", "EU_ECB")
+
+    ControlRegistry.reset_for_testing()
+    try:
+        # Step 1: Seed cache via boot_fetch.
+        live_provider = AsyncMock()
+        live_provider.fetch_baseline = AsyncMock(
+            return_value=NormativeBaseline(
+                region="EU_ECB",
+                profile={
+                    "CTRL_FRIA_006": {
+                        "assessments": {
+                            "execute_trade": {"assessed_at": "2027-01-01T00:00:00Z"}
+                        }
+                    }
+                },
+            )
+        )
+        await NormativeProviderDaemon(
+            provider=live_provider, region="EU_ECB", provider_name="provider_08"
+        ).boot_fetch()
+
+        # Step 2: Simulate container restart where provider is unreachable -> Level 2 cache fallback.
+        ControlRegistry.reset_for_testing()
+        offline_provider = AsyncMock()
+        offline_provider.fetch_baseline = AsyncMock(
+            return_value=NormativeBaseline(region="EU_ECB", profile={}, error="offline")
+        )
+        await NormativeProviderDaemon(
+            provider=offline_provider, region="EU_ECB", provider_name="provider_08"
+        ).boot_fetch()
+        assert (
+            ControlRegistry().get_mapping(GovernanceControl.FRIA_ASSESSMENT)[
+                "assessments"
+            ]["execute_trade"]["assessed_at"]
+            == "2027-01-01T00:00:00Z"
+        )
+
+        # Step 3: Tampered cache JSON fails closed in both boot_fetch and _load_registry.
+        cache_file = cache_dir / "EU_ECB_BASELINE.json"
+        cache_file.write_text(
+            json.dumps({"CTRL_FRIA_006": {"assessments": {}}}), encoding="utf-8"
+        )
+        ControlRegistry.reset_for_testing()
+        with pytest.raises(PolicyIntegrityError, match="SHA-256 mismatch"):
+            ControlRegistry()
+        with pytest.raises(PolicyIntegrityError, match="SHA-256 mismatch"):
+            await NormativeProviderDaemon(
+                provider=offline_provider, region="EU_ECB", provider_name="provider_08"
+            ).boot_fetch()
+
+        # Step 4: Missing .sha256 in CAGE_NORMATIVE_CACHE_DIR fails closed even in dev/test posture.
+        (cache_dir / "EU_ECB_BASELINE.json.sha256").unlink()
+        with pytest.raises(PolicyIntegrityError, match="Missing integrity digest"):
+            ControlRegistry()
+
+        # Step 4b: Symlinked cache file or world-writable dir fails closed.
+        link_target = tmp_path / "external.json"
+        link_target.write_text("{}", encoding="utf-8")
+        cache_file.unlink()
+        cache_file.symlink_to(link_target)
+        with pytest.raises(PolicyIntegrityError, match="symlinked"):
+            ControlRegistry()
+        cache_file.unlink()
+        cache_dir.chmod(0o777)
+        try:
+            real_cache = cache_dir / "EU_ECB_BASELINE.json"
+            real_cache.write_text("{}", encoding="utf-8")
+            with pytest.raises(PolicyIntegrityError, match="world-writable"):
+                ControlRegistry()
+        finally:
+            cache_dir.chmod(0o700)
+
+        # Step 4c: static provider ignores CAGE_NORMATIVE_CACHE_DIR and uses bundled baseline.
+        monkeypatch.setenv("CAGE_NORMATIVE_PROVIDER", "static")
+        assert "assessments" not in ControlRegistry().get_mapping(
+            GovernanceControl.FRIA_ASSESSMENT
+        )
+
+        # Step 5: Fallback cache dir without CAGE_NORMATIVE_CACHE_DIR uses private mkdtemp, never fixed /tmp/cage-normative-cache.
+        monkeypatch.delenv("CAGE_NORMATIVE_CACHE_DIR", raising=False)
+        fallback = _normative_cache_dir()
+        assert fallback.name != "cage-normative-cache"
+        assert stat.S_IMODE(fallback.stat().st_mode) == 0o700
+    finally:
+        monkeypatch.delenv("CAGE_NORMATIVE_PROVIDER", raising=False)
+        monkeypatch.delenv("CAGE_NORMATIVE_CACHE_DIR", raising=False)
+        monkeypatch.delenv("CAGE_DEPLOYMENT_REGION", raising=False)
+        ControlRegistry.reset_for_testing()
+        const_mod._load_hitl_constants_from_baselines()

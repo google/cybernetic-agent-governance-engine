@@ -87,6 +87,8 @@ MIN_ENVELOPE_CONSUMER_FILES = 2
 MIN_VERIFIED_KEY_READS = 40
 MIN_VERIFIED_REGO_INPUT_READS = 12
 MIN_VERIFIED_TEST_FIXTURE_RESPONSES = 100
+MIN_VERIFIED_CACHE_ARTIFACTS = 3
+MIN_VERIFIED_COLANG_RAILS = 4
 
 EVENT_TYPE_RE = re.compile(r"^[A-Z][A-Z0-9_]{2,}$")
 
@@ -139,6 +141,7 @@ class ModuleIndex:
     rel_path: str
     module_name: str
     tree: ast.Module
+    source: str = ""
     str_consts: dict[str, str] = field(default_factory=dict)
     str_sets: dict[str, set[str]] = field(default_factory=dict)
     dict_const_keys: dict[str, set[str]] = field(default_factory=dict)
@@ -240,7 +243,11 @@ def _build_module_index(
             rel_path = path.relative_to(repo_root).as_posix()
             mod_name = _module_name_for_path(repo_root, path)
             idx = ModuleIndex(
-                path=path, rel_path=rel_path, module_name=mod_name, tree=tree
+                path=path,
+                rel_path=rel_path,
+                module_name=mod_name,
+                tree=tree,
+                source=source,
             )
             # Record top-level imports first, then function-scoped lazy imports
             for stmt in tree.body:
@@ -2530,6 +2537,826 @@ def _collect_domain_opa_input_keys(
     return keys
 
 
+_CACHE_DIR_ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]*_CACHE_DIR$")
+_GENERATED_ARTIFACT_PATH_RE = re.compile(
+    r"(?:[A-Za-z0-9_.-]+/)*generated_[A-Za-z0-9_]+\.(?:yaml|yml|json|co)$"
+)
+_GENERATED_ARTIFACT_ANY_RE = re.compile(
+    r"((?:[A-Za-z0-9_.-]+/)*generated_[A-Za-z0-9_]+\.(?:yaml|yml|json|co))"
+)
+
+DESIGN_TIME_GENERATED_ARTIFACTS: dict[str, dict[str, str]] = {
+    "config/sandbox/generated_sandbox_policy.yaml": {
+        "freshness_script": "scripts/check_stpa_freshness.py",
+        "oscal_emitter": "src/gateway/governance/oscal_ssp_exporter.py",
+        "required_notice": "design-time reference, not read at runtime",
+    }
+}
+
+
+@dataclass(frozen=True)
+class _UnwiredColangSpec:
+    """Explicit classification for a Colang rail outside ``config/rails/``."""
+
+    poam: str
+    required_notices: tuple[str, ...]
+    pinning_test: str
+
+
+INTENTIONAL_UNWIRED_COLANG_RAILS: dict[str, _UnwiredColangSpec] = {
+    "src/integrations/nemo/colang/cbrn_rails.co": _UnwiredColangSpec(
+        poam="POAM-2026-025",
+        required_notices=(
+            "no loader in src/ references this file",
+            "not deployed in any region",
+            "POAM-2026-025",
+        ),
+        pinning_test="tests/test_nemo_cbrn_rails.py",
+    )
+}
+
+
+def _extract_div_path_parts(node: ast.AST) -> list[str] | None:
+    """Flatten ``base / "a" / "b"`` path joins ending in string literals."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        right = (
+            node.right.value
+            if isinstance(node.right, ast.Constant)
+            and isinstance(node.right.value, str)
+            else None
+        )
+        if right is None:
+            return None
+        left_parts = _extract_div_path_parts(node.left)
+        if left_parts is not None:
+            return [*left_parts, right]
+        return [right]
+    return None
+
+
+def _rel_generated_path_from_expr(node: ast.AST) -> str | None:
+    """Return relative ``.../generated_*.<ext>`` path if ``node`` constructs one."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        val = node.value.strip().lstrip("./")
+        if _GENERATED_ARTIFACT_PATH_RE.fullmatch(val):
+            return val
+        return None
+    parts = _extract_div_path_parts(node)
+    if not parts:
+        return None
+    joined = "/".join(p.strip("/") for p in parts if p.strip("/"))
+    if _GENERATED_ARTIFACT_PATH_RE.fullmatch(joined):
+        return joined
+    match = _GENERATED_ARTIFACT_ANY_RE.search(joined)
+    if match:
+        return match.group(1)
+    return None
+
+
+def _fn_calls_write_ops(
+    fn: ast.FunctionDef | ast.AsyncFunctionDef,
+    write_helpers: set[str],
+) -> bool:
+    """True when ``fn`` performs file writes or calls a write helper in the module."""
+    write_attrs = frozenset(
+        {"write_text", "write_bytes", "dump", "safe_dump", "replace"}
+    )
+    write_names = frozenset({"NamedTemporaryFile", "mkdtemp"})
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Attribute):
+                if node.func.attr in write_attrs:
+                    return True
+                if (
+                    node.func.attr in {"replace", "copy", "copy2"}
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id in {"os", "shutil"}
+                ):
+                    return True
+            elif isinstance(node.func, ast.Name):
+                if node.func.id in write_names or node.func.id in write_helpers:
+                    return True
+                if node.func.id == "open":
+                    mode_node = (
+                        node.args[1]
+                        if len(node.args) >= 2
+                        else next(
+                            (kw.value for kw in node.keywords if kw.arg == "mode"),
+                            None,
+                        )
+                    )
+                    if (
+                        isinstance(mode_node, ast.Constant)
+                        and isinstance(mode_node.value, str)
+                        and any(ch in mode_node.value for ch in ("w", "a", "x", "+"))
+                    ):
+                        return True
+    return False
+
+
+def _fn_calls_read_ops(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """True when ``fn`` performs file reads or deserializes file contents."""
+    read_attrs = frozenset({"read_text", "read_bytes", "load", "safe_load"})
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Attribute) and node.func.attr in read_attrs:
+                return True
+            if isinstance(node.func, ast.Name) and node.func.id == "open":
+                mode_node = (
+                    node.args[1]
+                    if len(node.args) >= 2
+                    else next(
+                        (kw.value for kw in node.keywords if kw.arg == "mode"),
+                        None,
+                    )
+                )
+                if mode_node is None or (
+                    isinstance(mode_node, ast.Constant)
+                    and isinstance(mode_node.value, str)
+                    and not any(ch in mode_node.value for ch in ("w", "a", "x"))
+                ):
+                    return True
+    return False
+
+
+def _resolve_cache_env_arg(node: ast.AST, mod: ModuleIndex) -> str | None:
+    """Extract env var matching ``*_CACHE_DIR`` from a string literal or const name."""
+    raw: str | None = None
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        raw = node.value
+    elif isinstance(node, ast.Name):
+        raw = mod.str_consts.get(node.id)
+    if raw and _CACHE_DIR_ENV_RE.fullmatch(raw):
+        return raw
+    return None
+
+
+def _env_var_reads_in_subtree(tree: ast.AST, mod: ModuleIndex) -> set[str]:
+    """Find every ``*_CACHE_DIR`` env var queried via os.environ/os.getenv inside ``tree``."""
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in {"get", "getenv"}
+            and node.args
+        ):
+            is_env_lookup = (
+                isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "os"
+                and node.func.attr == "getenv"
+            ) or (
+                isinstance(node.func.value, ast.Attribute)
+                and node.func.value.attr == "environ"
+                and node.func.attr == "get"
+            )
+            if is_env_lookup:
+                env_var = _resolve_cache_env_arg(node.args[0], mod)
+                if env_var:
+                    found.add(env_var)
+        elif (
+            isinstance(node, ast.Subscript)
+            and isinstance(node.value, ast.Attribute)
+            and node.value.attr == "environ"
+        ):
+            env_var = _resolve_cache_env_arg(node.slice, mod)
+            if env_var:
+                found.add(env_var)
+    return found
+
+
+def _called_names_in_node(node: ast.AST) -> set[str]:
+    """Collect simple callee identifier / attribute names invoked within ``node``."""
+    names: set[str] = set()
+    for child in ast.walk(node):
+        if isinstance(child, ast.Call):
+            if isinstance(child.func, ast.Name):
+                names.add(child.func.id)
+            elif isinstance(child.func, ast.Attribute):
+                names.add(child.func.attr)
+    return names
+
+
+def _names_referenced_in_node(node: ast.AST) -> set[str]:
+    """Collect identifier / attribute names referenced in ``node``."""
+    names: set[str] = set()
+    for child in ast.walk(node):
+        if isinstance(child, ast.Name):
+            names.add(child.id)
+        elif isinstance(child, ast.Attribute):
+            names.add(child.attr)
+    return names
+
+
+def _all_module_callables(
+    mod: ModuleIndex,
+) -> dict[str, tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]]:
+    """Return all top-level functions and class methods in ``mod``."""
+    callables: dict[str, tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]] = {}
+    for fn_name, fn in mod.functions.items():
+        callables[fn_name] = (fn_name, fn)
+    for cls_name, cls in mod.classes.items():
+        for item in cls.body:
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                callables[f"{cls_name}.{item.name}"] = (item.name, item)
+    return callables
+
+
+def _module_source(mod: ModuleIndex) -> str:
+    """Return cached source text for ``mod``, reading lazily if unpopulated."""
+    if mod.source:
+        return mod.source
+    try:
+        mod.source = mod.path.read_text(encoding="utf-8")
+    except OSError:
+        mod.source = ""
+    return mod.source
+
+
+def _resolve_write_functions(
+    callables: dict[str, tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]],
+) -> set[str]:
+    """Return bare callable names in ``callables`` that transitively write files."""
+    write_fn_bare_names: set[str] = set()
+    changed_w = True
+    while changed_w:
+        changed_w = False
+        for _qname, (bare, fn) in callables.items():
+            if bare not in write_fn_bare_names and _fn_calls_write_ops(
+                fn, write_fn_bare_names
+            ):
+                write_fn_bare_names.add(bare)
+                changed_w = True
+    return write_fn_bare_names
+
+
+def check_cache_env_and_generated_artifacts(
+    repo_root: Path, modules: dict[str, ModuleIndex]
+) -> tuple[list[ViolationRecord], int]:
+    """Verify written ``*_CACHE_DIR`` dirs and ``generated_*`` files have shipping consumers."""
+    src_modules = [m for m in modules.values() if m.rel_path.startswith("src/")]
+
+    violations: list[ViolationRecord] = []
+    checked = 0
+
+    # 1. Track every *_CACHE_DIR written in src/.
+    env_writers: dict[str, set[str]] = {}
+    env_helpers_by_mod: dict[str, dict[str, set[str]]] = {}
+    env_reader_fns: dict[str, set[tuple[str, str]]] = {}
+
+    # 2. Track generated config artifacts written by src/ (generated_*.yaml/.yml/.json/.co).
+    written_artifacts: dict[str, set[str]] = {}
+
+    for mod in src_modules:
+        src_text = _module_source(mod)
+        has_cache_env_ref = "_CACHE_DIR" in src_text
+        has_generated_ref = "generated_" in src_text
+        if not has_cache_env_ref and not has_generated_ref:
+            continue
+
+        callables = _all_module_callables(mod)
+        write_fn_bare_names = _resolve_write_functions(callables)
+
+        if has_cache_env_ref:
+            mod_envs = _env_var_reads_in_subtree(mod.tree, mod)
+            for env_var in mod_envs:
+                # Find callables (top-level or methods) reaching env_var transitively inside mod.
+                linked_bare_names = {
+                    bare
+                    for _qname, (bare, fn) in callables.items()
+                    if env_var in _env_var_reads_in_subtree(fn, mod)
+                }
+                changed = True
+                while changed:
+                    changed = False
+                    for _qname, (bare, fn) in callables.items():
+                        if bare not in linked_bare_names and (
+                            _called_names_in_node(fn) & linked_bare_names
+                        ):
+                            linked_bare_names.add(bare)
+                            changed = True
+
+                env_helpers_by_mod.setdefault(env_var, {}).setdefault(
+                    mod.module_name, set()
+                ).update(linked_bare_names)
+                for _qname, (bare, fn) in callables.items():
+                    if bare not in linked_bare_names:
+                        continue
+                    if _fn_calls_write_ops(fn, write_fn_bare_names):
+                        env_writers.setdefault(env_var, set()).add(mod.rel_path)
+                    if _fn_calls_read_ops(fn):
+                        env_reader_fns.setdefault(env_var, set()).add(
+                            (mod.module_name, bare)
+                        )
+
+        if has_generated_ref:
+            const_paths: dict[str, str] = {}
+            for stmt in mod.tree.body:
+                if (
+                    not isinstance(stmt, (ast.Assign, ast.AnnAssign))
+                    or stmt.value is None
+                ):
+                    continue
+                targets = (
+                    stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+                )
+                rel_art = _rel_generated_path_from_expr(stmt.value)
+                if rel_art:
+                    for tgt in targets:
+                        if isinstance(tgt, ast.Name):
+                            const_paths[tgt.id] = rel_art
+
+            # Include parser/builder helpers called by write-capable entrypoints (e.g. main -> _build_parser -> write_artifacts).
+            write_entry_callees: set[str] = set()
+            for _qname, (bare, fn) in callables.items():
+                if bare in write_fn_bare_names:
+                    write_entry_callees.update(_called_names_in_node(fn))
+
+            for sym, art_rel in const_paths.items():
+                for _qname, (bare, fn) in callables.items():
+                    is_write_context = (
+                        bare in write_fn_bare_names or bare in write_entry_callees
+                    )
+                    if is_write_context and sym in _names_referenced_in_node(fn):
+                        written_artifacts.setdefault(art_rel, set()).add(mod.rel_path)
+
+            for _qname, (bare, fn) in callables.items():
+                if bare not in write_fn_bare_names:
+                    continue
+                for node in ast.walk(fn):
+                    inline_rel = _rel_generated_path_from_expr(node)
+                    if inline_rel:
+                        written_artifacts.setdefault(inline_rel, set()).add(
+                            mod.rel_path
+                        )
+
+    # Lazily parse packages/*/src/*.py only when it mentions a discovered env/reader/artifact token.
+    all_shipping: dict[str, ModuleIndex] = dict(modules)
+    if (env_writers or written_artifacts) and (repo_root / "packages").is_dir():
+        existing_rel_paths = {m.rel_path for m in modules.values()}
+        candidate_tokens: set[str] = set(env_writers.keys())
+        for reader_pairs in env_reader_fns.values():
+            for _rmod, rname in reader_pairs:
+                candidate_tokens.add(rname)
+        for mod_map in env_helpers_by_mod.values():
+            for helpers in mod_map.values():
+                candidate_tokens.update(helpers)
+        for art_rel in written_artifacts:
+            candidate_tokens.add(Path(art_rel).name)
+        pkg_candidate_files: list[Path] = []
+        for pkg_src in sorted((repo_root / "packages").glob("*/src")):
+            for p in sorted(pkg_src.rglob("*.py")):
+                if "__pycache__" in p.parts:
+                    continue
+                rel = p.relative_to(repo_root).as_posix()
+                if rel in existing_rel_paths:
+                    continue
+                try:
+                    txt = p.read_text(encoding="utf-8")
+                except OSError:
+                    continue
+                if any(tok in txt for tok in candidate_tokens):
+                    pkg_candidate_files.append(p)
+        if pkg_candidate_files:
+            all_shipping.update(_build_module_index(repo_root, pkg_candidate_files))
+
+    for env_var in sorted(env_writers):
+        writers = env_writers[env_var]
+        checked += 1
+        external_readers: list[str] = []
+        valid_reader_fns = env_reader_fns.get(env_var, set())
+        writer_helper_map = env_helpers_by_mod.get(env_var, {})
+
+        for mod in all_shipping.values():
+            if not (
+                mod.rel_path.startswith("src/") or mod.rel_path.startswith("packages/")
+            ):
+                continue
+            if mod.rel_path in writers:
+                continue
+
+            # Resolve imported symbols from writer/helper modules.
+            imported_cache_readers: set[str] = set()
+            imported_dir_helpers: set[str] = set()
+            for local_sym, (src_mod, orig_sym) in mod.imports.items():
+                if (src_mod, orig_sym) in valid_reader_fns:
+                    imported_cache_readers.add(local_sym)
+                elif orig_sym in writer_helper_map.get(src_mod, set()):
+                    imported_dir_helpers.add(local_sym)
+
+            if (
+                not imported_cache_readers
+                and not imported_dir_helpers
+                and env_var not in _module_source(mod)
+            ):
+                continue
+
+            found_read = False
+            for _qname, (_bare, fn) in _all_module_callables(mod).items():
+                callees = _called_names_in_node(fn)
+                if callees & imported_cache_readers:
+                    found_read = True
+                    break
+                if (
+                    env_var in _env_var_reads_in_subtree(fn, mod)
+                    or (callees & imported_dir_helpers)
+                ) and _fn_calls_read_ops(fn):
+                    found_read = True
+                    break
+            if found_read:
+                external_readers.append(mod.rel_path)
+
+        if not external_readers:
+            first_writer = sorted(writers)[0]
+            violations.append(
+                ViolationRecord(
+                    file=first_writer,
+                    line=1,
+                    kind="unconsumed-cache-dir",
+                    detail=(
+                        f"{first_writer} writes files under {env_var}, "
+                        f"but no shipping module outside {sorted(writers)} reads from it"
+                    ),
+                )
+            )
+
+    for art_rel in sorted(written_artifacts):
+        writers = written_artifacts[art_rel]
+        checked += 1
+        art_name = Path(art_rel).name
+        if art_rel.endswith(".co"):
+            if not art_rel.startswith("config/rails/"):
+                first_writer = sorted(writers)[0]
+                violations.append(
+                    ViolationRecord(
+                        file=first_writer,
+                        line=1,
+                        kind="unconsumed-generated-artifact",
+                        detail=(
+                            f"{first_writer} writes generated Colang artifact {art_rel!r} "
+                            "outside config/rails/"
+                        ),
+                    )
+                )
+            continue
+
+        design_spec = DESIGN_TIME_GENERATED_ARTIFACTS.get(art_rel)
+        if design_spec is not None:
+            fresh_path = repo_root / design_spec["freshness_script"]
+            emitter_path = repo_root / design_spec["oscal_emitter"]
+            if not fresh_path.is_file() or art_name not in fresh_path.read_text(
+                encoding="utf-8"
+            ):
+                violations.append(
+                    ViolationRecord(
+                        file=art_rel,
+                        line=1,
+                        kind="unconsumed-generated-artifact",
+                        detail=(
+                            f"Design-time generated artifact {art_rel} is no longer "
+                            f"checked by {design_spec['freshness_script']}"
+                        ),
+                    )
+                )
+            elif not emitter_path.is_file() or (
+                art_rel not in emitter_path.read_text(encoding="utf-8")
+                or design_spec["required_notice"]
+                not in emitter_path.read_text(encoding="utf-8")
+            ):
+                violations.append(
+                    ViolationRecord(
+                        file=art_rel,
+                        line=1,
+                        kind="unconsumed-generated-artifact",
+                        detail=(
+                            f"Design-time generated artifact {art_rel} is missing its "
+                            f"explicit non-runtime notice in {design_spec['oscal_emitter']}"
+                        ),
+                    )
+                )
+            continue
+
+        has_reader = False
+        for mod in all_shipping.values():
+            if not (
+                mod.rel_path.startswith("src/") or mod.rel_path.startswith("packages/")
+            ):
+                continue
+            if mod.rel_path in writers:
+                continue
+            source = _module_source(mod)
+            if art_rel in source or art_name in source:
+                for fn in mod.functions.values():
+                    if _fn_calls_read_ops(fn):
+                        has_reader = True
+                        break
+            if has_reader:
+                break
+
+        if not has_reader and (repo_root / "infra").is_dir():
+            for tf_path in sorted((repo_root / "infra").rglob("*")):
+                if tf_path.is_file() and tf_path.suffix in {".tf", ".yaml", ".yml"}:
+                    txt = tf_path.read_text(encoding="utf-8", errors="ignore")
+                    if art_rel in txt or art_name in txt:
+                        has_reader = True
+                        break
+
+        if not has_reader:
+            first_writer = sorted(writers)[0]
+            violations.append(
+                ViolationRecord(
+                    file=first_writer,
+                    line=1,
+                    kind="unconsumed-generated-artifact",
+                    detail=(
+                        f"{first_writer} writes generated artifact {art_rel!r}, "
+                        f"but no shipping module or infra manifest consumes it"
+                    ),
+                )
+            )
+
+    return violations, checked
+
+
+def _parse_configmap_data_stdlib(text: str) -> dict[str, str]:
+    """Extract ``data:`` map string entries from a ConfigMap YAML using stdlib only."""
+    lines = text.splitlines(keepends=True)
+    data: dict[str, str] = {}
+    in_data = False
+    data_indent = 0
+    i = 0
+    while i < len(lines):
+        raw = lines[i]
+        stripped = raw.lstrip(" ")
+        indent = len(raw) - len(stripped)
+        if not in_data:
+            if stripped.rstrip("\r\n") == "data:":
+                in_data = True
+                data_indent = indent
+            i += 1
+            continue
+        if stripped.strip() == "" or stripped.lstrip().startswith("#"):
+            i += 1
+            continue
+        if indent <= data_indent:
+            break
+        key_indent = indent
+        m = re.match(r"^([A-Za-z0-9_.-]+):\s*(.*)$", stripped.rstrip("\r\n"))
+        if not m:
+            i += 1
+            continue
+        key, rest = m.group(1), m.group(2)
+        if rest.startswith("|"):
+            chomp = "-" if "-" in rest else ("+" if "+" in rest else "")
+            explicit = re.search(r"\d+", rest)
+            block_indent = key_indent + int(explicit.group(0)) if explicit else None
+            i += 1
+            block_lines: list[str] = []
+            while i < len(lines):
+                bl = lines[i]
+                bs = bl.lstrip(" ")
+                bi = len(bl) - len(bs)
+                if bs in ("\n", "\r\n", ""):
+                    block_lines.append("")
+                    i += 1
+                    continue
+                if block_indent is None:
+                    if bi <= key_indent:
+                        break
+                    block_indent = bi
+                elif bi < block_indent:
+                    break
+                block_lines.append(bl[block_indent:].rstrip("\r\n"))
+                i += 1
+            while block_lines and block_lines[-1] == "" and chomp != "+":
+                block_lines.pop()
+            val = "\n".join(block_lines)
+            if block_lines and chomp != "-":
+                val += "\n"
+            data[key] = val
+            continue
+        data[key] = rest
+        i += 1
+    return data
+
+
+def _extract_rails_config_flows(config_yml_text: str) -> list[str]:
+    """Extract flow names under ``rails.input.flows`` / ``rails.output.flows``."""
+    flows: list[str] = []
+    in_rails = False
+    rails_indent = 0
+    in_flows = False
+    flows_indent = 0
+    for line in config_yml_text.splitlines():
+        stripped = line.lstrip(" ")
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(stripped)
+        if not in_rails:
+            if stripped == "rails:":
+                in_rails = True
+                rails_indent = indent
+            continue
+        if indent <= rails_indent:
+            break
+        if in_flows:
+            if indent <= flows_indent and not stripped.startswith("- "):
+                in_flows = False
+            elif stripped.startswith("- "):
+                flow_name = stripped[2:].split("#", 1)[0].strip().strip("'\"")
+                if flow_name:
+                    flows.append(flow_name)
+                continue
+        if stripped == "flows:":
+            in_flows = True
+            flows_indent = indent
+    return flows
+
+
+def check_colang_rail_reachability(
+    repo_root: Path, modules: dict[str, ModuleIndex]
+) -> tuple[list[ViolationRecord], int]:
+    """Verify every ``.co`` Colang file is loaded by NemoManager + ConfigMap or explicitly classified."""
+    co_paths: list[Path] = []
+    for base in (repo_root / "config", repo_root / "src"):
+        if base.is_dir():
+            for p in sorted(base.rglob("*.co")):
+                if "__pycache__" in p.parts or "tests" in p.parts:
+                    continue
+                co_paths.append(p)
+
+    if not co_paths:
+        return [], 0
+
+    violations: list[ViolationRecord] = []
+    checked = 0
+
+    configmap_path = (
+        repo_root
+        / "infra"
+        / "modules"
+        / "nemo_guardrails"
+        / "nemo-rails-configmap.yaml"
+    )
+    cm_data: dict[str, str] | None = None
+    if configmap_path.is_file():
+        cm_data = _parse_configmap_data_stdlib(
+            configmap_path.read_text(encoding="utf-8")
+        )
+
+    in_config_rails = [
+        p
+        for p in co_paths
+        if p.relative_to(repo_root).as_posix().startswith("config/rails/")
+    ]
+    outside_config_rails = [p for p in co_paths if p not in in_config_rails]
+
+    if in_config_rails:
+        # Confirm a shipping NeMo loader references config/rails when NeMo modules exist.
+        nemo_loader_mods = [
+            m
+            for m in modules.values()
+            if m.rel_path.startswith("src/integrations/nemo/")
+            or "nemo_node_factory" in m.rel_path
+        ]
+        if nemo_loader_mods:
+            has_rails_loader = any(
+                "config/rails" in m.path.read_text(encoding="utf-8")
+                and (
+                    "RailsConfig" in m.path.read_text(encoding="utf-8")
+                    or "create_nemo_manager" in m.path.read_text(encoding="utf-8")
+                )
+                for m in nemo_loader_mods
+            )
+            if not has_rails_loader:
+                violations.append(
+                    ViolationRecord(
+                        file="config/rails/",
+                        line=1,
+                        kind="colang-loader-missing",
+                        detail="No shipping NeMo loader in src/ references config/rails",
+                    )
+                )
+
+        defined_flows: set[str] = set()
+        flow_def_re = re.compile(r"^\s*(?:define\s+)?flow\s+(.+?)\s*$")
+        for p in in_config_rails:
+            checked += 1
+            rel = p.relative_to(repo_root).as_posix()
+            text = p.read_text(encoding="utf-8")
+            for raw_line in text.splitlines():
+                m = flow_def_re.match(raw_line)
+                if m:
+                    defined_flows.add(m.group(1).strip())
+            if cm_data is not None:
+                if p.name not in cm_data:
+                    violations.append(
+                        ViolationRecord(
+                            file=rel,
+                            line=1,
+                            kind="colang-configmap-drift",
+                            detail=(
+                                f"{rel} is missing from "
+                                "infra/modules/nemo_guardrails/nemo-rails-configmap.yaml"
+                            ),
+                        )
+                    )
+                elif cm_data[p.name] != text:
+                    violations.append(
+                        ViolationRecord(
+                            file=rel,
+                            line=1,
+                            kind="colang-configmap-drift",
+                            detail=(
+                                f"{rel} differs from its snapshot in "
+                                "infra/modules/nemo_guardrails/nemo-rails-configmap.yaml"
+                            ),
+                        )
+                    )
+
+        config_yml_path = repo_root / "config" / "rails" / "config.yml"
+        if config_yml_path.is_file():
+            for flow_name in _extract_rails_config_flows(
+                config_yml_path.read_text(encoding="utf-8")
+            ):
+                if flow_name not in defined_flows:
+                    violations.append(
+                        ViolationRecord(
+                            file="config/rails/config.yml",
+                            line=1,
+                            kind="missing-colang-flow",
+                            detail=(
+                                f"config/rails/config.yml declares flow {flow_name!r}, "
+                                f"which is not defined in any config/rails/*.co file"
+                            ),
+                        )
+                    )
+
+    for p in outside_config_rails:
+        checked += 1
+        rel = p.relative_to(repo_root).as_posix()
+        spec = INTENTIONAL_UNWIRED_COLANG_RAILS.get(rel)
+        if spec is None:
+            violations.append(
+                ViolationRecord(
+                    file=rel,
+                    line=1,
+                    kind="unwired-colang-rail",
+                    detail=(
+                        f"{rel} sits outside config/rails/ (not loaded by NemoManager "
+                        "or synced into nemo-rails-configmap.yaml) and is not an "
+                        "explicitly classified unwired reference draft"
+                    ),
+                )
+            )
+            continue
+
+        text = p.read_text(encoding="utf-8")
+        for notice in spec.required_notices:
+            if notice not in text:
+                violations.append(
+                    ViolationRecord(
+                        file=rel,
+                        line=1,
+                        kind="stale-unwired-colang-classification",
+                        detail=(
+                            f"{rel} is classified unwired under {spec.poam}, "
+                            f"but is missing required notice {notice!r}"
+                        ),
+                    )
+                )
+        if cm_data is not None and p.name in cm_data:
+            violations.append(
+                ViolationRecord(
+                    file=rel,
+                    line=1,
+                    kind="stale-unwired-colang-classification",
+                    detail=(
+                        f"{rel} is classified unwired under {spec.poam}, "
+                        "yet appears in nemo-rails-configmap.yaml"
+                    ),
+                )
+            )
+        pin_test = spec.pinning_test
+        if (
+            pin_test
+            and (repo_root / "tests").is_dir()
+            and not (repo_root / pin_test).is_file()
+        ):
+            violations.append(
+                ViolationRecord(
+                    file=rel,
+                    line=1,
+                    kind="stale-unwired-colang-classification",
+                    detail=f"Pinning test {pin_test} for unwired rail {rel} does not exist",
+                )
+            )
+
+    return violations, checked
+
+
 def check_rego_input_consumers(
     repo_root: Path, modules: dict[str, ModuleIndex]
 ) -> tuple[list[ViolationRecord], int]:
@@ -2641,6 +3468,16 @@ def run_check(
     rego_violations, rego_reads = check_rego_input_consumers(repo_root, modules)
     violations.extend(rego_violations)
 
+    cache_violations, cache_checked = check_cache_env_and_generated_artifacts(
+        repo_root, modules
+    )
+    violations.extend(cache_violations)
+
+    colang_violations, colang_checked = check_colang_rail_reachability(
+        repo_root, modules
+    )
+    violations.extend(colang_violations)
+
     stats = {
         "produced_event_types": len(catalog.event_keys),
         "stream_consumer_files": stream_consumer_files,
@@ -2648,6 +3485,8 @@ def run_check(
         "verified_key_reads": verified_reads,
         "verified_rego_input_reads": rego_reads,
         "verified_test_fixture_responses": fx_count,
+        "verified_cache_env_and_artifacts": cache_checked,
+        "verified_colang_rails": colang_checked,
     }
 
     if enforce_floors:
@@ -2726,6 +3565,30 @@ def run_check(
                     ),
                 )
             )
+        if stats["verified_cache_env_and_artifacts"] < MIN_VERIFIED_CACHE_ARTIFACTS:
+            violations.append(
+                ViolationRecord(
+                    file="src/",
+                    line=1,
+                    kind="corpus-floor",
+                    detail=(
+                        f"Verified only {stats['verified_cache_env_and_artifacts']} cache-dir / generated artifacts "
+                        f"(< MIN_VERIFIED_CACHE_ARTIFACTS={MIN_VERIFIED_CACHE_ARTIFACTS})"
+                    ),
+                )
+            )
+        if stats["verified_colang_rails"] < MIN_VERIFIED_COLANG_RAILS:
+            violations.append(
+                ViolationRecord(
+                    file="config/rails/",
+                    line=1,
+                    kind="corpus-floor",
+                    detail=(
+                        f"Verified only {stats['verified_colang_rails']} Colang .co rails "
+                        f"(< MIN_VERIFIED_COLANG_RAILS={MIN_VERIFIED_COLANG_RAILS})"
+                    ),
+                )
+            )
 
     if verbose:
         print(
@@ -2737,7 +3600,9 @@ def run_check(
             f"{stats['envelope_consumer_files']} envelope consumer files, "
             f"{stats['verified_key_reads']} key/field reads, "
             f"{stats['verified_rego_input_reads']} Rego input.* reads, "
-            f"{stats['verified_test_fixture_responses']} gateway test-fixture responses."
+            f"{stats['verified_test_fixture_responses']} gateway test-fixture responses, "
+            f"{stats['verified_cache_env_and_artifacts']} cache-dir/generated artifacts, "
+            f"{stats['verified_colang_rails']} Colang .co rails."
         )
 
     return violations, stats

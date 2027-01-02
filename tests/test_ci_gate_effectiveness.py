@@ -1788,6 +1788,7 @@ def test_gate_tlc_model_check_rejects_unpinned_tlc_verdicts(
     )
 
 
+@pytest.mark.no_cover
 def test_gate_producer_consumer_keys_rejects_unproduced_keys_and_events(
     tmp_path: Path,
 ) -> None:

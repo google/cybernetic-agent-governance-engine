@@ -448,12 +448,24 @@ class ControlRegistry:
     # Internal loading
     # ------------------------------------------------------------------
 
-    def _load_registry(self, region: str | None = None) -> None:
+    def _load_registry(
+        self,
+        region: str | None = None,
+        *,
+        allow_normative_cache: bool | None = None,
+    ) -> None:
         """Load the JSON profile for ``region``, or the resolved deployment region.
+
+        When a non-static normative provider is active (or
+        ``allow_normative_cache=True``), overlays a digest-verified cached
+        baseline from ``CAGE_NORMATIVE_CACHE_DIR`` onto the bundled baseline
+        and refreshes ``_hitl`` citation/SLA constants.
 
         Args:
             region: Explicit region (for :meth:`reconfigure`). ``None`` means
                 ``resolve_deployment_region()``.
+            allow_normative_cache: Optional override from
+                ``NormativeProviderDaemon`` indicating non-static provider activity.
 
         Raises:
             DeploymentRegionError: If the region is not a supported region, or
@@ -486,39 +498,8 @@ class ControlRegistry:
             )
 
         try:
-            with open(config_path) as fh:
+            with open(config_path, encoding="utf-8") as fh:
                 raw = json.load(fh)
-
-            # Apply plugin-supplied overlays fail-closed in registration order (PR B, T-B4; POAM-2026-123)
-            declared_extensions: list[dict[str, Any]] = []
-            for overlay_dir in _OVERLAY_DIRS:
-                overlay_path = overlay_dir / f"{region}_OVERLAY.json"
-                if overlay_path.exists():
-                    declared_extensions.extend(_apply_overlay_file(raw, overlay_path))
-
-            # Strip meta-keys that start with "_"
-            self._mappings = {
-                k: v
-                for k, v in raw.items()
-                if not k.startswith("_") and isinstance(v, dict)
-            }
-            self._region = region
-            self._declared_extensions = tuple(declared_extensions)
-
-            # Canonical stringification: sorted keys, compact separators
-            # v3.1.0: Migrated to RFC 8785 JCS canonicalization
-            normalized_raw = self._coerce_floats(raw)
-            canonical_bytes = jcs_canonicalize_plan(normalized_raw)
-            computed_hash = hashlib.sha256(canonical_bytes).hexdigest()
-            self._hash = computed_hash
-
-            logger.info(
-                "✅ ControlRegistry loaded %d control mappings from %s (region: %s, hash: %s)",
-                len(self._mappings),
-                config_path,
-                region,
-                computed_hash[:12],
-            )
         except FileNotFoundError:
             raise RuntimeError(
                 f"ControlRegistry: no control mappings file found at {config_path}. "
@@ -528,6 +509,67 @@ class ControlRegistry:
             raise RuntimeError(
                 f"ControlRegistry: control mappings JSON at {config_path} is malformed: {exc}"
             )
+
+        source_desc = str(config_path)
+        cache_path_used: Path | None = None
+        if custom_dir is None:
+            from src.gateway.governance.normative_provider import (
+                NORMATIVE_CACHE_DIR_ENV_VAR,
+                is_non_static_normative_provider_active,
+                read_verified_cached_baseline,
+            )
+
+            cache_active = (
+                bool(allow_normative_cache)
+                if allow_normative_cache is not None
+                else is_non_static_normative_provider_active()
+            )
+            if cache_active:
+                _ = NORMATIVE_CACHE_DIR_ENV_VAR
+                cached_entry = read_verified_cached_baseline(
+                    region, require_digest=True
+                )
+                if cached_entry is not None:
+                    cached_raw, cache_path_used = cached_entry
+                    raw = _merge_cached_baseline(raw, cached_raw)
+                    source_desc = f"{config_path} + cache:{cache_path_used}"
+
+        if isinstance(raw.get("_hitl"), dict):
+            validated_hitl = _validate_hitl_section(
+                raw, region, cache_path_used or config_path
+            )
+            _update_hitl_constants_for_region(region, validated_hitl)
+
+        # Apply plugin-supplied overlays fail-closed in registration order (PR B, T-B4; POAM-2026-123)
+        declared_extensions: list[dict[str, Any]] = []
+        for overlay_dir in _OVERLAY_DIRS:
+            overlay_path = overlay_dir / f"{region}_OVERLAY.json"
+            if overlay_path.exists():
+                declared_extensions.extend(_apply_overlay_file(raw, overlay_path))
+
+        # Strip meta-keys that start with "_"
+        self._mappings = {
+            k: v
+            for k, v in raw.items()
+            if not k.startswith("_") and isinstance(v, dict)
+        }
+        self._region = region
+        self._declared_extensions = tuple(declared_extensions)
+
+        # Canonical stringification: sorted keys, compact separators
+        # v3.1.0: Migrated to RFC 8785 JCS canonicalization
+        normalized_raw = self._coerce_floats(raw)
+        canonical_bytes = jcs_canonicalize_plan(normalized_raw)
+        computed_hash = hashlib.sha256(canonical_bytes).hexdigest()
+        self._hash = computed_hash
+
+        logger.info(
+            "✅ ControlRegistry loaded %d control mappings from %s (region: %s, hash: %s)",
+            len(self._mappings),
+            source_desc,
+            region,
+            computed_hash[:12],
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -579,7 +621,9 @@ class ControlRegistry:
     # ------------------------------------------------------------------
 
     @classmethod
-    def reconfigure(cls, region: str) -> None:
+    def reconfigure(
+        cls, region: str, *, allow_normative_cache: bool | None = None
+    ) -> None:
         """Destroy the current singleton and reload with the specified region.
 
         This is the production-safe replacement for ``reset_for_testing``.
@@ -614,7 +658,10 @@ class ControlRegistry:
         # Build the new instance outside the lock — _load_registry() does
         # file I/O and JSON parsing which should not block other threads.
         new_instance = object.__new__(cls)
-        new_instance._load_registry(region=normalized_region)
+        new_instance._load_registry(
+            region=normalized_region,
+            allow_normative_cache=allow_normative_cache,
+        )
         loaded_region = new_instance._region
 
         # Atomically swap: clear the old singleton and install the new one
@@ -717,12 +764,112 @@ def _resolve_baseline_path(
         ) from exc
 
 
+def _merge_cached_baseline(
+    base_raw: dict[str, Any], cached_raw: dict[str, Any]
+) -> dict[str, Any]:
+    """Overlay verified provider-cached entries onto the bundled baseline dict."""
+    merged = copy.deepcopy(base_raw)
+    for key, val in cached_raw.items():
+        if key == "_hitl":
+            if not isinstance(val, dict):
+                raise RuntimeError(
+                    "ControlRegistry: cached '_hitl' section must be a JSON object"
+                )
+            existing_hitl = merged.get("_hitl")
+            hitl_copy = dict(existing_hitl) if isinstance(existing_hitl, dict) else {}
+            hitl_copy.update(copy.deepcopy(val))
+            merged["_hitl"] = hitl_copy
+        elif isinstance(val, dict) and isinstance(merged.get(key), dict):
+            updated = dict(merged[key])
+            updated.update(copy.deepcopy(val))
+            merged[key] = updated
+        else:
+            merged[key] = copy.deepcopy(val)
+    return merged
+
+
+def _validate_hitl_section(
+    baseline: dict[str, Any], region: str, baseline_path: Path
+) -> tuple[str, float, str, str]:
+    """Validate and extract the ``_hitl`` citation and SLA fields fail-closed."""
+    hitl = baseline.get("_hitl")
+    if not isinstance(hitl, dict) or not hitl:
+        logger.error(
+            "HITL constants loader: missing or invalid '_hitl' section for region %r in %s",
+            region,
+            baseline_path,
+        )
+        raise RuntimeError(
+            f"HITL constants loader: missing or invalid '_hitl' section for region {region!r} in {baseline_path}"
+        )
+
+    for key in _HITL_REQUIRED_STR_KEYS:
+        value = hitl.get(key)
+        if not isinstance(value, str) or not value.strip():
+            logger.error(
+                "HITL constants loader: missing or empty '_hitl.%s' for region %r in %s",
+                key,
+                region,
+                baseline_path,
+            )
+            raise RuntimeError(
+                f"HITL constants loader: missing or empty '_hitl.{key}' for region {region!r} in {baseline_path}"
+            )
+
+    raw_sla = hitl.get("sla_hours")
+    if (
+        raw_sla is None
+        or isinstance(raw_sla, bool)
+        or not isinstance(raw_sla, (int, float))
+    ):
+        logger.error(
+            "HITL constants loader: missing or invalid numeric '_hitl.sla_hours' for region %r in %s",
+            region,
+            baseline_path,
+        )
+        raise RuntimeError(
+            f"HITL constants loader: missing or invalid '_hitl.sla_hours' for region {region!r} in {baseline_path}"
+        )
+
+    sla_hours = float(raw_sla)
+    if not math.isfinite(sla_hours) or sla_hours <= 0:
+        logger.error(
+            "HITL constants loader: non-positive or non-finite '_hitl.sla_hours' (%r) for region %r in %s",
+            raw_sla,
+            region,
+            baseline_path,
+        )
+        raise RuntimeError(
+            f"HITL constants loader: '_hitl.sla_hours' must be finite and > 0 for region {region!r} in {baseline_path}"
+        )
+
+    return (
+        hitl["citation"],
+        sla_hours,
+        hitl["pii_retention_authority"],
+        hitl["injection_citation"],
+    )
+
+
+def _update_hitl_constants_for_region(
+    region: str, values: tuple[str, float, str, str]
+) -> None:
+    """Atomically update the module-level HITL lookup tables for ``region``."""
+    citation, sla_hours, pii_ret, injection = values
+    with ControlRegistry._lock:
+        HITL_CITATIONS[region] = citation
+        HITL_SLA_HOURS[region] = sla_hours
+        PII_RETENTION_AUTHORITY[region] = pii_ret
+        INJECTION_CITATION[region] = injection
+
+
 def _load_hitl_constants_from_baselines(compliance_dir: Path | None = None) -> None:
     """Load HITL regulatory constants from regional baseline JSONs fail-closed.
 
     Called at module import time to populate HITL_CITATIONS, HITL_SLA_HOURS,
     PII_RETENTION_AUTHORITY, and INJECTION_CITATION from the _hitl section
-    of each regional baseline JSON file.
+    of each regional baseline JSON file (preferring verified cached baselines
+    from ``CAGE_NORMATIVE_CACHE_DIR`` when a non-static provider is active).
 
     Raises RuntimeError (and logs at ERROR level) if any baseline file for a
     region in SUPPORTED_REGIONS is missing, malformed, missing '_hitl', or
@@ -740,6 +887,18 @@ def _load_hitl_constants_from_baselines(compliance_dir: Path | None = None) -> N
     loaded_sla_hours: dict[str, float] = {}
     loaded_pii_retention: dict[str, str] = {}
     loaded_injection: dict[str, str] = {}
+
+    use_cache = False
+    read_cache_fn: Any = None
+    if override_dir is None:
+        from src.gateway.governance.normative_provider import (
+            is_non_static_normative_provider_active,
+            read_verified_cached_baseline,
+        )
+
+        if is_non_static_normative_provider_active():
+            use_cache = True
+            read_cache_fn = read_verified_cached_baseline
 
     for region in sorted(supported_regions()):
         baseline_path = _resolve_baseline_path(
@@ -780,69 +939,31 @@ def _load_hitl_constants_from_baselines(compliance_dir: Path | None = None) -> N
                 f"HITL constants loader: expected JSON object in {baseline_path} for region {region!r}"
             )
 
-        hitl = baseline.get("_hitl")
-        if not isinstance(hitl, dict) or not hitl:
-            logger.error(
-                "HITL constants loader: missing or invalid '_hitl' section for region %r in %s",
-                region,
-                baseline_path,
-            )
-            raise RuntimeError(
-                f"HITL constants loader: missing or invalid '_hitl' section for region {region!r} in {baseline_path}"
-            )
+        effective_path = baseline_path
+        if use_cache and read_cache_fn is not None:
+            cached_entry = read_cache_fn(region, require_digest=True)
+            if cached_entry is not None:
+                cached_raw, cache_path = cached_entry
+                baseline = _merge_cached_baseline(baseline, cached_raw)
+                effective_path = cache_path
 
-        for key in _HITL_REQUIRED_STR_KEYS:
-            value = hitl.get(key)
-            if not isinstance(value, str) or not value.strip():
-                logger.error(
-                    "HITL constants loader: missing or empty '_hitl.%s' for region %r in %s",
-                    key,
-                    region,
-                    baseline_path,
-                )
-                raise RuntimeError(
-                    f"HITL constants loader: missing or empty '_hitl.{key}' for region {region!r} in {baseline_path}"
-                )
-
-        raw_sla = hitl.get("sla_hours")
-        if (
-            raw_sla is None
-            or isinstance(raw_sla, bool)
-            or not isinstance(raw_sla, (int, float))
-        ):
-            logger.error(
-                "HITL constants loader: missing or invalid numeric '_hitl.sla_hours' for region %r in %s",
-                region,
-                baseline_path,
-            )
-            raise RuntimeError(
-                f"HITL constants loader: missing or invalid '_hitl.sla_hours' for region {region!r} in {baseline_path}"
-            )
-        sla_hours = float(raw_sla)
-        if not math.isfinite(sla_hours) or sla_hours <= 0:
-            logger.error(
-                "HITL constants loader: non-positive or non-finite '_hitl.sla_hours' (%r) for region %r in %s",
-                raw_sla,
-                region,
-                baseline_path,
-            )
-            raise RuntimeError(
-                f"HITL constants loader: '_hitl.sla_hours' must be finite and > 0 for region {region!r} in {baseline_path}"
-            )
-
-        loaded_citations[region] = hitl["citation"]
+        citation, sla_hours, pii_ret, injection = _validate_hitl_section(
+            baseline, region, effective_path
+        )
+        loaded_citations[region] = citation
         loaded_sla_hours[region] = sla_hours
-        loaded_pii_retention[region] = hitl["pii_retention_authority"]
-        loaded_injection[region] = hitl["injection_citation"]
+        loaded_pii_retention[region] = pii_ret
+        loaded_injection[region] = injection
 
-    HITL_CITATIONS.clear()
-    HITL_CITATIONS.update(loaded_citations)
-    HITL_SLA_HOURS.clear()
-    HITL_SLA_HOURS.update(loaded_sla_hours)
-    PII_RETENTION_AUTHORITY.clear()
-    PII_RETENTION_AUTHORITY.update(loaded_pii_retention)
-    INJECTION_CITATION.clear()
-    INJECTION_CITATION.update(loaded_injection)
+    with ControlRegistry._lock:
+        HITL_CITATIONS.clear()
+        HITL_CITATIONS.update(loaded_citations)
+        HITL_SLA_HOURS.clear()
+        HITL_SLA_HOURS.update(loaded_sla_hours)
+        PII_RETENTION_AUTHORITY.clear()
+        PII_RETENTION_AUTHORITY.update(loaded_pii_retention)
+        INJECTION_CITATION.clear()
+        INJECTION_CITATION.update(loaded_injection)
 
     logger.debug("Loaded INJECTION_CITATION: %s", INJECTION_CITATION)
     logger.debug("Loaded HITL_CITATIONS: %s", HITL_CITATIONS)
