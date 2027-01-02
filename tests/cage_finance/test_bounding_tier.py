@@ -421,3 +421,54 @@ class TestB9InstrumentAllowlistEnforcement:
         assert [(v.code, v.kind) for v in rejected] == [
             ("BOUNDING_B9_HARD_BLOCK", ViolationKind.HARD)
         ]
+
+    def test_create_finance_tiers_rejects_partial_bounding_registry_and_config(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """POAM-2026-331: create_finance_tiers() refuses missing mandatory contracts."""
+        from pydantic import ValidationError
+
+        from src.cage_finance import create_finance_tiers
+        from src.gateway.governance.schemas import thresholds as thresholds_module
+
+        partial_registry = BoundingContractRegistry(
+            {"bounding": {"enabled_contracts": ["B1", "B6"]}}
+        )
+        with pytest.raises(ValueError, match="missing mandatory bounding contract"):
+            create_finance_tiers(
+                cbf=MagicMock(),
+                fiscal_guard=MagicMock(),
+                consensus_gate=MagicMock(),
+                bounding_registry=partial_registry,
+                include_causal=False,
+            )
+
+        base = thresholds_module.load_and_validate_thresholds(region="US_FED")
+        patched_domains = {
+            **base.domains,
+            "finance": {
+                **base.domains["finance"],
+                "bounding": {
+                    **base.domains["finance"]["bounding"],
+                    "enabled_contracts": [
+                        c
+                        for c in base.domains["finance"]["bounding"][
+                            "enabled_contracts"
+                        ]
+                        if c != "B9"
+                    ],
+                },
+            },
+        }
+        monkeypatch.setattr(
+            thresholds_module,
+            "THRESHOLDS",
+            base.model_copy(update={"domains": patched_domains}),
+        )
+        with pytest.raises(ValidationError, match="B9"):
+            create_finance_tiers(
+                cbf=MagicMock(),
+                fiscal_guard=MagicMock(),
+                consensus_gate=MagicMock(),
+                include_causal=False,
+            )

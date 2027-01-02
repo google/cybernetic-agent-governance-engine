@@ -606,3 +606,184 @@ def test_hmac_ingress_seal_is_gone_from_src():
         if "enforce_routing_seal" in path.read_text(encoding="utf-8")
     ]
     assert offenders == [], f"enforce_routing_seal must not exist in src/: {offenders}"
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Invariant 5: AST — Shipping BoundingContractRegistry & Tier Caller Isolation
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+_BOUNDING_REGISTRY_CALL_SITES = frozenset(
+    {
+        ("src/cage_finance/__init__.py", None, "create_finance_tiers"),
+        ("src/cage_finance/plugin.py", "FinanceCagePlugin", "contribute"),
+    }
+)
+_BOUNDING_REGISTRY_ALLOWED_IMPORTERS = frozenset(
+    {
+        "src/cage_finance/__init__.py",
+        "src/cage_finance/plugin.py",
+        "src/cage_finance/safety/bounding/__init__.py",
+        "src/cage_finance/safety/bounding/registry.py",
+        "src/cage_finance/tiers/bounding_tier.py",
+    }
+)
+_BOUNDING_TIER_CALL_SITES = frozenset(
+    {("src/cage_finance/__init__.py", None, "create_finance_tiers")}
+)
+_BOUNDING_TIER_ALLOWED_IMPORTERS = frozenset(
+    {
+        "src/cage_finance/__init__.py",
+        "src/cage_finance/plugin.py",
+        "src/cage_finance/tiers/bounding_tier.py",
+    }
+)
+
+
+class _BoundingCallerScan(ast.NodeVisitor):
+    """Collect shipping instantiations and imports of bounding registry/tier types."""
+
+    def __init__(self, rel_path: str) -> None:
+        self.rel_path = rel_path
+        self.scope: list[tuple[str, str]] = []
+        self.registry_calls: list[tuple[int, str | None, str | None]] = []
+        self.tier_calls: list[tuple[int, str | None, str | None]] = []
+        self.registry_imports: list[int] = []
+        self.tier_imports: list[int] = []
+
+    def _enclosing(self, kind: str) -> str | None:
+        return next((n for k, n in reversed(self.scope) if k == kind), None)
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self.scope.append(("class", node.name))
+        self.generic_visit(node)
+        self.scope.pop()
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self.scope.append(("func", node.name))
+        self.generic_visit(node)
+        self.scope.pop()
+
+    visit_AsyncFunctionDef = visit_FunctionDef  # type: ignore[assignment]
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        mod = node.module or ""
+        imported = {a.name for a in node.names}
+        if (
+            mod == "src.cage_finance.safety.bounding.registry"
+            or "BoundingContractRegistry" in imported
+        ):
+            self.registry_imports.append(node.lineno)
+        if (
+            mod == "src.cage_finance.tiers.bounding_tier"
+            or "BoundingContractTierPlugin" in imported
+        ):
+            self.tier_imports.append(node.lineno)
+        self.generic_visit(node)
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            if alias.name == "src.cage_finance.safety.bounding.registry":
+                self.registry_imports.append(node.lineno)
+            elif alias.name == "src.cage_finance.tiers.bounding_tier":
+                self.tier_imports.append(node.lineno)
+        self.generic_visit(node)
+
+    def visit_Call(self, node: ast.Call) -> None:
+        func = node.func
+        name = (
+            func.id
+            if isinstance(func, ast.Name)
+            else func.attr
+            if isinstance(func, ast.Attribute)
+            else None
+        )
+        if name == "BoundingContractRegistry":
+            self.registry_calls.append(
+                (node.lineno, self._enclosing("class"), self._enclosing("func"))
+            )
+        elif name == "BoundingContractTierPlugin":
+            self.tier_calls.append(
+                (node.lineno, self._enclosing("class"), self._enclosing("func"))
+            )
+        self.generic_visit(node)
+
+
+def _find_bounding_caller_violations(repo_root: Path) -> list[str]:
+    """Scan shipping trees (`src/`, `packages/*/src/`, `scripts/`) for unvalidated callers."""
+    roots: list[Path] = []
+    for candidate in (
+        repo_root / "src",
+        repo_root / "scripts",
+        *sorted((repo_root / "packages").glob("*/src")),
+    ):
+        if candidate.is_dir():
+            roots.append(candidate)
+
+    violations: list[str] = []
+    for tree_root in roots:
+        for py_file in sorted(tree_root.rglob("*.py")):
+            rel = py_file.relative_to(repo_root).as_posix()
+            scan = _BoundingCallerScan(rel)
+            scan.visit(ast.parse(py_file.read_text(encoding="utf-8"), filename=rel))
+
+            for lineno, cls, func in scan.registry_calls:
+                if (rel, cls, func) not in _BOUNDING_REGISTRY_CALL_SITES:
+                    violations.append(
+                        f"{rel}:{lineno} -> BoundingContractRegistry() called from "
+                        f"{cls or '<module>'}.{func or '<module>'}"
+                    )
+            if rel not in _BOUNDING_REGISTRY_ALLOWED_IMPORTERS:
+                violations.extend(
+                    f"{rel}:{lineno} -> imports BoundingContractRegistry outside validated seams"
+                    for lineno in scan.registry_imports
+                )
+
+            for lineno, cls, func in scan.tier_calls:
+                if (rel, cls, func) not in _BOUNDING_TIER_CALL_SITES:
+                    violations.append(
+                        f"{rel}:{lineno} -> BoundingContractTierPlugin() called from "
+                        f"{cls or '<module>'}.{func or '<module>'}"
+                    )
+            if rel not in _BOUNDING_TIER_ALLOWED_IMPORTERS:
+                violations.extend(
+                    f"{rel}:{lineno} -> imports BoundingContractTierPlugin outside validated seams"
+                    for lineno in scan.tier_imports
+                )
+    return violations
+
+
+@pytest.mark.no_cover
+def test_bounding_registry_and_tiers_shipping_callers_isolated():
+    """
+    POAM-2026-331: shipping callers cannot bypass validated assembly seams.
+
+    Only ``create_finance_tiers`` and ``FinanceCagePlugin.contribute`` (both of
+    which validate ``domains.finance`` via ``load_finance_thresholds()``) may
+    construct ``BoundingContractRegistry``, and only ``create_finance_tiers``
+    (which enforces ``validate_bounding_contracts_floor()``) may instantiate
+    ``BoundingContractTierPlugin``.
+    """
+    violations = _find_bounding_caller_violations(_REPO_ROOT)
+    assert violations == [], (
+        "Direct BoundingContractRegistry / BoundingContractTierPlugin callers "
+        "bypass mandatory contract floor validation (POAM-2026-331):\n"
+        + "\n".join(violations)
+    )
+
+
+def test_bounding_caller_ast_scan_rejects_unauthorized_shipping_caller(
+    tmp_path: Path,
+) -> None:
+    """Negative control: an unauthorized shipping caller of BoundingContractRegistry is caught."""
+    bad_mod = tmp_path / "src" / "custom" / "bypass.py"
+    bad_mod.parent.mkdir(parents=True, exist_ok=True)
+    bad_mod.write_text(
+        "from src.cage_finance.safety.bounding.registry import BoundingContractRegistry\n"
+        "def build_unvalidated():\n"
+        "    return BoundingContractRegistry({'bounding': {'enabled_contracts': ['B1']}})\n",
+        encoding="utf-8",
+    )
+    violations = _find_bounding_caller_violations(tmp_path)
+    assert any("BoundingContractRegistry() called" in v for v in violations), violations
+    assert any("imports BoundingContractRegistry" in v for v in violations), violations

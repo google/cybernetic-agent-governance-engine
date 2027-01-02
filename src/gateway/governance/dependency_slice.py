@@ -37,7 +37,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from enum import Enum
-from typing import Any, Final
+from typing import Any, Final, Protocol, runtime_checkable
 
 THRESHOLDS_PREFIX: Final[str] = "thresholds:"
 CONTROL_PREFIX: Final[str] = "control:"
@@ -352,11 +352,17 @@ def resolve_dot_dependency(root: Any, dot_path: str) -> Any:
     return MISSING_DEPENDENCY
 
 
+@runtime_checkable
+class _AssembledDependencyResolver(Protocol):
+    def resolve_assembled_dependency(self, subkey: str) -> Any: ...
+
+
 def resolve_assembled_from(target: Any, subkey: str) -> Any:
     """Delegate an assembled dependency lookup to ``target`` if it exposes one."""
-    fn = getattr(target, "resolve_assembled_dependency", None)
-    if callable(fn):
-        return fn(subkey)
+    if isinstance(target, _AssembledDependencyResolver) and callable(
+        getattr(target, "resolve_assembled_dependency", None)
+    ):
+        return target.resolve_assembled_dependency(subkey)
     return MISSING_DEPENDENCY
 
 

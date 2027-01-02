@@ -200,3 +200,14 @@ class TestBoundingContractRegistry:
 
         with pytest.raises(ValueError, match="Contract B3 requires MarketDataProvider"):
             registry.evaluate_all(request)
+
+    def test_omitted_or_empty_enabled_contracts_fail_closed(self) -> None:
+        """POAM-2026-331: omitted enabled_contracts defaults to B1-B10; empty list fails."""
+        from src.cage_finance.thresholds import MANDATORY_BOUNDING_CONTRACT_ORDER
+
+        default_reg = BoundingContractRegistry({"bounding": {}})
+        assert default_reg.enabled_contracts == list(MANDATORY_BOUNDING_CONTRACT_ORDER)
+
+        for bad in ([], ["  "], "B1"):
+            with pytest.raises(ValueError, match="enabled_contracts"):
+                BoundingContractRegistry({"bounding": {"enabled_contracts": bad}})

@@ -23,6 +23,8 @@ assembly instead of silently leaving the global value in force.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -171,20 +173,48 @@ class TradeConfidenceThresholds(_FinanceSection):
     min_trade_confidence: MinTradeConfidenceNorm
 
 
+#: Bounding contracts (B1-B10) required in every configured finance posture
+#: and validated runtime tier; dropping any contract disables a guardrail on
+#: ``execute_trade_bounded`` (POAM-2026-331).
+MANDATORY_BOUNDING_CONTRACT_ORDER: tuple[str, ...] = (
+    "B1",
+    "B2",
+    "B3",
+    "B4",
+    "B5",
+    "B6",
+    "B7",
+    "B8",
+    "B9",
+    "B10",
+)
+MANDATORY_BOUNDING_CONTRACTS: frozenset[str] = frozenset(
+    MANDATORY_BOUNDING_CONTRACT_ORDER
+)
+
+
+def validate_bounding_contracts_floor(
+    contracts: Sequence[str] | object,
+    *,
+    context: str = "enabled_contracts",
+) -> list[str]:
+    """Require non-empty string contract IDs including all mandatory contracts."""
+    if isinstance(contracts, (str, bytes)) or not isinstance(contracts, Sequence):
+        raise ValueError(f"{context} must be a sequence of contract ID strings")
+    cleaned: list[str] = []
+    for item in contracts:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError(f"{context} must contain non-empty contract IDs")
+        cleaned.append(item.strip())
+    missing = sorted(MANDATORY_BOUNDING_CONTRACTS - set(cleaned))
+    if missing:
+        raise ValueError(f"{context} missing mandatory bounding contract(s): {missing}")
+    return list(contracts)
+
+
 class BoundingThresholds(_FinanceSection):
     enabled_contracts: list[StrictStr] = Field(
-        default_factory=lambda: [
-            "B1",
-            "B2",
-            "B3",
-            "B4",
-            "B5",
-            "B6",
-            "B7",
-            "B8",
-            "B9",
-            "B10",
-        ],
+        default_factory=lambda: list(MANDATORY_BOUNDING_CONTRACT_ORDER),
         min_length=1,
         json_schema_extra={"monotonicity": MONOTONICITY_SUPERSET_REQUIRED},
     )
@@ -192,9 +222,7 @@ class BoundingThresholds(_FinanceSection):
     @field_validator("enabled_contracts")
     @classmethod
     def _contracts_nonempty_strings(cls, value: list[str]) -> list[str]:
-        if any(not item.strip() for item in value):
-            raise ValueError("enabled_contracts must contain non-empty contract IDs")
-        return value
+        return validate_bounding_contracts_floor(value, context="enabled_contracts")
 
     max_single_order_usd: StrictFiniteFloat = Field(
         default=50000.0,
@@ -270,6 +298,8 @@ def load_finance_thresholds() -> FinanceThresholds:
 
 
 __all__ = [
+    "MANDATORY_BOUNDING_CONTRACTS",
+    "MANDATORY_BOUNDING_CONTRACT_ORDER",
     "BoundingThresholds",
     "CbfThresholds",
     "ConsensusThresholds",
@@ -279,4 +309,5 @@ __all__ = [
     "StpaThresholds",
     "TradeConfidenceThresholds",
     "load_finance_thresholds",
+    "validate_bounding_contracts_floor",
 ]
