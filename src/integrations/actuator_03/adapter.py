@@ -172,7 +172,14 @@ async def verify_quarantine_receipt_sig(
             ),
         )
 
-    if signed_body.get("envelope_digest") != envelope_digest:
+    signed_envelope_digest = signed_body.get("envelope_digest")
+    if (
+        not isinstance(envelope_digest, str)
+        or not envelope_digest.strip()
+        or not isinstance(signed_envelope_digest, str)
+        or not signed_envelope_digest.strip()
+        or signed_envelope_digest != envelope_digest
+    ):
         return (
             ReceiptVerification.INVALID,
             _finding(

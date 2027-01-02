@@ -317,6 +317,12 @@ class Provider08NormativeProvider:
 
     async def submit_evidence(self, thread_id: str, evidence_hash: str) -> EvidenceSeal:
         """Seal the local evidence digest into a record held externally."""
+        if not isinstance(thread_id, str) or not thread_id.strip():
+            logger.error("provider_08: submit_evidence refusing blank thread_id")
+            return EvidenceSeal(
+                thread_id="",
+                error="Invalid thread_id: must be non-empty",
+            )
         if not isinstance(evidence_hash, str) or not evidence_hash.strip():
             logger.error(
                 "provider_08: submit_evidence refusing blank evidence_hash for thread=%s",
@@ -347,7 +353,11 @@ class Provider08NormativeProvider:
             logger.error("provider_08: submit_evidence %s failed: %s", url, exc)
             return EvidenceSeal(thread_id=thread_id, error=str(exc))
 
-        if parsed.thread_id != thread_id:
+        if (
+            not isinstance(parsed.thread_id, str)
+            or not parsed.thread_id.strip()
+            or parsed.thread_id != thread_id
+        ):
             logger.error(
                 "provider_08: submit_evidence thread_id mismatch for thread=%s (got=%r) — failing closed",
                 thread_id,

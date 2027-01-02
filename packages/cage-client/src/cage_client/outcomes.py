@@ -290,13 +290,32 @@ def _check_expected_binding(
     expected_idempotency_key: str | None,
 ) -> None:
     """Enforce exact request binding when ``tool_name`` or ``idempotency_key`` is checked."""
-    if expected_tool_name is not None and tool_name is not None:
-        if tool_name != expected_tool_name:
+    if expected_tool_name is not None:
+        if not isinstance(expected_tool_name, str) or not expected_tool_name.strip():
+            raise CommitOutcomeDecodeError(
+                "expected_tool_name must be a non-empty string"
+            )
+        if (
+            not isinstance(tool_name, str)
+            or not tool_name.strip()
+            or tool_name != expected_tool_name
+        ):
             raise CommitOutcomeDecodeError(
                 f"commit outcome tool_name mismatch: {tool_name!r} != {expected_tool_name!r}"
             )
-    if expected_idempotency_key is not None and idempotency_key is not None:
-        if idempotency_key != expected_idempotency_key:
+    if expected_idempotency_key is not None:
+        if (
+            not isinstance(expected_idempotency_key, str)
+            or not expected_idempotency_key.strip()
+        ):
+            raise CommitOutcomeDecodeError(
+                "expected_idempotency_key must be a non-empty string"
+            )
+        if (
+            not isinstance(idempotency_key, str)
+            or not idempotency_key.strip()
+            or idempotency_key != expected_idempotency_key
+        ):
             raise CommitOutcomeDecodeError("commit outcome idempotency_key mismatch")
 
 
@@ -499,15 +518,6 @@ async def verify_commit_outcome_payload(
                 "commit outcome is missing required KMS signature"
             )
         return decoded
-
-    if expected_tool_name is not None and decoded.tool_name is None:
-        raise CommitOutcomeDecodeError(
-            "signed commit outcome is missing required bound 'tool_name'"
-        )
-    if expected_idempotency_key is not None and decoded.idempotency_key is None:
-        raise CommitOutcomeDecodeError(
-            "signed commit outcome is missing required bound 'idempotency_key'"
-        )
 
     assert isinstance(payload, Mapping)
     kid = decoded.signature["kid"]

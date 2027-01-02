@@ -182,7 +182,7 @@ async def preview_trade_with_drift_revalidation(
 ) -> PreviewResult:
     """Call ``client.preview()`` and recover once on verified substrate policy-version drift."""
     pin = state.get("policy_version_id")
-    active_pin = str(pin) if isinstance(pin, str) and pin.strip() else None
+    active_pin = pin.strip() if isinstance(pin, str) and pin.strip() else None
 
     for attempt in range(2):
         result = await client.preview(

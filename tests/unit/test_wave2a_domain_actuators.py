@@ -461,3 +461,52 @@ class TestDA11AndDA13DomainValidationHardening:
             )
             is False
         )
+
+
+@pytest.mark.asyncio
+async def test_actuator_02_and_03_receipt_verify_reject_blank_envelope_digest() -> None:
+    """Both actuator_02 and actuator_03 receipt verifiers fail closed on empty/whitespace envelope_digest."""
+    import base64
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from src.gateway.governance.jcs_canonicalizer import jcs_canonicalize_plan
+    from src.gateway.governance.seams.actuation import ReceiptVerification
+    from src.integrations.actuator_02.adapter import (
+        RECEIPT_SIGNATURE_DOMAIN_TAG,
+        verify_supervisor_receipt,
+    )
+    from src.integrations.actuator_03.adapter import (
+        QUARANTINE_RECEIPT_DOMAIN_TAG,
+        verify_quarantine_receipt_sig,
+    )
+
+    sk = Ed25519PrivateKey.generate()
+    pub = sk.public_key()
+
+    class _Resolver:
+        async def get_key(self, _kid: str) -> Any:
+            return pub
+
+    def _signed_for(domain_tag: bytes, digest_val: str) -> dict[str, Any]:
+        body = {"envelope_digest": digest_val, "status": "ACCEPTED"}
+        sig = sk.sign(domain_tag + jcs_canonicalize_plan(body))
+        b64 = base64.urlsafe_b64encode(sig).decode("ascii").rstrip("=")
+        return {**body, "signature": {"alg": "EdDSA", "kid": "k1", "value": b64}}
+
+    for bad_digest in ("", "   "):
+        st2, f2 = await verify_supervisor_receipt(
+            _signed_for(RECEIPT_SIGNATURE_DOMAIN_TAG, bad_digest),
+            envelope_digest=bad_digest,
+            key_resolver=_Resolver(),
+        )
+        assert st2 is ReceiptVerification.INVALID
+        assert f2 is not None and f2["code"] == "RECEIPT_ENVELOPE_MISMATCH"
+
+        st3, f3 = await verify_quarantine_receipt_sig(
+            _signed_for(QUARANTINE_RECEIPT_DOMAIN_TAG, bad_digest),
+            envelope_digest=bad_digest,
+            key_resolver=_Resolver(),
+        )
+        assert st3 is ReceiptVerification.INVALID
+        assert f3 is not None and f3["code"] == "RECEIPT_ENVELOPE_MISMATCH"

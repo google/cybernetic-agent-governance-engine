@@ -1806,7 +1806,17 @@ def _check_policy_pin(policy_version_id: str | None) -> None:
     """Reject a session pinned to a policy baseline that has since drifted."""
     if policy_version_id is None:
         return
+    if not isinstance(policy_version_id, str) or not policy_version_id.strip():
+        raise GovernanceError(
+            "Substrate Policy Drift Detected. Pinned policy_version_id must be a "
+            "non-empty string when provided."
+        )
     active_hash = ControlRegistry().active_hash
+    if not isinstance(active_hash, str) or not active_hash.strip():
+        raise GovernanceError(
+            "Substrate Policy Drift Detected. Active runtime policy baseline hash "
+            "is uninitialized."
+        )
     if policy_version_id != active_hash:
         raise GovernanceError(
             f"Substrate Policy Drift Detected. Session pinned to version signature "

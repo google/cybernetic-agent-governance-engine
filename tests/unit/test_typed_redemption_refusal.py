@@ -340,7 +340,10 @@ async def _client_outcome(result: Any) -> CommitOutcome:
 
 async def test_client_decodes_a_refusal_even_when_is_error_is_set() -> None:
     wire = CommitOutcome(
-        CommitStatus.REFUSED, "prose", redemption_refusal=R.PENDING
+        CommitStatus.REFUSED,
+        "prose",
+        redemption_refusal=R.PENDING,
+        tool_name="execute_trade_action",
     ).to_wire()
     result = SimpleNamespace(
         structuredContent=wire, content=[SimpleNamespace(text="prose")], isError=True
