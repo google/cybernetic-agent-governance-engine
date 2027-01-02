@@ -2280,6 +2280,41 @@ def test_publish_client_sdk_tag_version_guard_and_per_tag_scoping(
     assert '"${IMAGE}@${SOURCE_DIGEST}"' in promote_run
     assert 'LATEST_DIGEST" != "$SOURCE_DIGEST' in promote_run
 
+    # POAM-2026-322: publish steps emit OIDC build-provenance attestations via
+    # SHA-pinned actions/attest, and :latest promotion enforces `gh attestation verify`
+    # unconditionally before moving the :latest tag.
+    assert pub_yaml["permissions"] == {
+        "contents": "write",
+        "packages": "write",
+        "id-token": "write",
+        "attestations": "write",
+        "artifact-metadata": "write",
+    }
+    attest_client = by_name["Attest CAGE Client SDK GHCR Provenance"]
+    assert re.fullmatch(r"actions/attest@[0-9a-f]{40}", str(attest_client["uses"])), (
+        attest_client["uses"]
+    )
+    assert attest_client["with"] == {
+        "subject-name": "${{ steps.push-client-sdk.outputs.image }}",
+        "subject-digest": "${{ steps.push-client-sdk.outputs.digest }}",
+        "push-to-registry": True,
+    }
+    assert ghcr_client.get("id") == "push-client-sdk"
+    assert "^sha256:[0-9a-f]{64}$" in ghcr_client_run
+    assert 'echo "digest=${CLIENT_DIGEST}"' in ghcr_client_run
+
+    assert promote_client["env"]["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
+    assert promote_client["env"]["GITHUB_REPOSITORY"] == "${{ github.repository }}"
+    assert "gh attestation verify" in promote_run
+    assert (
+        '--signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/publish-client-sdk.yml"'
+        in promote_run
+    )
+    assert "--deny-self-hosted-runners" in promote_run
+    assert promote_run.index("gh attestation verify") < promote_run.index(
+        "docker buildx imagetools create"
+    )
+
     ver_proc = subprocess.run(
         [sys.executable, "-m", "cage_conformance.cli", "--version"],
         cwd=REPO_ROOT,
@@ -2359,6 +2394,19 @@ def test_publish_client_sdk_tag_version_guard_and_per_tag_scoping(
     assert '-t "${CONF_IMAGE}:latest"' in ghcr_conf_run
     assert 'docker push "${CONF_IMAGE}:${CONF_VERSION}"' in ghcr_conf_run
     assert 'docker push "${CONF_IMAGE}:latest"' in ghcr_conf_run
+
+    attest_conf = by_name["Attest CAGE Conformance Verifier GHCR Provenance"]
+    assert re.fullmatch(r"actions/attest@[0-9a-f]{40}", str(attest_conf["uses"])), (
+        attest_conf["uses"]
+    )
+    assert attest_conf["with"] == {
+        "subject-name": "${{ steps.push-cage-conformance.outputs.image }}",
+        "subject-digest": "${{ steps.push-cage-conformance.outputs.digest }}",
+        "push-to-registry": True,
+    }
+    assert ghcr_conf.get("id") == "push-cage-conformance"
+    assert "^sha256:[0-9a-f]{64}$" in ghcr_conf_run
+    assert 'echo "digest=${CONF_DIGEST}"' in ghcr_conf_run
 
     # PyPI publish steps scoped strictly to tag push events (never cross-published or dispatched)
     pypi_client_if = str(
@@ -2471,11 +2519,13 @@ def test_publish_client_sdk_tag_version_guard_and_per_tag_scoping(
     client_tag_steps = (
         "Build CAGE Client SDK Wheel & Sdist (Two-Phase Smoke)",
         "Publish CAGE Client SDK to GitHub Packages (GHCR)",
+        "Attest CAGE Client SDK GHCR Provenance",
         "Attach cage-client Wheels to GitHub Release",
     )
     conformance_tag_steps = (
         "Build CAGE Conformance Verifier Wheel & Sdist (Two-Phase Smoke)",
         "Publish CAGE Conformance Verifier to GitHub Packages (GHCR)",
+        "Attest CAGE Conformance Verifier GHCR Provenance",
         "Upload cage-conformance SBOM artifact",
         "Attach cage-conformance Wheels to GitHub Release",
     )
@@ -2562,8 +2612,10 @@ def test_publish_client_sdk_tag_version_guard_and_per_tag_scoping(
     for s in (
         "Build CAGE Client SDK Wheel & Sdist (Two-Phase Smoke)",
         "Publish CAGE Client SDK to GitHub Packages (GHCR)",
+        "Attest CAGE Client SDK GHCR Provenance",
         "Build CAGE Conformance Verifier Wheel & Sdist (Two-Phase Smoke)",
         "Publish CAGE Conformance Verifier to GitHub Packages (GHCR)",
+        "Attest CAGE Conformance Verifier GHCR Provenance",
         "Upload cage-conformance SBOM artifact",
     ):
         assert _eval_gha_if(
