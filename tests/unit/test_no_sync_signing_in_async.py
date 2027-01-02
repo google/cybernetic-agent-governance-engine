@@ -120,6 +120,7 @@ class _AsyncSignCallVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
+@pytest.mark.no_cover
 def test_ast_no_sync_signing_in_async_and_all_generate_seal_awaited() -> None:
     """No async def in src/ calls sync .sign*() and every generate_seal() call is awaited."""
     sync_violations: list[str] = []

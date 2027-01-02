@@ -70,6 +70,7 @@ def _strictly_resolved_kernel_controls() -> set[GovernanceControl]:
     return found
 
 
+@pytest.mark.no_cover
 def test_scan_finds_the_cbf_control() -> None:
     # Guards the scanner itself: an AST shape change must not empty the set.
     assert (
@@ -78,6 +79,7 @@ def test_scan_finds_the_cbf_control() -> None:
     )
 
 
+@pytest.mark.no_cover
 @pytest.mark.parametrize("region", sorted(SUPPORTED_REGIONS))
 def test_every_strict_kernel_control_is_in_the_baseline(region: str) -> None:
     from src.gateway.governance.jurisdiction.catalog import resolve_artifact
@@ -95,6 +97,7 @@ def test_every_strict_kernel_control_is_in_the_baseline(region: str) -> None:
     )
 
 
+@pytest.mark.no_cover
 @pytest.mark.parametrize("region", sorted(SUPPORTED_REGIONS))
 def test_kernel_controls_resolve_with_only_the_healthcare_overlay(
     region: str, monkeypatch: pytest.MonkeyPatch

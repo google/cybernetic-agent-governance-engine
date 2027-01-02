@@ -658,6 +658,7 @@ class TestThreeStateLulaAuditPipeline:
         assert ok_gate_w is False
         assert any("not-satisfied" in err for err in gate_w_errs)
 
+    @pytest.mark.no_cover
     def test_run_lula_audit_script_surfaces_startup_grace_and_gate_w_rejects_it(
         self, tmp_path: Path
     ) -> None:

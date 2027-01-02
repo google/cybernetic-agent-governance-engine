@@ -164,6 +164,7 @@ def test_planted_defect_caught_by_bandit_config() -> None:
     assert "B108" in proc.stdout, f"Expected B108 in Bandit output:\n{proc.stdout}"
 
 
+@pytest.mark.no_cover
 def test_bandit_full_scan_covers_src_and_scripts_cleanly() -> None:
     """Full Bandit scan over all production, script, package, proof, and deployment trees exits 0."""
     proc = subprocess.run(

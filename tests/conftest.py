@@ -917,6 +917,25 @@ def _assert_selection_markers(items: list[pytest.Item]) -> None:
     raise pytest.UsageError("\n".join(lines))
 
 
+def _assert_no_cover_covers_disjoint(items: list[pytest.Item]) -> None:
+    """Fail closed if any test mixes ``@pytest.mark.covers`` and ``@pytest.mark.no_cover``."""
+    conflicts: list[str] = []
+    for item in items:
+        marks = applied_marker_names(item)
+        if "covers" in marks and "no_cover" in marks:
+            conflicts.append(item.nodeid)
+
+    if not conflicts:
+        return
+
+    preview = "\n".join(f"  - {nid}" for nid in sorted(conflicts)[:10])
+    raise pytest.UsageError(
+        "PYTEST MARKER CONFLICT (fail-closed): @pytest.mark.no_cover disables "
+        "coverage tracing and cannot be combined with @pytest.mark.covers(...):\n"
+        f"{preview}"
+    )
+
+
 _LIVE_SUITE_MARKER_FLAGS: tuple[tuple[str, str], ...] = (
     ("integration", "--run-integration"),
     ("service_integration", "--run-service-integration"),
@@ -1024,6 +1043,7 @@ def pytest_collection_modifyitems(
     # Fail-closed guard runs FIRST: an unmarked item must not be maskable by a
     # skip marker applied later in this same hook.
     _assert_selection_markers(items)
+    _assert_no_cover_covers_disjoint(items)
 
     run_integration = config.getoption("--run-integration")
     run_service_integration = config.getoption("--run-service-integration")

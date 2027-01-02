@@ -76,6 +76,7 @@ def detect_new_thing(text):
 """
 
 
+@pytest.mark.no_cover
 def test_real_repository_passes() -> None:
     assert check(REPO_ROOT) == []
 

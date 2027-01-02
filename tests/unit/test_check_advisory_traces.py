@@ -84,6 +84,7 @@ def _write_security_md(path: Path, rows: list[tuple[str, str, str, str, str]]) -
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+@pytest.mark.no_cover
 def test_real_repository_security_md_passes_ancestry_gate(tmp_path: Path) -> None:
     """Committed SECURITY.md passes ancestry without a static advisory-count constant."""
     assert not hasattr(gate, "MIN_PUBLISHED_ADVISORIES")

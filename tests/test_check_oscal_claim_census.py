@@ -28,6 +28,7 @@ from scripts import check_oscal_claim_census as census_mod
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 
+@pytest.mark.no_cover
 def test_committed_census_passes_validation_and_counts() -> None:
     rows = census_mod.load_census()
     extracted = census_mod.extract_all_oscal_claims()
@@ -74,6 +75,7 @@ def test_evidence_store_provenance_registers_gmp_monarch_and_stdout_infra_events
     assert "(`Cloud Logging _Default`, `30 d`)" in infra.retention_and_integrity_detail
 
 
+@pytest.mark.no_cover
 def test_ungraded_oscal_claim_fails_closed() -> None:
     rows = census_mod.load_census()
     extracted = census_mod.extract_all_oscal_claims()
@@ -98,6 +100,7 @@ def test_ungraded_oscal_claim_fails_closed() -> None:
     )
 
 
+@pytest.mark.no_cover
 def test_description_or_status_drift_fails_closed() -> None:
     rows = census_mod.load_census()
     extracted = census_mod.extract_all_oscal_claims()
@@ -111,6 +114,7 @@ def test_description_or_status_drift_fails_closed() -> None:
     assert any("status drift" in e for e in errors)
 
 
+@pytest.mark.no_cover
 def test_legacy_n_finding_id_and_missing_cited_or_read_back_paths_fail_closed() -> None:
     rows = census_mod.load_census()
     extracted = census_mod.extract_all_oscal_claims()
@@ -146,6 +150,7 @@ def test_legacy_n_finding_id_and_missing_cited_or_read_back_paths_fail_closed() 
     )
 
 
+@pytest.mark.no_cover
 def test_poam_235_holds_rejects_meta_schema_test_and_oob_or_symbol_decay() -> None:
     rows = census_mod.load_census()
     extracted = census_mod.extract_all_oscal_claims()
@@ -241,6 +246,7 @@ def test_poam_235_code_anchors_detect_planted_source_decay(tmp_path: Path) -> No
     assert any("found forbidden snippet" in e for e in errors), errors
 
 
+@pytest.mark.no_cover
 def test_render_register_markdown_table_integrity_and_committed_parity(
     tmp_path: Path,
 ) -> None:

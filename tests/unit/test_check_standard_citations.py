@@ -631,6 +631,7 @@ def test_detector_fingerprint_ignores_comments_but_not_logic(tmp_path: Path) -> 
     assert gate.compute_detector_fingerprint(copy, TABLES_DIR) != base
 
 
+@pytest.mark.no_cover
 def test_committed_baseline_is_valid_and_repo_has_no_new_violations() -> None:
     state, err = gate.read_baseline(REPO_ROOT / gate.BASELINE_REL)
     assert err is None and state is not None

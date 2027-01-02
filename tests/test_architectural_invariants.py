@@ -137,6 +137,7 @@ def _scan_src() -> list[_ExecuteTradeScan]:
     return scans
 
 
+@pytest.mark.no_cover
 def test_actuator_seam_isolation_execute_trade():
     """
     Verify that execute_trade() is called ONLY within BrokerActuator.actuate().
@@ -176,6 +177,7 @@ def test_actuator_seam_isolation_execute_trade():
     )
 
 
+@pytest.mark.no_cover
 def test_no_literal_routing_seal_in_src():
     """
     Verify no module in src/ passes a string literal as ``routing_seal``.
@@ -201,6 +203,7 @@ def test_no_literal_routing_seal_in_src():
 # ──────────────────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.no_cover
 def test_defer_queue_resolve_is_internal_only():
     """Verify that DeferQueue._resolve() is called ONLY within defer_queue.py."""
     src_root = Path(__file__).parent.parent / "src"

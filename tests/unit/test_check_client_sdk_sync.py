@@ -85,6 +85,7 @@ def _make_fake_repo(
     return tmp_path
 
 
+@pytest.mark.no_cover
 def test_real_repository_passes_with_zero_violations() -> None:
     """Live repository passes standalone wheel, release-state & mirror-retirement checks."""
     assert sdk_gate.main(["--verbose"]) == 0

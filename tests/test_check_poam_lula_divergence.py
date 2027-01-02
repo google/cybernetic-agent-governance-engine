@@ -356,6 +356,7 @@ def synthetic_repo(tmp_path: pathlib.Path) -> pathlib.Path:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.no_cover
 def test_live_repository_passes_all_four_checks(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

@@ -233,6 +233,7 @@ def _call_dotted_name(func: ast.AST) -> str:
     return ""
 
 
+@pytest.mark.no_cover
 def test_ast_all_production_http_and_tls_clients_use_hardened_context() -> None:
     """Gate POAM-2026-011: no unhardened ssl/httpx/urlopen/requests calls in src/."""
     violations: list[str] = []

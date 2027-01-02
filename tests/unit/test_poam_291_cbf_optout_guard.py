@@ -664,6 +664,7 @@ def validate_tests_cbf_optouts(
     return findings
 
 
+@pytest.mark.no_cover
 def test_no_unapproved_cbf_optouts_in_tests() -> None:
     """Reject new requires_external_ground_truth=False, skip_epoch_seed=True, or _CBF_STRICT_MODE=False."""
     for key, reason in EXEMPT_OPTOUTS.items():
@@ -679,6 +680,7 @@ def test_no_unapproved_cbf_optouts_in_tests() -> None:
     assert not stale, f"Remove stale entries from EXEMPT_OPTOUTS: {stale}"
 
 
+@pytest.mark.no_cover
 def test_offline_make_cbf_fixture_not_used_in_e2e_or_integration() -> None:
     """Offline make_cbf fixture (skip_epoch_seed=True) must never be used in E2E/integration/live."""
     candidates = [

@@ -192,6 +192,7 @@ def _build_valid_synth_repo(root: Path) -> Path:
     return root
 
 
+@pytest.mark.no_cover
 def test_live_repository_passes_mechanism_reference_gate_with_zero_waivers() -> None:
     """Live repository passes check_mechanism_references with exit code 0 and zero waivers."""
     snapshot = verify_mechanism_references()

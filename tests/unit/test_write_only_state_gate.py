@@ -25,6 +25,7 @@ from scripts.check_write_only_state import find_write_only_state, main
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 
+@pytest.mark.no_cover
 def test_live_repo_src_has_zero_write_only_state_attributes(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

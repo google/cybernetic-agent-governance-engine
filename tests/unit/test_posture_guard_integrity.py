@@ -44,6 +44,7 @@ _SRC_ROOT = _REPO_ROOT / "src"
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.no_cover
 def test_repo_src_has_zero_posture_guard_violations() -> None:
     """All files under src/ must pass Rule A, Rule B, and Rule C with non-vacuous middleware recognition."""
     violations, file_count, raising_count, broad_count, middleware_count = (
@@ -61,6 +62,7 @@ def test_repo_src_has_zero_posture_guard_violations() -> None:
     assert middleware_count >= MIN_EXPECTED_MIDDLEWARE_HANDLERS
 
 
+@pytest.mark.no_cover
 def test_cli_main_exits_zero_on_repo() -> None:
     """CLI entrypoint returns exit code 0 with --verbose against src/."""
     rc = check_posture_main(["--verbose"])

@@ -145,6 +145,7 @@ def test_volatile_stamps_are_masked_before_hashing() -> None:
     assert module.content_digest(a) != module.content_digest(a + "rule\n")
 
 
+@pytest.mark.no_cover
 def test_every_committed_artifact_matches_a_fresh_compile() -> None:
     """Every real STPA and US_FED OSCAL artifact regenerates byte-identically."""
     module = _load_gate()

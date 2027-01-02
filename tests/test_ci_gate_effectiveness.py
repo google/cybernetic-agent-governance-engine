@@ -1833,6 +1833,7 @@ def test_gate_producer_consumer_keys_rejects_unproduced_keys_and_events(
     ), "Gate 11 failed to reject planted unproduced event_type and payload key"
 
 
+@pytest.mark.no_cover
 def test_gate_doc_version_hygiene_rejects_stale_filename_and_major_drift(
     tmp_path: Path,
 ) -> None:
@@ -1860,6 +1861,7 @@ def test_gate_doc_version_hygiene_rejects_stale_filename_and_major_drift(
     assert "docs/BREAKING_CHANGES_v4.md" in targets
 
 
+@pytest.mark.no_cover
 def test_gate_oscal_claim_census_rejects_drifted_hash_and_stale_register(
     tmp_path: Path,
 ) -> None:
@@ -1906,6 +1908,7 @@ def test_gate_oscal_claim_census_rejects_drifted_hash_and_stale_register(
     )
 
 
+@pytest.mark.no_cover
 def test_gate_k8s_terraform_parity_catches_shadow_manifests_and_orphan_selectors(
     tmp_path: Path,
 ) -> None:
@@ -2066,6 +2069,7 @@ spec:
         )
 
 
+@pytest.mark.no_cover
 def test_gate_mechanism_references_catches_phantom_metrics_fields_and_signing_hold(
     tmp_path: Path,
 ) -> None:

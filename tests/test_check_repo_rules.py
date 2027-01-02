@@ -80,6 +80,7 @@ def _checks(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+@pytest.mark.no_cover
 def test_recorded_configuration_reports_nothing() -> None:
     assert rules_mod.main_rule_drift(_main_rules()) == []
     assert rules_mod.tag_ruleset_drift(_tag_ruleset()) == []

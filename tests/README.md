@@ -154,11 +154,36 @@ marker** — this is enforced at collection time by a fail-closed guard in
 | `gke` | GKE target-specific tests requiring Kubernetes primitives or cluster port-forward tunnels. |
 | `covers` | Fail-closed reachability target (`"module:qualname"` or `"module:qualname#anchor"`) verified per-test against `coverage.py` `\|run` dynamic contexts by [`scripts/check_fail_closed_coverage.py`](../scripts/check_fail_closed_coverage.py). |
 | `covers_exempt` | Categorized exemption (`reason="<category>: <explanation>"`) for fail-closed discovery candidates with no measurable in-process Python source target (e.g. `non-src-target`, `subprocess-target`, `non-hermetic`, `negative-control`, `pure-model`, `omitted-source`). |
+| `no_cover` | Disables `pytest-cov` tracing on full-repo gate/scanner self-tests so `--cov-context=test` does not amplify whole-tree AST or CLI checks into 120s worker timeouts. Mutually exclusive with `covers`. |
 
 `check_fail_closed_coverage.py` also enforces a detector-bound monotonic shadow-except ratchet against [`tests/.shadow-except-baseline`](.shadow-except-baseline): outcome-normalizing `try/except` pairs under `src/` and `packages/*/src/` (an earlier specific handler producing an equivalent terminal outcome to a subsequent shadowing catch-all or superclass handler) must stay at or below the tracked ceiling (`--list-shadow-excepts` to inspect, `--update-baseline` to monotonically lower under an unchanged `detector_sha256`, and `--recompute-baseline --reason "..."` only when the detector itself changes). The recorded baseline (`74`) represents **standing historical debt under a non-regression ratchet** — preventing new shadow-except pairs rather than committing to clear all historical items; any optional burn-down prioritizes `oscal_claim_cited` pairs (`33` pairs in modules cited on `read_back`-backed claims in [`compliance/oscal/evidence_claim_census.jsonl`](../compliance/oscal/evidence_claim_census.jsonl), where a dead narrow handler affects a published claim). Uncovered pairs split into two remediation classes tracked independently in `uncovered_breakdown`: `collapse_or_covers_pin` (`58`, clearable by collapsing redundant handlers or pinning the earlier handler with an anchored `@pytest.mark.covers("module:qualname#anchor")`) and `needs_structured_discriminator` (`16` prose-normalized pairs differentiated only by free-text `message`/`error` strings, which cannot be cleared or offset by `@pytest.mark.covers` pins and require a structured `code`/`failure_kind` discriminator or handler collapse).
 
 A facet marker **does not** make a test selectable by any CI gate. A test marked only
 `financial` or only `regression` will be rejected by the collection guard.
+
+### Full-Repo Gate Self-Tests (`@pytest.mark.no_cover`)
+
+Tests that invoke repository-wide static gates, `scripts/*.py` CLI validators, or
+whole-tree `src/`/`tests/`/`compliance/`/`infra/` scanners against the live repository
+must carry `@pytest.mark.no_cover` by default:
+
+```python
+@pytest.mark.no_cover
+def test_live_repository_passes_gate() -> None:
+    assert gate.main([]) == 0
+```
+
+**Why:** Coverage tracing (`--cov-branch --cov=src --cov-context=test`) intercepts every
+Python frame in the worker process even for `scripts/` modules outside `--cov=src`,
+turning whole-tree AST/documentation scans into 120s worker timeouts without producing
+useful `src/` coverage signal. Synthetic `tmp_path` negative-control tests stay traced
+unless they share a test function with a live-repo scan.
+
+**Enforcement:** [`tests/conftest.py`](conftest.py) (`_assert_no_cover_covers_disjoint`)
+forbids mixing `@pytest.mark.covers` and `@pytest.mark.no_cover`, and
+[`test_gate_no_cover_convention.py`](unit/test_gate_no_cover_convention.py) detects live-repo
+gate/scanner invocations by AST behaviour across all of `tests/` (regardless of test
+filename), plus any unclassified `tests/**/test_check_*.py` module.
 
 ### Adding a new test module
 

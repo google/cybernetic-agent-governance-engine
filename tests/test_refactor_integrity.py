@@ -36,6 +36,7 @@ pytestmark = pytest.mark.unit
 class TestOPAGuardrailIntegrity:
     """Structural (AST-level) tests that cannot be defeated by runtime mocking."""
 
+    @pytest.mark.no_cover
     def test_safety_node_does_not_import_mcp_client(self):
         """
         Dead-man's switch: the safety check node MUST NOT import any MCP client.
@@ -72,6 +73,7 @@ class TestOPAGuardrailIntegrity:
                             "OPA guardrail bypass reintroduced via MCP client import"
                         )
 
+    @pytest.mark.no_cover
     def test_safety_node_does_not_call_call_tool(self):
         """
         Dead-man's switch: safety_check_node must not call `.call_tool(...)`.
@@ -96,6 +98,7 @@ class TestOPAGuardrailIntegrity:
                         "OPA guardrail bypass reintroduced via MCP tool dispatch"
                     )
 
+    @pytest.mark.no_cover
     def test_safety_node_routes_through_gateway_governor(self):
         """
         The safety node MUST obtain the SDK via ``GatewayClient().sdk_client()``

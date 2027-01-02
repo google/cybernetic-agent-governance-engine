@@ -46,6 +46,7 @@ def _minimal_synthetic_repo(tmp_path: Path) -> Path:
     return repo
 
 
+@pytest.mark.no_cover
 def test_live_repo_violation_quarantine_ledger_passes() -> None:
     report = ledger_gate.discover_and_check_ledger()
     assert report.ok, f"Ledger errors: {report.errors}"

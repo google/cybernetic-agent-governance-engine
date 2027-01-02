@@ -39,6 +39,7 @@ def _seed_conformance_tree(tmp_path: Path) -> Path:
     return tmp_path
 
 
+@pytest.mark.no_cover
 def test_real_repository_passes_all_conformance_sync_gates() -> None:
     assert sync.sync_violations(REPO_ROOT) == []
     assert sync.import_violations() == []
