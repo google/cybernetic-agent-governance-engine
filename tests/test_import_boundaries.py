@@ -316,6 +316,7 @@ def create_cold_store(backend: str):
 class TestRepoImportBoundaries:
     """Integration test verifying actual repository passes Gate G3."""
 
+    @pytest.mark.no_cover
     def test_check_import_boundaries_script_passes(self) -> None:
         """Run scripts/check_import_boundaries.py against repository and assert exit code 0.
 
@@ -613,6 +614,7 @@ class TestKernelAstPurityRules:
 class TestLayer2AllowlistRetirementAnchors:
     """Bijection and prerequisite-triggered retirement tests for Gate G3 Layer 2 allowlists."""
 
+    @pytest.mark.no_cover
     def test_live_layer2_allowlist_specs_are_conditional_and_valid(self) -> None:
         from scripts.check_import_boundaries import (
             LAYER_2_ALLOWLIST_SPECS,

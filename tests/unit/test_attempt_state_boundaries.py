@@ -705,6 +705,7 @@ def _opens_scope(tree: ast.AST) -> bool:
     return False
 
 
+@pytest.mark.no_cover
 def test_every_module_that_dispatches_opens_a_scope_and_is_covered_above() -> None:
     """New dispatch paths must open a scope and get per-path coverage here."""
     src = Path(__file__).resolve().parents[2] / "src"

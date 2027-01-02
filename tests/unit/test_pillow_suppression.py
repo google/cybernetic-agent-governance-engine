@@ -209,6 +209,7 @@ def repo_copy(tmp_path: Path) -> Path:
     return tmp_path
 
 
+@pytest.mark.no_cover
 def test_repository_pillow_suppression_is_valid_and_unexpired() -> None:
     assert evaluate_pillow_suppression(REPO_ROOT) == []
 

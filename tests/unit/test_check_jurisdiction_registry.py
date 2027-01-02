@@ -139,6 +139,7 @@ def _rewrite_catalog(root: Path, mutator: Any) -> None:
     path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
 
 
+@pytest.mark.no_cover
 def test_live_repo_jurisdiction_registry_passes_lockstep() -> None:
     rc, errors = check_jurisdiction_registry(verbose=False)
     assert rc == 0, errors

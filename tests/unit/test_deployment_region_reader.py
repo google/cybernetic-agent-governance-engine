@@ -131,6 +131,7 @@ def _python_files(root: Path) -> list[Path]:
     )
 
 
+@pytest.mark.no_cover
 def test_resolve_deployment_region_is_the_only_reader() -> None:
     files = _python_files(REPO_ROOT)
     assert len(files) >= MIN_SCANNED_FILES, len(files)

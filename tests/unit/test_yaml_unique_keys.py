@@ -176,6 +176,7 @@ def test_sibling_sequence_items_with_same_keys_allowed(tmp_path: Path) -> None:
     assert main(["--paths", str(valid_file), "--verbose"]) == 0
 
 
+@pytest.mark.no_cover
 def test_live_repository_yaml_scan_passes_with_zero_violations() -> None:
     """All YAML files under compliance/, config/, and .github/ must pass cleanly."""
     assert main(["--verbose"]) == 0

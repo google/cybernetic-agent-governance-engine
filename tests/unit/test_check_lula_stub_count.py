@@ -128,6 +128,7 @@ def _make_oscal_manifest(
 class TestLiveRepositoryStubGate:
     """Verify live repository scan, exact stub classification, and POAM linkage."""
 
+    @pytest.mark.no_cover
     def test_live_repo_gate_passes_with_exact_5_ai600_stubs(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -139,6 +140,7 @@ class TestLiveRepositoryStubGate:
         assert "Stubs found: 5" in out
         assert "Baseline: 5  Current: 5" in out
 
+    @pytest.mark.no_cover
     def test_live_corpus_extracts_34_manifests_and_35_domains_and_rego_bodies(
         self,
     ) -> None:
@@ -161,6 +163,7 @@ class TestLiveRepositoryStubGate:
         assert "lula-validation-mas-trm-runtime.yaml" in non_stub_names
         assert "lula-validation-mas-n655-custody.yaml" in non_stub_names
 
+    @pytest.mark.no_cover
     def test_live_baseline_file_is_five_and_all_stubs_resolve_poam_ids(self) -> None:
         assert gate._read_baseline(LULA_DIR / ".stub-baseline") == 5
 
@@ -190,6 +193,7 @@ class TestLiveRepositoryStubGate:
         cbrn_ids = set(stubs["lula-validation-ai600-cbrn.yaml"].poam_ids)
         assert {"POAM-2026-025", "AI600-007"} <= cbrn_ids
 
+    @pytest.mark.no_cover
     def test_lula_readme_manifest_count_and_us_fed_posture_counts(self) -> None:
         readme = (LULA_DIR / "README.md").read_text(encoding="utf-8")
         unique_names = set(re.findall(r"lula-validation-[a-z0-9_-]*\.yaml", readme))
@@ -199,6 +203,7 @@ class TestLiveRepositoryStubGate:
         assert "**7 Remaining Unverified / Planned (US_FED scope):**" in readme
         assert "compliance/lula/.stub-baseline" in readme
 
+    @pytest.mark.no_cover
     def test_live_corpus_floors_encode_decision3_all_wheels_posture(self) -> None:
         assert gate._LIVE_CORPUS_MIN_MANIFESTS == 32
         assert gate._LIVE_CORPUS_MIN_REGO_BODIES == 32
@@ -976,6 +981,7 @@ class TestLulaSspStatusParity:
         path.write_text(header + body, encoding="utf-8")
         return path
 
+    @pytest.mark.no_cover
     def test_live_repository_has_2_planned_5_not_applicable_and_27_active_with_zero_parity_errors(
         self,
     ) -> None:
@@ -1233,6 +1239,7 @@ def test_unconditional_validate_true_with_helper_rules_detected_as_stub(
 class TestBehaviouralOpaNonVacuity:
     """POAM-2026-313: Paired known-good + known-bad OPA evaluation for Rego non-vacuity."""
 
+    @pytest.mark.no_cover
     def test_live_repository_non_stub_manifests_pass_behavioural_opa_eval(
         self,
     ) -> None:
@@ -1247,6 +1254,7 @@ class TestBehaviouralOpaNonVacuity:
         assert evaluated == 32
         assert gate.main([]) == 0
 
+    @pytest.mark.no_cover
     def test_known_good_failure_reports_broken_fixture_not_pass(
         self,
     ) -> None:
@@ -1498,6 +1506,7 @@ class TestBehaviouralOpaNonVacuity:
         )
         assert rc == 1
 
+    @pytest.mark.no_cover
     def test_missing_opa_binary_fails_closed(
         self,
         tmp_path: Path,
@@ -1516,6 +1525,7 @@ class TestBehaviouralOpaNonVacuity:
         assert rc == 1
         assert "opa binary must be installed" in capsys.readouterr().err
 
+    @pytest.mark.no_cover
     def test_all_34_manifests_known_good_and_ten_stub_adjudication(
         self,
     ) -> None:

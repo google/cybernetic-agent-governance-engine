@@ -1180,6 +1180,7 @@ def test_every_enforcing_workload_injects_cage_deployment_region_from_configmap(
     )
 
 
+@pytest.mark.no_cover
 def test_exempt_inference_stub_imports_no_gateway_or_region_reader() -> None:
     """Mechanically verify why inference-stub is exempt from CAGE_DEPLOYMENT_REGION."""
     stub_dir = REPO_ROOT / "src" / "integrations" / "inference_stub"

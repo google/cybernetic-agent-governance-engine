@@ -260,6 +260,7 @@ class TestAdvisorHoldsNoStorage:
 
     FORBIDDEN = {"get_cold_store", "EvidenceColdStore", "GcsColdStore", "NullColdStore"}
 
+    @pytest.mark.no_cover
     def test_advisor_package_never_references_cold_storage(self) -> None:
         offenders: list[str] = []
         for path in (REPO_ROOT / "src" / "governed_financial_advisor").rglob("*.py"):

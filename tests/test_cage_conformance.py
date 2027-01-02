@@ -124,6 +124,7 @@ def _write_jsonl(path: Path, items: list[dict[str, Any]]) -> Path:
 # ── One source of truth: proof/ and the package never diverge ────────────────
 
 
+@pytest.mark.no_cover
 def test_packaged_proof_modules_are_byte_identical_and_isolated() -> None:
     assert sync.sync_violations() == []
     assert sync.import_violations() == []

@@ -123,6 +123,7 @@ def _snapshot(root: Path) -> dict[Path, bytes]:
     return {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
+@pytest.mark.no_cover
 def test_every_partner_document_in_the_repository_carries_the_banner() -> None:
     assert gate.violations() == []
     assert len(gate.partner_docs()) > 0

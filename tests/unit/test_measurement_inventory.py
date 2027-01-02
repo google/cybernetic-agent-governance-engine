@@ -40,6 +40,7 @@ from scripts.measurement_inventory import (
 pytestmark = [pytest.mark.unit, pytest.mark.local]
 
 
+@pytest.mark.no_cover
 def test_live_repository_inventory_meets_all_corpus_floors_and_discovers_known_surfaces() -> (
     None
 ):
@@ -205,6 +206,7 @@ def test_prometheus_metric_exposed_series_names_matches_prometheus_client_semant
     )
 
 
+@pytest.mark.no_cover
 def test_corpus_floor_drop_fails_closed_for_each_of_four_classes() -> None:
     """Dropping below the floor in any of the four measurement classes raises CorpusFloorError."""
     live = discover_inventory()

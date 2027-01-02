@@ -484,6 +484,7 @@ def validate_exemption_poam_lifecycle(
             raise AssertionError(f"{key}: invalid permanence={ex.permanence!r}")
 
 
+@pytest.mark.no_cover
 def test_cm10_unconstrained_llm_call_sites_match_poam_bijection() -> None:
     """Every unconstrained LLM site matches an exemption whose POA&M ref is open in docs/POAM.md."""
     validate_exemption_poam_lifecycle(

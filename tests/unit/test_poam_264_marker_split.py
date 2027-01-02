@@ -135,6 +135,7 @@ def test_provider_06_conformance_has_no_requires_node_skipif_escape() -> None:
     assert "pytest.mark.skipif" not in source
 
 
+@pytest.mark.no_cover
 def test_no_test_combines_integration_with_incompatible_execution_markers() -> None:
     """Never combine GKE `integration` with `local`, `service_integration`, `toolchain_integration`, or `live_external`."""
     forbidden = frozenset(

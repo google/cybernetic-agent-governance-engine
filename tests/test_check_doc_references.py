@@ -605,6 +605,7 @@ def _seed_version_hygiene_repo(
     (docs_dir / "BREAKING_CHANGES.md").write_text(breaking_body, encoding="utf-8")
 
 
+@pytest.mark.no_cover
 def test_version_hygiene_live_repo_passes() -> None:
     assert g9.audit_version_hygiene(REPO) == []
 

@@ -342,6 +342,7 @@ class TestOpaOffNetworkStaticContracts:
         assert '"/opa"' in gw_main
         assert "--diagnostic-addr" not in gw_main
 
+    @pytest.mark.no_cover
     def test_advisor_tree_has_no_direct_opa_references_or_dead_helpers(self) -> None:
         import src.governed_financial_advisor.agents.evaluator.agent as eval_mod
 

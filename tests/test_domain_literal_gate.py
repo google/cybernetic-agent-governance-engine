@@ -36,6 +36,7 @@ from scripts.check_domain_literals import check_file
 class TestDomainLiteralGate:
     """Domain literal gate (G6) tests."""
 
+    @pytest.mark.no_cover
     def test_gate_passes_on_clean_kernel(self) -> None:
         """G6 gate passes when src/gateway/ contains no domain literals."""
         result = subprocess.run(
@@ -117,6 +118,7 @@ class TestDomainLiteralGate:
         # Should target src/gateway/ specifically
         assert "src/gateway" in content
 
+    @pytest.mark.no_cover
     def test_gate_reports_file_count_on_pass(self) -> None:
         """G6 gate reports number of files scanned on pass."""
         result = subprocess.run(
@@ -128,6 +130,7 @@ class TestDomainLiteralGate:
         assert "scanned" in result.stdout.lower()
         assert "files" in result.stdout.lower()
 
+    @pytest.mark.no_cover
     def test_gate_reports_forbidden_literals_list(self) -> None:
         """G6 gate output includes the forbidden literals list."""
         result = subprocess.run(

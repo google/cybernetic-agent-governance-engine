@@ -59,6 +59,7 @@ def _edit(path: Path, old: str, new: str) -> None:
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
+@pytest.mark.no_cover
 def test_the_repository_passes() -> None:
     assert _check(REPO) == []
     assert gate.main(["--root", str(REPO)]) == 0

@@ -167,6 +167,7 @@ def _write_synthetic_tree(
     return repo
 
 
+@pytest.mark.no_cover
 def test_real_repo_lula_rbac_parity_passes() -> None:
     gate = _load_gate()
     report = gate.verify_lula_rbac_parity(REPO_ROOT, enforce_floors=True)
@@ -356,6 +357,7 @@ def test_corpus_floor_enforced(tmp_path: Path) -> None:
         gate.verify_lula_rbac_parity(repo, enforce_floors=True)
 
 
+@pytest.mark.no_cover
 @pytest.mark.parametrize(
     ("region", "expected_min"),
     [

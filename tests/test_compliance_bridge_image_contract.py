@@ -141,6 +141,7 @@ def _missing_dockerfile_src_packages(
     return missing
 
 
+@pytest.mark.no_cover
 def test_compliance_bridge_dockerfile_copies_all_imported_src_packages() -> None:
     dockerfile_text = _DOCKERFILE.read_text(encoding="utf-8")
     required_packages = _collect_imported_src_packages()
@@ -156,6 +157,7 @@ def test_compliance_bridge_dockerfile_copies_all_imported_src_packages() -> None
     )
 
 
+@pytest.mark.no_cover
 def test_contract_check_fails_when_copied_package_is_missing() -> None:
     """Negative test: removing ``COPY src/integrations`` or ``src/__init__.py``
     is detected as a contract violation (reproducing ``8d2ccf03``).

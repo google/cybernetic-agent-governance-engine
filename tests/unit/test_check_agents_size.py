@@ -34,6 +34,7 @@ def _write(root: Path, rel: str, payload: bytes) -> Path:
     return path
 
 
+@pytest.mark.no_cover
 def test_real_repository_discovers_all_injected_files_within_cap() -> None:
     """Live repository discovers AGENTS.md, .agents/rules/*.md, and .agents/workflows/*.md."""
     assert check_agents_size.MAX_BYTES == 24000
