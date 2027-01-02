@@ -87,6 +87,7 @@ MAX_TAG_SCAN_FOR_LATEST_MATCH = 10
 # resolving to a known version with an unexpected digest (including pre-POAM-2026-322
 # releases prior to build-provenance attestation enforcement from 0.8.0 onward):
 # - client-v0.7.0: commit 62f280e69a1ecc10ca88189d7803b2a0b30fab9a, run 50507562951
+# - client-v0.7.2: commit 5a2727b414a3ebe666fac197dc3cc19ce5eec620, run 53335970182 (SLSA provenance attested)
 EXPECTED_RELEASE_DIGESTS: Mapping[str, str] = MappingProxyType(
     {
         "client-v0.2.0": "sha256:1cff4ec87833f1d51f20399fad23a6830c2ca6a0973b4fc18be2cd9df7f15554",
@@ -95,6 +96,7 @@ EXPECTED_RELEASE_DIGESTS: Mapping[str, str] = MappingProxyType(
         "client-v0.5.0": "sha256:50f72e658945fee2e4686f4d88c3831d1e4f04976f1f9847addb0ab85c59ea29",
         "client-v0.6.0": "sha256:cfd40e97793900001e2ae87986d8888515f7a69d58fb0ace56d83916d57feaea",
         "client-v0.7.0": "sha256:deee53e2f1064c5a7d293dd615291936c55b6fb9d6ad2da9f8a2dc6f353249fa",
+        "client-v0.7.2": "sha256:6dfd9be84a4284dcd853ca019f150bc7abdad7fe38d62bde7c8e1f38eefa9d8f",
     }
 )
 
