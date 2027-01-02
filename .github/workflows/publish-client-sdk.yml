@@ -120,6 +120,9 @@ jobs:
           EOF
 
       - name: Verify cage-client SDK sync
+        if: >-
+          github.event_name == 'workflow_dispatch' ||
+          startsWith(github.ref, 'refs/tags/client-v')
         env:
           GIT_REF: ${{ github.ref }}
           REF_NAME: ${{ github.ref_name }}
@@ -131,6 +134,9 @@ jobs:
           fi
 
       - name: Verify cage-conformance proof sync
+        if: >-
+          github.event_name == 'workflow_dispatch' ||
+          startsWith(github.ref, 'refs/tags/conformance-v')
         env:
           GIT_REF: ${{ github.ref }}
           REF_NAME: ${{ github.ref_name }}

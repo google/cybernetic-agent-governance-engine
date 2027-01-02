@@ -24,7 +24,7 @@ package, ``cryptography``, installed with the ``attest`` extra.
 
 from __future__ import annotations
 
-__version__ = "0.5.1"
+__version__ = "0.5.2"
 
 from .attestation import (  # noqa: E402
     ATTESTED_NOTICE,

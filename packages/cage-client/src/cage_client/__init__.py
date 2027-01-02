@@ -58,7 +58,7 @@ from .outcomes import (
 )
 from .transport import create_mtls_transport
 
-__version__ = "0.7.1"
+__version__ = "0.7.2"
 
 __all__ = [
     "COMMIT_OUTCOME_SCHEMA",
