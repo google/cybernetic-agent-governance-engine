@@ -89,6 +89,8 @@ def trade_confidence_norm_binding(norm: MinTradeConfidenceNorm) -> NormBinding:
 class TradeConfidenceTier(ReadOnlyTier):
     """Refuse trade execution below the region's confidence floor."""
 
+    revalidated_after_approval = True
+
     def __init__(self, norm: NormBinding) -> None:
         if (
             not isinstance(norm, NormBinding)

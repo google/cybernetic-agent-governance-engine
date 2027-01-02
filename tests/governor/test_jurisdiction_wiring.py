@@ -772,7 +772,9 @@ async def test_admission_at_revalidation_is_sealed(defer_redis: Any) -> None:
     provider.result = ValidationResult(admitted=True)
     with patch(_MINT, side_effect=_mint):
         sealed = await governor.revalidate_post_hitl(
-            "execute_trade", dict(_TRADE), approval=approval
+            "execute_trade",
+            {**_TRADE, "confidence": 0.99},
+            approval=approval,
         )
     assert sealed.seal == "seal-ok"
 
@@ -835,7 +837,9 @@ async def test_provider_outage_at_revalidation_denies(
     with patch(_MINT) as mint:
         with pytest.raises(GovernanceError, match="CTRL_FRIA_006"):
             await governor.revalidate_post_hitl(
-                "execute_trade", dict(_TRADE), approval=approval
+                "execute_trade",
+                {**_TRADE, "confidence": 0.99},
+                approval=approval,
             )
     mint.assert_not_called()
 
@@ -935,7 +939,9 @@ async def test_revoked_authority_commits_no_barrier_headroom() -> None:
     with patch(_MINT) as mint:
         with pytest.raises(GovernanceError, match="CTRL_FRIA_006"):
             await governor.revalidate_post_hitl(
-                "execute_trade", dict(_TRADE), approval=approval
+                "execute_trade",
+                {**_TRADE, "confidence": 0.99},
+                approval=approval,
             )
     mint.assert_not_called()
     assert barrier.commits == []
@@ -947,7 +953,9 @@ async def test_approved_hold_commits_the_barrier_and_seals() -> None:
     approval = granted_approval("PASS", approved_holds=frozenset({_FRIA_HOLD}))
     with patch(_MINT, side_effect=_mint):
         sealed = await governor.revalidate_post_hitl(
-            "execute_trade", dict(_TRADE), approval=approval
+            "execute_trade",
+            {**_TRADE, "confidence": 0.99},
+            approval=approval,
         )
     assert sealed.seal == "seal-ok"
     assert barrier.commits == ["execute_trade"]
@@ -977,11 +985,10 @@ def test_jurisdiction_tier_must_be_revalidated_after_approval() -> None:
         JurisdictionContribution(region="EU_ECB", tiers=(_NotRevalidated(),))
 
 
-def test_only_jurisdiction_and_mutating_stages_are_revalidated(
+def test_only_jurisdiction_revalidated_and_mutating_stages_are_revalidated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Runtime declarations match the model: the finance plugin's read-only
-    tiers are not re-run after approval; fria and every barrier are."""
+    """Runtime declarations match the model: declared revalidated tiers and barriers re-run after approval."""
     _use_region_thresholds(monkeypatch, "EU_ECB")
     governor = _assemble(
         jurisdiction=eu_ai_act.contribution(

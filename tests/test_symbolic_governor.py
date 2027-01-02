@@ -1317,7 +1317,7 @@ async def test_revalidate_post_hitl_fiscal_denial(
         domain_tiers=(CBFTierPlugin(safety_filter), fiscal_tier),
     )
 
-    params = {"amount": 10000000, "symbol": "AAPL"}
+    params = {"amount": 10000000, "symbol": "AAPL", "confidence": 0.99}
 
     with pytest.raises(GovernanceError) as excinfo:
         await governor.revalidate_post_hitl(

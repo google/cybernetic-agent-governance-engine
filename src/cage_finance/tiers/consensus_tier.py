@@ -101,6 +101,8 @@ def build_finance_consensus_gate(
 class ConsensusTierPlugin(ReadOnlyTier):
     """Consensus guard tier (phase 1, order 5)."""
 
+    revalidated_after_approval = True
+
     def __init__(self, consensus: Any = None):
         if consensus is None or (
             isinstance(consensus, ConsensusGate) and not consensus.critics

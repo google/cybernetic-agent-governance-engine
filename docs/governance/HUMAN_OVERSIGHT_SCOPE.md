@@ -211,12 +211,14 @@ telemetry staleness limit is `TELEMETRY_MAX_STALENESS_SECONDS` (300 s).
    seal over those params. A DENY spends it; a `WARRANT_INELIGIBLE` DEFER
    leaves it redeemable (POAM-2026-104), and the tool reports `DEFERRED:`.
    Under `Profile.POST_HITL` (`stage_runs_under` in `pipeline.py`), the governor re-runs the
-   read-only stages whose verdict can change while a human decides: `opa`, the warrant gate
-   (when a region marks a norm `requires_warrant`), and every tier that declares
-   `revalidated_after_approval` (under `EU_ECB`, `fria`). A human-review hold any of them reports,
-   OPA's `MANUAL_REVIEW` included, is answered only if the approval was given against it
-   (`PostHitlApproval.approved_holds`, read from the parked token's holds); a hold the reviewer
-   never saw is refused with `DENY` (`reason="approval_context_drift"`, GHSA-f6xq-23f7-9grm).
+   read-only stages whose verdict can change while a human decides: `stpa`, `opa`, `confidence`,
+   the warrant gate (when a region marks a norm `requires_warrant`), and every tier that declares
+   `revalidated_after_approval` (`trade_confidence`, `bounding`, `consensus`, `causal`,
+   `clinical_consensus`, `physical_safety_consensus`, and under `EU_ECB`, `fria`). A human-review
+   hold any of them reports, OPA's `MANUAL_REVIEW` included, is answered only if the approval was
+   given against it (`PostHitlApproval.approved_holds`, read from the parked token's holds); a
+   hold the reviewer never saw is refused with `DENY` (`reason="approval_context_drift"`,
+   GHSA-f6xq-23f7-9grm, GHSA-hq43-7vrg-6v42).
    It then commits every claiming Phase 2 barrier (`cbf`, `fiscal`, or `dose_barrier`) inside
    `ReservationScope`. If `approved_barrier_preview == PASS` at approval time but a live Phase 2
    barrier now fails (`FAIL`), `revalidate_post_hitl()` refuses with `DENY`

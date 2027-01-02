@@ -216,14 +216,18 @@ def _outcome(stage_violations: Sequence[Violation]) -> str:
     return StageOutcome.FAIL.value if stage_violations else StageOutcome.PASS.value
 
 
-#: Kernel read-only stages re-run after human approval (TOCTOU): policy may
-#: have changed, or a warrant been revoked, while the request waited. Mirrors
-#: ``proof/model.py::POST_HITL_READ_ONLY_TIERS``; ``warrant`` is the kernel
-#: ``WarrantStage`` (present only when a region marks a norm requires_warrant).
+#: Kernel read-only stages re-run after human approval (TOCTOU): STPA invariants
+#: (UCA-2/5/6/13, TradeInputUnavailable), policy (OPA), epistemic confidence,
+#: and warrant reliance may have changed or been revoked while the request
+#: waited. Mirrors ``proof/model.py::POST_HITL_READ_ONLY_TIERS``; ``warrant`` is
+#: the kernel ``WarrantStage`` (present only when a region marks a norm
+#: requires_warrant).
 #: A contributed read-only tier is never listed here: its name belongs to a
 #: plugin or a jurisdiction, so it declares ``revalidated_after_approval``
 #: instead (see :func:`stage_runs_under`).
-POST_HITL_READ_ONLY_STAGES: frozenset[str] = frozenset({"opa", "warrant"})
+POST_HITL_READ_ONLY_STAGES: frozenset[str] = frozenset(
+    {"stpa", "opa", "confidence", "warrant"}
+)
 
 #: The only stages an action no domain tier claims runs through.  Mirrors
 #: ``proof/model.py::UNGOVERNED_TIERS`` (``tests/test_governance_trace_conformance.py``).

@@ -164,7 +164,14 @@ TIER_PHASE: dict[str, int] = dict.fromkeys(TIERS, 1) | {"cbf": 2, "fiscal": 2}
 # the POST_HITL predicate must cover them). E.g. healthcare's ``dose_barrier``
 # or finance's ``bounding``: a name filter that lists only kernel tiers would
 # skip them after approval.
-PLUGIN_TIER_PHASE: dict[str, int] = {"domain_barrier": 2}
+PLUGIN_TIER_PHASE: dict[str, int] = {
+    "domain_barrier": 2,
+    "causal": 1,
+    "trade_confidence": 1,
+    "bounding": 1,
+    "clinical_consensus": 1,
+    "physical_safety_consensus": 1,
+}
 
 # The kernel warrant reliance gate (``governor/stages/warrant.py``). Like
 # PLUGIN_TIER_PHASE it is named but not in TIERS: it exists only when a region
@@ -173,17 +180,31 @@ PLUGIN_TIER_PHASE: dict[str, int] = {"domain_barrier": 2}
 WARRANT_TIER = "warrant"
 WARRANT_TIER_PHASE: dict[str, int] = {WARRANT_TIER: 1}
 
-# Kernel read-only tiers re-checked after approval: policy may change, and a
-# warrant may be revoked, while the request waits (TOCTOU).
-POST_HITL_READ_ONLY_TIERS: frozenset[str] = frozenset({"opa", WARRANT_TIER})
+# Kernel read-only tiers re-checked after approval: STPA invariants, OPA policy,
+# epistemic confidence, and warrant reliance may change or be revoked while the
+# request waits (TOCTOU, GHSA-hq43-7vrg-6v42).
+POST_HITL_READ_ONLY_TIERS: frozenset[str] = frozenset(
+    {"stpa", "opa", "confidence", WARRANT_TIER}
+)
 
 # Contributed read-only tiers that declare ``revalidated_after_approval``
-# (``GovernanceTier``): their verdict is an external authority's assessment,
-# which can be revoked or expire while a human reviews the request, so
-# POST_HITL re-runs them too (GHSA-f6xq-23f7-9grm). Every jurisdiction tier is
-# one (``JurisdictionContribution`` refuses a tier that is not; claim 10).
+# (``GovernanceTier``): jurisdiction determinations and telemetry/consensus/bound
+# domain tiers whose verdict depends on runtime state or market telemetry that can
+# drift while a human reviews the request, so POST_HITL re-runs them too
+# (GHSA-f6xq-23f7-9grm, GHSA-hq43-7vrg-6v42). Every jurisdiction tier is one
+# (``JurisdictionContribution`` refuses a tier that is not; claim 10).
 # Parity with the runtime declarations: ``tests/test_formal_profile_parity.py``.
-REVALIDATED_TIERS: frozenset[str] = frozenset({"fria"})
+REVALIDATED_TIERS: frozenset[str] = frozenset(
+    {
+        "consensus",
+        "causal",
+        "trade_confidence",
+        "bounding",
+        "clinical_consensus",
+        "physical_safety_consensus",
+        "fria",
+    }
+)
 
 
 def runs_under_profile(profile: str, tier: str, phase: int) -> bool:
