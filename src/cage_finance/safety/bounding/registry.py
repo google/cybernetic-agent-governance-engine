@@ -50,6 +50,7 @@ from src.cage_finance.safety.bounding.providers import (
     MarketDataProvider,
     RollbackCapabilityProvider,
 )
+from src.cage_finance.thresholds import MANDATORY_BOUNDING_CONTRACT_ORDER
 from src.gateway.governance.dependency_slice import (
     ASSEMBLED_PREFIX,
     MISSING_DEPENDENCY,
@@ -97,9 +98,26 @@ class BoundingContractRegistry:
         self.rollback_provider = rollback_provider
         self.enforcer = enforcer
 
-        # Extract bounding contract configuration
+        # Extract bounding contract configuration; fail closed rather than
+        # disabling all contracts if omitted or explicitly empty (POAM-2026-331).
         self.bounding_config = thresholds.get("bounding", {})
-        self.enabled_contracts = self.bounding_config.get("enabled_contracts", [])
+        if "enabled_contracts" in self.bounding_config:
+            raw_enabled = self.bounding_config["enabled_contracts"]
+            if (
+                isinstance(raw_enabled, (str, bytes))
+                or not isinstance(raw_enabled, (list, tuple))
+                or not raw_enabled
+                or any(
+                    not isinstance(contract_id, str) or not contract_id.strip()
+                    for contract_id in raw_enabled
+                )
+            ):
+                raise ValueError(
+                    "enabled_contracts must contain non-empty contract IDs"
+                )
+            self.enabled_contracts = list(raw_enabled)
+        else:
+            self.enabled_contracts = list(MANDATORY_BOUNDING_CONTRACT_ORDER)
 
         logger.info(
             "BoundingContractRegistry initialized with %d enabled contracts: %s",

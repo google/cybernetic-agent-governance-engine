@@ -24,10 +24,13 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from src.cage_finance import create_finance_tiers
 from src.cage_finance.plugin import FinanceCagePlugin
 from src.cage_finance.thresholds import (
+    MANDATORY_BOUNDING_CONTRACT_ORDER,
     BoundingThresholds,
     FinanceThresholds,
+    load_finance_thresholds,
 )
 from src.cage_finance.tiers.trade_confidence_tier import (
     TRADE_CONFIDENCE_NORM_ID,
@@ -39,6 +42,7 @@ from src.cage_healthcare.thresholds import HealthcareThresholds
 from src.cage_physical_ai.plugin import PhysicalAICagePlugin
 from src.cage_physical_ai.thresholds import PhysicalAIThresholds
 from src.gateway.governance.contracts import (
+    MONOTONICITY_SUPERSET_REQUIRED,
     NormBinding,
     PluginContribution,
     ReadOnlyTier,
@@ -211,6 +215,14 @@ def test_healthcare_rejects_bool_and_non_finite(
         {"bounding": {"enabled_contracts": []}},
         {"bounding": {"enabled_contracts": ["  "]}},
         {"bounding": {"enabled_contracts": [123]}},
+        {"bounding": {"enabled_contracts": ["B1", "B2"]}},
+        {
+            "bounding": {
+                "enabled_contracts": [
+                    c for c in MANDATORY_BOUNDING_CONTRACT_ORDER if c != "B9"
+                ]
+            }
+        },
     ],
 )
 def test_finance_rejects_bool_non_finite_and_empty_contracts(
@@ -226,6 +238,62 @@ def test_finance_rejects_bool_non_finite_and_empty_contracts(
 def test_bounding_thresholds_direct_empty_contracts_rejected() -> None:
     with pytest.raises(ValidationError):
         BoundingThresholds(enabled_contracts=[])
+
+
+@pytest.mark.parametrize("omitted", MANDATORY_BOUNDING_CONTRACT_ORDER)
+def test_bounding_thresholds_rejects_omitting_any_mandatory_contract(
+    omitted: str,
+) -> None:
+    """POAM-2026-331: dropping any contract B1-B10 from BoundingThresholds fails closed."""
+    reduced = [c for c in MANDATORY_BOUNDING_CONTRACT_ORDER if c != omitted]
+    with pytest.raises(ValidationError, match=omitted):
+        BoundingThresholds(enabled_contracts=reduced)
+
+
+def test_poam_331_dropping_b9_from_global_config_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """POAM-2026-331 negative test: removing B9 from global governance_thresholds.json fails closed."""
+    from unittest.mock import MagicMock
+
+    raw = json.loads(
+        (_REPO_ROOT / "config" / "governance_thresholds.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    global_contracts = raw["domains"]["finance"]["bounding"]["enabled_contracts"]
+    assert "B9" in global_contracts
+    raw["domains"]["finance"]["bounding"]["enabled_contracts"] = [
+        c for c in global_contracts if c != "B9"
+    ]
+    patched_cfg = tmp_path / "governance_thresholds.json"
+    patched_cfg.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+
+    # Even with identical base and regional effective values (US_FED does not
+    # override enabled_contracts), all schema, tier, and assembly entrypoints
+    # fail closed on the missing mandatory B9 contract.
+    loaded = load_and_validate_thresholds(str(patched_cfg), region="US_FED")
+    monkeypatch.setattr(thresholds_module, "THRESHOLDS", loaded)
+
+    with pytest.raises(ValidationError, match="B9"):
+        FinanceThresholds.model_validate(loaded.domains["finance"])
+    with pytest.raises(ValidationError, match="B9"):
+        evaluate_domain_overrides(
+            {"finance": FinanceThresholds}, loaded.domains, global_domains_for(loaded)
+        )
+    with pytest.raises(ValidationError, match="B9"):
+        load_finance_thresholds()
+    with pytest.raises(ValidationError, match="B9"):
+        create_finance_tiers(MagicMock(), MagicMock(), MagicMock())
+    with pytest.raises((GovernorAssemblyError, ValidationError), match="B9"):
+        assemble_governor(
+            [FinanceCagePlugin()],
+            posture=DeploymentPosture.TEST,
+            opa=allow_opa(),
+            stpa_validator=clean_stpa(),
+            flags=DecisionFlags(defer=True, narrow=False),
+            jurisdiction=resolve_jurisdiction("US_FED"),
+        )
 
 
 # ── 2. Default-hydrated overridden_paths & monotonicity matrix ──────────────
@@ -282,11 +350,6 @@ def test_regional_overridden_paths_across_core_regions() -> None:
             FinanceThresholds,
             {"confidence": {"min_trade_confidence": {"value": 0.90}}},
         ),
-        (
-            "finance",
-            FinanceThresholds,
-            {"bounding": {"enabled_contracts": ["B1", "B2"]}},
-        ),
         ("finance", FinanceThresholds, {"bounding": {"max_single_order_usd": 75000.0}}),
         (
             "finance",
@@ -331,16 +394,68 @@ def test_b10_rollback_window_monotonicity_fail_closed() -> None:
 
 
 def test_superset_required_catches_omitted_global_bounding_block() -> None:
-    """Hydrating the global schema catches enabled_contracts drops even when global omitted defaults."""
+    """Hydrating the global schema catches superset drops even when global omitted defaults."""
     minimal_global_finance = dict(_valid_finance_dict())
     minimal_global_finance.pop("bounding")
     global_domains = {"finance": minimal_global_finance}
-    effective = overlay_domains(
+
+    # Dropping any mandatory contract below B1-B10 fails schema validation.
+    reduced_effective = overlay_domains(
         global_domains, {"finance": {"bounding": {"enabled_contracts": ["B1", "B2"]}}}
     )
+    with pytest.raises(ValidationError, match="mandatory bounding contract"):
+        evaluate_domain_overrides(
+            {"finance": FinanceThresholds}, reduced_effective, global_domains
+        )
+
+    # Raising global above the mandatory floor (e.g. adding B11) still forbids
+    # any regional overlay from dropping the added global entry.
+    raised_global = {
+        "finance": overlay_domains(
+            global_domains,
+            {
+                "finance": {
+                    "bounding": {
+                        "enabled_contracts": [
+                            *MANDATORY_BOUNDING_CONTRACT_ORDER,
+                            "B11",
+                        ]
+                    }
+                }
+            },
+        )["finance"]
+    }
+    dropped_extra_effective = {
+        "finance": overlay_domains(
+            global_domains,
+            {
+                "finance": {
+                    "bounding": {
+                        "enabled_contracts": list(MANDATORY_BOUNDING_CONTRACT_ORDER)
+                    }
+                }
+            },
+        )["finance"]
+    }
     with pytest.raises(RegionalOverlayError, match="drops base contract"):
         evaluate_domain_overrides(
-            {"finance": FinanceThresholds}, effective, global_domains
+            {"finance": FinanceThresholds}, dropped_extra_effective, raised_global
+        )
+
+    # Also verify omitted-global default hydration catches sub-default drops
+    # directly via MONOTONICITY_SUPERSET_REQUIRED.
+    class _UnflooredSupersetSection(BaseModel):
+        model_config = ConfigDict(extra="forbid", frozen=True)
+        enabled_contracts: list[str] = Field(
+            default_factory=lambda: ["B1", "B2", "B3"],
+            json_schema_extra={"monotonicity": MONOTONICITY_SUPERSET_REQUIRED},
+        )
+
+    with pytest.raises(RegionalOverlayError, match="drops base contract"):
+        evaluate_domain_overrides(
+            {"custom": _UnflooredSupersetSection},
+            {"custom": {"enabled_contracts": ["B1", "B2"]}},
+            {"custom": {}},
         )
 
     extended = overlay_domains(
@@ -349,16 +464,7 @@ def test_superset_required_catches_omitted_global_bounding_block() -> None:
             "finance": {
                 "bounding": {
                     "enabled_contracts": [
-                        "B1",
-                        "B2",
-                        "B3",
-                        "B4",
-                        "B5",
-                        "B6",
-                        "B7",
-                        "B8",
-                        "B9",
-                        "B10",
+                        *MANDATORY_BOUNDING_CONTRACT_ORDER,
                         "B11",
                     ]
                 }

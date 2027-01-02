@@ -176,7 +176,15 @@ def create_finance_tiers(
         When ``include_causal`` resolves to True, also appends:
         - CausalTierPlugin (phase=1, order=6) — DoWhy causal gatekeeper
     """
+    from src.cage_finance.thresholds import (
+        load_finance_thresholds,
+        validate_bounding_contracts_floor,
+    )
+
     if bounding_registry is None:
+        # Validate global+regional finance thresholds (including the mandatory
+        # bounding contract floor) even when called outside assemble_governor().
+        finance_thresholds = load_finance_thresholds()
         # Create default bounding registry with stub providers for dev/test
         bounding_config = BoundingContractConfig(
             allowed_instruments={"AAPL", "MSFT", "GOOGL", "AMZN"},
@@ -204,12 +212,21 @@ def create_finance_tiers(
             rollback_provider=rollback_provider,
             enforcer=bounding_enforcer,
         )
+    else:
+        validate_bounding_contracts_floor(
+            bounding_registry.enabled_contracts,
+            context="create_finance_tiers(bounding_registry=...)",
+        )
+        finance_thresholds = None
 
     if trade_confidence is None:
-        from src.cage_finance.thresholds import load_finance_thresholds
-
+        resolved_finance = (
+            finance_thresholds
+            if finance_thresholds is not None
+            else load_finance_thresholds()
+        )
         trade_confidence = trade_confidence_norm_binding(
-            load_finance_thresholds().confidence.min_trade_confidence
+            resolved_finance.confidence.min_trade_confidence
         )
 
     core_tiers: tuple[GovernanceTier, ...] = (

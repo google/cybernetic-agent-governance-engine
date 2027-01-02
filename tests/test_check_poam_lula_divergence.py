@@ -368,6 +368,10 @@ def test_live_repository_passes_all_four_checks(
         "0 lifetime/custody violations, and 0 OSCAL census divergences"
     ) in out
 
+
+@pytest.mark.no_cover
+def test_live_repository_audit_stats_meet_corpus_floors() -> None:
+    """Verify audit_poam_and_oscal() live-repo corpus floors independently of main()."""
     errs, stats = drift.audit_poam_and_oscal(_REPO_ROOT)
     assert errs == []
     assert stats["poam_closed_rows"] >= 130 and stats["poam_total_rows"] >= 220
