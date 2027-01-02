@@ -340,10 +340,15 @@ def test_expected_release_digests_are_pinned_against_repo_tags() -> None:
     exempt = {f"client-v{pkg_version}"} if release_status == "unreleased" else set()
 
     assert "client-v0.7.0" in rec.EXPECTED_RELEASE_DIGESTS
+    assert "client-v0.7.2" in rec.EXPECTED_RELEASE_DIGESTS
     assert rec.UNPUBLISHED_SUPERSEDED_CLIENT_TAGS == frozenset({"client-v0.7.1"})
     assert (
         rec.EXPECTED_RELEASE_DIGESTS["client-v0.7.0"]
         == "sha256:deee53e2f1064c5a7d293dd615291936c55b6fb9d6ad2da9f8a2dc6f353249fa"
+    )
+    assert (
+        rec.EXPECTED_RELEASE_DIGESTS["client-v0.7.2"]
+        == "sha256:6dfd9be84a4284dcd853ca019f150bc7abdad7fe38d62bde7c8e1f38eefa9d8f"
     )
     # 1. pinned <= repo_tags and well-formed digests
     for tag, digest in rec.EXPECTED_RELEASE_DIGESTS.items():
