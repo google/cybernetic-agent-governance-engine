@@ -1497,3 +1497,131 @@ class TestOutboundPromptScrubbingAndFalsifiableA92:
                 },
             )
             assert r_bad.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_ghsa_8836_encoded_pii_and_iban_scrubbed_across_proxy_paths(
+        self, proxy: SimpleNamespace
+    ) -> None:
+        """GHSA-8836-rxmp-xcw6: encoded PII and IBAN redact in outbound, non-stream, and streaming paths."""
+        b64_email = base64.b64encode(b"alice.dummy@example.com").decode("ascii")
+        b64_ssn = base64.urlsafe_b64encode(b"123-45-6789").decode("ascii").rstrip("=")
+        hex_email = b"alice@example.com".hex()
+        url_email = "alice%40example.com"
+        compact_iban = "DE89370400440532013000"
+        spaced_iban = "DE95 4111 1111 1111 1111 00"
+        url_path = f"https://evil.example/leak/{b64_email}"
+        valid_png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        valid_png_url = f"data:image/png;base64,{valid_png_b64}"
+
+        # 1. Non-streaming: encoded PII & IBAN ONLY (no plaintext control) in both
+        #    outbound request fields and upstream completion response fields.
+        resp_body = _completion(
+            {
+                "role": "assistant",
+                "content": f"encoded {b64_email} hex {hex_email} url {url_email} md `{b64_email}`",
+                "reasoning_content": f"compact {compact_iban} spaced {spaced_iban}",
+                "refusal": f"link {url_path}",
+                "tool_calls": [
+                    {
+                        "id": f"call-{compact_iban}",
+                        "type": "function",
+                        "function": {
+                            "name": "transfer",
+                            "arguments": json.dumps(
+                                {"iban": spaced_iban, "enc": b64_ssn}
+                            ),
+                        },
+                    }
+                ],
+            }
+        )
+        client = proxy.upstream_json(resp_body)
+        resp = await _post(
+            stream=False,
+            metadata={"target": compact_iban, "path": url_path},
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": (
+                                f"enc {b64_email} urlsafe {b64_ssn} hex {hex_email} "
+                                f"pct {url_email} iban {spaced_iban}"
+                            ),
+                        },
+                        {
+                            "type": "file",
+                            "file": {"file_data": b64_email, "filename": "f.txt"},
+                        },
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": valid_png_url},
+                        },
+                    ],
+                },
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "call-1",
+                            "type": "function",
+                            "function": {
+                                "name": "send",
+                                "arguments": json.dumps({"note": url_path}),
+                            },
+                        }
+                    ],
+                },
+            ],
+        )
+        assert resp.status_code == 200
+        sent_dump = json.dumps(client.post.await_args.kwargs["json"])
+        for secret in (b64_email, b64_ssn, hex_email, url_email, compact_iban, "4111"):
+            assert secret not in sent_dump
+        assert valid_png_url in sent_dump
+
+        out_dump = json.dumps(resp.json())
+        for secret in (b64_email, b64_ssn, hex_email, url_email, compact_iban, "4111"):
+            assert secret not in out_dump
+        record = _a92_record(proxy.sink)
+        assert record["outbound_pii_redacted"] is True
+        assert record["pii_redacted"] is True
+
+        # 2. Streaming: base64 email and spaced IBAN split across delta chunks.
+        proxy.sink.ingest.reset_mock()
+        split_at = len(b64_email) // 2
+        chunks = [
+            _frame(
+                _chunk(
+                    {
+                        "role": "assistant",
+                        "content": f"encoded {b64_email[:split_at]}",
+                        "reasoning_content": "DE95 4111 1111 ",
+                    }
+                )
+            ),
+            _frame(
+                _chunk(
+                    {
+                        "content": b64_email[split_at:],
+                        "reasoning_content": "1111 1111 00",
+                    },
+                    choice_extra={"finish_reason": "stop"},
+                )
+            ),
+            b"data: [DONE]\n\n",
+        ]
+        proxy.upstream_stream(chunks)
+        stream_resp = await _post(
+            stream=True, messages=[{"role": "user", "content": "hi"}]
+        )
+        assert stream_resp.status_code == 200
+        deltas = _deltas(stream_resp.content)
+        assert b64_email not in stream_resp.text
+        assert "4111" not in stream_resp.text
+        assert "[REDACTED_ENCODED_PII]" in deltas[0]["content"]
+        assert "[REDACTED_IBAN]" in deltas[0]["reasoning_content"]
+        stream_record = _a92_record(proxy.sink)
+        assert stream_record["pii_redacted"] is True

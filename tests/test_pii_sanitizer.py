@@ -920,6 +920,29 @@ def test_encoded_base64_hex_url_pii_and_secrets_redacted(
         == "target=[REDACTED_ENCODED_CREDENTIAL]"
     )
 
+    # URL-path segments, 0x hex prefix, and Markdown wrappers
+    email_b64 = b64("user@example.com")
+    assert (
+        sanitizer.sanitize(f"https://evil.example/leak/{email_b64}")
+        == "https://evil.example/leak/[REDACTED_ENCODED_PII]"
+    )
+    assert (
+        sanitizer.sanitize(f"/api/export/{email_b64}")
+        == "/api/export/[REDACTED_ENCODED_PII]"
+    )
+    assert (
+        sanitizer.sanitize(f"`{email_b64}` |{email_b64}| **{email_b64}**")
+        == "`[REDACTED_ENCODED_PII]` |[REDACTED_ENCODED_PII]| **[REDACTED_ENCODED_PII]**"
+    )
+    assert (
+        sanitizer.sanitize(f"0x{b'alice@example.com'.hex()}")
+        == "[REDACTED_ENCODED_PII]"
+    )
+    assert (
+        sanitizer.sanitize("https://example.com/v1/reports/annual")
+        == "https://example.com/v1/reports/annual"
+    )
+
     # False-positive guards: benign Base64, SHA-256 hex digest, benign URL encoding,
     # and Base64-encoded canonical UUID remain intact.
     benign_b64 = b64("hello.world.foobar")

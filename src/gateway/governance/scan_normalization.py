@@ -74,6 +74,7 @@ __all__ = [
     "scan_projections_with_map",
     "sub_across_projections",
     "sub_sequence_across_projections",
+    "sub_sequence_with_projections",
 ]
 
 # Non-whitespace Cc controls, unassigned default-ignorables (U+FFF0-FFF8,
@@ -235,6 +236,11 @@ def scan_projections(text: str, *, preserve_lines: bool = False) -> tuple[str, .
     """
     if not text:
         return ("",)
+    needs_norm_re = (
+        _NEEDS_NORM_LINE_ASCII_RE if preserve_lines else _NEEDS_NORM_FLAT_ASCII_RE
+    )
+    if text.isascii() and needs_norm_re.search(text) is None:
+        return (text,)
     cleaned = _strip_format(text)
     spaced = _fold(cleaned, blank=" ", preserve_lines=preserve_lines)
     if _BLANK_RE.search(cleaned) is None:
@@ -630,6 +636,42 @@ def sub_across_projections(
     return _apply_pattern_on_projections(pattern, replacement, text, projections)
 
 
+def sub_sequence_with_projections(
+    rules: Sequence[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]],
+    text: str,
+    *,
+    preserve_lines: bool = True,
+    cached_projections: tuple[ProjectionMap, ...] | None = None,
+) -> tuple[str, tuple[ProjectionMap, ...] | None]:
+    """Apply sequential ``(pattern, replacement)`` rules, sharing projections.
+
+    Accepts and returns ``cached_projections`` so adjacent scanning stages can
+    reuse normalized projections while ``text`` remains unmodified.
+    """
+    if not text or not rules:
+        return text, cached_projections
+    needs_norm_re = (
+        _NEEDS_NORM_LINE_ASCII_RE if preserve_lines else _NEEDS_NORM_FLAT_ASCII_RE
+    )
+    result = text
+    projections = cached_projections
+    for pattern, replacement in rules:
+        if result.isascii() and needs_norm_re.search(result) is None:
+            result = pattern.sub(replacement, result)
+            continue
+        if projections is None:
+            projections = scan_projections_with_map(
+                result, preserve_lines=preserve_lines
+            )
+        updated = _apply_pattern_on_projections(
+            pattern, replacement, result, projections
+        )
+        if updated != result:
+            result = updated
+            projections = None
+    return result, projections
+
+
 def sub_sequence_across_projections(
     rules: Sequence[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]],
     text: str,
@@ -642,25 +684,7 @@ def sub_sequence_across_projections(
     actually modifies the string, so non-matching payloads pay O(1)
     normalization passes rather than one per pattern.
     """
-    if not text or not rules:
-        return text
-    needs_norm_re = (
-        _NEEDS_NORM_LINE_ASCII_RE if preserve_lines else _NEEDS_NORM_FLAT_ASCII_RE
+    result, _ = sub_sequence_with_projections(
+        rules, text, preserve_lines=preserve_lines
     )
-    result = text
-    cached_projections: tuple[ProjectionMap, ...] | None = None
-    for pattern, replacement in rules:
-        if result.isascii() and needs_norm_re.search(result) is None:
-            result = pattern.sub(replacement, result)
-            continue
-        if cached_projections is None:
-            cached_projections = scan_projections_with_map(
-                result, preserve_lines=preserve_lines
-            )
-        updated = _apply_pattern_on_projections(
-            pattern, replacement, result, cached_projections
-        )
-        if updated != result:
-            result = updated
-            cached_projections = None
     return result

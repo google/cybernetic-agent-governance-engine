@@ -349,5 +349,26 @@ class TestPiiAuditLogRuntimeWiring:
         assert scrub_pii("alice@example.com") == "[REDACTED-EMAIL-UCA-3]"
         assert self._audit_records(caplog) == []
 
+    def test_scrub_pii_encoded_and_iban_emit_single_consolidated_audit(self, caplog):
+        import base64
+
+        from src.gateway.infrastructure.privacy import scrub_pii
+
+        caplog.set_level(logging.INFO, logger="Gateway.Governance.PIISanitizer")
+        b64_email = base64.b64encode(b"alice@example.com").decode("ascii")
+        iban = "DE89370400440532013000"
+        out = scrub_pii(f"mail={b64_email} iban={iban} tel=555-234-5678")
+        assert "[REDACTED_ENCODED_PII]" in out
+        assert "[REDACTED_IBAN]" in out
+        assert "[REDACTED-PHONE-UCA-3]" in out
+
+        audits = self._audit_records(caplog)
+        assert len(audits) == 1
+        assert set(audits[0]["entity_types"]) == {"IBAN", "PHONE", "ENCODED_PII"}
+        serialized = json.dumps(audits[0])
+        assert b64_email not in serialized
+        assert iban not in serialized
+        assert "555-234-5678" not in serialized
+
 
 pytestmark = [pytest.mark.unit, pytest.mark.local]

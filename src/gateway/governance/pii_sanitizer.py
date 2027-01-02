@@ -61,9 +61,11 @@ from src.gateway.governance.env_posture import (
     resolve_deployment_region,
 )
 from src.gateway.governance.scan_normalization import (
+    ProjectionMap,
     scan_projections,
     sub_across_projections,
     sub_sequence_across_projections,
+    sub_sequence_with_projections,
 )
 
 # ---------------------------------------------------------------------------
@@ -428,7 +430,7 @@ _LUHN_PAN_CANDIDATE_PATTERN: re.Pattern[str] = re.compile(
 )
 
 
-def _redact_luhn_pan(match: re.Match[str]) -> str:
+def _redact_luhn_pan_with_marker(match: re.Match[str], marker: str) -> str:
     raw = match.group(1)
     seps = {ch for ch in raw if ch in " -."}
     if len(seps) > 1:
@@ -444,8 +446,16 @@ def _redact_luhn_pan(match: re.Match[str]) -> str:
             return raw
     digits = "".join(ch for ch in raw if ch.isdigit())
     if _luhn_valid(digits):
-        return "[REDACTED_CC]"
+        return marker
     return raw
+
+
+def _redact_luhn_pan(match: re.Match[str]) -> str:
+    return _redact_luhn_pan_with_marker(match, "[REDACTED_CC]")
+
+
+def _redact_luhn_pan_uca3(match: re.Match[str]) -> str:
+    return _redact_luhn_pan_with_marker(match, "[REDACTED-CREDIT_CARD-UCA-3]")
 
 
 # Official ISO 13616 IBAN lengths by ISO 3166-1 alpha-2 country code.
@@ -654,32 +664,58 @@ _CREDENTIAL_PATTERNS: list[
     tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]
 ] = [(pattern, repl) for _, pattern, repl in _NAMED_CREDENTIAL_PATTERNS]
 
-_NAMED_SPAN_PII_PATTERNS: list[
-    tuple[str, re.Pattern[str], str | Callable[[re.Match[str]], str]]
-] = [
-    # ISO 13616 Mod-97 validated space/hyphen-grouped IBANs MUST run before
-    # credit-card patterns so multi-group IBANs (e.g. FR76 3000 6000 ...) are
-    # never partially mangled as payment cards.
-    ("IBAN", _SPACED_IBAN_CANDIDATE_PATTERN, _redact_spaced_iban),
-    ("SSN", SSN_PATTERN, "[REDACTED_SSN]"),
-    ("CREDIT_CARD", CREDIT_CARD_PATTERN, "[REDACTED_CC]"),
-    ("CREDIT_CARD", _LUHN_PAN_CANDIDATE_PATTERN, _redact_luhn_pan),
-    # M-14: IBAN — International Bank Account Number (up to 34 alphanumeric chars).
-    # Format: 2-letter country code + 2 check digits + up to 30 BBAN chars.
-    (
-        "IBAN",
-        re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{4,30}\b"),
-        "[REDACTED_IBAN]",
-    ),
-    # M-14: SWIFT/BIC code (ISO 9362), only when labelled — see _BIC_LABELLED.
-    ("BIC", _BIC_LABELLED, _redact_labelled_bic),
-    ("EMAIL", EMAIL_PATTERN, "[REDACTED_EMAIL]"),
-    ("PHONE", PHONE_PATTERN, "[REDACTED_PHONE]"),
-]
+_COMPACT_IBAN_PATTERN: re.Pattern[str] = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{4,30}\b")
+
+
+def _build_named_span_pii_patterns(
+    *,
+    ssn_marker: str,
+    card_marker: str,
+    luhn_redactor: Callable[[re.Match[str]], str],
+    email_marker: str,
+    phone_marker: str,
+) -> list[tuple[str, re.Pattern[str], str | Callable[[re.Match[str]], str]]]:
+    return [
+        # ISO 13616 Mod-97 validated space/hyphen-grouped IBANs MUST run before
+        # credit-card patterns so multi-group IBANs (e.g. FR76 3000 6000 ...) are
+        # never partially mangled as payment cards.
+        ("IBAN", _SPACED_IBAN_CANDIDATE_PATTERN, _redact_spaced_iban),
+        ("SSN", SSN_PATTERN, ssn_marker),
+        ("CREDIT_CARD", CREDIT_CARD_PATTERN, card_marker),
+        ("CREDIT_CARD", _LUHN_PAN_CANDIDATE_PATTERN, luhn_redactor),
+        # M-14: IBAN — International Bank Account Number (up to 34 alphanumeric chars).
+        # Format: 2-letter country code + 2 check digits + up to 30 BBAN chars.
+        ("IBAN", _COMPACT_IBAN_PATTERN, "[REDACTED_IBAN]"),
+        # M-14: SWIFT/BIC code (ISO 9362), only when labelled — see _BIC_LABELLED.
+        ("BIC", _BIC_LABELLED, _redact_labelled_bic),
+        ("EMAIL", EMAIL_PATTERN, email_marker),
+        ("PHONE", PHONE_PATTERN, phone_marker),
+    ]
+
+
+_NAMED_SPAN_PII_PATTERNS = _build_named_span_pii_patterns(
+    ssn_marker="[REDACTED_SSN]",
+    card_marker="[REDACTED_CC]",
+    luhn_redactor=_redact_luhn_pan,
+    email_marker="[REDACTED_EMAIL]",
+    phone_marker="[REDACTED_PHONE]",
+)
 
 _SPAN_PII_PATTERNS: list[
     tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]
 ] = [(pattern, repl) for _, pattern, repl in _NAMED_SPAN_PII_PATTERNS]
+
+_NAMED_UCA3_SPAN_PII_PATTERNS = _build_named_span_pii_patterns(
+    ssn_marker="[REDACTED-SSN-UCA-3]",
+    card_marker="[REDACTED-CREDIT_CARD-UCA-3]",
+    luhn_redactor=_redact_luhn_pan_uca3,
+    email_marker="[REDACTED-EMAIL-UCA-3]",
+    phone_marker="[REDACTED-PHONE-UCA-3]",
+)
+
+_UCA3_SPAN_PII_PATTERNS: list[
+    tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]
+] = [(pattern, repl) for _, pattern, repl in _NAMED_UCA3_SPAN_PII_PATTERNS]
 
 
 def _wrap_tracked_replacement(
@@ -713,6 +749,13 @@ _TRACKED_SPAN_PII_PATTERNS: list[
     for kind, pattern, repl in _NAMED_SPAN_PII_PATTERNS
 ]
 
+_TRACKED_UCA3_SPAN_PII_PATTERNS: list[
+    tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]
+] = [
+    (pattern, _wrap_tracked_replacement(kind, repl))
+    for kind, pattern, repl in _NAMED_UCA3_SPAN_PII_PATTERNS
+]
+
 _PII_PATTERNS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = [
     *_SPAN_PII_PATTERNS,
     *_CREDENTIAL_PATTERNS,
@@ -723,7 +766,7 @@ _MAX_ENCODED_TOKEN_LEN: int = 4096
 _MIN_B64_TOKEN_LEN: int = 12
 _MIN_HEX_TOKEN_LEN: int = 18
 
-_ENCODED_SPAN_PATTERN: re.Pattern[str] = re.compile(r"[^\s\"'<>()\[\]{},;]{6,}")
+_ENCODED_SPAN_PATTERN: re.Pattern[str] = re.compile(r"[^\s\"'<>()\[\]{},;*`|\\]{6,}")
 _QUERY_SPLIT_PATTERN: re.Pattern[str] = re.compile(r"([?&])")
 _URL_PCT_ESCAPE_RE: re.Pattern[str] = re.compile(r"%[0-9A-Fa-f]{2}")
 _HEX_TOKEN_RE: re.Pattern[str] = re.compile(r"^[0-9A-Fa-f]+$")
@@ -742,13 +785,14 @@ def _try_decode_one_layer(token: str) -> str | None:
         if decoded != token and _is_printable_text(decoded):
             return decoded
 
+    raw_hex = token[2:] if token.startswith(("0x", "0X")) else token
     if (
-        len(token) >= _MIN_HEX_TOKEN_LEN
-        and len(token) % 2 == 0
-        and _HEX_TOKEN_RE.fullmatch(token)
+        len(raw_hex) >= _MIN_HEX_TOKEN_LEN
+        and len(raw_hex) % 2 == 0
+        and _HEX_TOKEN_RE.fullmatch(raw_hex)
     ):
         try:
-            hex_decoded = bytes.fromhex(token).decode("utf-8")
+            hex_decoded = bytes.fromhex(raw_hex).decode("utf-8")
         except (ValueError, UnicodeDecodeError):
             hex_decoded = ""
         if hex_decoded and _is_printable_text(hex_decoded):
@@ -779,23 +823,34 @@ def _try_decode_one_layer(token: str) -> str | None:
     return None
 
 
-def _apply_credential_patterns(text: str) -> str:
+def _apply_credential_patterns_cached(
+    text: str,
+) -> tuple[str, tuple[ProjectionMap, ...] | None]:
     result = _redact_pem_private_keys(text)
     rules = (
         _TRACKED_CREDENTIAL_PATTERNS
         if _ACTIVE_DETECTIONS.get() is not None
         else _CREDENTIAL_PATTERNS
     )
-    return sub_sequence_across_projections(rules, result, preserve_lines=True)
+    return sub_sequence_with_projections(rules, result, preserve_lines=True)
+
+
+def _apply_credential_patterns(text: str) -> str:
+    result, _ = _apply_credential_patterns_cached(text)
+    return result
+
+
+def _span_rules(
+    *, uca3_tokens: bool = False
+) -> list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]]:
+    tracked = _ACTIVE_DETECTIONS.get() is not None
+    if uca3_tokens:
+        return _TRACKED_UCA3_SPAN_PII_PATTERNS if tracked else _UCA3_SPAN_PII_PATTERNS
+    return _TRACKED_SPAN_PII_PATTERNS if tracked else _SPAN_PII_PATTERNS
 
 
 def _apply_plaintext_span_pii_patterns(span: str) -> str:
-    rules = (
-        _TRACKED_SPAN_PII_PATTERNS
-        if _ACTIVE_DETECTIONS.get() is not None
-        else _SPAN_PII_PATTERNS
-    )
-    return sub_sequence_across_projections(rules, span, preserve_lines=True)
+    return sub_sequence_across_projections(_span_rules(), span, preserve_lines=True)
 
 
 def _classify_decoded_layer(decoded: str) -> str | None:
@@ -821,7 +876,7 @@ def _classify_encoded_token(token: str, cache: dict[str, str | None]) -> str | N
     if (
         len(token) < 6
         or len(token) > _MAX_ENCODED_TOKEN_LEN
-        or token.startswith("REDACTED_")
+        or token.startswith(("REDACTED_", "REDACTED-"))
     ):
         cache[token] = None
         return None
@@ -842,7 +897,11 @@ def _classify_encoded_token(token: str, cache: dict[str, str | None]) -> str | N
 
 
 def _redact_encoded_atom(
-    atom: str, cache: dict[str, str | None], *, base_offset: int = 0
+    atom: str,
+    cache: dict[str, str | None],
+    *,
+    base_offset: int = 0,
+    allow_url_path_split: bool = True,
 ) -> str:
     core = atom.rstrip(".,!?")
     trailing = atom[len(core) :]
@@ -877,16 +936,52 @@ def _redact_encoded_atom(
         _record_pii_detection(f"ENCODED_{kind}", base_offset, len(core))
         return f"[REDACTED_ENCODED_{kind}]{trailing}"
 
+    if allow_url_path_split:
+        path_start = -1
+        if "://" in core:
+            scheme_end = core.find("://") + 3
+            slash_idx = core.find("/", scheme_end)
+            if slash_idx != -1:
+                path_start = slash_idx + 1
+        elif core.startswith("/") and "/" in core[1:]:
+            path_start = 1
+        if path_start != -1:
+            prefix = core[:path_start]
+            path = core[path_start:]
+            segments = path.split("/")
+            seg_cursor = base_offset + path_start
+            new_segments: list[str] = []
+            seg_changed = False
+            for seg in segments:
+                if len(seg) >= 6:
+                    redacted_seg = _redact_encoded_atom(
+                        seg,
+                        cache,
+                        base_offset=seg_cursor,
+                        allow_url_path_split=False,
+                    )
+                    if redacted_seg != seg:
+                        seg_changed = True
+                    new_segments.append(redacted_seg)
+                else:
+                    new_segments.append(seg)
+                seg_cursor += len(seg) + 1
+            if seg_changed:
+                return f"{prefix}{'/'.join(new_segments)}{trailing}"
+
     return atom
 
 
-def _redact_encoded_tokens(span: str) -> str:
-    """Detect and redact bounded Base64/Hex/URL-encoded PII or credentials."""
-    cache: dict[str, str | None] = {}
+def _make_encoded_span_replacer(
+    cache: dict[str, str | None] | None = None,
+) -> Callable[[re.Match[str]], str]:
+    token_cache = cache if cache is not None else {}
 
     def _replace_span(match: re.Match[str]) -> str:
         token = match.group(0)
-        if len(token) > _MAX_ENCODED_TOKEN_LEN:
+        if (len(token) < _MIN_B64_TOKEN_LEN and "%" not in token) or len(
+            token
+        ) > _MAX_ENCODED_TOKEN_LEN:
             return token
         if "?" in token or "&" in token:
             parts = _QUERY_SPLIT_PATTERN.split(token)
@@ -897,18 +992,33 @@ def _redact_encoded_tokens(span: str) -> str:
                     redacted_parts.append(part)
                 else:
                     redacted_parts.append(
-                        _redact_encoded_atom(part, cache, base_offset=offset_cursor)
+                        _redact_encoded_atom(
+                            part, token_cache, base_offset=offset_cursor
+                        )
                     )
                 offset_cursor += len(part)
             return "".join(redacted_parts)
-        return _redact_encoded_atom(token, cache, base_offset=match.start())
+        return _redact_encoded_atom(token, token_cache, base_offset=match.start())
 
+    return _replace_span
+
+
+def _redact_encoded_tokens(span: str) -> str:
+    """Detect and redact bounded Base64/Hex/URL-encoded PII or credentials."""
     return sub_across_projections(
-        _ENCODED_SPAN_PATTERN, _replace_span, span, preserve_lines=True
+        _ENCODED_SPAN_PATTERN,
+        _make_encoded_span_replacer(),
+        span,
+        preserve_lines=True,
     )
 
 
-def redact_preserving_uuids(text: str, transform_span: Callable[[str], str]) -> str:
+def redact_preserving_uuids(
+    text: str,
+    transform_span: Callable[[str], str],
+    *,
+    transform_whole: Callable[[str], str] | None = None,
+) -> str:
     """Apply ``transform_span`` to non-UUID text spans while preserving canonical UUIDs.
 
     Shared by :class:`PIISanitizer` and :func:`src.gateway.infrastructure.privacy.scrub_pii`
@@ -916,6 +1026,8 @@ def redact_preserving_uuids(text: str, transform_span: Callable[[str], str]) -> 
     OSCAL UUIDs) whose ``8-4-4`` or ``4-12`` hex groups contain only decimal digits
     are never mangled by credit-card or numeric PII patterns.
     """
+    if transform_whole is not None and CANONICAL_UUID_RE.search(text) is None:
+        return transform_whole(text)
     base = _SPAN_BASE_OFFSET.get()
     out_parts: list[str] = []
     cursor = 0
@@ -959,9 +1071,71 @@ _KEY_DENYLIST: set[str] = {
 }
 
 
-def _apply_span_pii_patterns(span: str) -> str:
-    result = _apply_plaintext_span_pii_patterns(span)
-    return _redact_encoded_tokens(result)
+def _apply_span_pii_patterns(span: str, *, uca3_tokens: bool = False) -> str:
+    cache: dict[str, str | None] = {}
+    rules = [
+        *_span_rules(uca3_tokens=uca3_tokens),
+        (_ENCODED_SPAN_PATTERN, _make_encoded_span_replacer(cache)),
+    ]
+    return sub_sequence_across_projections(rules, span, preserve_lines=True)
+
+
+def sanitize_pii_text(
+    text: str,
+    *,
+    uca3_tokens: bool = False,
+    emit_audit: bool = True,
+) -> tuple[str, tuple[str, ...]]:
+    """Run the unified credential, IBAN, plaintext PII, and encoded-layer sanitizer.
+
+    Shared by :class:`PIISanitizer` and :func:`src.gateway.infrastructure.privacy.scrub_pii`
+    so every egress and ingress boundary enforces the same ordered pattern set
+    while preserving UCA-3 token labels where legacy proxy/rail callers expect them.
+    """
+    if not text:
+        return text, ()
+
+    existing_sink = _ACTIVE_DETECTIONS.get()
+    detections: list[dict[str, Any]] = []
+    start_idx = 0 if existing_sink is None else len(existing_sink)
+    tok = _ACTIVE_DETECTIONS.set(detections) if existing_sink is None else None
+    try:
+        cred_result, cached_projections = _apply_credential_patterns_cached(text)
+        cache: dict[str, str | None] = {}
+        span_rules = [
+            *_span_rules(uca3_tokens=uca3_tokens),
+            (_ENCODED_SPAN_PATTERN, _make_encoded_span_replacer(cache)),
+        ]
+
+        def _whole_transform(whole_text: str) -> str:
+            out, _ = sub_sequence_with_projections(
+                span_rules,
+                whole_text,
+                preserve_lines=True,
+                cached_projections=cached_projections,
+            )
+            return out
+
+        def _part_transform(part_text: str) -> str:
+            return sub_sequence_across_projections(
+                span_rules, part_text, preserve_lines=True
+            )
+
+        result = redact_preserving_uuids(
+            cred_result, _part_transform, transform_whole=_whole_transform
+        )
+        recorded = detections if existing_sink is None else existing_sink[start_idx:]
+        entity_types = tuple(
+            dict.fromkeys(str(entry["pattern_type"]) for entry in recorded)
+        )
+    finally:
+        if tok is not None:
+            _ACTIVE_DETECTIONS.reset(tok)
+
+    if emit_audit and existing_sink is None and detections:
+        _emit_pii_audit_if_enabled(detections)
+
+    return result, entity_types
 
 
 class PIISanitizer:
@@ -976,16 +1150,7 @@ class PIISanitizer:
         if not text:
             return text
 
-        owns_collector = _ACTIVE_DETECTIONS.get() is None
-        detections: list[dict[str, Any]] | None = [] if owns_collector else None
-        tok = _ACTIVE_DETECTIONS.set(detections) if owns_collector else None
-        try:
-            result = _apply_credential_patterns(text)
-            result = redact_preserving_uuids(result, _apply_span_pii_patterns)
-        finally:
-            if tok is not None:
-                _ACTIVE_DETECTIONS.reset(tok)
-
+        result, _ = sanitize_pii_text(text, uca3_tokens=False, emit_audit=True)
         if result != text:
             logger.debug(
                 "PIISanitizer: redacted PII from %d-char string "
@@ -994,9 +1159,6 @@ class PIISanitizer:
                 len(text),
                 len(result),
             )
-            if detections:
-                _emit_pii_audit_if_enabled(detections)
-
         return result
 
     def sanitize_dict(self, data: Mapping) -> dict:
