@@ -77,6 +77,8 @@ class BoundingContractTierPlugin(ReadOnlyTier):
     request fields are the caller's order.
     """
 
+    revalidated_after_approval = True
+
     #: Server-bound params this tier reads (see the module constant).
     server_input_keys: frozenset[str] = BOUNDING_SERVER_INPUT_KEYS
 

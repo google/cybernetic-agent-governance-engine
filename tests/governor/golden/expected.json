@@ -35,8 +35,10 @@
         "seal_issued": true,
         "collaborators_called": [
           "cbf.atomic_verify_and_commit",
+          "consensus_engine.check_consensus",
           "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "opa_client.evaluate_policy",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -79,13 +81,12 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[STPA_UCA_001] Hazardous trade execution under severe market stress",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -135,8 +136,10 @@
         "seal_issued": false,
         "collaborators_called": [
           "cbf.atomic_verify_and_commit",
+          "consensus_engine.check_consensus",
           "opa_client.evaluate_policy",
-          "publish_refusal"
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -189,8 +192,10 @@
         "seal_issued": false,
         "collaborators_called": [
           "cbf.atomic_verify_and_commit",
+          "consensus_engine.check_consensus",
           "opa_client.evaluate_policy",
-          "publish_infrastructure_block"
+          "publish_infrastructure_block",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -243,8 +248,10 @@
         "seal_issued": false,
         "collaborators_called": [
           "cbf.atomic_verify_and_commit",
+          "consensus_engine.check_consensus",
           "opa_client.evaluate_policy",
-          "publish_refusal"
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -293,7 +300,8 @@
         "seal_issued": false,
         "collaborators_called": [
           "opa_client.evaluate_policy",
-          "publish_refusal"
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -340,7 +348,8 @@
         "seal_issued": false,
         "collaborators_called": [
           "opa_client.evaluate_policy",
-          "publish_refusal"
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -387,7 +396,8 @@
         "seal_issued": false,
         "collaborators_called": [
           "opa_client.evaluate_policy",
-          "publish_infrastructure_block"
+          "publish_infrastructure_block",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -439,8 +449,10 @@
         "seal_issued": true,
         "collaborators_called": [
           "cbf.atomic_verify_and_commit",
+          "consensus_engine.check_consensus",
           "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "opa_client.evaluate_policy",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -490,7 +502,8 @@
         "seal_issued": false,
         "collaborators_called": [
           "opa_client.evaluate_policy",
-          "publish_infrastructure_block"
+          "publish_infrastructure_block",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -537,13 +550,16 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: score 0.60 < threshold 0.95. Violation: agent confidence below required minimum.",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "cbf.verify_action",
+          "consensus_engine.check_consensus",
+          "fiscal_guard.would_accept",
+          "opa_client.evaluate_policy",
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -593,13 +609,16 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[APPROVAL_CONTEXT_DRIFT] the approval was not given against hold(s) governance/CONFIDENCE_BELOW_THRESHOLD, which the committing run now reports: [CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: score 0.85 < threshold 0.95. Violation: agent confidence below required minimum.; approve the request afresh",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "cbf.verify_action",
+          "consensus_engine.check_consensus",
+          "fiscal_guard.would_accept",
+          "opa_client.evaluate_policy",
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -644,13 +663,13 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score is NaN (invalid)",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "opa_client.evaluate_policy",
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -692,13 +711,13 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score is infinite (invalid)",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "opa_client.evaluate_policy",
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -740,13 +759,13 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score 1.5 exceeds maximum 1.0",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "opa_client.evaluate_policy",
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -788,13 +807,13 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score -0.1 is negative (invalid)",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "opa_client.evaluate_policy",
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -836,13 +855,13 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score invalid type: str",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "opa_client.evaluate_policy",
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -884,13 +903,13 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: Confidence score missing (required for all actions)",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "opa_client.evaluate_policy",
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -942,8 +961,10 @@
         "seal_issued": true,
         "collaborators_called": [
           "cbf.atomic_verify_and_commit",
+          "consensus_engine.check_consensus",
           "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "opa_client.evaluate_policy",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -998,8 +1019,10 @@
         "seal_issued": true,
         "collaborators_called": [
           "cbf.atomic_verify_and_commit",
+          "consensus_engine.check_consensus",
           "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "opa_client.evaluate_policy",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -1045,8 +1068,10 @@
         "seal_issued": true,
         "collaborators_called": [
           "cbf.atomic_verify_and_commit",
+          "consensus_engine.check_consensus",
           "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "opa_client.evaluate_policy",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -1088,13 +1113,14 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[CONSENSUS_REJECTED] Risk manager vetoed order",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "consensus_engine.check_consensus",
+          "opa_client.evaluate_policy",
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -1139,13 +1165,14 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[CONSENSUS_REJECTED] Consensus evaluation timed out",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "consensus_engine.check_consensus",
+          "opa_client.evaluate_policy",
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -1190,13 +1217,14 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[CAUSAL_CHECK_FAILED] World model untrustworthy",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "consensus_engine.check_consensus",
+          "opa_client.evaluate_policy",
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -1252,9 +1280,11 @@
         "collaborators_called": [
           "cbf.atomic_verify_and_commit",
           "cbf.rollback_state",
+          "consensus_engine.check_consensus",
           "fiscal_guard.reserve",
           "opa_client.evaluate_policy",
-          "publish_refusal"
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -1301,13 +1331,14 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[BOUNDING_B1_HARD_BLOCK] Max notional exceeded",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "bounding_registry.evaluate_all",
+          "opa_client.evaluate_policy",
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -1355,13 +1386,16 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[APPROVAL_CONTEXT_DRIFT] the approval was not given against hold(s) bounding/BOUNDING_B6_HITL_ESCALATE, which the committing run now reports: High impact trade requires human approval; approve the request afresh",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "bounding_registry.evaluate_all",
+          "cbf.verify_action",
+          "fiscal_guard.would_accept",
+          "opa_client.evaluate_policy",
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -1485,13 +1519,16 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: score 0.50 < threshold 0.95. Violation: agent confidence below required minimum.",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "cbf.verify_action",
+          "consensus_engine.check_consensus",
+          "fiscal_guard.would_accept",
+          "opa_client.evaluate_policy",
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -1542,13 +1579,16 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[CTRL_AGT_001] ISO 42001 \u00a7A.8.4 Confidence Violation: score 0.50 < threshold 0.95. Violation: agent confidence below required minimum.",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "cbf.verify_action",
+          "consensus_engine.check_consensus",
+          "fiscal_guard.would_accept",
+          "opa_client.evaluate_policy",
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -1591,13 +1631,12 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[TEST_VIOLATION] rate limit exceeded on upstream venue",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -1649,8 +1688,10 @@
         "seal_issued": true,
         "collaborators_called": [
           "cbf.atomic_verify_and_commit",
+          "consensus_engine.check_consensus",
           "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "opa_client.evaluate_policy",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -1706,8 +1747,10 @@
         "seal_issued": true,
         "collaborators_called": [
           "cbf.atomic_verify_and_commit",
+          "consensus_engine.check_consensus",
           "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "opa_client.evaluate_policy",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -1763,8 +1806,10 @@
         "seal_issued": true,
         "collaborators_called": [
           "cbf.atomic_verify_and_commit",
+          "consensus_engine.check_consensus",
           "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "opa_client.evaluate_policy",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -1808,12 +1853,11 @@
       },
       "revalidate_post_hitl": {
         "outcome": "GovernanceError",
-        "first_violation_code": "[CBF_BARRIER_VIOLATED] UNSAFE: position limit",
+        "first_violation_code": "[STPA_UCA_001] Hazardous trade",
         "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "opa_client.evaluate_policy",
-          "publish_refusal"
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {
@@ -1852,13 +1896,12 @@
         ]
       },
       "revalidate_post_hitl": {
-        "outcome": "ALLOW",
-        "first_violation_code": null,
-        "seal_issued": true,
+        "outcome": "GovernanceError",
+        "first_violation_code": "[TEST_VIOLATION] STPA violation flagged",
+        "seal_issued": false,
         "collaborators_called": [
-          "cbf.atomic_verify_and_commit",
-          "fiscal_guard.reserve",
-          "opa_client.evaluate_policy"
+          "publish_refusal",
+          "stpa_validator.validate"
         ]
       },
       "verify": {

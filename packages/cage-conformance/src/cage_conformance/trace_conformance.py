@@ -35,7 +35,8 @@ Rules (each finding names one):
 * ``plan``: no phase-1 tier after a phase-2 tier; every planned tier runs
   under the profile (``runs_under_profile``); outcomes follow plan order.
 * ``coverage``: a governed FULL/DRY_RUN run plans every kernel tier; a
-  governed POST_HITL run plans ``opa`` and at least one phase-2 tier; an
+  governed POST_HITL run plans the kernel POST_HITL read-only tiers
+  (``stpa``, ``opa``, ``confidence``) and at least one phase-2 tier; an
   ungoverned run plans only ``UNGOVERNED_TIERS``.
 * ``seal``: a seal is present iff the phase is ``SEAL_ISSUED`` or ``NARROW``;
   DRY_RUN never seals; ``REQUIRE_APPROVAL``/``DEFER`` are ``CHECKING``.
@@ -57,11 +58,16 @@ from typing import Any
 from .model import (
     KERNEL_TIERS,
     PHASES,
+    POST_HITL_READ_ONLY_TIERS,
     PROFILES,
     UNGOVERNED_TIERS,
     State,
     reachable_over,
     runs_under_profile,
+)
+
+_POST_HITL_KERNEL_TIERS: tuple[str, ...] = tuple(
+    tier for tier in KERNEL_TIERS if tier in POST_HITL_READ_ONLY_TIERS
 )
 
 TRACE_EVENT_TYPE = "GOVERNANCE_TRACE"
@@ -172,7 +178,11 @@ def _coverage(event: Mapping[str, Any]) -> list[str]:
         extra = names - UNGOVERNED_TIERS
         return [f"ungoverned run planned {sorted(extra)}"] if extra else []
     if event["profile"] == "POST_HITL":
-        problems = [] if "opa" in names else ["POST_HITL did not plan opa"]
+        problems = [
+            f"POST_HITL did not plan {tier}"
+            for tier in _POST_HITL_KERNEL_TIERS
+            if tier not in names
+        ]
         if not any(phase == 2 for _, phase in plan):
             problems.append("POST_HITL planned no phase-2 tier")
         return problems

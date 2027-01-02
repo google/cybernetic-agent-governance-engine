@@ -42,7 +42,7 @@ Models the 7-tier deterministic CAGE governance pipeline (`TIERS` in `proof/mode
 
 The rows are in `run_pipeline()` execution order: the read-only kernel stages (`KERNEL_TIERS`), the phase-1 domain tiers, then the phase-2 (mutating) tiers. Tier numbers follow the paper.
 
-Plugin tiers (finance's `bounding` and optional `causal`, healthcare's `dose_barrier`) add no proof states; `PLUGIN_TIER_PHASE` keeps the POST_HITL predicate from skipping a plugin-named phase-2 tier, and `PluginContribution.required_tiers` prevents any required tier from being silently disabled. No universal pipeline stage named `fria` exists (`fria` is an `EU_ECB` jurisdiction tier), so the universal model has none.
+Plugin tiers (finance's `trade_confidence`, `bounding`, and optional `causal`, healthcare's `clinical_consensus` and `dose_barrier`, physical AI's `physical_safety_consensus`) add no proof states; `PLUGIN_TIER_PHASE` keeps the POST_HITL predicate aligned for both phase-2 barriers and revalidated phase-1 plugin tiers, and `PluginContribution.required_tiers` prevents any required tier from being silently disabled. No universal pipeline stage named `fria` exists (`fria` is an `EU_ECB` jurisdiction tier), so the universal model has none.
 
 **Note**: Tier 3 is split into `opa` and `cbf` because each can block the action on its own. The model evaluates tiers in the pipeline's fixed order; it does not enumerate CBF/OPA interleavings (OPA is a phase-1 read-only stage and CBF a phase-2 mutating stage, so they never run concurrently).
 

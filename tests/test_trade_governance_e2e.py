@@ -1043,7 +1043,12 @@ async def test_s13_bounded_trade_is_claimed_by_the_cash_barrier(gw: Gateway) -> 
 
 
 async def test_s11_post_hitl_reruns_the_dose_barrier(gw: Gateway) -> None:
-    params = {"dose_mg": 600, "trader_role": "senior", "amount": 0.0}
+    params = {
+        "dose_mg": 600,
+        "trader_role": "senior",
+        "amount": 0.0,
+        "confidence": 0.99,
+    }
     with pytest.raises(GovernanceError) as refused:
         await gw.governor.revalidate_post_hitl(
             "administer_medication", params, approval=granted_approval()

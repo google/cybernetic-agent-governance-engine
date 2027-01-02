@@ -1004,7 +1004,8 @@ class SymbolicGovernor:
             span.set_attribute(OBSERVATION_NAME, "governance_revalidate_post_hitl")
             span.set_attribute(SPAN_ATTR_GOVERNANCE_TOOL, action)
             span.set_attribute(
-                "toctou.revalidation.scope", "opa+warrant+revalidated+phase2"
+                "toctou.revalidation.scope",
+                "stpa+opa+confidence+warrant+revalidated+phase2",
             )
             span.set_attribute(
                 "toctou.server_inputs_rebound",

@@ -471,8 +471,24 @@ def test_ungoverned_run_must_not_plan_a_barrier() -> None:
     assert "coverage" in _rules([_event(governed=False)])
 
 
-def test_post_hitl_must_not_plan_read_only_tiers_beyond_opa() -> None:
+def test_post_hitl_must_not_plan_unrevalidated_read_only_tiers() -> None:
     assert "plan" in _rules([_event(profile="POST_HITL", path="revalidate_post_hitl")])
+
+
+def test_post_hitl_coverage_requires_stpa_opa_and_confidence() -> None:
+    for missing_tier in ("stpa", "opa", "confidence"):
+        plan = [
+            item
+            for item in [["stpa", 1], ["opa", 1], ["confidence", 1], ["barrier", 2]]
+            if item[0] != missing_tier
+        ]
+        ev = _event(
+            profile="POST_HITL",
+            path="revalidate_post_hitl",
+            plan=plan,
+            outcomes=[[n, "PASS"] for n, _ in plan],
+        )
+        assert "coverage" in _rules([ev])
 
 
 def test_malformed_sealing_event_reports_schema_without_keyerror() -> None:

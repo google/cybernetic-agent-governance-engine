@@ -105,8 +105,10 @@ def test_warrant_tier_is_the_kernel_warrant_stage() -> None:
     assert post_hitl_rechecks_warrant()
 
 
-def test_post_hitl_kernel_scope_is_opa_plus_phase2() -> None:
-    assert PROOF_PROFILES["POST_HITL"] == frozenset({"opa", "cbf", "fiscal"})
+def test_post_hitl_scope_covers_read_only_and_revalidated_tiers() -> None:
+    assert PROOF_PROFILES["POST_HITL"] == frozenset(
+        {"stpa", "opa", "confidence", "consensus", "cbf", "fiscal"}
+    )
 
 
 def test_post_hitl_claim_holds() -> None:

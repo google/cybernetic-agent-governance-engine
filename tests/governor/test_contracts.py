@@ -82,7 +82,9 @@ def test_profile_stages_match_proof_tiers():
 
     assert selected(Profile.FULL) == proof_tiers
     assert selected(Profile.DRY_RUN) == proof_tiers
-    assert selected(Profile.POST_HITL) == frozenset({"opa", "cbf", "fiscal"})
+    assert selected(Profile.POST_HITL) == frozenset(
+        {"stpa", "opa", "confidence", "cbf", "fiscal"}
+    )
 
 
 def test_governance_error_identity_preserved():
