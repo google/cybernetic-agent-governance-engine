@@ -340,6 +340,7 @@ def test_expected_release_digests_are_pinned_against_repo_tags() -> None:
     exempt = {f"client-v{pkg_version}"} if release_status == "unreleased" else set()
 
     assert "client-v0.7.0" in rec.EXPECTED_RELEASE_DIGESTS
+    assert rec.UNPUBLISHED_SUPERSEDED_CLIENT_TAGS == frozenset({"client-v0.7.1"})
     assert (
         rec.EXPECTED_RELEASE_DIGESTS["client-v0.7.0"]
         == "sha256:deee53e2f1064c5a7d293dd615291936c55b6fb9d6ad2da9f8a2dc6f353249fa"
@@ -350,7 +351,7 @@ def test_expected_release_digests_are_pinned_against_repo_tags() -> None:
         assert sha256_re.fullmatch(digest), (
             f"Malformed sha256 digest for {tag}: {digest!r}"
         )
-    # 2. (merged_tags - PRE_GHCR_CLIENT_TAGS - exempt) <= pinned
+    # 2. (merged_tags - PRE_GHCR_CLIENT_TAGS - UNPUBLISHED_SUPERSEDED_CLIENT_TAGS - exempt) <= pinned
     assert (
         rec.client_tag_digest_parity_violations(
             sorted(merged_tags),

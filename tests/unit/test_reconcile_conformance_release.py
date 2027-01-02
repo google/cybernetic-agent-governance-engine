@@ -146,8 +146,20 @@ def test_select_latest_conformance_tag_picks_highest_semver() -> None:
     assert tag == "conformance-v0.4.10"
     assert semver == (0, 4, 10)
 
+    assert rec.UNPUBLISHED_SUPERSEDED_CONFORMANCE_TAGS == frozenset(
+        {"conformance-v0.5.1"}
+    )
+    assert rec.select_latest_conformance_tag(
+        ["conformance-v0.5.0", "conformance-v0.5.1"]
+    ) == ("conformance-v0.5.0", (0, 5, 0))
+    assert rec.select_latest_conformance_tag(
+        ["conformance-v0.5.0", "conformance-v0.5.1", "conformance-v0.5.2"]
+    ) == ("conformance-v0.5.2", (0, 5, 2))
+
     with pytest.raises(rec.ReconcilerOperationalError, match="No semver"):
         rec.select_latest_conformance_tag(["client-v0.6.0"])
+    with pytest.raises(rec.ReconcilerOperationalError, match="No semver"):
+        rec.select_latest_conformance_tag(["conformance-v0.5.1"])
 
 
 def test_clean_release_passes_with_matching_tag_assets_and_ghcr() -> None:

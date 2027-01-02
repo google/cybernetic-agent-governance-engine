@@ -103,6 +103,12 @@ EXPECTED_RELEASE_DIGESTS: Mapping[str, str] = MappingProxyType(
 # once marked status = "published" in packages/cage-client/pyproject.toml.
 PRE_GHCR_CLIENT_TAGS: frozenset[str] = frozenset({"client-v0.1.0"})
 
+# Immutable client-v* tags whose publish-client-sdk workflow failed before pushing
+# any GHCR image or GitHub Release (cross-package sync race on simultaneous tag push;
+# tag ruleset 25965917 forbids deletion, zero artifacts published, superseded):
+# - client-v0.7.1: commit 8069b05b63a74b35029ba49b4b525483410818fe, run 53331962714
+UNPUBLISHED_SUPERSEDED_CLIENT_TAGS: frozenset[str] = frozenset({"client-v0.7.1"})
+
 TRUSTED_ISSUE_BOT_LOGINS: frozenset[str] = frozenset({"github-actions[bot]"})
 TRUSTED_ISSUE_ASSOCIATIONS: frozenset[str] = frozenset(
     {"OWNER", "MEMBER", "COLLABORATOR"}
@@ -273,6 +279,7 @@ def client_tag_digest_parity_violations(
     missing_pins = sorted(
         semver_tags
         - PRE_GHCR_CLIENT_TAGS
+        - UNPUBLISHED_SUPERSEDED_CLIENT_TAGS
         - set(exempt_tags)
         - set(expected_release_digests)
     )

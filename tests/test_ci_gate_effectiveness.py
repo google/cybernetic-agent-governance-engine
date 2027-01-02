@@ -2357,7 +2357,18 @@ def test_publish_client_sdk_tag_version_guard_and_per_tag_scoping(
     ):
         assert needle in conf_smoke_text, needle
 
-    conf_sync_run = str(by_name["Verify cage-conformance proof sync"]["run"])
+    client_sync_step = by_name["Verify cage-client SDK sync"]
+    client_sync_if = str(client_sync_step["if"])
+    assert "workflow_dispatch" in client_sync_if
+    assert "refs/tags/client-v" in client_sync_if
+    assert "refs/tags/conformance-v" not in client_sync_if
+
+    conf_sync_step = by_name["Verify cage-conformance proof sync"]
+    conf_sync_if = str(conf_sync_step["if"])
+    assert "workflow_dispatch" in conf_sync_if
+    assert "refs/tags/conformance-v" in conf_sync_if
+    assert "refs/tags/client-v" not in conf_sync_if
+    conf_sync_run = str(conf_sync_step["run"])
     assert "refs/tags/conformance-v*" in conf_sync_run
     assert '--cutting-release-tag "$REF_NAME"' in conf_sync_run
     assert "${{" not in conf_sync_run

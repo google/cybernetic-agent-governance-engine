@@ -60,6 +60,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -77,6 +78,15 @@ DEFAULT_ISSUE_LABEL_DESCRIPTION = (
 )
 CONFORMANCE_TAG_PREFIX = "conformance-v"
 CONFORMANCE_PYPROJECT_PATH = "packages/cage-conformance/pyproject.toml"
+
+# Immutable conformance-v* tags whose publish-client-sdk workflow failed before
+# pushing any GHCR image or GitHub Release (cross-package sync race on
+# simultaneous tag push; tag ruleset 25965917 forbids deletion, zero artifacts
+# published, superseded):
+# - conformance-v0.5.1: commit 8069b05b63a74b35029ba49b4b525483410818fe, run 53331962821
+UNPUBLISHED_SUPERSEDED_CONFORMANCE_TAGS: frozenset[str] = frozenset(
+    {"conformance-v0.5.1"}
+)
 
 
 def _load_conformance_sync_module() -> Any:
@@ -258,12 +268,14 @@ def _make_git_runner(repo_root: Path) -> GitRunner:
 
 def select_latest_conformance_tag(
     tags: Sequence[str],
+    *,
+    ignored_tags: AbstractSet[str] = UNPUBLISHED_SUPERSEDED_CONFORMANCE_TAGS,
 ) -> tuple[str, tuple[int, int, int]]:
     """Return ``(tag_name, semver_tuple)`` for the highest ``conformance-v*`` semver tag."""
     candidates: list[tuple[tuple[int, int, int], str]] = []
     for raw in tags:
         tag = raw.strip()
-        if not tag.startswith(CONFORMANCE_TAG_PREFIX):
+        if not tag.startswith(CONFORMANCE_TAG_PREFIX) or tag in ignored_tags:
             continue
         parsed = _parse_semver(tag.removeprefix(CONFORMANCE_TAG_PREFIX))
         if parsed is not None:
