@@ -79,12 +79,15 @@ def _no_obligations(region: str) -> JurisdictionFactory:
 
 _UNSAFE_STDLIB_FOR_SPI: frozenset[str] = frozenset(
     {
+        "builtins",
         "ctypes",
         "ftplib",
         "http",
         "importlib",
         "marshal",
+        "multiprocessing",
         "pickle",
+        "runpy",
         "shelve",
         "smtplib",
         "socket",
@@ -97,6 +100,46 @@ _ALLOWED_SPI_IMPORT_ROOTS: frozenset[str] = (
 ) | frozenset({"cage_jurisdiction_spi", "opentelemetry"})
 _FORBIDDEN_SPI_CALL_NAMES: frozenset[str] = frozenset(
     {"eval", "exec", "compile", "__import__"}
+)
+#: Names that hand back the builtins in ``_FORBIDDEN_SPI_CALL_NAMES`` with no
+#: import statement for :func:`_check_spi_import_target` to see. A module body
+#: gets ``__builtins__`` as a dict, so ``__builtins__["exec"](src)`` reaches the
+#: same callable as a bare ``exec(src)``.
+_FORBIDDEN_SPI_GLOBAL_NAMES: frozenset[str] = frozenset({"__builtins__"})
+#: Process-execution attributes on modules the import allowlist admits for their
+#: pure parts (``os.environ``, ``asyncio.wait_for``). ``os.system`` and the
+#: ``spawn``/``exec`` family start a child process exactly as ``subprocess``
+#: does, which ``_UNSAFE_STDLIB_FOR_SPI`` refuses outright.
+_FORBIDDEN_SPI_ATTRIBUTE_SINKS: Mapping[str, frozenset[str]] = MappingProxyType(
+    {
+        "asyncio": frozenset({"create_subprocess_exec", "create_subprocess_shell"}),
+        "os": frozenset(
+            {
+                "execl",
+                "execle",
+                "execlp",
+                "execlpe",
+                "execv",
+                "execve",
+                "execvp",
+                "execvpe",
+                "fork",
+                "forkpty",
+                "popen",
+                "posix_spawn",
+                "posix_spawnp",
+                "spawnl",
+                "spawnle",
+                "spawnlp",
+                "spawnlpe",
+                "spawnv",
+                "spawnve",
+                "spawnvp",
+                "spawnvpe",
+                "system",
+            }
+        ),
+    }
 )
 
 
@@ -145,6 +188,22 @@ def _verify_package_ast(pkg_root: Path, *, import_pkg: str) -> None:
                     raise JurisdictionCatalogError(
                         f"SPI package {import_pkg!r} failed AST purity check in "
                         f"{py_path.name}: dynamic execution call {func.id}() forbidden"
+                    )
+            elif isinstance(node, ast.Name):
+                if node.id in _FORBIDDEN_SPI_GLOBAL_NAMES:
+                    raise JurisdictionCatalogError(
+                        f"SPI package {import_pkg!r} failed AST purity check in "
+                        f"{py_path.name}: dynamic execution handle {node.id} forbidden"
+                    )
+            elif isinstance(node, ast.Attribute):
+                base = node.value
+                if isinstance(base, ast.Name) and node.attr in (
+                    _FORBIDDEN_SPI_ATTRIBUTE_SINKS.get(base.id, frozenset())
+                ):
+                    raise JurisdictionCatalogError(
+                        f"SPI package {import_pkg!r} failed AST purity check in "
+                        f"{py_path.name}: process execution call "
+                        f"{base.id}.{node.attr}() forbidden"
                     )
 
 
